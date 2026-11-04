@@ -43,6 +43,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 31 | Allele frequencies outside [0, 1] are rejected only in universal annotations. | Rejected for every layout. | Fixed | Done |
 | 32 | When a legacy Illumina `SNP_type` cannot be parsed, the previous SNP's alleles are reused for recoding. | That SNP's calls become missing and are counted. | Fixed | Done |
 | 33 | Entries in a `-whichSamplesList` file keep a trailing carriage return, and blank lines in a `-data m` call file are read as records. | Carriage returns are stripped and blank lines skipped. | Fixed | Done |
+| 34 | When a pedigree has several errors, all checks run on each individual before moving to the next, so the error reported is the first individual's. | Each check runs over every individual before the next check, so a different error may be reported first. | Same as default | Done |
 
 ## Sequencing data (vcf2linkdatagen and the devel branch)
 

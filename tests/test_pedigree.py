@@ -110,6 +110,17 @@ def test_build_pedigree_rejects_r997_errors(tmp_path, text, message):
         pedigree.build_pedigree(frame)
 
 
+@pytest.mark.divergence(34)
+def test_build_pedigree_reports_errors_by_check_not_by_row(tmp_path):
+    # Arrange: row 1 duplicates row 4 (r997 reports this first); row 3 lacks a mother
+    text = "F 1 0 0 1 0\nF 2 0 0 2 0\nF 3 1 0 1 0\nF 1 0 0 1 0\n"
+    frame = pedigree.read_pedigree(write(tmp_path, text))
+
+    # Act and assert
+    with pytest.raises(InputError, match="both or neither"):
+        pedigree.build_pedigree(frame)
+
+
 def test_build_pedigree_rejects_loops(tmp_path):
     # Arrange: 1 and 2 are each other's grandparent through 3 and 4.
     text = "F 1 3 4 1 0\nF 2 0 0 2 0\nF 3 1 2 1 0\nF 4 0 0 2 0\n"

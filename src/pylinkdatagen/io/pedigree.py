@@ -3,7 +3,9 @@
 Follows r997 `read_in_ped` (linkdatagen.pl L2054-2197) and the whichsamples readers
 (L1598-1622), keeping r997's checks and messages. Differences: the header rule is
 explicit unless `header="legacy"`, any line ending is accepted, a pedigree loop is an
-error, and CR is stripped from whichSamplesList entries.
+error, CR is stripped from whichSamplesList entries, and checks run one at a time over
+every row, where r997 runs all of them on each row in turn, so a pedigree with several
+errors may report a different one first.
 """
 
 import re

@@ -35,3 +35,7 @@ uv run scripts/oracle.py golden       # refresh tests/oracle/golden.json
 ```
 
 Scenarios are defined in `tests/oracle/scenarios.toml`. Each run writes a `manifest.json` with the SHA-256 of every output file, raw and with lines sorted, plus wall time and peak memory for each step. `tests/oracle/golden.json` holds the `r997-tiebreak` manifests and is committed, so a test can confirm that a regenerated oracle matches.
+
+## When the Perl changes
+
+r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.

@@ -17,6 +17,10 @@ uv run linkdatagen --help
 
 Compatibility with the Perl tool is tested against a containerised copy of it running on public test data; see [docs/testing.md](docs/testing.md).
 
+## Credits
+
+LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself; [docs/credits.md](docs/credits.md) says how.
+
 ## References
 
 - Bahlo M, Bromhead CJ (2009). Generating linkage mapping files from Affymetrix SNP chip data. *Bioinformatics* 25(15):1961-1962.

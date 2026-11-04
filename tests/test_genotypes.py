@@ -1,4 +1,5 @@
 import bz2
+import gzip
 from pathlib import Path
 
 import numpy as np
@@ -46,9 +47,11 @@ def test_read_brlmm_shifts_crlmm_codes(tmp_path):
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("rs1 0\n", "has 1 calls"),
-        ("rs1 0 3\n", "Genotype call 3"),
-        ("rs1 0 AA\n", "Non-integer"),
+        ("rs1 0\n", "Line 1 .* has 1 calls"),
+        ("rs1 0 1\nrs2 0 3\n", "Line 2 .* genotype call '3'"),
+        ("rs1 0 AA\n", "Line 1 .* genotype call 'AA'"),
+        ("rs1 0 1.0\n", "Line 1 .* genotype call '1.0'"),
+        ("rs1 0 1\n\nrs2 40000 0\n", "Line 3 .* genotype call '40000'"),
     ],
 )
 def test_read_brlmm_rejects_malformed_calls(tmp_path, text, message):
@@ -85,6 +88,57 @@ def test_read_final_report_keeps_rs_snps_without_indels():
     # Assert
     assert report.calls == {"rs10": "AC", "rs11": "GG", "rs15": "--", "rs20": "AG"}
     assert (report.rows, report.hom, report.het, report.miss) == (4, 1, 2, 1)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "rs1\t0\t1\nrs2\t2\t-1\n",
+        "rs1 0 1\nrs2 2 -1\n",
+        "rs1  0\t1\n rs2 2 -1 \n",
+        "rs1 0 1\n\nrs2 2 -1 0 0\n",
+    ],
+    ids=["tabs", "spaces", "mixed whitespace", "blank and long lines"],
+)
+def test_read_brlmm_splits_on_any_whitespace(tmp_path, text):
+    # Arrange
+    path = tmp_path / "calls.txt"
+    path.write_text(text)
+
+    # Act
+    genotypes, _ = brlmm.read_brlmm(path, [1, 2], IDS)
+
+    # Assert
+    assert genotypes.marker_ids.tolist() == ["rs1", "rs2"]
+    assert genotypes.calls.tolist() == [[0, 1], [2, -1]]
+
+
+def test_read_brlmm_reads_repeated_columns(tmp_path):
+    # Arrange
+    path = tmp_path / "calls.txt"
+    path.write_text("rs1 0 1 2\n")
+
+    # Act
+    genotypes, _ = brlmm.read_brlmm(path, [3, 1, 3], (*IDS, ("F", "3")))
+
+    # Assert
+    assert genotypes.calls.tolist() == [[2, 0, 2]]
+
+
+def test_read_brlmm_reads_gzip(tmp_path):
+    # Arrange
+    path = tmp_path / "calls.txt.gz"
+    path.write_bytes(gzip.compress((DATA / "calls_affy.txt").read_bytes()))
+
+    # Act
+    genotypes, tallies = brlmm.read_brlmm(path, [3, 1], IDS, affy_only=True)
+
+    # Assert
+    expected, expected_tallies = brlmm.read_brlmm(
+        DATA / "calls_affy.txt", [3, 1], IDS, affy_only=True
+    )
+    assert genotypes.calls.tolist() == expected.calls.tolist()
+    assert tallies.total.tolist() == expected_tallies.total.tolist()
 
 
 def test_read_final_report_reads_bzip2(tmp_path):

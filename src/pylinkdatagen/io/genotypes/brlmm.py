@@ -5,27 +5,77 @@ followed by one call per sample; whitespace separated, no header. BRLMM codes ar
 -1 (missing), 0, 1, 2; CRLMM codes are one higher. Differences from r997: blank lines
 are skipped, and a short row or a call outside the code set is an error rather than
 being counted as homozygous.
+
+Polars reads files with one separator character straight to integers, keeping only
+the requested columns. A file it cannot read cleanly is read again line by line, which
+splits on any whitespace as r997 does and names the line of any error.
 """
 
 from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.compressed import csv_source, open_text
 from pylinkdatagen.model import CallTallies, Genotypes
 
 AFFY_MARKER = "SNP_A"
 CODES = (-1, 0, 1, 2)
 
 
+def separator(path: Path) -> str:
+    """Tab if the first non-blank line has one, else space."""
+    with open_text(path) as handle:
+        for line in handle:
+            if line.strip():
+                return "\t" if "\t" in line else " "
+    return " "
+
+
+def read_call_columns(
+    path: Path, columns: Sequence[int], affy_only: bool
+) -> tuple[list[str], np.ndarray] | None:
+    """Marker IDs and the requested call columns as int16, read by Polars.
+
+    None if any kept row is irregular (a doubled separator, a short row, a call that
+    is not a 16-bit integer), so the caller can fall back to `read_call_lines`.
+    """
+    wanted = sorted(set(columns))
+    schema = {"column_0": pl.String} | {f"column_{c}": pl.Int16 for c in wanted}
+    try:
+        frame = pl.read_csv(
+            csv_source(path),
+            separator=separator(path),
+            has_header=False,
+            columns=[0, *wanted],
+            schema_overrides=schema,
+            ignore_errors=True,
+            truncate_ragged_lines=True,
+            quote_char=None,
+        )
+    except pl.exceptions.PolarsError:
+        return None
+    frame = frame.filter(~pl.all_horizontal(pl.all().is_null()))
+    if affy_only:
+        frame = frame.filter(pl.col("column_0").str.contains(AFFY_MARKER, literal=True))
+    if frame.null_count().sum_horizontal().item():
+        return None
+    matrix = frame.drop("column_0").to_numpy()
+    calls = matrix[:, [wanted.index(c) for c in columns]]
+    return frame["column_0"].to_list(), calls
+
+
 def read_call_lines(
     path: Path, columns: Sequence[int], affy_only: bool
-) -> tuple[list[str], list[list[str]]]:
-    """Marker IDs and the requested call columns (1-based after the ID), as text."""
+) -> tuple[list[str], list[list[str]], list[int]]:
+    """Marker IDs, the requested call columns (1-based after the ID) as text, and
+    the file line number of each row."""
     ids = []
     rows = []
-    with path.open() as handle:
+    lines = []
+    with open_text(path) as handle:
         for n, line in enumerate(handle, start=1):
             if affy_only and AFFY_MARKER not in line:
                 continue
@@ -40,23 +90,62 @@ def read_call_lines(
                     f"{max(columns)} was requested."
                 ) from None
             ids.append(fields[0])
-    return ids, rows
+            lines.append(n)
+    return ids, rows, lines
 
 
 def to_codes(
-    rows: list[list[str]], n_samples: int, crlmm: bool, path: Path
+    rows: list[list[str]], lines: list[int], n_samples: int, crlmm: bool, path: Path
 ) -> np.ndarray:
     """Convert text calls to int8 BRLMM codes."""
+    shift = 1 if crlmm else 0
     try:
-        calls = np.array(rows, dtype=np.int16).reshape(len(rows), n_samples)
-    except ValueError as err:
-        raise InputError(f"Non-integer genotype call in {path}: {err}") from err
-    if crlmm:
-        calls -= 1
-    if not np.isin(calls, CODES).all():
-        bad = calls[~np.isin(calls, CODES)][0] + (1 if crlmm else 0)
-        raise InputError(f"Genotype call {bad} in {path} is not a valid code.")
+        calls = np.array(rows, dtype=np.int16).reshape(len(rows), n_samples) - shift
+    except (ValueError, OverflowError):
+        calls = None
+    if calls is None or not np.isin(calls, CODES).all():
+        n, call = first_invalid_call(rows, lines, shift)
+        allowed = ", ".join(str(code + shift) for code in CODES)
+        raise InputError(
+            f"Line {n} of {path} has genotype call {call!r}; calls must be one of "
+            f"{allowed}."
+        )
     return calls.astype(np.int8)
+
+
+def is_code(call: str, shift: int) -> bool:
+    """Whether a text call is an integer in the BRLMM code set once shifted."""
+    try:
+        return int(call) - shift in CODES
+    except ValueError:
+        return False
+
+
+def first_invalid_call(
+    rows: list[list[str]], lines: list[int], shift: int
+) -> tuple[int, str]:
+    """Line number and text of the first call outside the code set."""
+    return next(
+        (n, call)
+        for row, n in zip(rows, lines, strict=True)
+        for call in row
+        if not is_code(call, shift)
+    )
+
+
+def read_calls(
+    path: Path, columns: Sequence[int], affy_only: bool, crlmm: bool
+) -> tuple[list[str], np.ndarray]:
+    """Marker IDs and int8 BRLMM codes, by Polars where it can and line by line
+    otherwise."""
+    fast = read_call_columns(path, columns, affy_only)
+    if fast is not None:
+        ids, calls = fast
+        calls = calls - (1 if crlmm else 0)
+        if np.isin(calls, CODES).all():
+            return ids, calls.astype(np.int8)
+    ids, rows, lines = read_call_lines(path, columns, affy_only)
+    return ids, to_codes(rows, lines, len(columns), crlmm, path)
 
 
 def tally(calls: np.ndarray) -> CallTallies:
@@ -89,8 +178,7 @@ def read_brlmm(
     Tallies count every row read, before duplicate markers are collapsed; the last
     row of a duplicated marker wins.
     """
-    ids, rows = read_call_lines(path, columns, affy_only)
-    calls = to_codes(rows, len(columns), crlmm, path)
+    ids, calls = read_calls(path, columns, affy_only, crlmm)
     keep = last_occurrences(ids)
     genotypes = Genotypes(
         marker_ids=np.array(ids, dtype=object)[keep],

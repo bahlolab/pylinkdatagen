@@ -1,0 +1,57 @@
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+
+repos:
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.19.0
+    hooks:
+      - id: commitizen
+        stages: [commit-msg]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+        exclude: ^tests/(data|oracle/pedigrees)/|\.patch$
+      - id: trailing-whitespace
+        exclude: ^tests/(data|oracle/pedigrees)/|\.patch$
+      # Fixtures are tiny; real test data is downloaded, never committed.
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.9
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: no-genotype-files
+        name: genotype data only under tests/data/
+        language: fail
+        entry: genotype-like files belong in tests/data/ (small synthetic fixtures only)
+        files: \.(vcf|vcf\.gz|bcf|bed|bim|fam|pgen|pvar|psam|brlmm)$
+        exclude: ^tests/data/
+      - id: ty
+        name: ty check
+        language: system
+        entry: uv run ty check
+        types: [python]
+        pass_filenames: false
+      - id: uv-lock
+        name: uv.lock in sync with pyproject.toml
+        language: system
+        entry: uv lock --check
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: pytest
+        name: pytest
+        language: system
+        entry: uv run pytest -q
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

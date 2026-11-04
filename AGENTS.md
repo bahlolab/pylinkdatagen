@@ -1,0 +1,40 @@
+# pylinkdatagen - prepare family SNP genotypes for linkage analysis
+
+pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it to GRCh38, T2T-CHM13 and PLINK 1/2 data.
+
+## Project Setup and Management
+
+- python >= 3.12
+- manage dependencies with `uv`
+- if a well maintained python package is available that solves a problem, prefer that to hand rolling your own function.
+- use `commitizen` for managing commit messages, changelogs and releases
+- use type hints for function signatures
+- functions should always be single purpose only
+- CLIs are written with `typer`
+- Use the Arrange, Act, Assert (AAA) pattern for tests. Visually separate these phases with blank lines or comments.
+- Licence is GPL-2.0-or-later (the port translates GPL Perl). Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
+
+## Data governance
+
+Only public data (the WEHI LINKDATAGEN test sets, 1000 Genomes, published maps) may be used in tests, fixtures, docs, CI or issues. Controlled-access data never enter this repository. Downloaded test data live in `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`), never in git; committed fixtures under `tests/data/` must be small and synthetic.
+
+## Commands
+
+```sh
+uv sync                                  # dev env
+uv run pytest                            # full suite (oracle-marked tests skip without a cached run)
+uv run ruff check --fix && uv run ruff format
+uv run ty check                          # type check src/, tests/, hooks/ (scripts/ are standalone uv scripts)
+uv run pre-commit install                # lint hooks, commitizen commit-msg, pytest on pre-push
+uv run linkdatagen --help
+uv run scripts/fetch_data.py             # public test data and annotations
+uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
+```
+
+## Architecture
+
+`src/pylinkdatagen/cli.py` is the single typer app. As commands are added, each delegates to a package with a `pipeline.py` (pure computation returning dataclass results) and an `output.py` (writers), following the layout used in bustr.
+
+Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997`, `r997-tiebreak`, `main`, `devel`), the public datasets it uses, the scenarios run through it, and `golden.json` with output checksums from `r997-tiebreak`. Python outputs must match `r997-tiebreak` exactly except for documented, intentional divergences.
+
+`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them.

@@ -1,0 +1,50 @@
+[project]
+name = "pylinkdatagen"
+version = "0.1.0"
+description = "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
+readme = "README.md"
+license = "GPL-2.0-or-later"
+authors = [
+    { name = "Stuart Lee", email = "lee.st@wehi.edu.au" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "typer>=0.27.2",
+]
+
+[project.scripts]
+linkdatagen = "pylinkdatagen:main"
+
+[build-system]
+requires = ["uv_build>=0.8.15,<0.9.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "commitizen>=4.19.0",
+    "pre-commit>=4.6.2",
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+    "ty>=0.0.96",
+]
+docs = [
+    "mkdocs-material>=9.7.7",
+]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+tag_format = "v$version"
+version_scheme = "pep440"
+version_provider = "uv"
+update_changelog_on_bump = true
+major_version_zero = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "oracle: needs downloaded test data and golden outputs (see tests/oracle/README.md)",
+]
+
+[tool.ty.src]
+# scripts/ are standalone uv scripts with their own inline dependencies.
+include = ["src", "tests", "hooks"]

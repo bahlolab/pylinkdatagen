@@ -1,0 +1,16 @@
+site_name: pylinkdatagen
+docs_dir: docs
+# Private planning documents live alongside the site sources but are never published.
+exclude_docs: |
+  design*.md
+theme:
+  name: material
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+hooks:
+  - hooks/cli_docs.py
+nav:
+  - pylinkdatagen: index.md
+  - Testing against the Perl: testing.md

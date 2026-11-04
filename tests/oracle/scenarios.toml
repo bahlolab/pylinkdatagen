@@ -121,3 +121,28 @@ copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
 steps = [
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 7 -annotDir /data/annot/mps -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
+
+# --- -randomSNP replay: different seeds, bin sizes, minDist and data types ----------
+
+[[scenario]]
+name = "affy_random_seed7_bin05"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -randomSNP -seed 7 -binsize 0.5 -minDist 0.1 -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "affy_random_default_seed_regions"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -randomSNP -regions 2,7,X -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "mps_famM_random"
+copy = ["/oracle/pedigrees/famM.ped", "/oracle/pedigrees/famM.ws"]
+steps = [
+  "printf '%s\\n' /data/smith/smith_kr_et_al_2011_test_data/M-3.HapMapII.SNPs.vcf /data/smith/smith_kr_et_al_2011_test_data/M-4.HapMapII.SNPs.vcf > ids.txt",
+  "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap2U.txt -vc mpileup -pop CEU > calls.brlmm",
+  "{ldg} -data m -pedfile famM.ped -whichSamplesFile famM.ws -callFile calls.brlmm -chip 1 -annotDir /data/annot/mps -pop CEU -prog me -randomSNP -seed 2026 -binsize 0.2 -minDist 0.05 -MendelErrors removeSNPs -outputDir out",
+]

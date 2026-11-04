@@ -1,0 +1,42 @@
+# Reference ("oracle") environment for the Perl LINKDATAGEN.
+#
+# Installs three Perl versions side by side under /opt/ldg/<variant>/:
+#   r997           the 2016 release users run (GitHub release r997, checksum-verified)
+#   r997-tiebreak  r997 with ties in SNP ordering and bin selection broken deterministically
+#   main, devel    branch heads from bahlolab/linkdatagen, pinned by commit
+# CRLF line endings are stripped from every copy so the patch applies; this does not
+# change behaviour. Build with scripts/oracle.py, or:
+#   podman build -t pylinkdatagen-oracle -f tests/oracle/Containerfile tests/oracle
+FROM docker.io/library/perl:5.36
+
+RUN apt-get update && apt-get install -y --no-install-recommends time \
+    && rm -rf /var/lib/apt/lists/* \
+    && cpanm --notest PerlIO::gzip PerlIO::via::Bzip2
+
+ARG R997_SHA256=95820aecab024d0f66cfe65f1a039ecd790154f298030ddc138203702f430bde
+ARG MAIN_COMMIT=970177c
+ARG DEVEL_COMMIT=1d5cec4
+ARG RAW=https://raw.githubusercontent.com/bahlolab/linkdatagen
+
+COPY r997-tiebreak.patch /tmp/
+
+RUN set -eux; \
+    curl -fsSL -o /tmp/r997.zip https://github.com/bahlolab/linkdatagen/releases/download/r997/linkdatagen_r997.zip; \
+    echo "${R997_SHA256}  /tmp/r997.zip" | sha256sum -c -; \
+    mkdir -p /opt/ldg/r997; \
+    cd /opt/ldg/r997 && unzip -j /tmp/r997.zip '*.pl'; \
+    for v in main devel; do \
+        commit=$([ "$v" = main ] && echo "$MAIN_COMMIT" || echo "$DEVEL_COMMIT"); \
+        mkdir -p /opt/ldg/$v; \
+        for f in linkdatagen.pl vcf2linkdatagen.pl; do \
+            curl -fsSL -o /opt/ldg/$v/$f "$RAW/$commit/$f"; \
+        done; \
+    done; \
+    sed -i 's/\r$//' /opt/ldg/*/*.pl; \
+    cp -r /opt/ldg/r997 /opt/ldg/r997-tiebreak; \
+    cd /opt/ldg/r997-tiebreak && patch -p1 < /tmp/r997-tiebreak.patch; \
+    for f in /opt/ldg/*/*.pl; do perl -c "$f"; done; \
+    sha256sum /opt/ldg/*/*.pl > /opt/ldg/SHA256SUMS
+
+ENV PERL_HASH_SEED=0 PERL_PERTURB_KEYS=0
+WORKDIR /work

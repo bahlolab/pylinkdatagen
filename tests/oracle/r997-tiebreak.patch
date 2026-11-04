@@ -1,0 +1,21 @@
+--- a/linkdatagen.pl	2026-11-04 12:49:55
++++ b/linkdatagen.pl	2026-11-04 12:49:55
+@@ -3484,7 +3484,8 @@
+  			}
+ 		}
+ 
+- 		sub numerically {$temp_chr_hash{$a} <=> $temp_chr_hash{$b}};
++ 		# r997-tiebreak: equal positions ordered by SNP name instead of hash order.
++ 		sub numerically {$temp_chr_hash{$a} <=> $temp_chr_hash{$b} || $a cmp $b};
+  		@snporder_sorted=sort numerically keys %temp_chr_hash;
+ 
+ 		if (defined ($chr_snp_cnt_orig[$i])) {
+@@ -4246,7 +4247,7 @@
+ 					}
+ 				}
+ 				$current_marker_start=$j;
+-				sub binnumerically {$bin_het_hash{$b} <=> $bin_het_hash{$a}}; # b and a reversed: sort is in descending order
++				sub binnumerically {$bin_het_hash{$b} <=> $bin_het_hash{$a} || $a <=> $b}; # r997-tiebreak: equal heterozygosity ordered by position # b and a reversed: sort is in descending order
+ 				@snporder_sorted=sort binnumerically keys %bin_het_hash;
+ 				$chromosome = $i+1;
+ 				print OUT1 "chr".$chromosome." bin (",$snp_length-$binsize,",",$snp_length,")\n";

@@ -1,0 +1,123 @@
+# Scenarios run through the Perl oracle by scripts/oracle.py.
+#
+# Each scenario runs in an empty /work directory inside the container, with the
+# downloaded data mounted read-only at /data and this directory at /oracle.
+# `copy` files are copied into /work first (linkdatagen.pl embeds the pedigree file
+# name in its outputs, so pedigrees must be given by bare name). Placeholders in
+# `steps`: {ldg} and {v2l} are the variant's linkdatagen.pl and vcf2linkdatagen.pl.
+# Each step's stdout and stderr go to step<N>.log, which is excluded from the manifest.
+
+# --- Affymetrix 6.0: nuclear family with three children (WEHI test data) ---------
+
+[[scenario]]
+name = "affy_all"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog all -binsize 0.3 -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "affy_keep_bin0"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,pl,cp -binsize 0 -MendelErrors keep -outputDir out",
+]
+
+[[scenario]]
+name = "affy_gpf_random"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,pl -MendelErrors removeGPF -randomSNP -seed 12345 -outputDir out",
+]
+
+[[scenario]]
+name = "affy_wfhbs"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,al,mo,pr -MendelErrors removeSNPs -removeWFHBS -outputDir out",
+]
+
+[[scenario]]
+name = "affy_freq_pophet"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -freq -popHetTest verbose -pop YRI -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "affy_bestpop"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -bestPopTest -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "affy_regions_maf"
+copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]
+steps = [
+  "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,pl -regions 1,5,22 -minMAF 0.1 -binsize 0.5 -minDist 0.3 -MendelErrors removeSNPs -outputDir out",
+]
+
+# --- Sequencing (Smith et al. 2011): vcf2linkdatagen then linkdatagen -data m ----
+# Pedigrees are reconstructions from the paper; see pedigrees/README.md.
+
+[[scenario]]
+name = "mps_famA"
+copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.ws"]
+steps = [
+  "echo /data/smith/smith_kr_et_al_2011_test_data/A-7.HapMapII.SNPs.vcf > ids.txt",
+  "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap2U.txt -vc mpileup -pop CEU > calls.brlmm",
+  "{ldg} -data m -pedfile famA.ped -whichSamplesFile famA.ws -callFile calls.brlmm -chip 1 -annotDir /data/annot/mps -pop CEU -prog all -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "mps_famT"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.ws"]
+steps = [
+  "echo /data/smith/smith_kr_et_al_2011_test_data/T-1.HapMapII.SNPs.vcf > ids.txt",
+  "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap2U.txt -vc mpileup -pop CEU -mindepth 5 > calls.brlmm",
+  "{ldg} -data m -pedfile famT.ped -whichSamplesFile famT.ws -callFile calls.brlmm -chip 1 -annotDir /data/annot/mps -pop CEU -prog me,al,mo,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "mps_famM"
+copy = ["/oracle/pedigrees/famM.ped", "/oracle/pedigrees/famM.ws"]
+steps = [
+  "printf '%s\\n' /data/smith/smith_kr_et_al_2011_test_data/M-3.HapMapII.SNPs.vcf /data/smith/smith_kr_et_al_2011_test_data/M-4.HapMapII.SNPs.vcf > ids.txt",
+  "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap2U.txt -vc mpileup -pop CEU > calls.brlmm",
+  "{ldg} -data m -pedfile famM.ped -whichSamplesFile famM.ws -callFile calls.brlmm -chip 1 -annotDir /data/annot/mps -pop CEU -prog all -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "mps_famM_hapmap3"
+copy = ["/oracle/pedigrees/famM.ped", "/oracle/pedigrees/famM.ws"]
+steps = [
+  "printf '%s\\n' /data/smith/smith_kr_et_al_2011_test_data/M-3.HapMapII.SNPs.vcf /data/smith/smith_kr_et_al_2011_test_data/M-4.HapMapII.SNPs.vcf > ids.txt",
+  "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap3U.txt -vc mpileup -pop TSI > calls.brlmm",
+  "{ldg} -data m -pedfile famM.ped -whichSamplesFile famM.ws -callFile calls.brlmm -chip 2 -annotDir /data/annot/mps -pop TSI -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+# --- Illumina FinalReports (Smith et al. 2011 array genotypes) -------------------
+
+[[scenario]]
+name = "illumina_famA_610"
+copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.wsl"]
+steps = [
+  "{ldg} -data i -pedfile famA.ped -whichSamplesList famA.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir /data/annot/annotIllumina -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "illumina_famT_610"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir /data/annot/annotIllumina -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+# Known r997 bug, kept as a regression case: with -data i, the universal HapMap2U
+# annotation (-chip 7) yields 0 usable SNPs, yet the run exits 0 with empty outputs.
+[[scenario]]
+name = "illumina_famT_hapmap2u"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 7 -annotDir /data/annot/mps -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]

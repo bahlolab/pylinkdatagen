@@ -1,0 +1,37 @@
+# Testing against the Perl
+
+The port is checked against the Perl LINKDATAGEN it replaces. A container (the "oracle") runs the Perl on public test data, and the Python outputs are compared with the oracle's.
+
+## Perl variants
+
+The oracle image (`tests/oracle/Containerfile`) installs these copies of the Perl side by side:
+
+| Variant | Source | Use |
+| --- | --- | --- |
+| `r997` | GitHub release r997 (February 2016), checksum-verified | What users run; the behavioural baseline. |
+| `r997-tiebreak` | `r997` plus `tests/oracle/r997-tiebreak.patch` | The oracle for exact-match tests. |
+| `main`, `devel` | `bahlolab/linkdatagen` branch heads, pinned by commit | Reference for features r997 lacks (HaplotypeCaller, multi-sample VCF). |
+
+r997 picks between SNPs of equal heterozygosity, and orders SNPs at the same position, by Perl's hash order, which changes from run to run. Python cannot reproduce that order. The tie-break patch changes only those two sort comparisons: equal heterozygosity is broken by position, and equal position by SNP name. The Python port uses the same rule, so its outputs can match `r997-tiebreak` exactly.
+
+## Test data
+
+`scripts/fetch_data.py` downloads the public data listed in `tests/oracle/datasets.toml` and verifies each checksum:
+
+- The Affymetrix 6.0 test family distributed with LINKDATAGEN.
+- The Smith et al. (2011) exome VCFs and Illumina FinalReports for families A, T and M, with pedigrees reconstructed from the paper (`tests/oracle/pedigrees/README.md`).
+- The hg19 annotation files these need.
+
+Downloads are stored outside the repository, in `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`), and are never committed.
+
+## Running the oracle
+
+```sh
+uv run scripts/fetch_data.py          # about 370 MB, once
+uv run scripts/oracle.py build        # needs podman with at least 8 GB of memory
+uv run scripts/oracle.py run          # every scenario, r997 and r997-tiebreak
+uv run scripts/oracle.py compare r997/seed0 r997-tiebreak/seed0
+uv run scripts/oracle.py golden       # refresh tests/oracle/golden.json
+```
+
+Scenarios are defined in `tests/oracle/scenarios.toml`. Each run writes a `manifest.json` with the SHA-256 of every output file, raw and with lines sorted, plus wall time and peak memory for each step. `tests/oracle/golden.json` holds the `r997-tiebreak` manifests and is committed, so a test can confirm that a regenerated oracle matches.

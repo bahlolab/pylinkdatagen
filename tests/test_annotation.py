@@ -171,7 +171,7 @@ def test_read_universal_requires_named_columns(tmp_path):
 
 
 @pytest.mark.divergence(31)
-def test_usable_rejects_frequencies_out_of_range(tmp_path):
+def test_filter_annotation_rejects_frequencies_out_of_range(tmp_path):
     # Arrange
     path = tmp_path / "annot.txt"
     path.write_text(UNIVERSAL.read_text().replace("\t0.6\t", "\t1.6\t"))
@@ -179,7 +179,22 @@ def test_usable_rejects_frequencies_out_of_range(tmp_path):
 
     # Act and assert
     with pytest.raises(InputError, match="out of 0 to 1 range: 1.6"):
-        annotation.usable(markers, "CEU")
+        annotation.filter_annotation(markers, "CEU")
+
+
+def test_filter_annotation_ignores_bad_frequencies_outside_regions(tmp_path):
+    # Arrange
+    path = tmp_path / "annot.txt"
+    path.write_text(UNIVERSAL.read_text().replace("\t0.6\t", "\t1.6\t"))
+    markers, _ = annotation.read_universal(path)
+
+    # Act
+    filtered = annotation.filter_annotation(
+        markers, "CEU", regions=annotation.parse_regions("1")
+    )
+
+    # Assert
+    assert filtered.frame["id"].to_list() == ["rs20", "rs21"]
 
 
 @pytest.mark.parametrize("path", [AFFY, LEGACY, UNIVERSAL])

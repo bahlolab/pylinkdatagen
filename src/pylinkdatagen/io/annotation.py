@@ -296,13 +296,17 @@ def usable(markers: Markers, pop: str) -> Markers:
                 )
             keep &= pl.col("strand") != "-"
     frame = frame.filter(keep)
+    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+
+
+def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
+    """Raise on a frequency outside [0, 1], checking only rows that passed the filters."""
     out_of_range = frame.filter(~pl.col(pop).is_between(0, 1))
     if out_of_range.height:
         raise InputError(
             f"Allele frequency out of 0 to 1 range: {out_of_range[pop][0]}. "
             "Possible error with annotation file."
         )
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
 
 
 def parse_regions(spec: str) -> Regions:
@@ -390,6 +394,7 @@ def filter_annotation(
     if pop_het_test:
         frame = pop_het_window(frame, pop)
     frame = filter_maf(frame, pop, min_maf, max_maf)
+    check_frequency_range(frame, pop)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

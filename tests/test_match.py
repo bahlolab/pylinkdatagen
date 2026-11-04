@@ -94,6 +94,28 @@ def test_recode_legacy_illumina_misses_unparsed_snp_type(tmp_path):
     assert unrecoded == 1
 
 
+def test_recode_legacy_illumina_rejects_kept_cg_snps(tmp_path):
+    # Arrange: r997 stops on C/G SNPs, whose Top alleles do not start with A.
+    path = tmp_path / "annot.txt"
+    path.write_text(
+        (DATA / "annot_illumina_legacy.txt")
+        .read_text()
+        .replace("\tA/G\t0.3", "\tC/G\t0.3")
+    )
+    markers, _ = annotation.read_annotation(path)
+    filtered = annotation.filter_annotation(markers, "CEU", keep_ambiguous=True)
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs11", "rs12"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["CG"], ["AT"]]),
+    )
+    matched, calls, _ = intersect(annotation.dedupe_last(filtered), calls)
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"rs11 \(C/G\) is strand-ambiguous"):
+        recode_illumina(matched, calls)
+
+
 def test_recode_universal_complements_bottom_strand_and_flips_frequency():
     # Arrange: rs21 is C/T on the B strand, so Top calls are on A/G.
     markers = markers_from("annot_universal.txt")

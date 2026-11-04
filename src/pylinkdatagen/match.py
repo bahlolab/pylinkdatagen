@@ -98,6 +98,24 @@ def top_strand_alleles(markers: Markers) -> pl.DataFrame:
     )
 
 
+def check_unambiguous(markers: Markers, alleles: pl.DataFrame) -> None:
+    """Raise unless each legacy Illumina SNP's first Top-strand allele is A.
+
+    r997 recodes legacy files assuming this, which holds for every unambiguous SNP
+    and fails for C/G SNPs kept with `keep_ambiguous`. SNPs whose `snp_type` could
+    not be parsed are skipped; their calls become missing.
+    """
+    if markers.format is not AnnotationFormat.ILLUMINA_LEGACY:
+        return
+    broken = markers.frame.select("id", "snp_type").filter(alleles["first"] != "A")
+    if broken.height:
+        snp, snp_type = broken.row(0)
+        raise InputError(
+            f"Legacy Illumina SNP {snp} ({snp_type}) is strand-ambiguous and cannot "
+            "be recoded from a legacy annotation. Run without keeping ambiguous SNPs."
+        )
+
+
 def flip_bottom_strand_frequencies(markers: Markers) -> Markers:
     """Frequencies become 1 - p on universal B-strand markers, as r997 recodes them."""
     if markers.format is not AnnotationFormat.UNIVERSAL:
@@ -120,6 +138,7 @@ def recode_illumina(
     reports it. Returns the markers with frequencies flipped where r997 flips them.
     """
     alleles = top_strand_alleles(markers)
+    check_unambiguous(markers, alleles)
     same = alleles.filter(pl.col("first") == pl.col("second"))
     if same.height:
         raise InputError(f"Annotation has the same allele twice: {same.row(0)}")

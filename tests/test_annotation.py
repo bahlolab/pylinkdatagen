@@ -115,6 +115,7 @@ def test_filter_annotation_applies_maf_and_regions():
     assert filtered.frame["id"].to_list() == ["SNP_A-1", "SNP_A-1"]
 
 
+@pytest.mark.divergence(8)
 def test_filter_annotation_rejects_empty_result():
     # Arrange: bug 8, r997 carries on with no SNPs for Affymetrix files.
     markers, _ = annotation.read_annotation(AFFY)
@@ -166,6 +167,7 @@ def test_read_universal_requires_named_columns(tmp_path):
         annotation.read_universal(path)
 
 
+@pytest.mark.divergence(31)
 def test_usable_rejects_frequencies_out_of_range(tmp_path):
     # Arrange
     path = tmp_path / "annot.txt"

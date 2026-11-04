@@ -46,6 +46,7 @@ major_version_zero = true
 testpaths = ["tests"]
 markers = [
     "oracle: needs downloaded test data and golden outputs (see tests/oracle/README.md)",
+    "divergence(n): checks entry n of docs/divergences.md (kept in step by tests/test_divergences.py)",
 ]
 
 [tool.ty.src]

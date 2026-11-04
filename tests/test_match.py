@@ -53,6 +53,31 @@ def test_recode_legacy_illumina_uses_complemented_snp_type():
     assert unrecoded == 1
 
 
+@pytest.mark.divergence(32)
+def test_recode_legacy_illumina_misses_unparsed_snp_type(tmp_path):
+    # Arrange: r997 would recode rs11 with rs10's alleles.
+    path = tmp_path / "annot.txt"
+    path.write_text(
+        (DATA / "annot_illumina_legacy.txt")
+        .read_text()
+        .replace("\tA/G\t0.3", "\t?\t0.3")
+    )
+    markers, _ = annotation.read_annotation(path)
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs10", "rs11"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["AC"], ["AC"]]),
+    )
+    matched, calls, _ = intersect(annotation.filter_annotation(markers, "CEU"), calls)
+
+    # Act
+    _, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert genotypes.calls.ravel().tolist() == [1, -1]
+    assert unrecoded == 1
+
+
 def test_recode_universal_complements_bottom_strand_and_flips_frequency():
     # Arrange: rs21 is C/T on the B strand, so Top calls are on A/G.
     markers = markers_from("annot_universal.txt")

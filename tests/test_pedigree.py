@@ -14,6 +14,7 @@ def write(tmp_path: Path, text: str, name: str = "fam.ped") -> Path:
     return path
 
 
+@pytest.mark.divergence(19)
 @pytest.mark.parametrize(
     ("line", "rule", "expected"),
     [
@@ -130,6 +131,7 @@ def test_which_samples_file_reads_first_line_only(tmp_path):
     assert samples.genotyped() == [1, 2]
 
 
+@pytest.mark.divergence(33)
 def test_which_samples_list_numbers_files_in_order(tmp_path):
     # Arrange
     path = write(tmp_path, "0\r\nA.txt\r\nB.txt\r\n", "wsl")
@@ -164,6 +166,7 @@ def test_check_sample_count_reports_both_lengths(tmp_path):
         pedigree.check_sample_count(frame, samples)
 
 
+@pytest.mark.divergence(13)
 @pytest.mark.parametrize(
     ("path", "compat", "expected"),
     [

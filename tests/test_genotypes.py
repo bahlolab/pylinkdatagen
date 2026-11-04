@@ -28,6 +28,7 @@ def test_read_brlmm_keeps_affymetrix_markers_and_last_duplicate():
     assert tallies.miss.tolist() == [1, 1]
 
 
+@pytest.mark.divergence(33)
 def test_read_brlmm_shifts_crlmm_codes(tmp_path):
     # Arrange
     path = tmp_path / "calls.txt"
@@ -40,6 +41,7 @@ def test_read_brlmm_shifts_crlmm_codes(tmp_path):
     assert genotypes.calls.tolist() == [[-1, 2], [1, 0]]
 
 
+@pytest.mark.divergence(29)
 @pytest.mark.parametrize(
     ("text", "message"),
     [
@@ -96,6 +98,7 @@ def test_read_final_report_falls_back_to_fixed_columns(tmp_path):
     assert report.calls == {"rs1": "CT"}
 
 
+@pytest.mark.divergence(30)
 def test_combine_final_reports_requires_same_snps():
     # Arrange
     a = illumina.FinalReport({"rs1": "AA", "rs2": "AG"}, 2, 1, 1, 0)
@@ -106,6 +109,7 @@ def test_combine_final_reports_requires_same_snps():
         illumina.combine_final_reports([a, b], IDS)
 
 
+@pytest.mark.divergence(30)
 def test_combine_final_reports_keeps_common_snps_with_remove_ais():
     # Arrange
     a = illumina.FinalReport({"rs1": "AA", "rs2": "AG"}, 2, 1, 1, 0)
@@ -120,6 +124,7 @@ def test_combine_final_reports_keeps_common_snps_with_remove_ais():
     assert tallies.total.tolist() == [2, 1]
 
 
+@pytest.mark.divergence(18)
 def test_final_report_paths(tmp_path):
     # Arrange
     listed = SampleMap(columns=(0, 1), files=("0", "S1.txt"))

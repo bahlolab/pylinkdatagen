@@ -198,12 +198,16 @@ def test_final_report_paths(tmp_path):
     numbered = SampleMap(columns=(0, 3))
 
     # Act
-    from_dir = illumina.final_report_paths(str(tmp_path), listed)
-    from_prefix = illumina.final_report_paths("run/batch", numbered)
+    listed_in_dir = illumina.final_report_paths(str(tmp_path), listed)
+    numbered_in_dir = illumina.final_report_paths(str(tmp_path), numbered)
+    listed_by_prefix = illumina.final_report_paths("run/batch_", listed)
+    numbered_by_prefix = illumina.final_report_paths("run/batch", numbered)
 
     # Assert
-    assert from_dir == [tmp_path / "S1.txt"]
-    assert from_prefix == [Path("run/batch_FinalReport3.txt")]
+    assert listed_in_dir == [tmp_path / "S1.txt"]
+    assert numbered_in_dir == [tmp_path / "_FinalReport3.txt"]
+    assert listed_by_prefix == [Path("run/batch_S1.txt")]
+    assert numbered_by_prefix == [Path("run/batch_FinalReport3.txt")]
 
 
 def test_genotype_matrix_is_int8():

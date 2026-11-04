@@ -36,12 +36,12 @@ class FinalReport:
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
     """A sample's FinalReport: a file named in a whichSamplesList, or r997's
-    `<callDir>_FinalReport<n>.txt` for a whichSamplesFile column number."""
-    if isinstance(entry, int):
-        return Path(f"{call_dir}_FinalReport{entry}.txt")
+    `_FinalReport<n>.txt` for a whichSamplesFile column number, inside `call_dir`
+    if it is a directory and after it as a prefix otherwise."""
+    name = f"_FinalReport{entry}.txt" if isinstance(entry, int) else entry
     if Path(call_dir).is_dir():
-        return Path(call_dir) / entry
-    return Path(call_dir + entry)
+        return Path(call_dir) / name
+    return Path(call_dir + name)
 
 
 def final_report_paths(call_dir: str, samples: SampleMap) -> list[Path]:

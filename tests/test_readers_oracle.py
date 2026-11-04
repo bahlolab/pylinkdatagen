@@ -33,9 +33,13 @@ AFFY_ANNOT = DATA / "annot" / "mappingfiles_affy_build37" / "annot6.txt"
 HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
-EXACT_TABLES = ("pedigree.txt", "genotypeCallRateHomHetMiss.txt")
-NUMERIC_TABLES = ("chrX_SNPs.txt", "chrY_SNPs.txt", "chrMT_SNPs.txt")
-MISSING_TOKENS = {"NA", "-", "---"}
+TABLES = (
+    "pedigree.txt",
+    "genotypeCallRateHomHetMiss.txt",
+    "chrX_SNPs.txt",
+    "chrY_SNPs.txt",
+    "chrMT_SNPs.txt",
+)
 
 
 @dataclass(frozen=True)
@@ -157,24 +161,6 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> dict[str, int]:
     return counts
 
 
-def fields_match(actual: str, expected: str) -> bool:
-    """Numbers equal as floats, missing tokens equal, text exact."""
-    try:
-        return float(actual) == float(expected)
-    except ValueError:
-        return actual == expected or {actual, expected} <= MISSING_TOKENS
-
-
-def assert_tables_match(actual: Path, expected: Path) -> None:
-    actual_lines = actual.read_text().splitlines()
-    expected_lines = expected.read_text().splitlines()
-    assert len(actual_lines) == len(expected_lines)
-    for n, (a, e) in enumerate(zip(actual_lines, expected_lines, strict=True), start=1):
-        a_fields, e_fields = a.split("\t"), e.split("\t")
-        assert len(a_fields) == len(e_fields), f"line {n}: {a!r} != {e!r}"
-        assert all(map(fields_match, a_fields, e_fields)), f"line {n}: {a!r} != {e!r}"
-
-
 @pytest.fixture(scope="module", params=list(SCENARIOS))
 def reader_run(request, tmp_path_factory):
     name = request.param
@@ -186,28 +172,17 @@ def reader_run(request, tmp_path_factory):
     return SCENARIOS[name], run / "out_tables", out, counts
 
 
-def test_exact_tables_match_oracle(reader_run):
+@pytest.mark.parametrize("table", TABLES)
+def test_tables_match_oracle(reader_run, table):
     # Arrange
     _, expected, actual, _ = reader_run
 
     # Act
-    mismatched = [
-        t
-        for t in EXACT_TABLES
-        if (actual / t).read_bytes() != (expected / t).read_bytes()
-    ]
+    actual_lines = (actual / table).read_text().splitlines(keepends=True)
+    expected_lines = (expected / table).read_text().splitlines(keepends=True)
 
     # Assert
-    assert mismatched == []
-
-
-@pytest.mark.parametrize("table", NUMERIC_TABLES)
-def test_sex_chromosome_tables_match_oracle(reader_run, table):
-    # Arrange
-    _, expected, actual, _ = reader_run
-
-    # Act and assert
-    assert_tables_match(actual / table, expected / table)
+    assert actual_lines == expected_lines
 
 
 def test_counts_match_oracle_log(reader_run):

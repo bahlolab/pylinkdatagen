@@ -3,8 +3,7 @@
 Layouts follow r997: `pedigree.txt` from `read_in_ped` (linkdatagen.pl L2054-2197),
 `chr{X,Y,MT}_SNPs.txt` from the annotation readers, and
 `genotypeCallRateHomHetMiss.txt` from `read_in_brlmm` (L2013-2049). Annotation values
-are printed from floats, so text such as `1.0` or `4e-04` in the input file prints
-as `1` or `0.0004`.
+are printed as read; only the heterozygosity r997 computes is formatted from a float.
 """
 
 from collections.abc import Iterable
@@ -13,7 +12,13 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen.formats import fixed4, perl_g
-from pylinkdatagen.model import AnnotationFormat, CallTallies, Markers, SampleMap
+from pylinkdatagen.model import (
+    TEXT_SUFFIX,
+    AnnotationFormat,
+    CallTallies,
+    Markers,
+    SampleMap,
+)
 
 SEX_CHROMOSOME_TABLES = {
     "X": "chrX_SNPs.txt",
@@ -43,27 +48,28 @@ def sex_chromosome_fields(markers: Markers, pop: str) -> pl.DataFrame:
     """The fields r997 prints for each annotation layout, before formatting."""
     p = pl.col(pop)
     het = (2 * p * (1 - p)).alias("het")
+    freq, cm, pos = (f"{c}{TEXT_SUFFIX}" for c in (pop, "cm", "pos"))
     match markers.format:
         case AnnotationFormat.AFFY:
             # r997 prints the CHD frequency in its "allele" field.
-            columns = ["id", "chrom", "CHD", "cm", pop, het, "rsid", "pos"]
+            columns = ["id", "chrom", f"CHD{TEXT_SUFFIX}", cm, freq, het, "rsid", pos]
         case AnnotationFormat.ILLUMINA_LEGACY:
-            columns = ["rsid", "chrom", "snp_type", "cm", pop, het, "rsid", "pos"]
+            columns = ["rsid", "chrom", "snp_type", cm, freq, het, "rsid", pos]
         case AnnotationFormat.UNIVERSAL:
             columns = [
                 "id",
                 "chrom",
                 "allele_a",
-                "cm",
-                pop,
+                cm,
+                freq,
                 het,
                 "id",
-                "pos",
+                pos,
                 "allele_b",
                 "topbot",
             ]
     return markers.frame.select(
-        (c if isinstance(c, pl.Expr) else pl.col(c)).alias(f"f{i}")
+        (c if isinstance(c, pl.Expr) else pl.col(c).cast(pl.String)).alias(f"f{i}")
         for i, c in enumerate(columns)
     )
 

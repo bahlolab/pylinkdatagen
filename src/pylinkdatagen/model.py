@@ -21,6 +21,9 @@ HAPMAP_POPULATIONS = (
     "YRI",
 )
 
+TEXT_SUFFIX = "_text"
+"""Suffix of `Markers` columns that keep a numeric column's values as read."""
+
 MISSING = -1
 """Genotype code for a missing call; 0, 1 and 2 count copies of allele B."""
 
@@ -41,7 +44,8 @@ class Markers:
     rs ID otherwise), `rsid`, `chrom` (without a `chr` prefix), `pos`, `cm`,
     `allele_a`, `allele_b`, `snp_type`, `strand`, `topbot` and one frequency column
     per population. Columns a format lacks are null. Frequencies are of
-    `freq_allele`, which is allele A in every legacy format.
+    `freq_allele`, which is allele A in every legacy format. `pos`, `cm` and the
+    frequencies also appear as read, under the same name with `TEXT_SUFFIX`.
     """
 
     frame: pl.DataFrame

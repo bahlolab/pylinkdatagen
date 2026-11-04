@@ -18,7 +18,12 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import csv_source, open_text, read_text
-from pylinkdatagen.model import HAPMAP_POPULATIONS, AnnotationFormat, Markers
+from pylinkdatagen.model import (
+    HAPMAP_POPULATIONS,
+    TEXT_SUFFIX,
+    AnnotationFormat,
+    Markers,
+)
 
 REVISION = 997
 """The r997 revision number, checked against a universal file's minimum revision."""
@@ -64,6 +69,8 @@ UNIVERSAL_COLUMNS = {
     "A": "allele_a",
     "B": "allele_b",
 }
+# Columns also kept as read, so tables can print them as r997 does.
+TEXT_COLUMNS = ("pos", "cm", *HAPMAP_POPULATIONS)
 MARKER_COLUMNS = (
     "id",
     "rsid",
@@ -76,6 +83,7 @@ MARKER_COLUMNS = (
     "strand",
     "topbot",
     *HAPMAP_POPULATIONS,
+    *(f"{c}{TEXT_SUFFIX}" for c in TEXT_COLUMNS),
 )
 NULL_TOKENS = ("---",)
 WHOLE_CHROMOSOME = (0, 999999999)
@@ -154,7 +162,11 @@ def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
 
 
 def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
-    """Give raw string columns the `Markers` schema; unparsable numbers become null."""
+    """Give raw string columns the `Markers` schema; unparsable numbers become null.
+
+    Numeric columns are also kept as read, with frequencies as categoricals since
+    they take few distinct values.
+    """
     numbers = [pl.col("pos").cast(pl.Int64, strict=False)]
     numbers += [
         pl.col(c).cast(pl.Float64, strict=False) for c in ("cm", *HAPMAP_POPULATIONS)
@@ -164,8 +176,14 @@ def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
         for c in MARKER_COLUMNS
         if c not in frame.columns
     ]
+    texts = [pl.col("pos", "cm").name.suffix(TEXT_SUFFIX)]
+    texts += [
+        pl.col(pop).cast(pl.Categorical).name.suffix(TEXT_SUFFIX)
+        for pop in HAPMAP_POPULATIONS
+    ]
     frame = (
         frame.with_columns(*absent)
+        .with_columns(*texts)
         .with_columns(
             pl.col("chrom").str.strip_prefix("chr").replace(NULL_TOKENS, None),
             *numbers,

@@ -76,7 +76,7 @@ def test_write_sex_chromosome_tables_universal(tmp_path):
 
     # Assert
     assert (tmp_path / "chrX_SNPs.txt").read_text() == (
-        "rs23\tX\tC\t1\t0.6\t0.48\trs23\t400\tG\tT\t\n"
+        "rs23\tX\tC\t1.0\t0.6\t0.48\trs23\t400\tG\tT\t\n"
     )
     assert (tmp_path / "chrY_SNPs.txt").read_text() == (
         "rs24\tY\tA\tNA\t0.7\t0.42\trs24\t500\tG\tT\t\n"
@@ -94,5 +94,19 @@ def test_write_sex_chromosome_tables_affy_prints_chd_frequency(tmp_path):
 
     # Assert
     assert (tmp_path / "chrX_SNPs.txt").read_text() == (
-        "SNP_A-5\tX\t0.056\t2.5\t1\t0\trs5\t7000\t\n"
+        "SNP_A-5\tX\t0.056\t2.5\t1.0\t0\trs5\t7000\t\n"
+    )
+
+
+def test_write_sex_chromosome_tables_legacy_prints_values_as_read(tmp_path):
+    # Arrange
+    markers, _ = annotation.read_annotation(DATA / "annot_illumina_legacy.txt")
+    markers = annotation.filter_annotation(markers, "CEU")
+
+    # Act
+    write_sex_chromosome_tables(tmp_path, markers, "CEU")
+
+    # Assert
+    assert (tmp_path / "chrY_SNPs.txt").read_text() == (
+        "rs16\tY\tA/G\t-\t0.6\t0.48\trs16\t700\t\n"
     )

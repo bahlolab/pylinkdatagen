@@ -17,6 +17,7 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.compressed import csv_source, open_text, read_text
 from pylinkdatagen.model import HAPMAP_POPULATIONS, AnnotationFormat, Markers
 
 REVISION = 997
@@ -103,7 +104,7 @@ def annotation_path(data: str, chip: int, annot_dir: Path) -> Path:
 
 def sniff_format(path: Path) -> AnnotationFormat:
     """Detect a legacy annotation layout from the file's first lines."""
-    with path.open() as handle:
+    with open_text(path) as handle:
         for line in handle:
             if line.startswith("# Minimum LINKDATAGEN revision"):
                 return AnnotationFormat.UNIVERSAL
@@ -137,7 +138,7 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
     frame = pl.read_csv(
-        path,
+        csv_source(path),
         separator="\t",
         has_header=False,
         skip_rows=1,
@@ -191,7 +192,7 @@ def read_illumina_legacy(path: Path) -> tuple[Markers, AnnotationReport]:
 def read_comment_block(path: Path) -> list[str]:
     """The leading `#` lines of a universal annotation file."""
     comments = []
-    with path.open() as handle:
+    with open_text(path) as handle:
         for line in handle:
             if not line.startswith("#"):
                 break
@@ -233,7 +234,7 @@ def read_universal(path: Path) -> tuple[Markers, AnnotationReport]:
     comments = read_comment_block(path)
     check_revision(comments)
     frame = pl.read_csv(
-        path,
+        csv_source(path),
         separator="\t",
         skip_rows=len(comments),
         infer_schema=False,
@@ -322,7 +323,7 @@ def parse_regions(spec: str) -> Regions:
 def read_regions_file(path: Path) -> Regions:
     """Read a `-regionsFile`: one `chrom start end` or `chrom` per line."""
     regions: Regions = {}
-    for line in path.read_text().splitlines():
+    for line in read_text(path).splitlines():
         if found := re.fullmatch(rf"{REGION}(?:\s+|:)(\d+)(?:\s+|-)(\d+)\s*", line):
             regions.setdefault(found[1], []).append((int(found[2]), int(found[3])))
         elif found := re.fullmatch(rf"{REGION}\s*", line):

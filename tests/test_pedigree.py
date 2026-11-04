@@ -1,3 +1,4 @@
+import gzip
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,18 @@ def test_read_pedigree_accepts_crlf_and_header(tmp_path):
         ("F", "2", "0", "0", "2", "0"),
         ("F", "3", "1", "2", "1", "2"),
     ]
+
+
+def test_read_pedigree_reads_gzip(tmp_path):
+    # Arrange
+    path = tmp_path / "fam.ped.gz"
+    path.write_bytes(gzip.compress(TRIO.encode()))
+
+    # Act
+    frame = pedigree.read_pedigree(path)
+
+    # Assert
+    assert frame.equals(pedigree.read_pedigree(write(tmp_path, TRIO)))
 
 
 @pytest.mark.parametrize(

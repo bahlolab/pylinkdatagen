@@ -1,3 +1,5 @@
+import bz2
+import gzip
 from pathlib import Path
 
 import polars as pl
@@ -11,6 +13,7 @@ DATA = Path(__file__).parent / "data"
 AFFY = DATA / "annot_affy.txt"
 LEGACY = DATA / "annot_illumina_legacy.txt"
 UNIVERSAL = DATA / "annot_universal.txt"
+COMPRESSORS = {".gz": gzip.compress, ".bz2": bz2.compress}
 
 
 @pytest.mark.parametrize(
@@ -177,6 +180,22 @@ def test_usable_rejects_frequencies_out_of_range(tmp_path):
     # Act and assert
     with pytest.raises(InputError, match="out of 0 to 1 range: 1.6"):
         annotation.usable(markers, "CEU")
+
+
+@pytest.mark.parametrize("path", [AFFY, LEGACY, UNIVERSAL])
+@pytest.mark.parametrize("suffix", [".gz", ".bz2"])
+def test_read_annotation_reads_compressed_files(tmp_path, path, suffix):
+    # Arrange
+    compressed = tmp_path / (path.name + suffix)
+    compressed.write_bytes(COMPRESSORS[suffix](path.read_bytes()))
+
+    # Act
+    markers, report = annotation.read_annotation(compressed)
+
+    # Assert
+    expected, expected_report = annotation.read_annotation(path)
+    assert markers.frame.equals(expected.frame)
+    assert report == expected_report
 
 
 @pytest.mark.parametrize(

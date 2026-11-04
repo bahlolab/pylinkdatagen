@@ -1,3 +1,4 @@
+import bz2
 from pathlib import Path
 
 import numpy as np
@@ -84,6 +85,18 @@ def test_read_final_report_keeps_rs_snps_without_indels():
     # Assert
     assert report.calls == {"rs10": "AC", "rs11": "GG", "rs15": "--", "rs20": "AG"}
     assert (report.rows, report.hom, report.het, report.miss) == (4, 1, 2, 1)
+
+
+def test_read_final_report_reads_bzip2(tmp_path):
+    # Arrange
+    path = tmp_path / "S1.FinalReport.txt.bz2"
+    path.write_bytes(bz2.compress((DATA / "S1.FinalReport.txt").read_bytes()))
+
+    # Act
+    report = illumina.read_final_report(path)
+
+    # Assert
+    assert report == illumina.read_final_report(DATA / "S1.FinalReport.txt")
 
 
 def test_read_final_report_falls_back_to_fixed_columns(tmp_path):

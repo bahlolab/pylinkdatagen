@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.compressed import open_text
 from pylinkdatagen.model import AlleleCalls, CallTallies, SampleMap
 
 SNP_COLUMN = "SNP Name"
@@ -64,7 +65,7 @@ def read_final_report(path: Path) -> FinalReport:
     """Read one FinalReport, keeping rs-named SNPs that are not insertions/deletions."""
     calls: dict[str, str] = {}
     rows = hom = het = miss = 0
-    with path.open() as handle:
+    with open_text(path) as handle:
         for line in handle:
             if line.startswith("[Dat"):
                 break

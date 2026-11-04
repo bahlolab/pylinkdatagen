@@ -14,6 +14,7 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.compressed import read_text
 from pylinkdatagen.model import Pedigree, SampleMap
 
 COLUMNS = ("fid", "iid", "pid", "mid", "sex", "affection")
@@ -40,7 +41,7 @@ def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
 
 def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
     """Read the six pedigree columns as strings, in file order."""
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
     if lines and has_header(lines[0], header):
         lines = lines[1:]
     rows = [line.split() for line in lines]
@@ -164,7 +165,7 @@ def build_pedigree(frame: pl.DataFrame) -> Pedigree:
 
 def read_which_samples_file(path: Path) -> SampleMap:
     """Read a whichSamplesFile: one line of genotype columns, 0 for ungenotyped."""
-    lines = path.read_text().splitlines()
+    lines = read_text(path).splitlines()
     tokens = lines[0].split() if lines else []
     try:
         columns = tuple(int(token) for token in tokens)
@@ -177,7 +178,7 @@ def read_which_samples_file(path: Path) -> SampleMap:
 
 def read_which_samples_list(path: Path) -> SampleMap:
     """Read a whichSamplesList: one call file per pedigree row, 0 for ungenotyped."""
-    entries = tuple(path.read_text().splitlines())
+    entries = tuple(read_text(path).splitlines())
     columns = []
     n = 0
     for entry in entries:

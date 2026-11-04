@@ -37,7 +37,12 @@ class MatchReport:
 def intersect[G: (Genotypes, AlleleCalls)](
     markers: Markers, genotypes: G
 ) -> tuple[Markers, G, MatchReport]:
-    """Keep markers present in both inputs, in annotation order."""
+    """Keep markers present in both inputs, in annotation order.
+
+    Marker IDs must be unique in both; apply `dedupe_last` to the annotation first.
+    """
+    if markers.frame["id"].is_duplicated().any():
+        raise ValueError("intersect needs unique annotation IDs; apply dedupe_last.")
     index = pl.DataFrame(
         {
             "id": genotypes.marker_ids.tolist(),

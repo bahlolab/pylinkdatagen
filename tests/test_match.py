@@ -35,6 +35,21 @@ def test_intersect_keeps_annotation_order_and_counts():
     assert (report.absent_from_annotation, report.absent_from_genotypes) == (1, 1)
 
 
+def test_intersect_rejects_duplicate_annotation_ids():
+    # Arrange
+    markers, _ = annotation.read_annotation(DATA / "annot_affy.txt")
+    duplicated = annotation.filter_annotation(markers, "CEU")
+    genotypes = Genotypes(
+        marker_ids=np.array(["SNP_A-1"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([[0]], dtype=np.int8),
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match="dedupe_last"):
+        intersect(duplicated, genotypes)
+
+
 def test_recode_legacy_illumina_uses_complemented_snp_type():
     # Arrange: rs10 is T/G, so Top-strand calls are on A/C.
     markers = markers_from("annot_illumina_legacy.txt")
@@ -68,7 +83,8 @@ def test_recode_legacy_illumina_misses_unparsed_snp_type(tmp_path):
         sample_ids=IDS,
         calls=np.array([["AC"], ["AC"]]),
     )
-    matched, calls, _ = intersect(annotation.filter_annotation(markers, "CEU"), calls)
+    filtered = annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
+    matched, calls, _ = intersect(filtered, calls)
 
     # Act
     _, genotypes, unrecoded = recode_illumina(matched, calls)
@@ -105,7 +121,8 @@ def test_recode_rejects_identical_alleles(tmp_path):
     )
     markers, _ = annotation.read_annotation(path)
     calls = AlleleCalls(np.array(["rs20"], dtype=object), IDS, np.array([["AA"]]))
-    matched, calls, _ = intersect(annotation.filter_annotation(markers, "CEU"), calls)
+    filtered = annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
+    matched, calls, _ = intersect(filtered, calls)
 
     # Act and assert
     with pytest.raises(InputError, match="same allele twice"):

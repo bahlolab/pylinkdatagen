@@ -4,6 +4,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.io import annotation
 from pylinkdatagen.model import CallTallies, SampleMap
@@ -64,6 +65,17 @@ def test_write_call_rates(tmp_path):
     assert (tmp_path / "rates.txt").read_text() == (
         "FID\tIID\tCalRate\tHom\tHet\tMiss\nF\t1\t0.9000\t0.6000\t0.3000\t0.1000\n"
     )
+
+
+def test_write_call_rates_rejects_samples_without_calls(tmp_path):
+    # Arrange
+    tallies = CallTallies(
+        hom=np.array([0]), het=np.array([0]), miss=np.array([0]), total=np.array([0])
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match="No genotype calls .* sample F 1"):
+        write_call_rates(tmp_path / "rates.txt", (("F", "1"),), tallies)
 
 
 def test_write_sex_chromosome_tables_universal(tmp_path):

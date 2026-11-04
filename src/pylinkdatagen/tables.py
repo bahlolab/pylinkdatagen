@@ -11,6 +11,7 @@ from pathlib import Path
 
 import polars as pl
 
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.model import (
     TEXT_SUFFIX,
@@ -102,11 +103,16 @@ def write_sex_chromosome_tables(directory: Path, markers: Markers, pop: str) -> 
 def write_call_rates(
     path: Path, sample_ids: tuple[tuple[str, str], ...], tallies: CallTallies
 ) -> None:
-    """`genotypeCallRateHomHetMiss.txt`: call rate and hom/het/missing proportions."""
+    """`genotypeCallRateHomHetMiss.txt`: call rate and hom/het/missing proportions.
+
+    A sample with no calls is an error, where r997 dies dividing by zero.
+    """
     rows = []
     for (fid, iid), hom, het, miss, total in zip(
         sample_ids, tallies.hom, tallies.het, tallies.miss, tallies.total, strict=True
     ):
+        if total == 0:
+            raise InputError(f"No genotype calls were read for sample {fid} {iid}.")
         rates = (1 - miss / total, hom / total, het / total, miss / total)
         rows.append(f"{fid}\t{iid}\t" + "\t".join(fixed4(r) for r in rates))
     write_rows(path, "FID\tIID\tCalRate\tHom\tHet\tMiss", rows)

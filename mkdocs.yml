@@ -3,6 +3,7 @@ docs_dir: docs
 # Private planning documents live alongside the site sources but are never published.
 exclude_docs: |
   design*.md
+  tasks.md
 theme:
   name: material
 plugins:

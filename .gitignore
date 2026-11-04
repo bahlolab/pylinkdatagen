@@ -46,4 +46,5 @@ site/
 
 # Private planning material (not for the public repo)
 docs/design*.md
+docs/tasks.md
 papers/

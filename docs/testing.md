@@ -39,3 +39,7 @@ Scenarios are defined in `tests/oracle/scenarios.toml`. Each run writes a `manif
 ## When the Perl changes
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.
+
+## Divergence tests
+
+Each test that checks an entry in [Differences from the Perl](divergences.md) is marked `@pytest.mark.divergence(n)`. `tests/test_divergences.py` fails if an entry marked Done has no such test, or a test is marked with an entry that is not Done, so the register and the tests cannot drift apart.

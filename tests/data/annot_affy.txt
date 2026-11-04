@@ -1,0 +1,8 @@
+#Probe_set_ID	rs_name	Chrom	Strand	deCODE_genetic_map_position	physical_position_build37	allele_frequencies_CEU	ASW	CHB	CHD	GIH	JPT	LWK	MEX	MKK	TSI	YRI
+SNP_A-1	rs1	1	+	0.5	1000	0.2	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
+SNP_A-2	rs2	1	-	0.6	2000	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
+SNP_A-3	rs3	---	+	---	---	0.3	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
+SNP_A-4	rs4	2	+	1.5	5000	0.05	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
+SNP_A-5	rs5	X	+	2.5	7000	1.0	NA	NA	0.056	NA	NA	NA	NA	NA	NA	NA
+SNP_A-6	rs6	Y	+	---	8000	0.4	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
+SNP_A-1	rs1	1	+	0.5	1000	0.25	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA

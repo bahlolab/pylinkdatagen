@@ -1,0 +1,151 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io import annotation
+from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.model import AlleleCalls, Genotypes
+
+DATA = Path(__file__).parent / "data"
+IDS = (("F", "1"),)
+
+
+def markers_from(name: str):
+    markers, _ = annotation.read_annotation(DATA / name)
+    return annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
+
+
+def test_intersect_keeps_annotation_order_and_counts():
+    # Arrange
+    markers = markers_from("annot_affy.txt")
+    genotypes = Genotypes(
+        marker_ids=np.array(["SNP_A-5", "SNP_A-9", "SNP_A-4"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([[2], [1], [0]], dtype=np.int8),
+    )
+
+    # Act
+    matched, matched_genotypes, report = intersect(markers, genotypes)
+
+    # Assert
+    assert matched.frame["id"].to_list() == ["SNP_A-4", "SNP_A-5"]
+    assert matched_genotypes.calls.tolist() == [[0], [2]]
+    assert (report.absent_from_annotation, report.absent_from_genotypes) == (1, 1)
+
+
+def test_intersect_rejects_duplicate_annotation_ids():
+    # Arrange
+    markers, _ = annotation.read_annotation(DATA / "annot_affy.txt")
+    duplicated = annotation.filter_annotation(markers, "CEU")
+    genotypes = Genotypes(
+        marker_ids=np.array(["SNP_A-1"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([[0]], dtype=np.int8),
+    )
+
+    # Act and assert
+    with pytest.raises(ValueError, match="dedupe_last"):
+        intersect(duplicated, genotypes)
+
+
+def test_recode_legacy_illumina_uses_complemented_snp_type():
+    # Arrange: rs10 is T/G, so Top-strand calls are on A/C.
+    markers = markers_from("annot_illumina_legacy.txt")
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs10", "rs11", "rs15", "rs16"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["AC"], ["GG"], ["--"], ["AT"]]),
+    )
+    matched, calls, _ = intersect(markers, calls)
+
+    # Act
+    _, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert genotypes.calls.ravel().tolist() == [1, 2, -1, -1]
+    assert unrecoded == 1
+
+
+@pytest.mark.divergence(32)
+def test_recode_legacy_illumina_misses_unparsed_snp_type(tmp_path):
+    # Arrange: r997 would recode rs11 with rs10's alleles.
+    path = tmp_path / "annot.txt"
+    path.write_text(
+        (DATA / "annot_illumina_legacy.txt")
+        .read_text()
+        .replace("\tA/G\t0.3", "\t?\t0.3")
+    )
+    markers, _ = annotation.read_annotation(path)
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs10", "rs11"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["AC"], ["AC"]]),
+    )
+    filtered = annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
+    matched, calls, _ = intersect(filtered, calls)
+
+    # Act
+    _, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert genotypes.calls.ravel().tolist() == [1, -1]
+    assert unrecoded == 1
+
+
+def test_recode_legacy_illumina_rejects_kept_cg_snps(tmp_path):
+    # Arrange: r997 stops on C/G SNPs, whose Top alleles do not start with A.
+    path = tmp_path / "annot.txt"
+    path.write_text(
+        (DATA / "annot_illumina_legacy.txt")
+        .read_text()
+        .replace("\tA/G\t0.3", "\tC/G\t0.3")
+    )
+    markers, _ = annotation.read_annotation(path)
+    filtered = annotation.filter_annotation(markers, "CEU", keep_ambiguous=True)
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs11", "rs12"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["CG"], ["AT"]]),
+    )
+    matched, calls, _ = intersect(annotation.dedupe_last(filtered), calls)
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"rs11 \(C/G\) is strand-ambiguous"):
+        recode_illumina(matched, calls)
+
+
+def test_recode_universal_complements_bottom_strand_and_flips_frequency():
+    # Arrange: rs21 is C/T on the B strand, so Top calls are on A/G.
+    markers = markers_from("annot_universal.txt")
+    calls = AlleleCalls(
+        marker_ids=np.array(["rs20", "rs21"], dtype=object),
+        sample_ids=IDS,
+        calls=np.array([["AA"], ["AG"]]),
+    )
+    matched, calls, _ = intersect(markers, calls)
+
+    # Act
+    recoded, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert genotypes.calls.ravel().tolist() == [0, 1]
+    assert recoded.frame["CEU"].to_list() == [0.2, 0.7]
+    assert unrecoded == 0
+
+
+def test_recode_rejects_identical_alleles(tmp_path):
+    # Arrange
+    path = tmp_path / "annot.txt"
+    path.write_text(
+        (DATA / "annot_universal.txt").read_text().replace("\tA\tG\t0.2", "\tA\tA\t0.2")
+    )
+    markers, _ = annotation.read_annotation(path)
+    calls = AlleleCalls(np.array(["rs20"], dtype=object), IDS, np.array([["AA"]]))
+    filtered = annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
+    matched, calls, _ = intersect(filtered, calls)
+
+    # Act and assert
+    with pytest.raises(InputError, match="same allele twice"):
+        recode_illumina(matched, calls)

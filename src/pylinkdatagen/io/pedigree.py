@@ -1,0 +1,212 @@
+"""Pedigree files and the mapping of pedigree rows to genotype samples.
+
+Follows r997 `read_in_ped` (linkdatagen.pl L2054-2197) and the whichsamples readers
+(L1598-1622), keeping r997's checks and messages. Differences: the header rule is
+explicit unless `header="legacy"`, any line ending is accepted, a pedigree loop is an
+error, and CR is stripped from whichSamplesList entries.
+"""
+
+import re
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+import polars as pl
+
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.model import Pedigree, SampleMap
+
+COLUMNS = ("fid", "iid", "pid", "mid", "sex", "affection")
+HeaderRule = Literal["auto", "legacy", "yes", "no"]
+
+
+def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
+    """Whether the first pedigree line is a header.
+
+    `auto` recognises a line starting with `#` or `FID`; `legacy` is r997's rule,
+    which treats any first line without a digit as a header (bug 19).
+    """
+    match rule:
+        case "yes":
+            return True
+        case "no":
+            return False
+        case "legacy":
+            return re.search(r"\d", first_line) is None
+        case "auto":
+            stripped = first_line.lstrip()
+            return stripped.startswith("#") or stripped.upper().startswith("FID")
+
+
+def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
+    """Read the six pedigree columns as strings, in file order."""
+    lines = path.read_text().splitlines()
+    if lines and has_header(lines[0], header):
+        lines = lines[1:]
+    rows = [line.split() for line in lines]
+    for fields in rows:
+        if len(fields) != 6:
+            raise InputError(
+                f"Error in pedigree file: A line has {len(fields)} entries instead of 6."
+            )
+        if re.fullmatch(r"[012]", fields[4]) is None:
+            raise InputError(
+                "The 5th column of your pedfile should describe the sex of the "
+                "individuals.\n\nIt can only take values 0 (unknown), 1 (male) or "
+                f"2 (female). Invalid value identified: {fields[4]}"
+            )
+    return pl.DataFrame(rows, schema=dict.fromkeys(COLUMNS, pl.String), orient="row")
+
+
+def check_parents(frame: pl.DataFrame) -> None:
+    """Raise on r997's per-individual parent checks, first failure first."""
+    for fid, iid, pid, mid, _, _ in frame.iter_rows():
+        if (pid == "0") != (mid == "0"):
+            raise InputError(
+                "Individuals must have both or neither (0 0) parents defined: "
+                f"{fid} {iid}'s father = {pid} and mother = {mid}"
+            )
+        if pid != "0" and pid == mid:
+            raise InputError(
+                "Individual's parents must be different: "
+                f"{fid} {iid}'s father = {pid} and mother = {mid}"
+            )
+        if pid == iid:
+            raise InputError(
+                "Paternal ID (PID) must be different to individual ID (IID): "
+                f"FID = {fid} IID = {iid} PID = {pid}"
+            )
+        if mid == iid:
+            raise InputError(
+                "Maternal ID (MID) must be different to individual ID (IID): "
+                f"FID = {fid} IID = {iid} MID = {mid}"
+            )
+
+
+def check_duplicates(frame: pl.DataFrame) -> None:
+    """Raise if any (FID, IID) appears twice."""
+    duplicated = frame.filter(pl.struct("fid", "iid").is_duplicated())
+    if duplicated.height:
+        fid, iid = duplicated.row(0)[:2]
+        raise InputError(
+            "Duplicate individuals have been found in your pedfile: "
+            f"FID = {fid} and IID = {iid}"
+        )
+
+
+def parent_indices(frame: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Row index of each individual's father and mother (-1 for founders).
+
+    Raises r997's errors for a parent missing from the family or of the wrong sex.
+    """
+    rows = {
+        (fid, iid): i
+        for i, (fid, iid) in enumerate(frame.select("fid", "iid").iter_rows())
+    }
+    sexes = frame["sex"].to_list()
+    father = np.full(frame.height, -1, dtype=np.int64)
+    mother = np.full(frame.height, -1, dtype=np.int64)
+    for i, (fid, iid, pid, mid, _, _) in enumerate(frame.iter_rows()):
+        if pid == "0":
+            continue
+        for parent, role, sex, label, out in (
+            (pid, "father", "1", "male (1)", father),
+            (mid, "mother", "2", "female (2)", mother),
+        ):
+            j = rows.get((fid, parent))
+            if j is None:
+                raise InputError(
+                    f'Individual "{fid} {iid}" is described as having a {role} '
+                    f'"{fid} {parent}" who can not be found in the pedigree file.'
+                )
+            if sexes[j] != sex:
+                raise InputError(
+                    f'Individual "{fid} {iid}" has a {role} "{fid} {parent}" whose '
+                    f"sex must be labelled {label} in the pedfile: wrong value = {sexes[j]}"
+                )
+            out[i] = j
+    return father, mother
+
+
+def check_no_loops(father: np.ndarray, mother: np.ndarray, frame: pl.DataFrame) -> None:
+    """Raise if anyone is their own ancestor."""
+    parents = [
+        [p for p in (f, m) if p >= 0] for f, m in zip(father, mother, strict=True)
+    ]
+    state = [0] * len(parents)  # 0 unvisited, 1 on the current path, 2 done
+
+    def visit(i: int) -> None:
+        state[i] = 1
+        for p in parents[i]:
+            if state[p] == 1:
+                fid, iid = frame.row(i)[:2]
+                raise InputError(
+                    f'Individual "{fid} {iid}" is their own ancestor; '
+                    "the pedigree contains a loop."
+                )
+            if state[p] == 0:
+                visit(p)
+        state[i] = 2
+
+    for i in range(len(parents)):
+        if state[i] == 0:
+            visit(i)
+
+
+def build_pedigree(frame: pl.DataFrame) -> Pedigree:
+    """Validate pedigree rows and resolve parents."""
+    check_parents(frame)
+    check_duplicates(frame)
+    father, mother = parent_indices(frame)
+    check_no_loops(father, mother, frame)
+    return Pedigree(frame=frame, father_idx=father, mother_idx=mother)
+
+
+def read_which_samples_file(path: Path) -> SampleMap:
+    """Read a whichSamplesFile: one line of genotype columns, 0 for ungenotyped."""
+    lines = path.read_text().splitlines()
+    tokens = lines[0].split() if lines else []
+    try:
+        columns = tuple(int(token) for token in tokens)
+    except ValueError as err:
+        raise InputError(
+            f"whichSamplesFile {path} must contain integers: {err}"
+        ) from err
+    return SampleMap(columns=columns)
+
+
+def read_which_samples_list(path: Path) -> SampleMap:
+    """Read a whichSamplesList: one call file per pedigree row, 0 for ungenotyped."""
+    entries = tuple(path.read_text().splitlines())
+    columns = []
+    n = 0
+    for entry in entries:
+        if entry == "0":
+            columns.append(0)
+        else:
+            n += 1
+            columns.append(n)
+    return SampleMap(columns=tuple(columns), files=entries)
+
+
+def check_sample_count(frame: pl.DataFrame, samples: SampleMap) -> None:
+    """Raise if the pedigree and whichsamples input have different lengths."""
+    if frame.height != len(samples.columns):
+        raise InputError(
+            "The number of lines in you whichsamples file and your pedigree file "
+            f"differ: whichsamples file = {len(samples.columns)} "
+            f"pedigree file = {frame.height}"
+        )
+
+
+def sample_ids(frame: pl.DataFrame, samples: SampleMap) -> tuple[tuple[str, str], ...]:
+    """(FID, IID) of each genotyped individual, in pedigree order."""
+    pairs = frame.select("fid", "iid").rows()
+    return tuple(pairs[i] for i in samples.genotyped())
+
+
+def output_stem(path: Path, compat: bool = False) -> str:
+    """Name used in output files: the file stem, or r997's text before the first dot."""
+    if compat:
+        return str(path).split(".")[0]
+    return path.stem

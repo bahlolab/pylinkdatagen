@@ -116,6 +116,14 @@ class MendelCheck:
     """Called genotypes on chromosomes 1 to 22 and X, before the male X wipe."""
     called_x: np.ndarray
     """Called genotypes on chromosome X, before the male X wipe."""
+    classes: ChromosomeClasses
+    """Chromosome tests of each marker."""
+    families: tuple[str, ...]
+    """Families with a genotyped member, in pedigree order."""
+    member_of: np.ndarray
+    """Index into `families` of each genotyped sample."""
+    family_flags: np.ndarray
+    """Markers by families: an error in any member of the family."""
 
     @property
     def snp_errors(self) -> np.ndarray:
@@ -287,67 +295,87 @@ def trio_errors(
     return errors, checked
 
 
+def wipe_male_x_heterozygotes(
+    calls: np.ndarray, classes: ChromosomeClasses, male: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Male heterozygous X calls, and the calls with them set to missing."""
+    hets = male_x_heterozygotes(calls, classes.x_suffix, male)
+    return hets, np.where(hets, MISSING, calls).astype(calls.dtype)
+
+
+def sample_error_counts(
+    trio: np.ndarray, calls: np.ndarray, classes: ChromosomeClasses, sex: np.ndarray
+) -> np.ndarray:
+    """r997's per-individual error count: trio errors plus X heterozygotes.
+
+    The X heterozygotes of every individual not recorded as female are added, so
+    individuals of unknown sex count theirs although their calls are kept.
+    """
+    x_hets = ((calls == 1) & classes.x_suffix[:, None]).sum(axis=0)
+    return trio.sum(axis=0) + np.where(sex != FEMALE, x_hets, 0)
+
+
+def call_counts(
+    calls: np.ndarray, classes: ChromosomeClasses
+) -> tuple[np.ndarray, np.ndarray]:
+    """Called genotypes per sample on chromosomes 1 to 22 and X, and on X alone."""
+    called = calls != MISSING
+    counted = np.isin(classes.slot, np.arange(23))
+    return called[counted].sum(axis=0), called[classes.x].sum(axis=0)
+
+
+def sample_families(
+    pedigree: Pedigree, samples: SampleMap
+) -> tuple[tuple[str, ...], np.ndarray]:
+    """Families with a genotyped member, in pedigree order, and each sample's family."""
+    fids = [pedigree.frame["fid"][i] for i in samples.genotyped()]
+    families = tuple(dict.fromkeys(fids))
+    index = {family: i for i, family in enumerate(families)}
+    return families, np.array([index[f] for f in fids], dtype=np.int64)
+
+
+def flag_families(errors: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
+    """Markers by families: whether any member of the family has an error there."""
+    flagged = np.zeros((errors.shape[0], count), dtype=bool)
+    for f in range(count):
+        flagged[:, f] = errors[:, member_of == f].any(axis=1)
+    return flagged
+
+
 def mendel_errors(
     markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
 ) -> MendelCheck:
-    """Find Mendelian errors and set heterozygous male X calls to missing.
-
-    r997 adds the X heterozygote count of every individual not recorded as female
-    to that individual's error count, so individuals of unknown sex count theirs
-    too, although their calls are kept.
-    """
+    """Find Mendelian errors and set heterozygous male X calls to missing."""
     classes = chromosome_classes(markers)
     sex = pedigree_sexes(pedigree)
     genotyped = genotyped_mask(samples)
-    sample_sex = sex[genotyped]
+    male = sex[genotyped] == MALE
     calls = genotypes.calls
-    called = calls != MISSING
-    counted = np.isin(classes.slot, np.arange(23))
-    male_hets = male_x_heterozygotes(calls, classes.x_suffix, sample_sex == MALE)
-    wiped = np.where(male_hets, MISSING, calls).astype(calls.dtype)
+    male_hets, wiped = wipe_male_x_heterozygotes(calls, classes, male)
     father, mother = parent_columns(pedigree, samples)
-    trio, checked = trio_errors(wiped, classes.x, sample_sex == MALE, father, mother)
-    x_hets = ((calls == 1) & classes.x_suffix[:, None]).sum(axis=0)
-    sample_errors = trio.sum(axis=0) + np.where(sample_sex != FEMALE, x_hets, 0)
+    trio, checked = trio_errors(wiped, classes.x, male, father, mother)
+    errors = male_hets | trio
+    called, called_x = call_counts(calls, classes)
+    families, member_of = sample_families(pedigree, samples)
+    sample_errors = sample_error_counts(trio, calls, classes, sex[genotyped])
     return MendelCheck(
-        errors=male_hets | trio,
+        errors=errors,
         genotypes=dataclasses.replace(genotypes, calls=wiped),
         sex=sex,
         genotyped=genotyped,
         checked=per_row(checked, genotyped, False),
         sample_errors=per_row(sample_errors, genotyped, 0),
-        called=per_row(called[counted].sum(axis=0), genotyped, 0),
-        called_x=per_row(called[classes.x].sum(axis=0), genotyped, 0),
+        called=per_row(called, genotyped, 0),
+        called_x=per_row(called_x, genotyped, 0),
+        classes=classes,
+        families=families,
+        member_of=member_of,
+        family_flags=flag_families(errors, member_of, len(families)),
     )
 
 
-def sample_families(
-    pedigree: Pedigree, samples: SampleMap
-) -> tuple[list[str], np.ndarray]:
-    """Families with a genotyped member, in pedigree order, and each sample's family."""
-    fids = [pedigree.frame["fid"][i] for i in samples.genotyped()]
-    families = list(dict.fromkeys(fids))
-    index = {family: i for i, family in enumerate(families)}
-    return families, np.array([index[f] for f in fids], dtype=np.int64)
-
-
-def family_errors(
-    check: MendelCheck, pedigree: Pedigree, samples: SampleMap
-) -> tuple[list[str], np.ndarray]:
-    """Families and a markers by families mask of errors in any member."""
-    families, member_of = sample_families(pedigree, samples)
-    flagged = np.zeros((check.errors.shape[0], len(families)), dtype=bool)
-    for f in range(len(families)):
-        flagged[:, f] = check.errors[:, member_of == f].any(axis=1)
-    return families, flagged
-
-
 def apply_mendel_action(
-    markers: Markers,
-    check: MendelCheck,
-    pedigree: Pedigree,
-    samples: SampleMap,
-    action: MendelAction,
+    markers: Markers, check: MendelCheck, action: MendelAction
 ) -> tuple[Markers, Genotypes]:
     """Markers and genotypes after r997's `-MendelErrors` action.
 
@@ -362,9 +390,7 @@ def apply_mendel_action(
         case MendelAction.REMOVE_SNPS:
             return subset_rows(markers, genotypes, check.snp_errors == 0)
         case MendelAction.REMOVE_GPF:
-            _, member_of = sample_families(pedigree, samples)
-            _, flagged = family_errors(check, pedigree, samples)
-            wipe = flagged[:, member_of]
+            wipe = check.family_flags[:, check.member_of]
             calls = np.where(wipe, MISSING, genotypes.calls).astype(
                 genotypes.calls.dtype
             )

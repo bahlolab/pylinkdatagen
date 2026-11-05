@@ -18,7 +18,7 @@ from pylinkdatagen.qc_tables import (
     write_y_call_rates,
 )
 from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
-from pylinkdatagen.selection import (
+from pylinkdatagen.selection_tables import (
     write_missing_markers,
     write_ordered_snps,
     write_selected_counts,
@@ -59,16 +59,10 @@ def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
     )
     write_mendel_errors_per_snp(out / Table.MENDEL_PER_SNP, result.mendel, frame.height)
     write_mendel_errors_per_chromosome(
-        out / Table.MENDEL_PER_CHROMOSOME, result.called, result.mendel, regions
+        out / Table.MENDEL_PER_CHROMOSOME, result.mendel, regions
     )
     if config.mendel is MendelAction.REMOVE_GPF:
-        write_wiped_genotypes(
-            out / Table.WIPED_GENOTYPES,
-            result.called,
-            result.mendel,
-            result.inputs.pedigree,
-            result.inputs.samples,
-        )
+        write_wiped_genotypes(out / Table.WIPED_GENOTYPES, result.called, result.mendel)
 
 
 def write_selection_tables(out: Path, result: RunResult, pop: str) -> None:

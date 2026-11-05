@@ -106,13 +106,11 @@ def run_qc(scenario: Scenario, action: MendelAction, read: ReaderRun, out: Path)
     )
     write_mendel_errors_per_snp(out / "MendelErrorsPerSNP.txt", check, frame.height)
     write_mendel_errors_per_chromosome(
-        out / "MendelErrorsPerChromosome.txt", read.markers, check, regions
+        out / "MendelErrorsPerChromosome.txt", check, regions
     )
     if action is MendelAction.REMOVE_GPF:
-        write_wiped_genotypes(
-            out / WIPED, read.markers, check, read.pedigree, read.samples
-        )
-    return apply_mendel_action(read.markers, check, read.pedigree, read.samples, action)
+        write_wiped_genotypes(out / WIPED, read.markers, check)
+    return apply_mendel_action(read.markers, check, action)
 
 
 @pytest.fixture(scope="module")

@@ -304,7 +304,7 @@ def test_mendel_actions(action, ids, calls):
     check = mendel_errors(markers, genotypes, pedigree, samples)
 
     # Act
-    kept_markers, kept = apply_mendel_action(markers, check, pedigree, samples, action)
+    kept_markers, kept = apply_mendel_action(markers, check, action)
 
     # Assert
     assert kept_markers.frame["id"].to_list() == ids
@@ -322,8 +322,8 @@ def test_mendel_tables(tmp_path):
     write_mendel_errors(tmp_path / "me.txt", markers, check)
     write_mendel_errors_per_sample(tmp_path / "sample.txt", frame, check)
     write_mendel_errors_per_snp(tmp_path / "snp.txt", check, frame.height)
-    write_mendel_errors_per_chromosome(tmp_path / "chrom.txt", markers, check, {"1"})
-    write_wiped_genotypes(tmp_path / "wiped.txt", markers, check, pedigree, samples)
+    write_mendel_errors_per_chromosome(tmp_path / "chrom.txt", check, {"1"})
+    write_wiped_genotypes(tmp_path / "wiped.txt", markers, check)
 
     # Assert
     rule = "=" * 27

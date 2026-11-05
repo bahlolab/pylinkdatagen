@@ -289,9 +289,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     sex = sex_check(called, called_genotypes, inputs.pedigree, inputs.samples)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(called, called_genotypes, inputs.pedigree, inputs.samples)
-    kept, kept_genotypes = apply_mendel_action(
-        called, mendel, inputs.pedigree, inputs.samples, config.mendel
-    )
+    kept, kept_genotypes = apply_mendel_action(called, mendel, config.mendel)
     ordered = sort_markers(kept, config.region_chromosomes)
     min_dist = (
         config.min_dist

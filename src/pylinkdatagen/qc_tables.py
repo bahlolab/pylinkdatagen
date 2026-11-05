@@ -17,10 +17,8 @@ from pylinkdatagen.model import (
     TEXT_SUFFIX,
     AnnotationFormat,
     Markers,
-    Pedigree,
-    SampleMap,
 )
-from pylinkdatagen.qc import MendelCheck, SexCheck, chromosome_classes, family_errors
+from pylinkdatagen.qc import MendelCheck, SexCheck
 
 SEX_LABELS = {0: "unknown", 1: "male", 2: "female"}
 X_SLOT = 22
@@ -74,19 +72,15 @@ def snp_name_column(markers: Markers) -> str:
     return "id"
 
 
-def write_mendel_errors(
-    path: Path,
-    markers: Markers,
-    check: MendelCheck,
-    regions: Collection[str] | None = None,
-) -> None:
-    """`MendelErrors.txt`: SNPs with errors by chromosome, then position, then ID.
+def mendel_error_snps(
+    markers: Markers, check: MendelCheck, regions: Collection[str] | None = None
+) -> pl.DataFrame:
+    """SNPs with errors by chromosome, then position, then ID.
 
     Chromosomes ending in X are listed together after 22; Y and others are not
     listed. Missing positions and cM sort and print as 0, as Perl treats them.
     """
-    classes = chromosome_classes(markers)
-    errors = (
+    return (
         markers.frame.select(
             "chrom",
             pl.col("cm").fill_null(0.0),
@@ -95,15 +89,25 @@ def write_mendel_errors(
             "id",
         )
         .with_columns(
-            group=pl.Series(classes.group, dtype=pl.Int64),
+            group=pl.Series(check.classes.group, dtype=pl.Int64),
             errors=pl.Series(check.snp_errors),
         )
         .filter((pl.col("errors") > 0) & pl.col("group").is_in(included_slots(regions)))
         .sort("group", "pos", "id")
     )
+
+
+def write_mendel_errors(
+    path: Path,
+    markers: Markers,
+    check: MendelCheck,
+    regions: Collection[str] | None = None,
+) -> None:
+    """`MendelErrors.txt`: the SNPs with errors between two rules."""
+    snps = mendel_error_snps(markers, check, regions)
     rows = [
         f"{chrom}\t{cm:.2f}\t{pos}\t{name}"
-        for chrom, cm, pos, name in errors.select(
+        for chrom, cm, pos, name in snps.select(
             "chrom", "cm", "pos", "name"
         ).iter_rows()
     ]
@@ -157,17 +161,20 @@ def write_mendel_errors_per_snp(
     write_lines(path, rows, header="ME_Freq\t#_SNPs")
 
 
-def write_mendel_errors_per_chromosome(
-    path: Path,
-    markers: Markers,
-    check: MendelCheck,
-    regions: Collection[str] | None = None,
-) -> None:
-    """`MendelErrorsPerChromosome.txt`: SNPs with errors per chromosome (X as 23)."""
-    slot = chromosome_classes(markers).slot
+def chromosome_error_counts(check: MendelCheck) -> tuple[np.ndarray, np.ndarray]:
+    """SNPs and SNPs with errors per chromosome slot (0-21 for 1-22, 22 for X)."""
+    slot = check.classes.slot
     listed = slot >= 0
     totals = np.bincount(slot[listed], minlength=X_SLOT + 1)
     flagged = np.bincount(slot[listed & (check.snp_errors > 0)], minlength=X_SLOT + 1)
+    return totals, flagged
+
+
+def write_mendel_errors_per_chromosome(
+    path: Path, check: MendelCheck, regions: Collection[str] | None = None
+) -> None:
+    """`MendelErrorsPerChromosome.txt`: SNPs with errors per chromosome (X as 23)."""
+    totals, flagged = chromosome_error_counts(check)
     rows = (
         f"{s + 1}\t{flagged[s]}\t"
         + (fixed4(flagged[s] / totals[s]) if totals[s] > 0 else "0")
@@ -176,23 +183,16 @@ def write_mendel_errors_per_chromosome(
     write_lines(path, rows, header="Chr\tME_Freq\tME_Rate")
 
 
-def write_wiped_genotypes(
-    path: Path,
-    markers: Markers,
-    check: MendelCheck,
-    pedigree: Pedigree,
-    samples: SampleMap,
-) -> None:
+def write_wiped_genotypes(path: Path, markers: Markers, check: MendelCheck) -> None:
     """`familySpecificMendelianErrorGenotypesWiped.txt`, written for `removeGPF`.
 
     Families in pedigree order, then SNPs in marker order; r997 writes both in Perl
     hash order, so only the set of lines is comparable.
     """
-    families, flagged = family_errors(check, pedigree, samples)
     fields = markers.frame.select("chrom", f"pos{TEXT_SUFFIX}", "id").rows()
     rows = (
         f"{family}\t" + "\t".join(str(v) for v in fields[snp])
-        for f, family in enumerate(families)
-        for snp in np.flatnonzero(flagged[:, f])
+        for f, family in enumerate(check.families)
+        for snp in np.flatnonzero(check.family_flags[:, f])
     )
     write_lines(path, rows, header="Family\tChr\tPhyPos\tSNP_ID")

@@ -13,6 +13,8 @@ from pylinkdatagen.selection import (
     default_min_dist,
     select_markers,
     sort_markers,
+)
+from pylinkdatagen.selection_tables import (
     write_missing_markers,
     write_ordered_snps,
     write_selected_counts,

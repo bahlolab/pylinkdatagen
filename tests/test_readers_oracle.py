@@ -14,7 +14,7 @@ import pytest
 from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
 from pylinkdatagen.match import intersect, recode_illumina
-from pylinkdatagen.model import Genotypes, SampleMap
+from pylinkdatagen.model import Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.tables import (
     write_call_rates,
     write_pedigree_table,
@@ -112,19 +112,30 @@ SCENARIOS = {
 }
 
 
+@dataclass(frozen=True)
+class ReaderRun:
+    """What the readers produce for a scenario, as r997 holds it before Mendel."""
+
+    pedigree: Pedigree
+    samples: SampleMap
+    markers: Markers
+    genotypes: Genotypes
+    counts: dict[str, int]
+
+
 def read_samples(path: Path) -> SampleMap:
     if path.suffix == ".wsl":
         return pedigree.read_which_samples_list(path)
     return pedigree.read_which_samples_file(path)
 
 
-def run_readers(scenario: Scenario, run: Path, out: Path) -> dict[str, int]:
+def run_readers(scenario: Scenario, run: Path, out: Path) -> ReaderRun:
     """Read a scenario's inputs as r997 does and write the early tables to `out`."""
     frame = pedigree.read_pedigree(run / scenario.ped, header="legacy")
     samples = read_samples(run / scenario.samples)
     pedigree.check_sample_count(frame, samples)
     write_pedigree_table(out / "pedigree.txt", frame, samples)
-    pedigree.build_pedigree(frame)
+    ped = pedigree.build_pedigree(frame)
     ids = pedigree.sample_ids(frame, samples)
 
     markers, annot_report = annotation.read_annotation(scenario.annot)
@@ -158,7 +169,7 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> dict[str, int]:
     write_call_rates(out / "genotypeCallRateHomHetMiss.txt", ids, tallies)
     counts["absent_annot"] = match.absent_from_annotation
     counts["matched"] = match.matched
-    return counts
+    return ReaderRun(ped, samples, markers, genotypes, counts)
 
 
 @pytest.fixture(scope="module", params=list(SCENARIOS))
@@ -168,7 +179,7 @@ def reader_run(request, tmp_path_factory):
     if not (run / "manifest.json").exists() or not DATA.exists():
         pytest.skip(f"no oracle run at {run}; see docs/testing.md")
     out = tmp_path_factory.mktemp(name)
-    counts = run_readers(SCENARIOS[name], run, out)
+    counts = run_readers(SCENARIOS[name], run, out).counts
     return SCENARIOS[name], run / "out_tables", out, counts
 
 
@@ -205,7 +216,7 @@ def test_universal_annotation_works_with_final_reports(tmp_path):
     )
 
     # Act
-    counts = run_readers(scenario, run, tmp_path)
+    counts = run_readers(scenario, run, tmp_path).counts
 
     # Assert
     assert counts["matched"] > 500_000

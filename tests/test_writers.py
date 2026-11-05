@@ -1,0 +1,310 @@
+"""MERLIN and PLINK writers on a small synthetic family."""
+
+import numpy as np
+import polars as pl
+import pytest
+
+from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
+from pylinkdatagen.writers.common import (
+    linkage_chromosome,
+    linkage_data,
+    output_chromosomes,
+    output_directory,
+)
+from pylinkdatagen.writers.merlin import (
+    allele_frequencies,
+    chromosome_script,
+    map_positions,
+    write_merlin,
+)
+from pylinkdatagen.writers.plink import PlinkSamples, write_plink
+
+PEDIGREE = pl.DataFrame(
+    {
+        "fid": ["F", "F", "F"],
+        "iid": ["1", "2", "3"],
+        "pid": ["0", "0", "1"],
+        "mid": ["0", "0", "2"],
+        "sex": ["1", "2", "1"],
+        "affection": ["1", "1", "2"],
+    }
+)
+# Row 1 (individual 2) is not genotyped.
+SAMPLES = SampleMap(columns=(1, 0, 2))
+
+
+def make_markers(fmt: AnnotationFormat = AnnotationFormat.AFFY, freq_allele="A"):
+    frame = pl.DataFrame(
+        {
+            "id": ["m1", "m2", "m3", "m4", "y1"],
+            "rsid": ["rs1", "rs2", "rs3", "rs4", "rs5"],
+            "chrom": ["1", "1", "2", "X", "Y"],
+            "cm": [0.5, 0.5, 10.12345, 3.0, 0.0],
+            "pos": [100, 200, 300, 400, 500],
+            "CEU": [0.25, 0.0, 1.0, 0.5, 0.5],
+        }
+    )
+    return Markers(frame=frame, format=fmt, freq_allele=freq_allele)
+
+
+GENOTYPES = Genotypes(
+    marker_ids=np.array(["m1", "m2", "m3", "m4", "y1"]),
+    sample_ids=(("F", "1"), ("F", "3")),
+    calls=np.array([[0, 1], [2, -1], [1, 1], [0, 2], [0, 0]], dtype=np.int8),
+)
+
+
+def make_data(markers=None, rows=(0, 1, 2, 3), chromosomes=(1, 2, 23)):
+    return linkage_data(
+        markers or make_markers(),
+        GENOTYPES,
+        np.array(rows),
+        PEDIGREE,
+        SAMPLES,
+        "CEU",
+        chromosomes,
+        "fam",
+    )
+
+
+def test_linkage_chromosome_slots():
+    # Arrange
+    chroms = pl.Series(["1", "22", "X", "Y", "MT", "XY"])
+
+    # Act
+    slots = pl.select(linkage_chromosome(pl.lit(chroms))).to_series().to_list()
+
+    # Assert
+    assert slots == [1, 22, 23, 24, 24, 24]
+
+
+@pytest.mark.parametrize(
+    ("present", "regions", "include_x", "expected"),
+    [
+        ({1, 3, 23, 24}, None, True, (1, 3, 23)),
+        ({1, 3, 23}, None, False, (1, 3)),
+        ({1, 3, 23}, {"3": []}, True, (3,)),
+        ({1, 3}, {"1": [], "X": []}, True, (1, 23)),
+        ({1}, {"2": []}, True, ()),
+    ],
+)
+def test_output_chromosomes(present, regions, include_x, expected):
+    # Act
+    chromosomes = output_chromosomes(present, regions, include_x)
+
+    # Assert
+    assert chromosomes == expected
+
+
+def test_output_directory_follows_prefix():
+    # Act
+    named = output_directory("out", "merlin")
+    bare = output_directory(None, "plink")
+
+    # Assert
+    assert (str(named), str(bare)) == ("out_merlin", "plink")
+
+
+def test_map_positions_number_repeats():
+    # Arrange
+    cm = [1.0, 1.0, 1.0, 2.5, 2.5, 3.0]
+
+    # Act
+    positions = map_positions(cm)
+
+    # Assert
+    assert positions == [
+        "1.0000",
+        "1.00000001",
+        "1.00000002",
+        "2.5000",
+        "2.50000001",
+        "3.0000",
+    ]
+
+
+@pytest.mark.divergence(5)
+def test_map_positions_first_marker_not_compared_with_last():
+    # Bug 5: r997 compares a chromosome's first marker with its last.
+    # Arrange
+    single = [4.2]
+    same_ends = [1.0, 2.0, 1.0]
+
+    # Act
+    fixed = map_positions(single), map_positions(same_ends)
+    compat = map_positions(single, compat=True), map_positions(same_ends, compat=True)
+
+    # Assert
+    assert fixed == (["4.2000"], ["1.0000", "2.0000", "1.0000"])
+    assert compat == (["4.20000001"], ["1.00000001", "2.0000", "1.0000"])
+
+
+def test_allele_frequencies_agree_for_either_allele():
+    # Arrange
+    freq_a = np.array([0.0, 0.25, 1.0])
+
+    # Act
+    from_a = allele_frequencies(freq_a, "A")
+    from_b = allele_frequencies(1 - freq_a, "B")
+
+    # Assert
+    np.testing.assert_allclose(from_a, from_b)
+    np.testing.assert_allclose(from_a[0], [0.001, 0.251, 1.001])
+
+
+def test_merlin_writes_r997_layout(tmp_path):
+    # Arrange
+    data = make_data()
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    names = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.*"))
+    per_chrom = [
+        f"merlin_{c}_fam.{s}"
+        for c in (1, 2, 23)
+        for s in ["dat", "freq", "in", "map", "ped"]
+    ]
+    genome = [
+        f"genome/merlin_{p}_fam.{s}"
+        for p, s in [
+            ("X", "dat"),
+            ("autosome", "dat"),
+            ("genome", "freq"),
+            ("genome", "in"),
+            ("genome", "map"),
+            ("genome", "ped"),
+        ]
+    ]
+    assert names == sorted([*per_chrom, *genome, "README.txt", "genome/README.txt"])
+
+
+def test_merlin_pedigree_files(tmp_path):
+    # Arrange
+    data = make_data()
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_1_fam.ped").read_text() == (
+        "F\t1\t0\t0\t1\t1/1\t2/2\t1\n"
+        "F\t2\t0\t0\t2\t0/0\t0/0\t1\n"
+        "F\t3\t1\t2\t1\t1/2\t0/0\t2\n"
+    )
+    assert (tmp_path / "genome" / "merlin_genome_fam.ped").read_text() == (
+        "F\t1\t0\t0\t1\t1\t1/1\t2/2\t1/2\t1/1\t\n"
+        "F\t2\t0\t0\t2\t1\t0/0\t0/0\t0/0\t0/0\t\n"
+        "F\t3\t1\t2\t1\t2\t1/2\t0/0\t1/2\t2/2\t\n"
+    )
+
+
+def test_merlin_map_freq_and_dat(tmp_path):
+    # Arrange
+    data = make_data()
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_1_fam.map").read_text() == (
+        "CHROMOSOME\tMARKER\tPOSITION\n1\tm1\t0.5000\n1\tm2\t0.50000001\n"
+    )
+    assert (tmp_path / "merlin_1_fam.freq").read_text() == (
+        "M m1\nF 0.251 0.751\nM m2\nF 0.001 1.001\n"
+    )
+    assert (tmp_path / "merlin_23_fam.dat").read_text() == "M m4\nA disease\n"
+    assert (tmp_path / "genome" / "merlin_X_fam.dat").read_text() == (
+        "A Disease\nS2 m1\nS2 m2\nS2 m3\nM m4\n"
+    )
+    assert (tmp_path / "genome" / "merlin_autosome_fam.dat").read_text() == (
+        "A Disease\nM m1\nM m2\nM m3\nS2 m4\n"
+    )
+
+
+def test_merlin_empty_chromosome_still_written(tmp_path):
+    # Arrange: regions name X but no X marker is selected.
+    data = make_data(rows=(0, 1))
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_23_fam.ped").read_text().splitlines()[0] == (
+        "F\t1\t0\t0\t1\t1"
+    )
+    assert (tmp_path / "merlin_23_fam.map").read_text() == (
+        "CHROMOSOME\tMARKER\tPOSITION\n"
+    )
+
+
+def test_merlin_x_script_uses_minx():
+    # Act
+    autosome = chromosome_script(1, "fam")
+    x = chromosome_script(23, "fam")
+
+    # Assert
+    assert autosome.splitlines()[1].startswith("merlin -d merlin_1_fam.dat")
+    assert x.splitlines()[1].startswith("minx -d merlin_23_fam.dat")
+
+
+def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):
+    # Arrange
+    data = make_data(make_markers(AnnotationFormat.ILLUMINA_LEGACY))
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_2_fam.dat").read_text() == "M rs3\nA disease\n"
+
+
+def test_plink_map_and_ped(tmp_path):
+    # Arrange
+    data = make_data()
+
+    # Act
+    write_plink(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "plink.map").read_text() == (
+        "1 rs1 0.50 100 \n1 rs2 0.50 200 \n2 rs3 10.12 300 \n23 rs4 3.00 400 \n"
+    )
+    assert (tmp_path / "plink.ped").read_text() == (
+        "F 1 0 0 1 1 1 1 2 2 1 2 1 1 \nF 3 1 2 1 2 1 2 0 0 1 2 2 2 \n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("samples", "expected"),
+    [
+        (
+            PlinkSamples.ALL,
+            "F 1 0 0 1 1 1 1 \nF 2 0 0 2 1 0 0 \nF 3 1 2 1 2 1 2 \n",
+        ),
+        (PlinkSamples.FOUNDERS, "F 1 0 0 1 1 1 1 \nF 3 0 0 1 2 1 2 \n"),
+    ],
+)
+def test_plink_sample_options(tmp_path, samples, expected):
+    # Arrange
+    data = make_data(rows=(0,), chromosomes=(1,))
+
+    # Act
+    write_plink(tmp_path, data, samples)
+
+    # Assert
+    assert (tmp_path / "plink.ped").read_text() == expected
+
+
+def test_new_annotation_frequencies_are_of_allele_b(tmp_path):
+    # Arrange
+    markers = make_markers(freq_allele="B")
+
+    # Act
+    write_merlin(tmp_path, make_data(markers))
+
+    # Assert
+    assert (tmp_path / "merlin_1_fam.freq").read_text() == (
+        "M m1\nF 0.751 0.251\nM m2\nF 1.001 0.001\n"
+    )

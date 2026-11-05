@@ -12,10 +12,13 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.chromosomes import (
+    OTHER,
+    X_CHROMOSOME,
+    chromosome_numbers,
+    included_chromosomes,
+)
 from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
-
-X_CHROMOSOME = 23
-"""Slot of the X chromosome."""
 
 OTHER_CHROMOSOME = 24
 """Slot of Y, MT and other chromosomes without a number, never written."""
@@ -58,14 +61,9 @@ class LinkageData:
 
 
 def linkage_chromosome(chrom: pl.Expr) -> pl.Expr:
-    """r997's chromosome slot: a number as is, 23 for names ending in X, else 24."""
-    return (
-        pl.when(chrom.str.contains(r"^\d+$"))
-        .then(chrom.cast(pl.Int64, strict=False))
-        .when(chrom.str.ends_with("X"))
-        .then(pl.lit(X_CHROMOSOME, pl.Int64))
-        .otherwise(pl.lit(OTHER_CHROMOSOME, pl.Int64))
-    )
+    """r997's chromosome slot: its chromosome number, with others in slot 24."""
+    number = chromosome_numbers(chrom)
+    return pl.when(number == OTHER).then(OTHER_CHROMOSOME).otherwise(number)
 
 
 def output_chromosomes(
@@ -82,9 +80,7 @@ def output_chromosomes(
     """
     have = set(present)
     autosomes = [
-        c
-        for c in range(1, X_CHROMOSOME)
-        if c in have and (not regions or str(c) in regions)
+        c for c in included_chromosomes(regions) if c < X_CHROMOSOME and c in have
     ]
     x_wanted = ("X" in regions) if regions else X_CHROMOSOME in have
     return tuple(autosomes + ([X_CHROMOSOME] if include_x and x_wanted else []))

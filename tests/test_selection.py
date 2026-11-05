@@ -3,16 +3,14 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from pylinkdatagen.chromosomes import OTHER
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
 from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import AnnotationFormat, Markers
 from pylinkdatagen.selection import (
-    OTHER,
     bin_walk,
-    chromosome_number,
     default_min_dist,
-    included_chromosomes,
     select_markers,
     sort_markers,
     write_missing_markers,
@@ -56,37 +54,6 @@ class FixedDraws:
     def rand(self, n: float = 1.0) -> float:
         self.calls.append(n)
         return n * self.values.pop(0)
-
-
-@pytest.mark.parametrize(
-    ("chrom", "expected"),
-    [
-        ("1", 1),
-        ("22", 22),
-        ("X", 23),
-        ("23", 23),
-        ("Y", OTHER),
-        ("MT", OTHER),
-        ("XY", OTHER),
-        ("25", OTHER),
-        (None, OTHER),
-    ],
-)
-def test_chromosome_number(chrom, expected):
-    # Act
-    number = chromosome_number(chrom)
-
-    # Assert
-    assert number == expected
-
-
-def test_included_chromosomes_follow_regions():
-    # Act
-    included = included_chromosomes({"2": [], "X": []})
-
-    # Assert
-    assert included == (2, 23)
-    assert included_chromosomes(None) == tuple(range(1, 24))
 
 
 def test_sort_orders_by_chromosome_position_then_id():

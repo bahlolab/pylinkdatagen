@@ -25,10 +25,10 @@ from enum import StrEnum
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.chromosomes import AUTOSOMES
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 
-AUTOSOMES = tuple(str(n) for n in range(1, 23))
 SEX_Z_LIMIT = 5.0
 """r997 stops when a sex-specific z-score is above this in absolute value."""
 

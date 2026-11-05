@@ -6,7 +6,6 @@ import pytest
 
 from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
 from pylinkdatagen.writers.common import (
-    linkage_chromosome,
     linkage_data,
     output_chromosomes,
     output_directory,
@@ -65,17 +64,6 @@ def make_data(markers=None, rows=(0, 1, 2, 3), chromosomes=(1, 2, 23)):
         chromosomes,
         "fam",
     )
-
-
-def test_linkage_chromosome_slots():
-    # Arrange
-    chroms = pl.Series(["1", "22", "X", "Y", "MT", "XY"])
-
-    # Act
-    slots = pl.select(linkage_chromosome(pl.lit(chroms))).to_series().to_list()
-
-    # Assert
-    assert slots == [1, 22, 23, 24, 24, 24]
 
 
 @pytest.mark.parametrize(

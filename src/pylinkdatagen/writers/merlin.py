@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
-from pylinkdatagen.writers.common import X_CHROMOSOME, LinkageData, write_lines
+from pylinkdatagen.chromosomes import X_CHROMOSOME
+from pylinkdatagen.writers.common import LinkageData, write_lines
 
 CALL_TEXT = np.array(["0/0\t", "1/1\t", "1/2\t", "2/2\t"])
 """Printed call by code + 1 (missing, AA, AB, BB)."""

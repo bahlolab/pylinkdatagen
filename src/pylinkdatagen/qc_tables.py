@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.chromosomes import included_chromosomes
 from pylinkdatagen.formats import fixed4
 from pylinkdatagen.model import (
     TEXT_SUFFIX,
@@ -33,10 +34,7 @@ def fixed4_or_na(value: float) -> str:
 
 def included_slots(regions: Collection[str] | None) -> list[int]:
     """Chromosome slots (0-21 for 1-22, 22 for X) that r997's tables list."""
-    if not regions:
-        return list(range(X_SLOT + 1))
-    autosomes = [i for i in range(X_SLOT) if str(i + 1) in regions]
-    return autosomes + ([X_SLOT] if "X" in regions else [])
+    return [c - 1 for c in included_chromosomes(regions)]
 
 
 def id_rows(frame: pl.DataFrame) -> Iterable[tuple[str, str]]:

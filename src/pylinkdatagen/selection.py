@@ -9,7 +9,6 @@ set, as compat mode does. The writers produce r997's table layouts, including th
 malformed `missingMarkers.txt` lines of bug 7.
 """
 
-import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,16 +17,16 @@ from typing import Protocol
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.chromosomes import (
+    OTHER,
+    X_CHROMOSOME,
+    chromosome_numbers,
+    included_chromosomes,
+)
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.model import Markers
 from pylinkdatagen.tables import format_field, sex_chromosome_fields, write_rows
-
-X_CHROMOSOME = 23
-"""r997 numbers chromosomes 1 to 22, then X as 23."""
-
-OTHER = 0
-"""Chromosome number for markers r997 never orders or selects (Y, MT, XY, ...)."""
 
 ORDERED_FIELDS = 8
 """`orderedSNPs.txt` prints the first eight annotation fields of each marker."""
@@ -94,32 +93,6 @@ class Selection:
     random: bool
 
 
-def chromosome_number(chrom: str | None) -> int:
-    """r997's chromosome number for an annotation chromosome name.
-
-    Names with no digit are X (23) when they end in X and `OTHER` otherwise; names
-    with a digit take the number at their start, as Perl numifies them.
-    """
-    if chrom is None:
-        return OTHER
-    if not re.search(r"\d", chrom):
-        return X_CHROMOSOME if chrom.endswith("X") else OTHER
-    found = re.match(r"\s*(\d+)", chrom)
-    number = int(found[1]) if found else OTHER
-    return number if 1 <= number <= X_CHROMOSOME else OTHER
-
-
-def included_chromosomes(regions: Collection[str] | None) -> tuple[int, ...]:
-    """Chromosomes 1 to 23 that r997 outputs given the `-regions` chromosome names."""
-    if not regions:
-        return tuple(range(1, X_CHROMOSOME + 1))
-    return tuple(
-        c
-        for c in range(1, X_CHROMOSOME + 1)
-        if str(c) in regions or (c == X_CHROMOSOME and "X" in regions)
-    )
-
-
 def sort_markers(
     markers: Markers, regions: Collection[str] | None = None
 ) -> OrderedMarkers:
@@ -129,11 +102,11 @@ def sort_markers(
     compares it.
     """
     # Other chromosomes sort after X, then are renumbered OTHER.
-    names = markers.frame["chrom"].unique().drop_nulls().to_list()
-    numbers = {n: chromosome_number(n) or X_CHROMOSOME + 1 for n in names}
+    number = chromosome_numbers(pl.col("chrom"))
     frame = markers.frame.with_columns(
-        pl.col("chrom")
-        .replace_strict(numbers, default=X_CHROMOSOME + 1, return_dtype=pl.Int64)
+        pl.when(number == OTHER)
+        .then(X_CHROMOSOME + 1)
+        .otherwise(number)
         .alias("_chrom"),
         pl.col("pos").fill_null(0).alias("_pos"),
     ).sort("_chrom", "_pos", "id", maintain_order=True)

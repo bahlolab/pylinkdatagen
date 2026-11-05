@@ -21,12 +21,12 @@ from test_readers_oracle import (
     read_samples,
 )
 
+from pylinkdatagen.chromosomes import X_CHROMOSOME
 from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
 from pylinkdatagen.match import intersect, recode_illumina
 from pylinkdatagen.model import Genotypes, Markers
 from pylinkdatagen.writers.common import (
-    X_CHROMOSOME,
     LinkageData,
     linkage_chromosome,
     linkage_data,

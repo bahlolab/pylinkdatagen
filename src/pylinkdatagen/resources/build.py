@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.chromosomes import bare_chroms
 from pylinkdatagen.errors import InputError
 
 ANNOTATION_VERSION = 2
@@ -50,12 +51,6 @@ class BuildInfo:
     tool: str
 
 
-def strip_chr(chrom: pl.Expr) -> pl.Expr:
-    """Chromosome names without a `chr` prefix, with 23 written as X."""
-    bare = chrom.cast(pl.String).str.strip_prefix("chr")
-    return pl.when(bare == "23").then(pl.lit("X")).otherwise(bare)
-
-
 def read_eagle_map(path: Path) -> pl.DataFrame:
     """Read an Eagle `genetic_map_*_withX.txt.gz` table as chrom, pos, cm."""
     frame = pl.read_csv(path, separator=" ", schema_overrides={"chr": pl.String})
@@ -63,7 +58,7 @@ def read_eagle_map(path: Path) -> pl.DataFrame:
     if not expected <= set(frame.columns):
         raise InputError(f"{path}: not an Eagle genetic map (columns {frame.columns})")
     return frame.select(
-        strip_chr(pl.col("chr")).alias("chrom"),
+        bare_chroms(pl.col("chr")).alias("chrom"),
         pl.col("position").cast(pl.Int64).alias("pos"),
         pl.col("Genetic_Map(cM)").cast(pl.Float64).alias("cm"),
     ).sort("chrom", "pos")
@@ -84,7 +79,7 @@ def read_sites(paths: Sequence[Path]) -> pl.DataFrame:
     missing = set(SITE_COLUMNS) - set(sites.columns)
     if missing:
         raise InputError(f"sites tables lack columns {sorted(missing)}")
-    return sites.with_columns(strip_chr(pl.col("chrom")).alias("chrom"))
+    return sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
 
 
 def population_columns(sites: pl.DataFrame) -> list[str]:
@@ -180,7 +175,7 @@ def build_annotation(
     if unknown:
         raise ValueError(f"sex_maps keys must be among {SEX_MAP_COLUMNS}: {unknown}")
     pops = population_columns(sites)
-    bare = sites.with_columns(strip_chr(pl.col("chrom")).alias("chrom"))
+    bare = sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
     oriented = orient_alleles(drop_multiallelic(bare), pops)
     with_cm = add_genetic_positions(oriented, genetic_map)
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]

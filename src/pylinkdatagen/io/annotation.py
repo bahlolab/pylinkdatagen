@@ -18,7 +18,7 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import MAGIC
-from pylinkdatagen.io.compressed import csv_source, open_text, read_text
+from pylinkdatagen.io.compressed import open_text, read_text, read_tsv
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     TEXT_SUFFIX,
@@ -152,15 +152,7 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
 
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
-    frame = pl.read_csv(
-        csv_source(path),
-        separator="\t",
-        has_header=False,
-        skip_rows=1,
-        infer_schema=False,
-        quote_char=None,
-        truncate_ragged_lines=False,
-    )
+    frame = read_tsv(path, has_header=False, skip_rows=1, truncate_ragged_lines=False)
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."
@@ -258,13 +250,7 @@ def read_universal(path: Path) -> tuple[Markers, AnnotationReport]:
     """Read a universal MPS/Illumina file (r997 `read_in_annot_mps_illuminaSNP`)."""
     comments = read_comment_block(path)
     check_revision(comments)
-    frame = pl.read_csv(
-        csv_source(path),
-        separator="\t",
-        skip_rows=len(comments),
-        infer_schema=False,
-        quote_char=None,
-    )
+    frame = read_tsv(path, skip_rows=len(comments))
     frame = frame.rename(universal_columns(frame.columns))
     frame = frame.with_columns(rsid=pl.col("id"))
     report = AnnotationReport(total_lines=len(comments) + 1 + frame.height)

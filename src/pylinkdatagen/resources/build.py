@@ -8,36 +8,26 @@ frequencies, interpolates genetic positions from a build-native map and writes t
 annotation format of design section 5.3.
 """
 
-import gzip
-from collections.abc import Mapping, Sequence
+import os
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 
-from pylinkdatagen.chromosomes import bare_chroms
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms
 from pylinkdatagen.errors import InputError
-
-ANNOTATION_VERSION = 2
-"""Version written in the `##linkdatagen_annotation` header line."""
-
-CHROMOSOMES = tuple(str(c) for c in range(1, 23)) + ("X",)
-SITE_COLUMNS = ("chrom", "pos", "id", "ref", "alt")
-ANNOTATION_COLUMNS = (
-    "chrom",
-    "pos",
-    "id",
-    "rsid",
-    "ref",
-    "alt",
-    "allele_a",
-    "allele_b",
-    "cm",
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    SEX_MAP_COLUMNS,
+    annotation_populations,
+    write_annotation_v2,
 )
-SEX_MAP_COLUMNS = ("cm_male", "cm_female")
-"""Optional sex-specific genetic positions, after `cm`."""
+from pylinkdatagen.io.compressed import read_tsv
+
+SITE_COLUMNS = ("chrom", "pos", "id", "ref", "alt")
 
 
 @dataclass(frozen=True)
@@ -49,11 +39,13 @@ class BuildInfo:
     genetic_map: str
     frequencies: str
     tool: str
+    created: date | None = None
+    """Build date for the header; defaults to `SOURCE_DATE_EPOCH`, else today."""
 
 
 def read_eagle_map(path: Path) -> pl.DataFrame:
     """Read an Eagle `genetic_map_*_withX.txt.gz` table as chrom, pos, cm."""
-    frame = pl.read_csv(path, separator=" ", schema_overrides={"chr": pl.String})
+    frame = read_tsv(path, separator=" ")
     expected = {"chr", "position", "Genetic_Map(cM)"}
     if not expected <= set(frame.columns):
         raise InputError(f"{path}: not an Eagle genetic map (columns {frame.columns})")
@@ -65,21 +57,15 @@ def read_eagle_map(path: Path) -> pl.DataFrame:
 
 
 def read_sites(paths: Sequence[Path]) -> pl.DataFrame:
-    """Read and stack sites tables, with chromosome names made bare."""
-    frames = [
-        pl.read_csv(
-            p,
-            separator="\t",
-            schema_overrides={"chrom": pl.String, "id": pl.String},
-            null_values=["."],
-        )
-        for p in paths
-    ]
-    sites = pl.concat(frames, how="vertical")
+    """Read and stack sites tables: positions as integers, frequencies as floats."""
+    sites = pl.concat([read_tsv(p, null_values=["."]) for p in paths], how="vertical")
     missing = set(SITE_COLUMNS) - set(sites.columns)
     if missing:
         raise InputError(f"sites tables lack columns {sorted(missing)}")
-    return sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    return sites.with_columns(
+        pl.col("pos").cast(pl.Int64),
+        pl.col(population_columns(sites)).cast(pl.Float64),
+    )
 
 
 def population_columns(sites: pl.DataFrame) -> list[str]:
@@ -123,37 +109,53 @@ def interpolate(pos: np.ndarray, map_pos: np.ndarray, map_cm: np.ndarray) -> np.
     return cm
 
 
-def add_genetic_positions(
+def chromosome_parts(
     sites: pl.DataFrame,
-    genetic_map: pl.DataFrame,
-    column: str = "cm",
-    required: bool = True,
-) -> pl.DataFrame:
-    """Add `column` interpolated from the map, chromosome by chromosome.
+) -> Iterator[tuple[tuple[object, ...], pl.DataFrame]]:
+    """Each chromosome's sites, sorted by position."""
+    yield from sites.sort("chrom", "pos").group_by("chrom", maintain_order=True)
 
-    A chromosome the map lacks is an error when `required`, otherwise null (the
-    paternal map has no X, for instance).
-    """
+
+def with_positions(
+    part: pl.DataFrame, points: pl.DataFrame, column: str
+) -> pl.DataFrame:
+    """One chromosome's sites with `column` interpolated from its map points."""
+    cm = interpolate(
+        part["pos"].to_numpy(), points["pos"].to_numpy(), points["cm"].to_numpy()
+    )
+    return part.with_columns(pl.Series(column, cm))
+
+
+def add_genetic_positions(
+    sites: pl.DataFrame, genetic_map: pl.DataFrame, column: str = "cm"
+) -> pl.DataFrame:
+    """Add `column` interpolated from the map; every chromosome must be mapped."""
     parts = []
-    for (chrom,), part in sites.sort("chrom", "pos").group_by(
-        "chrom", maintain_order=True
-    ):
+    for (chrom,), part in chromosome_parts(sites):
         points = genetic_map.filter(pl.col("chrom") == chrom)
         if points.is_empty():
-            if required:
-                raise InputError(f"the genetic map has no points on chromosome {chrom}")
+            raise InputError(f"the genetic map has no points on chromosome {chrom}")
+        parts.append(with_positions(part, points, column))
+    return pl.concat(parts)
+
+
+def add_optional_genetic_positions(
+    sites: pl.DataFrame, genetic_map: pl.DataFrame, column: str
+) -> pl.DataFrame:
+    """Add `column` from the map, null on chromosomes it lacks (the paternal X)."""
+    parts = []
+    for (chrom,), part in chromosome_parts(sites):
+        points = genetic_map.filter(pl.col("chrom") == chrom)
+        if points.is_empty():
             parts.append(part.with_columns(pl.lit(None, pl.Float64).alias(column)))
-            continue
-        cm = interpolate(
-            part["pos"].to_numpy(), points["pos"].to_numpy(), points["cm"].to_numpy()
-        )
-        parts.append(part.with_columns(pl.Series(column, cm)))
+        else:
+            parts.append(with_positions(part, points, column))
     return pl.concat(parts)
 
 
 def chromosome_order(frame: pl.DataFrame) -> pl.DataFrame:
     """Sort by chromosome (1 to 22, then X and any others) and position."""
-    rank = {c: i for i, c in enumerate(CHROMOSOMES)}
+    rank = {c: i for i, c in enumerate(AUTOSOMES_AND_X)}
     return frame.sort(
         pl.col("chrom").replace_strict(rank, default=len(rank), return_dtype=pl.Int32),
         "chrom",
@@ -180,38 +182,38 @@ def build_annotation(
     with_cm = add_genetic_positions(oriented, genetic_map)
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]
     for column in sex_columns:
-        with_cm = add_genetic_positions(
-            with_cm, sex_maps[column], column, required=False
-        )
-    keyed = with_cm.with_columns(
-        pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt").alias("id"),
-        pl.when(pl.col("id").str.starts_with("rs"))
-        .then(pl.col("id"))
-        .otherwise(None)
-        .alias("rsid"),
+        with_cm = add_optional_genetic_positions(with_cm, sex_maps[column], column)
+    rsid = with_cm.with_columns(
+        pl.when(pl.col("id").str.starts_with("rs")).then(pl.col("id")).alias("rsid")
     )
-    return chromosome_order(keyed.select(*ANNOTATION_COLUMNS, *sex_columns, *pops))
+    keyed = rsid.with_columns(
+        pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt").alias("id")
+    )
+    return chromosome_order(keyed.select(*COLUMNS, *sex_columns, *pops))
 
 
-def header_lines(info: BuildInfo, pops: Sequence[str]) -> list[str]:
-    """The `##` provenance lines of an annotation file."""
-    return [
-        f"##linkdatagen_annotation={ANNOTATION_VERSION}",
-        f"##build={info.build}",
-        f"##panel={info.panel}",
-        f"##genetic_map={info.genetic_map}",
-        f"##frequencies={info.frequencies}; allele=B",
-        f"##populations={','.join(pops)}",
-        f"##created={datetime.now(UTC).date().isoformat()}; tool={info.tool}",
-    ]
+def build_date(info: BuildInfo) -> date:
+    """The header date: given, from `SOURCE_DATE_EPOCH` (reproducible builds), or today."""
+    if info.created is not None:
+        return info.created
+    if epoch := os.environ.get("SOURCE_DATE_EPOCH"):
+        return datetime.fromtimestamp(int(epoch), UTC).date()
+    return datetime.now(UTC).date()
+
+
+def metadata(info: BuildInfo, pops: Sequence[str]) -> dict[str, str]:
+    """The provenance written as `##key=value` lines after the magic line."""
+    return {
+        "build": info.build,
+        "panel": info.panel,
+        "genetic_map": info.genetic_map,
+        "frequencies": f"{info.frequencies}; allele=B",
+        "populations": ",".join(pops),
+        "created": f"{build_date(info).isoformat()}; tool={info.tool}",
+    }
 
 
 def write_annotation(path: Path, annotation: pl.DataFrame, info: BuildInfo) -> None:
-    """Write the annotation as gzipped TSV with a `##` header and `#`-prefixed columns."""
-    fixed = (*ANNOTATION_COLUMNS, *SEX_MAP_COLUMNS)
-    pops = [c for c in annotation.columns if c not in fixed]
-    maps = [c for c in ("cm", *SEX_MAP_COLUMNS) if c in annotation.columns]
-    body = annotation.with_columns(pl.col(*maps, *pops).round(6))
-    with gzip.open(path, "wt") as out:
-        out.write("\n".join(header_lines(info, pops)) + "\n#")
-        out.write(body.write_csv(separator="\t", null_value="NA"))
+    """Write a built annotation with its provenance header."""
+    meta = metadata(info, annotation_populations(annotation))
+    write_annotation_v2(path, annotation, meta)

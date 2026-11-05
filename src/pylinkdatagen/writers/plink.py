@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from pylinkdatagen.writers.common import LinkageData, write_lines
+from pylinkdatagen.io.output import write_lines
+from pylinkdatagen.writers.common import LinkageData, individual_calls
 
 CALL_TEXT = np.array(["0 0 ", "1 1 ", "1 2 ", "2 2 "])
 """Printed call by code + 1 (missing, AA, AB, BB)."""
@@ -45,7 +46,7 @@ def write_map(path: Path, data: LinkageData, rows: np.ndarray) -> None:
     write_lines(
         path,
         (
-            f"{slot} {rsid} {cm:.2f} {pos} \n"
+            f"{slot} {rsid} {cm:.2f} {pos} "
             for slot, rsid, cm, pos in markers.select(
                 "slot", "rsid", "cm", "pos"
             ).iter_rows()
@@ -64,14 +65,15 @@ def write_ped(
     path: Path, data: LinkageData, rows: np.ndarray, samples: PlinkSamples
 ) -> None:
     """`plink.ped`: one line per included pedigree row, calls as allele pairs."""
-    columns = data.calls_column()
-    lines = []
-    for i, row in enumerate(data.pedigree.rows()):
-        if i in columns:
-            calls = "".join(CALL_TEXT[data.calls[rows, columns[i]] + 1].tolist())
-        elif samples is PlinkSamples.ALL:
-            calls = "0 0 " * len(rows)
-        else:
-            continue
-        lines.append(pedigree_fields(row, samples) + calls + "\n")
-    write_lines(path, lines)
+    genotyped = set(data.genotyped)
+    calls = individual_calls(data, rows, CALL_TEXT)
+    write_lines(
+        path,
+        (
+            pedigree_fields(row, samples) + text
+            for i, (row, text) in enumerate(
+                zip(data.pedigree.rows(), calls, strict=True)
+            )
+            if i in genotyped or samples is PlinkSamples.ALL
+        ),
+    )

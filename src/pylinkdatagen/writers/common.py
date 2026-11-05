@@ -138,7 +138,17 @@ def linkage_data(
     )
 
 
-def write_lines(path: Path, lines: Iterable[str]) -> None:
-    """Write strings as given, with no separators added."""
-    with path.open("w") as handle:
-        handle.writelines(lines)
+def individual_calls(
+    data: LinkageData, rows: np.ndarray, table: np.ndarray
+) -> list[str]:
+    """Each pedigree row's calls at `rows` as text, all missing when ungenotyped.
+
+    `table` gives the text of each call code + 1, missing first.
+    """
+    columns = data.calls_column()
+    return [
+        "".join(table[data.calls[rows, columns[i]] + 1].tolist())
+        if i in columns
+        else table[0] * len(rows)
+        for i in range(data.pedigree.height)
+    ]

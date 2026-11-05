@@ -12,6 +12,7 @@ import polars as pl
 
 from pylinkdatagen.chromosomes import included_chromosomes
 from pylinkdatagen.formats import fixed4
+from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import (
     TEXT_SUFFIX,
     AnnotationFormat,
@@ -20,7 +21,6 @@ from pylinkdatagen.model import (
     SampleMap,
 )
 from pylinkdatagen.qc import MendelCheck, SexCheck, chromosome_classes, family_errors
-from pylinkdatagen.tables import write_rows
 
 SEX_LABELS = {0: "unknown", 1: "male", 2: "female"}
 X_SLOT = 22
@@ -50,13 +50,13 @@ def write_x_het_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
             id_rows(frame), check.sex, check.x_het_rate, check.z, strict=True
         )
     )
-    write_rows(path, "FID\tIID\tSex\tProHetX\tSex_Specific_z-Stat", rows)
+    write_lines(path, rows, header="FID\tIID\tSex\tProHetX\tSex_Specific_z-Stat")
 
 
 def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
     """`chrY_CallRatePerSample.txt`: Y call rate; empty when there are no Y SNPs."""
     if check.y_snps == 0:
-        path.write_text("")
+        write_lines(path, [])
         return
     rows = (
         f"{fid}\t{iid}\t{SEX_LABELS[int(sex)]}\t{fixed4_or_na(rate)}"
@@ -64,7 +64,7 @@ def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None
             id_rows(frame), check.sex, check.y_call_rate, strict=True
         )
     )
-    write_rows(path, "FID\tIID\tSex\tChrY_Call_Rate", rows)
+    write_lines(path, rows, header="FID\tIID\tSex\tChrY_Call_Rate")
 
 
 def snp_name_column(markers: Markers) -> str:
@@ -107,7 +107,7 @@ def write_mendel_errors(
             "chrom", "cm", "pos", "name"
         ).iter_rows()
     ]
-    write_rows(path, "Chr\tcM\tbp\tSNP_rsID", [RULE, *rows, RULE])
+    write_lines(path, [RULE, *rows, RULE], header="Chr\tcM\tbp\tSNP_rsID")
 
 
 def mendel_sample_fields(check: MendelCheck, row: int, x_listed: bool) -> str:
@@ -145,7 +145,7 @@ def write_mendel_errors_per_sample(
         f"{fid}\t{iid}\t{mendel_sample_fields(check, row, x_listed)}"
         for row, (fid, iid) in enumerate(id_rows(frame))
     )
-    write_rows(path, "FID\tIID\tME_Freq\tME_Rate\tChecks_Conducted", rows)
+    write_lines(path, rows, header="FID\tIID\tME_Freq\tME_Rate\tChecks_Conducted")
 
 
 def write_mendel_errors_per_snp(
@@ -154,7 +154,7 @@ def write_mendel_errors_per_snp(
     """`MendelErrorsPerSNP.txt`: how many SNPs have 0, 1, ... errors."""
     counts = np.bincount(check.snp_errors, minlength=pedigree_size + 1)
     rows = (f"{n}\t{counts[n]}" for n in range(pedigree_size + 1))
-    write_rows(path, "ME_Freq\t#_SNPs", rows)
+    write_lines(path, rows, header="ME_Freq\t#_SNPs")
 
 
 def write_mendel_errors_per_chromosome(
@@ -173,7 +173,7 @@ def write_mendel_errors_per_chromosome(
         + (fixed4(flagged[s] / totals[s]) if totals[s] > 0 else "0")
         for s in included_slots(regions)
     )
-    write_rows(path, "Chr\tME_Freq\tME_Rate", rows)
+    write_lines(path, rows, header="Chr\tME_Freq\tME_Rate")
 
 
 def write_wiped_genotypes(
@@ -195,4 +195,4 @@ def write_wiped_genotypes(
         for f, family in enumerate(families)
         for snp in np.flatnonzero(flagged[:, f])
     )
-    write_rows(path, "Family\tChr\tPhyPos\tSNP_ID", rows)
+    write_lines(path, rows, header="Family\tChr\tPhyPos\tSNP_ID")

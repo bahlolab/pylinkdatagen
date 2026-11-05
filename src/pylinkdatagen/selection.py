@@ -26,8 +26,9 @@ from pylinkdatagen.chromosomes import (
 )
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
+from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import Markers
-from pylinkdatagen.tables import format_field, sex_chromosome_fields, write_rows
+from pylinkdatagen.tables import format_field, sex_chromosome_fields
 
 ORDERED_FIELDS = 8
 """`orderedSNPs.txt` prints the first eight annotation fields of each marker."""
@@ -274,7 +275,7 @@ def write_total_counts(path: Path, ordered: OrderedMarkers) -> None:
     """`SNP_TotalCountPerChromosome.txt`: markers on each included chromosome."""
     counts = np.bincount(ordered.chromosome, minlength=X_CHROMOSOME + 1)
     rows = (f"{c}\t{counts[c]}" for c in ordered.included)
-    write_rows(path, "Chr\t#_SNPs", rows)
+    write_lines(path, rows, header="Chr\t#_SNPs")
 
 
 def ordered_lines(ordered: OrderedMarkers, pop: str) -> Iterator[str]:
@@ -293,7 +294,7 @@ def ordered_lines(ordered: OrderedMarkers, pop: str) -> Iterator[str]:
 def write_ordered_snps(path: Path, ordered: OrderedMarkers, pop: str) -> None:
     """`orderedSNPs.txt`: each included chromosome's markers in order, then a count."""
     header = "Chr\tSNP\tChr(annot)\tAllele\tPos(cM)\tAllele freq\tHet\trs\tbppos"
-    write_rows(path, header, ordered_lines(ordered, pop))
+    write_lines(path, ordered_lines(ordered, pop), header=header)
 
 
 def write_selected_snps(
@@ -304,7 +305,7 @@ def write_selected_snps(
     r997 writes these in hash order; they are written here in selection order.
     """
     ids = ordered.markers.frame["id"].gather(selection.rows)
-    write_rows(path, None, ids.to_list())
+    write_lines(path, ids.to_list())
 
 
 def average_het(hets: np.ndarray) -> str:
@@ -330,7 +331,7 @@ def write_selected_counts(
         f"{c}\t{len(h)}\t{average_het(h)}"
         for c, h in chromosome_hets(ordered, selection).items()
     )
-    write_rows(path, "Chr\t#_SNPs\tAverage_Heterozygosity", rows)
+    write_lines(path, rows, header="Chr\t#_SNPs\tAverage_Heterozygosity")
 
 
 def bin_label(upper: float, binsize: float) -> str:
@@ -359,25 +360,35 @@ def missing_marker_text(b: Bin, selection: Selection) -> str:
     return text
 
 
+def missing_marker_lines(
+    ordered: OrderedMarkers, selection: Selection
+) -> Iterator[str]:
+    """`missingMarkers.txt` text after its header, malformed lines included (bug 7).
+
+    With `binsize` 0 there is nothing after the header.
+    """
+    if selection.binsize == 0:
+        return
+    hets = chromosome_hets(ordered, selection)
+    bins = iter(selection.bins)
+    pending = next(bins, None)
+    for chrom in selection.chromosomes:
+        while pending is not None and pending.chrom == chrom:
+            yield missing_marker_text(pending, selection)
+            pending = next(bins, None)
+        yield (
+            f"# of Snps chosen from chromosome {chrom} is {len(hets[chrom])}\n"
+            f"Average heterozygosity of chosen snps = {average_het(hets[chrom])}\n\n"
+        )
+
+
 def write_missing_markers(
     path: Path, ordered: OrderedMarkers, selection: Selection
 ) -> None:
-    """`missingMarkers.txt` in r997's layout, malformed lines included (bug 7).
-
-    With `binsize` 0 only the header is written.
-    """
-    with path.open("w") as handle:
-        handle.write("Chromosome\tInterval\n")
-        if selection.binsize == 0:
-            return
-        hets = chromosome_hets(ordered, selection)
-        bins = iter(selection.bins)
-        pending = next(bins, None)
-        for chrom in selection.chromosomes:
-            while pending is not None and pending.chrom == chrom:
-                handle.write(missing_marker_text(pending, selection))
-                pending = next(bins, None)
-            handle.write(
-                f"# of Snps chosen from chromosome {chrom} is {len(hets[chrom])}\n"
-                f"Average heterozygosity of chosen snps = {average_het(hets[chrom])}\n\n"
-            )
+    """`missingMarkers.txt` in r997's layout."""
+    write_lines(
+        path,
+        missing_marker_lines(ordered, selection),
+        header="Chromosome\tInterval\n",
+        terminator="",
+    )

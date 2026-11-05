@@ -1,5 +1,6 @@
 """Tests for building an annotation from a sites table and a genetic map."""
 
+import bz2
 import gzip
 from pathlib import Path
 
@@ -13,8 +14,10 @@ from pylinkdatagen.resources.build import (
     build_annotation,
     drop_multiallelic,
     interpolate,
+    metadata,
     orient_alleles,
     read_eagle_map,
+    read_sites,
     write_annotation,
 )
 
@@ -154,3 +157,31 @@ def test_sex_maps_fill_columns_and_leave_unmapped_chromosomes_null() -> None:
     assert annotation.columns[8:11] == ["cm", "cm_male", "cm_female"]
     assert annotation["cm_male"].to_list()[-1] is None
     np.testing.assert_allclose(annotation["cm_female"].to_numpy(), [1.0, 4.5, 1.0])
+
+
+def test_build_date_honours_source_date_epoch(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1700000000")
+    info = BuildInfo("GRCh38", "panel", "map", "freq", "tool")
+
+    # Act
+    created = metadata(info, ["ALL"])["created"]
+
+    # Assert
+    assert created == "2023-11-14; tool=tool"
+
+
+def test_read_sites_casts_columns_and_reads_bzip2(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "sites.tsv.bz2"
+    path.write_bytes(
+        bz2.compress(b"chrom\tpos\tid\tref\talt\tALL\nchr1\t100\t.\tA\tG\t0.25\n")
+    )
+
+    # Act
+    sites = read_sites([path])
+
+    # Assert
+    assert sites.schema["pos"] == pl.Int64
+    assert sites.schema["ALL"] == pl.Float64
+    assert sites["id"].to_list() == [None]

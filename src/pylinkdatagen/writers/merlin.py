@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 from pylinkdatagen.chromosomes import X_CHROMOSOME
-from pylinkdatagen.writers.common import LinkageData, write_lines
+from pylinkdatagen.io.output import write_lines, write_text
+from pylinkdatagen.writers.common import LinkageData, individual_calls
 
 CALL_TEXT = np.array(["0/0\t", "1/1\t", "1/2\t", "2/2\t"])
 """Printed call by code + 1 (missing, AA, AB, BB)."""
@@ -109,29 +110,19 @@ def write_merlin(directory: Path, data: LinkageData, compat: bool = False) -> No
     write_frequencies(directory, data)
     write_data_files(directory, data)
     write_run_scripts(directory, data.chromosomes, data.stem)
-    (directory / "README.txt").write_text(README)
-    (genome / "README.txt").write_text(GENOME_README)
+    write_text(directory / "README.txt", README)
+    write_text(genome / "README.txt", GENOME_README)
 
 
-def call_text(calls: np.ndarray) -> str:
-    """Tab-terminated MERLIN calls (`1/2\t` and so on) for one individual."""
-    return "".join(CALL_TEXT[calls + 1].tolist())
+def merlin_name(part: int | str, stem: str) -> str:
+    """A MERLIN file's base name: `merlin_<chromosome or part>_<stem>`."""
+    return f"merlin_{part}_{stem}"
 
 
-def missing_text(count: int) -> str:
-    """Tab-terminated missing calls for an individual with no genotypes."""
-    return "0/0\t" * count
-
-
-def individual_calls(data: LinkageData, rows: np.ndarray) -> list[str]:
-    """Each pedigree row's calls at `rows`, all missing for ungenotyped rows."""
-    columns = data.calls_column()
-    return [
-        call_text(data.calls[rows, columns[i]])
-        if i in columns
-        else missing_text(len(rows))
-        for i in range(data.pedigree.height)
-    ]
+def merlin_path(directory: Path, part: int | str, stem: str, ext: str) -> Path:
+    """A MERLIN file: per-chromosome files at the top, genome-wide ones in `genome/`."""
+    where = directory if isinstance(part, int) else directory / "genome"
+    return where / f"{merlin_name(part, stem)}.{ext}"
 
 
 def write_pedigrees(directory: Path, data: LinkageData) -> None:
@@ -142,19 +133,19 @@ def write_pedigrees(directory: Path, data: LinkageData) -> None:
     """
     fields = data.pedigree.rows()
     for chrom in data.chromosomes:
-        calls = individual_calls(data, data.slot_rows(chrom))
+        calls = individual_calls(data, data.slot_rows(chrom), CALL_TEXT)
         write_lines(
-            directory / f"merlin_{chrom}_{data.stem}.ped",
+            merlin_path(directory, chrom, data.stem, "ped"),
             (
-                "".join(f"{f}\t" for f in row[:5]) + text + f"{row[5]}\n"
+                "".join(f"{f}\t" for f in row[:5]) + text + f"{row[5]}"
                 for row, text in zip(fields, calls, strict=True)
             ),
         )
-    calls = individual_calls(data, data.written_rows())
+    calls = individual_calls(data, data.written_rows(), CALL_TEXT)
     write_lines(
-        directory / "genome" / f"merlin_genome_{data.stem}.ped",
+        merlin_path(directory, "genome", data.stem, "ped"),
         (
-            "".join(f"{f}\t" for f in row) + text + "\n"
+            "".join(f"{f}\t" for f in row) + text
             for row, text in zip(fields, calls, strict=True)
         ),
     )
@@ -201,9 +192,15 @@ def write_maps(directory: Path, data: LinkageData, compat: bool = False) -> None
     genome = [header]
     for chrom in data.chromosomes:
         lines = map_lines(data, chrom, compat)
-        write_lines(directory / f"merlin_{chrom}_{data.stem}.map", [header, *lines])
+        write_lines(
+            merlin_path(directory, chrom, data.stem, "map"),
+            [header, *lines],
+            terminator="",
+        )
         genome += lines
-    write_lines(directory / "genome" / f"merlin_genome_{data.stem}.map", genome)
+    write_lines(
+        merlin_path(directory, "genome", data.stem, "map"), genome, terminator=""
+    )
 
 
 def allele_frequencies(freq: np.ndarray, freq_allele: str) -> tuple[np.ndarray, ...]:
@@ -235,9 +232,13 @@ def write_frequencies(directory: Path, data: LinkageData) -> None:
     genome = []
     for chrom in data.chromosomes:
         lines = frequency_lines(data, chrom)
-        write_lines(directory / f"merlin_{chrom}_{data.stem}.freq", lines)
+        write_lines(
+            merlin_path(directory, chrom, data.stem, "freq"), lines, terminator=""
+        )
         genome += lines
-    write_lines(directory / "genome" / f"merlin_genome_{data.stem}.freq", genome)
+    write_lines(
+        merlin_path(directory, "genome", data.stem, "freq"), genome, terminator=""
+    )
 
 
 def write_data_files(directory: Path, data: LinkageData) -> None:
@@ -253,18 +254,22 @@ def write_data_files(directory: Path, data: LinkageData) -> None:
         marked = [f"M {name}\n" for name in names]
         skipped = [f"S2 {name}\n" for name in names]
         write_lines(
-            directory / f"merlin_{chrom}_{data.stem}.dat", [*marked, "A disease\n"]
+            merlin_path(directory, chrom, data.stem, "dat"),
+            [*marked, "A disease\n"],
+            terminator="",
         )
         autosome += skipped if chrom == X_CHROMOSOME else marked
         x += marked if chrom == X_CHROMOSOME else skipped
-    write_lines(directory / "genome" / f"merlin_autosome_{data.stem}.dat", autosome)
-    write_lines(directory / "genome" / f"merlin_X_{data.stem}.dat", x)
+    write_lines(
+        merlin_path(directory, "autosome", data.stem, "dat"), autosome, terminator=""
+    )
+    write_lines(merlin_path(directory, "X", data.stem, "dat"), x, terminator="")
 
 
 def chromosome_script(chrom: int, stem: str) -> str:
     """A chromosome's `.in` script: error check, pedwipe, then the analysis."""
     program = "minx" if chrom == X_CHROMOSOME else "merlin"
-    base = f"merlin_{chrom}_{stem}"
+    base = merlin_name(chrom, stem)
     inputs = f"-d {base}.dat -p {base}.ped -f {base}.freq -m {base}.map"
     return (
         "mv param.tbl temp.tbl\n"
@@ -280,25 +285,28 @@ def chromosome_script(chrom: int, stem: str) -> str:
 
 def genome_script(stem: str) -> str:
     """The genome `.in` script: MERLIN on the autosomes and MINX on X."""
-    shared = f"-f merlin_genome_{stem}.freq -m merlin_genome_{stem}.map"
+    genome = merlin_name("genome", stem)
+    shared = f"-f {genome}.freq -m {genome}.map"
     lines = ["mv param.tbl temp.tbl\n"]
     for program, part in (("merlin", "autosome"), ("minx", "X")):
-        base = f"merlin_{part}_{stem}"
+        base = merlin_name(part, stem)
+        wiped = merlin_name(f"{part}_wiped", stem)
         lines += [
             (
-                f"{program} -d {base}.dat -p merlin_genome_{stem}.ped {shared} "
+                f"{program} -d {base}.dat -p {genome}.ped {shared} "
                 f"--prefix {base} --error\n"
             ),
-            f"pedwipe -d {base}.dat -p merlin_genome_{stem}.ped -e {base}.err\n",
-            f"mv wiped.dat merlin_{part}_wiped_{stem}.dat\n",
-            f"mv wiped.ped merlin_{part}_wiped_{stem}.ped\n",
+            f"pedwipe -d {base}.dat -p {genome}.ped -e {base}.err\n",
+            f"mv wiped.dat {wiped}.dat\n",
+            f"mv wiped.ped {wiped}.ped\n",
         ]
     lines += ["rm wiped.freq\n", "mv temp.tbl param.tbl\n"]
     for program, part in (("merlin", "autosome"), ("minx", "X")):
-        wiped = f"merlin_{part}_wiped_{stem}"
+        base = merlin_name(part, stem)
+        wiped = merlin_name(f"{part}_wiped", stem)
         lines.append(
             f"{program} -d {wiped}.dat -p {wiped}.ped {shared}{ANALYSIS_OPTIONS} "
-            f"--prefix merlin_{part}_{stem} > merlin_{part}_{stem}.out\n"
+            f"--prefix {base} > {base}.out\n"
         )
     return "".join(lines)
 
@@ -306,7 +314,7 @@ def genome_script(stem: str) -> str:
 def write_run_scripts(directory: Path, chromosomes: tuple[int, ...], stem: str) -> None:
     """`.in` scripts per chromosome and for the genome."""
     for chrom in chromosomes:
-        (directory / f"merlin_{chrom}_{stem}.in").write_text(
-            chromosome_script(chrom, stem)
+        write_text(
+            merlin_path(directory, chrom, stem, "in"), chromosome_script(chrom, stem)
         )
-    (directory / "genome" / f"merlin_genome_{stem}.in").write_text(genome_script(stem))
+    write_text(merlin_path(directory, "genome", stem, "in"), genome_script(stem))

@@ -1,0 +1,140 @@
+"""End-to-end test of `linkdatagen run` on a synthetic family VCF."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from typer.testing import CliRunner
+
+from pylinkdatagen.cli import app
+from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+
+PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
+SAMPLES = ("P1", "P2", "C1", "C2")
+AUTOSOMAL = 200
+X_SITES = 50
+PAR_POS = 100_000
+ERROR_SITE = 10
+
+
+def site_table() -> pl.DataFrame:
+    """Chromosome 1 every 1 kb, X beyond PAR1 every 1 kb, and one X PAR site."""
+    pos = [1_000 * (i + 1) for i in range(AUTOSOMAL)]
+    x_pos = [3_000_000 + 1_000 * i for i in range(X_SITES)] + [PAR_POS]
+    chrom = ["chr1"] * AUTOSOMAL + ["chrX"] * (X_SITES + 1)
+    n = len(chrom)
+    return pl.DataFrame(
+        {
+            "chrom": chrom,
+            "pos": pos + x_pos,
+            "id": ["."] * n,
+            "ref": ["A"] * n,
+            "alt": ["G"] * n,
+            "ALL": np.linspace(0.2, 0.5, n),
+        }
+    )
+
+
+def genetic_map() -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "chrom": ["1", "1", "X", "X"],
+            "pos": [0, 1_000_000, 0, 4_000_000],
+            "cm": [0.0, 10.0, 0.0, 40.0],
+        }
+    )
+
+
+def family_genotypes(rng: np.random.Generator) -> tuple[list[str], list[list[str]]]:
+    """GT strings per site and sample, Mendel-consistent except at ERROR_SITE."""
+    chrom, rows = [], []
+    for i in range(AUTOSOMAL):
+        father, mother = rng.integers(0, 2, 2), rng.integers(0, 2, 2)
+        c1 = (father[0], mother[0])
+        c2 = (father[1], mother[1])
+        if i == ERROR_SITE:
+            father, mother, c1 = np.array([0, 0]), np.array([0, 0]), (1, 1)
+        rows.append([f"{a}/{b}" for a, b in (father, mother, c1, c2)])
+        chrom.append("chr1")
+    for _ in range(X_SITES + 1):
+        father, mother = rng.integers(0, 2), rng.integers(0, 2, 2)
+        rows.append(
+            [
+                f"{father}",
+                f"{mother[0]}/{mother[1]}",
+                f"{mother[0]}",
+                f"{father}/{mother[1]}",
+            ]
+        )
+        chrom.append("chrX")
+    return chrom, rows
+
+
+def write_vcf(path: Path, sites: pl.DataFrame, rng: np.random.Generator) -> None:
+    chrom, rows = family_genotypes(rng)
+    header = [
+        "##fileformat=VCFv4.2",
+        "##contig=<ID=chr1,length=248956422>",
+        "##contig=<ID=chrX,length=156040895>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">',
+        '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Quality">',
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(SAMPLES),
+    ]
+    records = [
+        f"{c}\t{p}\t.\tA\tG\t50\tPASS\t.\tGT:DP:GQ\t"
+        + "\t".join(f"{gt}:30:99" for gt in gts)
+        for c, p, gts in zip(chrom, sites["pos"].to_list(), rows, strict=True)
+    ]
+    path.write_text("\n".join(header + records) + "\n")
+
+
+@pytest.fixture
+def inputs(tmp_path: Path) -> dict[str, Path]:
+    rng = np.random.default_rng(1)
+    sites = site_table()
+    annot = tmp_path / "annot.tsv.gz"
+    write_annotation(
+        annot,
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+    vcf = tmp_path / "family.vcf"
+    write_vcf(vcf, sites, rng)
+    ped = tmp_path / "fam.ped"
+    ped.write_text(PEDIGREE)
+    return {"annot": annot, "vcf": vcf, "ped": ped, "out": tmp_path / "out"}
+
+
+def test_run_writes_linkage_inputs_and_removes_mendel_errors(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    args = [
+        "run",
+        "--ped", str(inputs["ped"]),
+        "--vcf", str(inputs["vcf"]),
+        "--annot", str(inputs["annot"]),
+        "--pop", "ALL",
+        "--out", str(inputs["out"]),
+        "--binsize", "0.3",
+    ]  # fmt: skip
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    out = inputs["out"]
+    info = json.loads((out / "run.json").read_text())
+    markers = info["markers"]
+    assert markers["pseudoautosomal_dropped"] == 1
+    assert markers["called"] == AUTOSOMAL + X_SITES
+    assert markers["after_mendel"] == markers["called"] - 1
+    assert 0 < markers["selected"] < markers["after_mendel"]
+    assert (out / "merlin" / "merlin_1_fam.ped").exists()
+    assert (out / "merlin" / "merlin_23_fam.ped").exists()
+    assert (out / "plink" / "plink.ped").exists()
+    assert (out / "MendelErrorsPerSNP.txt").exists()

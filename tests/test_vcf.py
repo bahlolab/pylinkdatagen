@@ -7,7 +7,13 @@ import polars as pl
 import pytest
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.genotypes.vcf import VcfFilters, alt_copies, read_vcf
+from pylinkdatagen.io.genotypes import vcf as vcf_io
+from pylinkdatagen.io.genotypes.vcf import (
+    VcfFilters,
+    allele_columns,
+    alt_copies,
+    read_vcf,
+)
 from pylinkdatagen.model import MISSING, AnnotationFormat, Markers
 
 HEADER = """##fileformat=VCFv4.2
@@ -29,17 +35,21 @@ RECORDS = [
 
 
 def markers() -> Markers:
-    frame = pl.DataFrame(
+    return make_markers(
         {
-            "id": ["1:100:G:A", "1:300:C:T", "1:400:C:T", "1:500:A:G", "X:50:T:C"],
+            "id": ["1:100:G:A", "1:300:C:T", "1:400:C:T", "1:360:A:G", "X:50:T:C"],
             "chrom": ["1", "1", "1", "1", "X"],
-            "pos": [100, 300, 400, 500, 50],
+            "pos": [100, 300, 400, 360, 50],
             "ref": ["G", "C", "C", "A", "T"],
             "alt": ["A", "T", "T", "G", "C"],
             "allele_a": ["A", "C", "C", "A", "C"],
             "allele_b": ["G", "T", "T", "G", "T"],
         }
     )
+
+
+def make_markers(columns: dict[str, list]) -> Markers:
+    frame = pl.DataFrame(columns)
     return Markers(frame=frame, format=AnnotationFormat.LINKDATAGEN, freq_allele="B")
 
 
@@ -170,3 +180,147 @@ def test_other_alt_at_same_position_sets_its_carriers_missing(
     # Assert
     np.testing.assert_array_equal(genotypes.calls[0], [1, MISSING, 2])
     assert report.other_allele_calls == 1
+
+
+def single_sample_header(name: str) -> str:
+    *meta, columns = HEADER.splitlines()
+    return "\n".join([*meta, "\t".join(columns.split("\t")[:9] + [name])]) + "\n"
+
+
+def test_single_sample_haploid_alt_is_homozygous(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "male.g.vcf"
+    path.write_text(
+        single_sample_header("M")
+        + "chrX\t50\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t1:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["M"], (("F", "M"),))
+
+    # Assert
+    assert genotypes.calls[4, 0] == 0  # two copies of ALT C, which is allele A
+
+
+def test_all_haploid_record_reads_each_call(tmp_path: Path) -> None:
+    # Arrange
+    record = "chrX\t50\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t1:30:99\t0:30:99\t.:30:99"
+    path = tmp_path / "males.vcf"
+    path.write_text(HEADER + record + "\n")
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[4], [0, 2, MISSING])
+
+
+@pytest.mark.parametrize(
+    ("gt", "expected"),
+    [
+        ([[1, 0]], [[1, -2]]),  # haploid, unphased flag dropped
+        ([[0, 1]], [[0, -2]]),  # haploid, phased flag dropped
+        ([[0, 1, 0], [1, -2, 0]], [[0, 1], [1, -2]]),  # mixed ploidy keeps the pad
+        ([[0, 1, 1, 0]], [[-1, -1]]),  # triploid is a no-call
+    ],
+)
+def test_allele_columns_drop_the_phase_flag(gt: list, expected: list) -> None:
+    # Arrange
+    array = np.array(gt, dtype=np.int16)
+
+    # Act
+    alleles = allele_columns(array)
+
+    # Assert
+    np.testing.assert_array_equal(alleles, expected)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "chr1\t360\t.\tC\tG\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\t0/0:30:99\t0/1:30:99",
+        "chr1\t360\t.\tAT\tA\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\t0/0:30:99\t0/1:30:99",
+    ],
+    ids=["ref_mismatch", "indel"],
+)
+def test_absent_as_ref_never_fills_an_observed_unusable_record(
+    tmp_path: Path, record: str
+) -> None:
+    # Arrange
+    path = tmp_path / "unusable.vcf"
+    path.write_text(HEADER + "\n".join(RECORDS[:3] + [record] + RECORDS[3:]) + "\n")
+
+    # Act
+    genotypes, report = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), absent_as_ref=True
+    )
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[3], [MISSING] * 3)
+    assert report.ref_mismatch + report.indel_records == 1
+
+
+def test_absent_as_ref_skips_chromosomes_a_file_has_no_records_on(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "chr1_only.vcf"
+    path.write_text(HEADER + RECORDS[0] + "\n")
+
+    # Act
+    genotypes, report = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), absent_as_ref=True
+    )
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[4], [MISSING] * 3)
+    np.testing.assert_array_equal(genotypes.calls[3], [MISSING] * 3)  # past the span
+    assert report.uncovered_chromosomes == ["X"]
+    assert report.imputed_ref == 0
+
+
+def test_every_annotation_site_at_a_position_is_genotyped(tmp_path: Path) -> None:
+    # Arrange
+    sites = make_markers(
+        {
+            "id": ["1:100:G:A", "1:100:G:T"],
+            "chrom": ["1", "1"],
+            "pos": [100, 100],
+            "ref": ["G", "G"],
+            "alt": ["A", "T"],
+            "allele_a": ["A", "G"],
+            "allele_b": ["G", "T"],
+        }
+    )
+    record = (
+        "chr1\t100\t.\tG\tT\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\t0/1:30:99\t1/1:30:99"
+    )
+    path = tmp_path / "multi.vcf"
+    path.write_text(HEADER + record + "\n")
+
+    # Act
+    genotypes, _ = read_vcf([path], sites, ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[0], [MISSING, MISSING, MISSING])
+    np.testing.assert_array_equal(genotypes.calls[1], [0, 1, 2])
+
+
+class StubVcf:
+    seqnames = ("chr1", "chrUn_1", "chrX")
+
+    def __call__(self, region: str) -> list[str]:
+        return [f"{region}:record"]
+
+
+def test_indexed_files_are_read_only_on_annotation_chromosomes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(vcf_io, "is_indexed", lambda path: True)
+
+    # Act
+    found = list(vcf_io.records(StubVcf(), Path("x.vcf.gz"), {"1", "X"}))  # type: ignore[arg-type]
+
+    # Assert
+    assert found == ["chr1:record", "chrX:record"]

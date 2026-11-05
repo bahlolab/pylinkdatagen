@@ -11,12 +11,12 @@ missing.
 """
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from pathlib import Path
 
 import numpy as np
-import polars as pl
 from cyvcf2 import VCF
 
 from pylinkdatagen.errors import InputError
@@ -28,6 +28,7 @@ PASSING_FILTERS = frozenset({"RefCall"})
 """Non-PASS FILTER values that still mean a valid call (DeepVariant hom-ref)."""
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
+INDEX_SUFFIXES = (".tbi", ".csi")
 
 
 @dataclass(frozen=True)
@@ -46,11 +47,14 @@ class VcfReport:
     records: int = 0
     failed_filter: int = 0
     ref_mismatch: int = 0
+    indel_records: int = 0
     other_allele_records: int = 0
     other_allele_calls: int = 0
     sites_called: int = 0
     block_sites: int = 0
     failed_calls: int = 0
+    imputed_ref: int = 0
+    uncovered_chromosomes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -65,16 +69,31 @@ class SiteIndex:
 
 @dataclass
 class CallMatrix:
-    """ALT allele counts being filled in, sites by samples, and which were seen.
+    """ALT allele counts being filled in, sites by samples, and what was observed.
 
-    `other` marks samples carrying an allele that is neither the site's REF nor its
-    ALT (from another record at the same position); those calls end up missing.
+    `seen` marks calls some record spoke for, usable or not. `other` marks samples
+    carrying an allele that is neither the site's REF nor its ALT (from another
+    record at the same position); those calls end up missing. `covered` marks calls
+    inside the span of records a sample's file has on that chromosome, the only
+    places `absent_as_ref` may fill in.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     other: np.ndarray
+    covered: np.ndarray
     report: VcfReport = field(default_factory=VcfReport)
+
+
+class RecordKind(Enum):
+    """How a record is read."""
+
+    BLOCK = auto()
+    """No alternative base: a gVCF reference block or all-sites reference call."""
+    SITE = auto()
+    """A single-base REF with alternative bases."""
+    INDEL = auto()
+    """A multi-base REF; it says nothing usable about a SNP at its position."""
 
 
 def bare_chrom(chrom: str) -> str:
@@ -96,16 +115,45 @@ def site_index(markers: Markers) -> dict[str, SiteIndex]:
     return index
 
 
+def empty_matrix(sites: int, samples: int) -> CallMatrix:
+    """A call matrix with every call missing and nothing observed."""
+    shape = (sites, samples)
+    return CallMatrix(
+        alt=np.full(shape, MISSING, np.int8),
+        seen=np.zeros(shape, bool),
+        other=np.zeros(shape, bool),
+        covered=np.zeros(shape, bool),
+    )
+
+
 def sample_columns(vcf_samples: Sequence[str], wanted: Sequence[str]) -> dict[int, int]:
     """Map each wanted sample found in a file to (file column -> output column)."""
     position = {name: i for i, name in enumerate(vcf_samples)}
     return {position[name]: out for out, name in enumerate(wanted) if name in position}
 
 
+def allele_columns(gt: np.ndarray) -> np.ndarray:
+    """Two allele columns per sample from cyvcf2's genotype array.
+
+    cyvcf2 returns one column per allele of the record's largest ploidy plus a
+    final phase flag. The flag is dropped; an all-haploid record gains a padded
+    second column, and calls with more than two alleles become no-calls.
+    """
+    alleles = gt[:, :-1]
+    if alleles.shape[1] == 1:
+        pad = np.full_like(alleles, HAPLOID_PAD)
+        return np.concatenate([alleles, pad], axis=1)
+    pair = alleles[:, :2].copy()
+    if alleles.shape[1] > 2:
+        polyploid = (alleles[:, 2:] != HAPLOID_PAD).any(axis=1)
+        pair[polyploid] = -1
+    return pair
+
+
 def alt_copies(gt: np.ndarray, alt_index: int) -> np.ndarray:
     """Copies of allele `alt_index` per sample; missing for no-calls and other alleles.
 
-    `gt` is cyvcf2's genotype array (samples by alleles, phase flag dropped).
+    `gt` holds two allele columns per sample (see `allele_columns`).
     """
     first = gt[:, 0]
     second = np.where(gt[:, 1] == HAPLOID_PAD, first, gt[:, 1])
@@ -113,6 +161,13 @@ def alt_copies(gt: np.ndarray, alt_index: int) -> np.ndarray:
     usable = ((alleles == 0) | (alleles == alt_index)).all(axis=1)
     counts = (alleles == alt_index).sum(axis=1).astype(np.int8)
     return np.where(usable, counts, MISSING).astype(np.int8)
+
+
+def ref_copies(gt: np.ndarray) -> np.ndarray:
+    """Zero ALT copies for homozygous (or hemizygous) reference calls, else missing."""
+    second = np.where(gt[:, 1] == HAPLOID_PAD, gt[:, 0], gt[:, 1])
+    hom_ref = (gt[:, 0] == 0) & (second == 0)
+    return np.where(hom_ref, 0, MISSING).astype(np.int8)
 
 
 def passing_calls(variant, columns: np.ndarray, filters: VcfFilters) -> np.ndarray:
@@ -153,9 +208,13 @@ def covered_sites(sites: SiteIndex, start: int, end: int) -> slice:
     return slice(lo, hi)
 
 
-def is_ref_only(variant) -> bool:
-    """Whether a record has no alternative base (gVCF block or all-sites ref call)."""
-    return all(alt in REF_ONLY_ALTS for alt in variant.ALT) or not variant.ALT
+def classify_record(variant) -> RecordKind:
+    """Whether a record is a reference block, a SNP-style site or an indel."""
+    if not variant.ALT or all(alt in REF_ONLY_ALTS for alt in variant.ALT):
+        return RecordKind.BLOCK
+    if len(variant.REF) != 1:
+        return RecordKind.INDEL
+    return RecordKind.SITE
 
 
 def store(
@@ -163,6 +222,11 @@ def store(
 ) -> None:
     """Write calls for the given annotation rows and output sample columns."""
     matrix.alt[np.ix_(rows, out)] = calls
+    mark_seen(matrix, rows, out)
+
+
+def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
+    """Record that these calls were observed, so they are never treated as absent."""
     matrix.seen[np.ix_(rows, out)] = True
 
 
@@ -178,6 +242,48 @@ def mark_other_alleles(
     matrix.other[row, out] |= carriers
 
 
+def ref_block_calls(
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    span: slice,
+    out: np.ndarray,
+    gt: np.ndarray,
+    passing: np.ndarray,
+) -> None:
+    """Homozygous reference calls at every annotation site a reference block covers."""
+    calls = np.where(passing, ref_copies(gt), MISSING).astype(np.int8)
+    rows = sites.row[span]
+    store(matrix, rows, out, np.broadcast_to(calls, (rows.size, calls.size)))
+    matrix.report.block_sites += rows.size
+
+
+def site_calls(
+    variant,
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    i: int,
+    out: np.ndarray,
+    gt: np.ndarray,
+    passing: np.ndarray,
+) -> None:
+    """Calls at annotation site `i` from a record at its position."""
+    report = matrix.report
+    row = sites.row[i : i + 1]
+    if variant.REF != sites.ref[i]:
+        report.ref_mismatch += 1
+        mark_seen(matrix, row, out)
+        return
+    if sites.alt[i] not in variant.ALT:
+        mark_other_alleles(matrix, int(row[0]), out, gt)
+        report.other_allele_records += 1
+        return
+    alt_index = variant.ALT.index(sites.alt[i]) + 1
+    calls = np.where(passing, alt_copies(gt, alt_index), MISSING).astype(np.int8)
+    report.failed_calls += int((~passing).sum())
+    store(matrix, row, out, calls[None, :])
+    report.sites_called += 1
+
+
 def read_record(
     variant,
     sites: SiteIndex,
@@ -187,40 +293,65 @@ def read_record(
     matrix: CallMatrix,
 ) -> None:
     """Fill in calls from one record at the annotation sites it covers."""
-    report = matrix.report
-    end = variant.end if is_ref_only(variant) else variant.POS
+    kind = classify_record(variant)
+    end = variant.end if kind is RecordKind.BLOCK else variant.POS
     span = covered_sites(sites, variant.POS, end)
     if span.start == span.stop:
         return
     if not record_passes(variant, filters):
-        report.failed_filter += 1
-        matrix.seen[np.ix_(sites.row[span], out)] = True  # observed, so never absent
+        matrix.report.failed_filter += 1
+        mark_seen(matrix, sites.row[span], out)
         return
-    gt = variant.genotype.array()[columns, :2]
+    if kind is RecordKind.INDEL:
+        matrix.report.indel_records += 1
+        mark_seen(matrix, sites.row[span], out)
+        return
+    gt = allele_columns(variant.genotype.array()[columns])
     passing = passing_calls(variant, columns, filters)
-    if is_ref_only(variant):
-        calls = np.where(passing, alt_copies(gt, alt_index=-99), MISSING).astype(
-            np.int8
-        )
-        rows = sites.row[span]
-        store(matrix, rows, out, np.broadcast_to(calls, (rows.size, calls.size)))
-        report.block_sites += rows.size
+    match kind:
+        case RecordKind.BLOCK:
+            ref_block_calls(matrix, sites, span, out, gt, passing)
+        case RecordKind.SITE:
+            for i in range(span.start, span.stop):
+                site_calls(variant, matrix, sites, i, out, gt, passing)
+
+
+def is_indexed(path: Path) -> bool:
+    """Whether a tabix or CSI index sits next to the file."""
+    return any(Path(f"{path}{suffix}").exists() for suffix in INDEX_SUFFIXES)
+
+
+def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator:
+    """The file's records, only on annotation chromosomes when the file is indexed."""
+    if not is_indexed(path):
+        yield from vcf
         return
-    if len(variant.REF) != 1:
-        return
-    i = span.start
-    if variant.REF != sites.ref[i]:
-        report.ref_mismatch += 1
-        return
-    if sites.alt[i] not in variant.ALT:
-        mark_other_alleles(matrix, sites.row[i], out, gt)
-        report.other_allele_records += 1
-        return
-    alt_index = variant.ALT.index(sites.alt[i]) + 1
-    calls = np.where(passing, alt_copies(gt, alt_index), MISSING).astype(np.int8)
-    report.failed_calls += int((~passing).sum())
-    store(matrix, sites.row[i : i + 1], out, calls[None, :])
-    report.sites_called += 1
+    for name in vcf.seqnames:
+        if bare_chrom(name) in chroms:
+            yield from vcf(name)
+
+
+def extend_span(spans: dict[str, list[int]], chrom: str, start: int, end: int) -> None:
+    """Widen a chromosome's observed record span to include start..end."""
+    span = spans.get(chrom)
+    if span is None:
+        spans[chrom] = [start, end]
+    else:
+        span[0] = min(span[0], start)
+        span[1] = max(span[1], end)
+
+
+def mark_covered(
+    matrix: CallMatrix,
+    index: dict[str, SiteIndex],
+    spans: dict[str, list[int]],
+    out: np.ndarray,
+) -> None:
+    """Mark the annotation sites inside a file's record spans for its samples."""
+    for chrom, (start, end) in spans.items():
+        sites = index[chrom]
+        rows = sites.row[covered_sites(sites, start, end)]
+        matrix.covered[np.ix_(rows, out)] = True
 
 
 def read_file(
@@ -229,21 +360,32 @@ def read_file(
     samples: Sequence[str],
     filters: VcfFilters,
     matrix: CallMatrix,
-) -> None:
-    """Read one VCF/BCF/gVCF into the call matrix."""
+) -> tuple[set[str], set[str]]:
+    """Read one VCF/BCF/gVCF into the call matrix.
+
+    Returns the file's sample names and the annotation chromosomes it has records on.
+    """
     vcf = VCF(str(path), gts012=False, lazy=True, threads=2)
-    mapping = sample_columns(vcf.samples, samples)
-    if not mapping:
-        raise InputError(f"{path}: none of the requested samples are in this file")
-    columns = np.fromiter(mapping.keys(), dtype=np.int64)
-    out = np.fromiter(mapping.values(), dtype=np.int64)
-    filters = file_filters(vcf, filters)
-    for variant in vcf:
-        matrix.report.records += 1
-        sites = index.get(bare_chrom(variant.CHROM))
-        if sites is not None:
-            read_record(variant, sites, columns, out, filters, matrix)
-    vcf.close()
+    try:
+        names = set(vcf.samples)
+        mapping = sample_columns(vcf.samples, samples)
+        if not mapping:
+            raise InputError(f"{path}: none of the requested samples are in this file")
+        columns = np.fromiter(mapping.keys(), dtype=np.int64)
+        out = np.fromiter(mapping.values(), dtype=np.int64)
+        usable = file_filters(vcf, filters)
+        spans: dict[str, list[int]] = {}
+        for variant in records(vcf, path, set(index)):
+            matrix.report.records += 1
+            chrom = bare_chrom(variant.CHROM)
+            sites = index.get(chrom)
+            if sites is not None:
+                extend_span(spans, chrom, variant.POS, variant.end)
+                read_record(variant, sites, columns, out, usable, matrix)
+    finally:
+        vcf.close()
+    mark_covered(matrix, index, spans, out)
+    return names, set(spans)
 
 
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
@@ -251,6 +393,19 @@ def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
     alt_is_b = (markers.frame["alt"] == markers.frame["allele_b"]).to_numpy()[:, None]
     b = np.where(alt_is_b, alt, 2 - alt)
     return np.where(alt == MISSING, MISSING, b).astype(np.int8)
+
+
+def fill_absent_as_ref(matrix: CallMatrix) -> None:
+    """Call homozygous reference wherever a covering file has no record for a sample."""
+    absent = matrix.covered & ~matrix.seen
+    matrix.alt[absent] = 0
+    matrix.report.imputed_ref = int(absent.sum())
+
+
+def mask_other_alleles(matrix: CallMatrix) -> None:
+    """Set calls of samples carrying a third allele missing."""
+    matrix.report.other_allele_calls = int(matrix.other.sum())
+    matrix.alt[matrix.other] = MISSING
 
 
 def read_vcf(
@@ -264,52 +419,31 @@ def read_vcf(
     """Genotypes at every annotation site for `samples`, merged across `paths`.
 
     Output columns follow `samples`. A site no file covers for a sample is missing,
-    unless `absent_as_ref`, which calls it homozygous reference (only safe for
+    unless `absent_as_ref`, which calls it homozygous reference when it lies within
+    the span of records the sample's file has on that chromosome (only safe for
     joint-called VCFs that omit sites where every sample is reference).
     """
     filters = filters or VcfFilters()
     if markers.frame["id"].is_duplicated().any():
         raise InputError("annotation IDs must be unique to read a VCF")
-    shape = (markers.frame.height, len(samples))
-    matrix = CallMatrix(
-        alt=np.full(shape, MISSING, np.int8),
-        seen=np.zeros(shape, bool),
-        other=np.zeros(shape, bool),
-    )
+    matrix = empty_matrix(markers.frame.height, len(samples))
     index = site_index(markers)
     found: set[str] = set()
+    chroms: set[str] = set()
     for path in paths:
-        read_file(path, index, samples, filters, matrix)
-        found.update(VCF(str(path)).samples)
+        names, seen_chroms = read_file(path, index, samples, filters, matrix)
+        found |= names
+        chroms |= seen_chroms
     absent = [s for s in samples if s not in found]
     if absent:
         raise InputError(f"samples not in any VCF: {', '.join(absent)}")
+    matrix.report.uncovered_chromosomes = [c for c in index if c not in chroms]
     if absent_as_ref:
-        matrix.alt[~matrix.seen] = 0
-    matrix.report.other_allele_calls = int(matrix.other.sum())
-    matrix.alt[matrix.other] = MISSING
+        fill_absent_as_ref(matrix)
+    mask_other_alleles(matrix)
     genotypes = Genotypes(
         marker_ids=markers.frame["id"].to_numpy(),
         sample_ids=sample_ids,
         calls=to_allele_b(markers, matrix.alt),
     )
     return genotypes, matrix.report
-
-
-def sites_with_calls(genotypes: Genotypes) -> np.ndarray:
-    """Rows where at least one sample has a call."""
-    return (genotypes.calls != MISSING).any(axis=1)
-
-
-def drop_uncalled(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genotypes]:
-    """Keep only annotation sites called in at least one sample."""
-    keep = sites_with_calls(genotypes)
-    frame = markers.frame.filter(pl.Series(keep))
-    return (
-        Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele),
-        Genotypes(
-            marker_ids=genotypes.marker_ids[keep],
-            sample_ids=genotypes.sample_ids,
-            calls=genotypes.calls[keep],
-        ),
-    )

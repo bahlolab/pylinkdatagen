@@ -49,3 +49,18 @@ printf '1463 NA12891 0 0 1 1\n1463 NA12892 0 0 2 1\n1463 NA12878 NA12891 NA12892
 # The panel has no DP or GQ, so the depth and quality filters do nothing here.
 uv run --project "$SRC" linkdatagen run --ped trio/ceu.ped --vcf "$trio" \
     --annot "$annot" --pop CEU --out "trio/run_chr${tag}"
+
+# MERLIN checks (MINX for X), when the binaries are on PATH or in ~/bin.
+export PATH="$HOME/bin:$PATH"
+if command -v merlin >/dev/null; then
+    cd "trio/run_chr${tag}/merlin"
+    for dat in merlin_*_ceu.dat; do
+        f=${dat%.dat}
+        prog=merlin
+        [ "$f" = merlin_23_ceu ] && prog=minx
+        pedstats -d "$f.dat" -p "$f.ped" > "$f.pedstats.out" 2>&1
+        $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
+            --prefix "$f.check" > "$f.check.out" 2>&1
+        echo "$f: $(($(wc -l < "$f.check.err") - 1)) unlikely genotypes"
+    done
+fi

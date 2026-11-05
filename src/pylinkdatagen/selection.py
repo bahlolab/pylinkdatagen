@@ -17,6 +17,7 @@ from typing import Protocol
 import numpy as np
 import polars as pl
 
+from pylinkdatagen import stats
 from pylinkdatagen.chromosomes import (
     OTHER,
     X_CHROMOSOME,
@@ -114,7 +115,7 @@ def sort_markers(
     chromosome[chromosome > X_CHROMOSOME] = OTHER
     frame = frame.drop("_chrom", "_pos")
     return OrderedMarkers(
-        markers=Markers(frame, markers.format, markers.freq_allele),
+        markers=markers.with_frame(frame),
         chromosome=chromosome,
         included=included_chromosomes(regions),
     )
@@ -123,7 +124,7 @@ def sort_markers(
 def heterozygosity(markers: Markers, pop: str) -> np.ndarray:
     """`2p(1 - p)` from population `pop`'s allele frequency."""
     p = pl.col(pop)
-    return markers.frame.select((2 * p * (1 - p)).alias("het"))["het"].to_numpy()
+    return markers.frame.select(stats.heterozygosity(p).alias("het"))["het"].to_numpy()
 
 
 def default_min_dist(binsize: float) -> float:
@@ -310,10 +311,7 @@ def average_het(hets: np.ndarray) -> str:
     """Mean heterozygosity summed in selection order, as `%1.4f`, or `na`."""
     if len(hets) == 0:
         return "na"
-    total = 0.0
-    for h in hets.tolist():
-        total += h
-    return fixed4(total / len(hets))
+    return fixed4(stats.sequential_mean(hets))
 
 
 def chromosome_hets(

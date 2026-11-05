@@ -1,11 +1,11 @@
 """linkdatagen command line interface."""
 
-from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
+from pylinkdatagen import tool_version
 from pylinkdatagen.qc import MendelAction, SexCheckPolicy
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def annot_build(
         panel,
         map_name,
         frequencies,
-        f"linkdatagen {version('pylinkdatagen')}",
+        tool_version(),
     )
     write_annotation(out, annotation, info)
     typer.echo(f"Wrote {annotation.height} markers to {out}")
@@ -100,7 +100,7 @@ def annot_build(
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:
-        typer.echo(f"linkdatagen {version('pylinkdatagen')}")
+        typer.echo(tool_version())
         raise typer.Exit()
 
 

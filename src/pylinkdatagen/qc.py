@@ -15,9 +15,7 @@ With `chr` prefixes stripped these agree; both are kept so the port follows r997
 """
 
 import dataclasses
-import itertools
 import math
-import operator
 import warnings
 from dataclasses import dataclass
 from enum import StrEnum
@@ -27,7 +25,15 @@ import polars as pl
 
 from pylinkdatagen.chromosomes import AUTOSOMES
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
+from pylinkdatagen.model import (
+    MISSING,
+    Genotypes,
+    Markers,
+    Pedigree,
+    SampleMap,
+    subset_rows,
+)
+from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
 """r997 stops when a sex-specific z-score is above this in absolute value."""
@@ -146,12 +152,6 @@ def pedigree_sexes(pedigree: Pedigree) -> np.ndarray:
 def genotyped_mask(samples: SampleMap) -> np.ndarray:
     """True for pedigree rows with genotypes."""
     return np.array(samples.columns) != 0
-
-
-def sequential_mean(values: np.ndarray) -> float:
-    """Mean summed left to right, as r997 accumulates it."""
-    total = list(itertools.accumulate(values.tolist(), operator.add, initial=0.0))[-1]
-    return total / len(values)
 
 
 def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
@@ -360,14 +360,7 @@ def apply_mendel_action(
         case MendelAction.KEEP:
             return markers, genotypes
         case MendelAction.REMOVE_SNPS:
-            keep = check.snp_errors == 0
-            frame = markers.frame.filter(pl.Series(keep))
-            kept = dataclasses.replace(
-                genotypes,
-                marker_ids=genotypes.marker_ids[keep],
-                calls=genotypes.calls[keep],
-            )
-            return dataclasses.replace(markers, frame=frame), kept
+            return subset_rows(markers, genotypes, check.snp_errors == 0)
         case MendelAction.REMOVE_GPF:
             _, member_of = sample_families(pedigree, samples)
             _, flagged = family_errors(check, pedigree, samples)

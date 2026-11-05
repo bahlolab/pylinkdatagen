@@ -420,8 +420,8 @@ def read_vcf(
     joint-called VCFs that omit sites where every sample is reference).
     """
     filters = filters or VcfFilters()
-    if markers.frame["id"].is_duplicated().any():
-        raise InputError("annotation IDs must be unique to read a VCF")
+    if (duplicate := markers.duplicate_id()) is not None:
+        raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     matrix = empty_matrix(markers.frame.height, len(samples))
     index = site_index(markers)
     found: set[str] = set()

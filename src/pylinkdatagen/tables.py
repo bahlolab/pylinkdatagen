@@ -20,6 +20,7 @@ from pylinkdatagen.model import (
     Markers,
     SampleMap,
 )
+from pylinkdatagen.stats import heterozygosity
 
 SEX_CHROMOSOME_TABLES = {
     "X": "chrX_SNPs.txt",
@@ -48,7 +49,7 @@ def write_pedigree_table(path: Path, frame: pl.DataFrame, samples: SampleMap) ->
 def sex_chromosome_fields(markers: Markers, pop: str) -> pl.DataFrame:
     """The fields r997 prints for each annotation layout, before formatting."""
     p = pl.col(pop)
-    het = (2 * p * (1 - p)).alias("het")
+    het = heterozygosity(p).alias("het")
     freq, cm, pos = (f"{c}{TEXT_SUFFIX}" for c in (pop, "cm", "pos"))
     match markers.format:
         case AnnotationFormat.AFFY:

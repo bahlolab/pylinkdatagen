@@ -16,10 +16,17 @@ from cyvcf2 import VCF
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.io.annotation import Regions, in_regions
+from pylinkdatagen.io.annotation import Regions, in_regions, region_mask
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.vcf import VcfFilters, VcfReport, read_vcf
-from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
+from pylinkdatagen.model import (
+    MISSING,
+    Genotypes,
+    Markers,
+    Pedigree,
+    SampleMap,
+    subset_rows,
+)
 from pylinkdatagen.qc import (
     MendelAction,
     MendelCheck,
@@ -142,14 +149,6 @@ def load_pedigree(config: RunConfig) -> PedigreeInput:
     return PedigreeInput(frame, built, samples, names)
 
 
-def in_pseudoautosomal(regions: Sequence[tuple[int, int]]) -> pl.Expr:
-    """Rows on X inside the given pseudoautosomal regions."""
-    inside = pl.lit(False)
-    for start, end in regions:
-        inside = inside | pl.col("pos").is_between(start, end)
-    return (pl.col("chrom") == "X") & inside
-
-
 def load_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader, int]:
     """Annotation markers usable for `pop`: autosomes and X, outside the X PARs.
 
@@ -169,12 +168,12 @@ def load_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader, int]:
     dropped = 0
     if (frame["chrom"] == "X").any():
         build = header.meta.get("build", "")
-        par = in_pseudoautosomal(pseudoautosomal_regions(build))
+        par = region_mask({"X": list(pseudoautosomal_regions(build))})
         dropped = frame.filter(par).height
         frame = frame.filter(~par)
     if frame.is_empty():
         raise InputError("no annotation markers left after filtering")
-    return Markers(frame, markers.format, markers.freq_allele), header, dropped
+    return markers.with_frame(frame), header, dropped
 
 
 def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genotypes]:
@@ -182,14 +181,7 @@ def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genoty
     keep = (genotypes.calls != MISSING).any(axis=1)
     if not keep.any():
         raise InputError("no annotation site has a genotype call in the VCFs")
-    return (
-        Markers(
-            markers.frame.filter(pl.Series(keep)), markers.format, markers.freq_allele
-        ),
-        Genotypes(
-            genotypes.marker_ids[keep], genotypes.sample_ids, genotypes.calls[keep]
-        ),
-    )
+    return subset_rows(markers, genotypes, keep)
 
 
 def rows_by_id(

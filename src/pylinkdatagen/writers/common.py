@@ -18,7 +18,7 @@ from pylinkdatagen.chromosomes import (
     chromosome_numbers,
     included_chromosomes,
 )
-from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
+from pylinkdatagen.model import Genotypes, Markers, SampleMap
 
 OTHER_CHROMOSOME = 24
 """Slot of Y, MT and other chromosomes without a number, never written."""
@@ -98,11 +98,10 @@ def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
     marker ID otherwise) and `rsid` its field 6 (the marker ID when the layout has no
     separate rs name).
     """
-    name = "rsid" if markers.format is AnnotationFormat.ILLUMINA_LEGACY else "id"
     return markers.frame.select(
         linkage_chromosome(pl.col("chrom")).alias("slot"),
         "chrom",
-        pl.col(name).alias("name"),
+        pl.col(markers.name_column).alias("name"),
         pl.coalesce("rsid", "id").alias("rsid"),
         "cm",
         "pos",

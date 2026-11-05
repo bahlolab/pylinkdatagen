@@ -4,11 +4,11 @@ import json
 from collections.abc import Collection
 from dataclasses import asdict
 from enum import StrEnum
-from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
+from pylinkdatagen import tool_version
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.genotypes.brlmm import tally
 from pylinkdatagen.qc import MendelAction
@@ -114,7 +114,7 @@ def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) 
 def summary(result: RunResult, config: RunConfig) -> dict:
     """Counts and settings for run.json."""
     return {
-        "tool": f"linkdatagen {version('pylinkdatagen')}",
+        "tool": tool_version(),
         "annotation": {"path": str(config.annotation), **result.header.meta},
         "population": config.pop,
         "vcfs": [str(p) for p in config.vcfs],

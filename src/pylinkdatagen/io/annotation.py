@@ -321,7 +321,7 @@ def usable(markers: Markers, pop: str) -> Markers:
                 )
             keep &= pl.col("strand") != "-"
     frame = frame.filter(keep)
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
@@ -364,13 +364,18 @@ def read_regions_file(path: Path) -> Regions:
     return regions
 
 
-def in_regions(frame: pl.DataFrame, regions: Regions) -> pl.DataFrame:
-    """Keep rows inside any region (bounds inclusive; chromosome names compared as text)."""
-    keep = pl.lit(False)
+def region_mask(regions: Regions) -> pl.Expr:
+    """Rows inside any region (bounds inclusive; chromosome names compared as text)."""
+    inside = pl.lit(False)
     for chrom, intervals in regions.items():
         for start, end in intervals:
-            keep |= (pl.col("chrom") == chrom) & pl.col("pos").is_between(start, end)
-    return frame.filter(keep)
+            inside |= (pl.col("chrom") == chrom) & pl.col("pos").is_between(start, end)
+    return inside
+
+
+def in_regions(frame: pl.DataFrame, regions: Regions) -> pl.DataFrame:
+    """Keep rows inside any region."""
+    return frame.filter(region_mask(regions))
 
 
 def drop_indels_and_ambiguous(
@@ -425,10 +430,10 @@ def filter_annotation(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)
 
 
 def dedupe_last(markers: Markers) -> Markers:
     """Keep the last row for each marker ID, as r997's hash assignment does."""
     frame = markers.frame.unique(subset="id", keep="last", maintain_order=True)
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)

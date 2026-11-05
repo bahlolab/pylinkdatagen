@@ -1,3 +1,10 @@
+def tool_version() -> str:
+    """`linkdatagen <version>`, as outputs record the tool."""
+    from importlib.metadata import version
+
+    return f"linkdatagen {version('pylinkdatagen')}"
+
+
 def main() -> None:
     import sys
 

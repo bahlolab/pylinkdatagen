@@ -43,9 +43,26 @@ if [ ! -s "$groups" ]; then
     mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
 fi
 
+# EBI publishes no checksums for this release, so a file counts as good when its
+# size matches the server's Content-Length and it decompresses cleanly (VCFs and
+# .tbi indexes are both BGZF). Bad files are deleted and fetched again from scratch;
+# resuming with -C - can leave a full-size but corrupt file.
+valid() { # file expected_bytes
+    [ -s "$1" ] && [ "$(stat -c %s "$1")" -eq "$2" ] && gzip -t "$1" 2>/dev/null
+}
+fetch() { # url dest
+    local expected attempt
+    expected=$(curl -sSfIL --retry 5 "$1" \
+        | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+    for attempt in 1 2 3; do
+        valid "$2" "$expected" && return 0
+        rm -f "$2" "$2.part"
+        curl -sSfL --retry 5 --retry-all-errors -o "$2.part" "$1" && mv "$2.part" "$2"
+    done
+    valid "$2" "$expected" || { echo "no valid download of $1" >&2; return 1; }
+}
 for f in "$vcf_name" "$vcf_name.tbi"; do
-    [ -s "vcf/$f" ] || curl -sSfL --retry 5 -C - -o "vcf/$f.part" "$PANEL/$f"
-    [ -s "vcf/$f" ] || mv "vcf/$f.part" "vcf/$f"
+    fetch "$PANEL/$f" "vcf/$f"
 done
 
 superpops=$(cut -f2 "$groups" | cut -d, -f1 | sort -u)

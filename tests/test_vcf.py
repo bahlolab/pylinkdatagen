@@ -180,6 +180,7 @@ def single_sample_header(name: str) -> str:
     return vcf_header([name], extra=GVCF_LINES)
 
 
+@pytest.mark.divergence(27)
 def test_single_sample_haploid_alt_is_homozygous(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "male.g.vcf"
@@ -195,6 +196,7 @@ def test_single_sample_haploid_alt_is_homozygous(tmp_path: Path) -> None:
     assert genotypes.calls[4, 0] == 0  # two copies of ALT C, which is allele A
 
 
+@pytest.mark.divergence(27)
 def test_all_haploid_record_reads_each_call(tmp_path: Path) -> None:
     # Arrange
     record = "chrX\t50\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t1:30:99\t0:30:99\t.:30:99"
@@ -272,6 +274,7 @@ def test_absent_as_ref_skips_chromosomes_a_file_has_no_records_on(
     assert report.imputed_ref == 0
 
 
+@pytest.mark.divergence(27)
 def test_every_annotation_site_at_a_position_is_genotyped(tmp_path: Path) -> None:
     # Arrange
     sites = make_markers(

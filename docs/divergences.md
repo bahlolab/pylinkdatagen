@@ -57,7 +57,7 @@ These entries cover `vcf2linkdatagen.pl` in r997 and features that exist only on
 | 23 | `devel` in practice needs `-rs_index`. | Matching by position works. | Fixed | Planned |
 | 24 | `devel` discards a site when one sample fails a filter. | Only that sample is set to missing. | Fixed | Planned |
 | 25 | `devel` divides missingness by the number of files rather than samples. | Divides by the number of samples. | Fixed | Planned |
-| 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls are accepted; multi-allelic sites are skipped and counted. | Fixed | Planned |
+| 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls count as homozygous; at a multi-allelic record the site's own ALT is counted and carriers of other alleles are set missing. | Fixed | Done |
 
 ## Reproducing an entry
 

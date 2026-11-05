@@ -1,4 +1,11 @@
 def main() -> None:
-    from pylinkdatagen.cli import app
+    import sys
 
-    app()
+    from pylinkdatagen.cli import app
+    from pylinkdatagen.errors import InputError
+
+    try:
+        app()
+    except InputError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)

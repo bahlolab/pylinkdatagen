@@ -205,3 +205,28 @@ def test_output_stem(path, compat, expected):
 
     # Assert
     assert stem == expected
+
+
+def test_sample_names_read_iid_and_family_qualified_lines(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "names.txt.gz"
+    path.write_bytes(gzip.compress(b"1 S1\n\nA 1 S2\n"))
+
+    # Act
+    names = pedigree.read_sample_names(path)
+
+    # Assert
+    assert names.name("A", "1") == "S2"
+    assert names.name("B", "1") == "S1"
+    assert names.name("B", "2") == "2"
+
+
+@pytest.mark.parametrize("text", ["1\n", "A 1 S1 extra\n", "1 S1\n1 S2\n"])
+def test_bad_sample_name_lines_are_errors(tmp_path: Path, text: str) -> None:
+    # Arrange
+    path = tmp_path / "names.txt"
+    path.write_text(text)
+
+    # Act / Assert
+    with pytest.raises(InputError, match="line"):
+        pedigree.read_sample_names(path)

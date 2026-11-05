@@ -2,9 +2,15 @@
 
 from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
+
+from pylinkdatagen.qc import MendelAction, SexCheckPolicy
+
+if TYPE_CHECKING:
+    from pylinkdatagen.io.annotation import Regions
+    from pylinkdatagen.run.output import Program
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 annot_app = typer.Typer(
@@ -57,6 +63,7 @@ def annot_build(
     ] = "1000G_30x",
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
+    from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.resources.build import (
         BuildInfo,
         build_annotation,
@@ -65,6 +72,12 @@ def annot_build(
         write_annotation,
     )
 
+    canonical = canonical_build(build)
+    if canonical is None:
+        raise typer.BadParameter(
+            f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
+            param_hint="--build",
+        )
     sex_maps = {
         column: read_eagle_map(path)
         for column, path in (("cm_male", male_map), ("cm_female", female_map))
@@ -74,7 +87,11 @@ def annot_build(
         read_sites(sites), read_eagle_map(genetic_map), sex_maps
     )
     info = BuildInfo(
-        build, panel, map_name, frequencies, f"linkdatagen {version('pylinkdatagen')}"
+        canonical,
+        panel,
+        map_name,
+        frequencies,
+        f"linkdatagen {version('pylinkdatagen')}",
     )
     write_annotation(out, annotation, info)
     typer.echo(f"Wrote {annotation.height} markers to {out}")
@@ -102,12 +119,28 @@ def linkdatagen(
     """Prepare family SNP genotypes for linkage analysis."""
 
 
-def read_sample_names(path: Path | None) -> dict[str, str]:
-    """Pedigree IID to VCF sample name, from a two-column whitespace-separated file."""
-    if path is None:
-        return {}
-    pairs = (line.split() for line in path.read_text().splitlines() if line.strip())
-    return {fields[0]: fields[1] for fields in pairs}
+def parse_programs(spec: str) -> tuple["Program", ...]:
+    """The `--prog` list as programs."""
+    from pylinkdatagen.run.output import Program
+
+    try:
+        return tuple(Program(p.strip()) for p in spec.split(","))
+    except ValueError as error:
+        allowed = ", ".join(Program)
+        raise typer.BadParameter(f"{error}; choose from {allowed}") from error
+
+
+def parse_region_option(spec: str | None) -> "Regions | None":
+    """The `--regions` list as chromosome intervals."""
+    from pylinkdatagen.errors import InputError
+    from pylinkdatagen.io.annotation import parse_regions
+
+    if not spec:
+        return None
+    try:
+        return parse_regions(",".join(item.strip() for item in spec.split(",")))
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--regions") from error
 
 
 @app.command("run")
@@ -124,21 +157,27 @@ def run(
     ],
     pop: Annotated[str, typer.Option(help="Population for allele frequencies.")],
     out: Annotated[Path, typer.Option(help="Output directory.")],
-    binsize: Annotated[float, typer.Option(help="Bin size in cM; 0 keeps all.")] = 0.3,
+    binsize: Annotated[
+        float, typer.Option(help="Bin size in cM; 0 keeps all.", min=0)
+    ] = 0.3,
     min_dist: Annotated[
         float | None,
         typer.Option(
-            help="Minimum cM between selected markers [default: from binsize]."
+            help="Minimum cM between selected markers [default: from binsize].", min=0
         ),
     ] = None,
     mendel: Annotated[
-        str, typer.Option(help="Mendel error action: keep, removeSNPs or removeGPF.")
-    ] = "removeSNPs",
+        MendelAction, typer.Option(help="What to do with Mendel errors.")
+    ] = MendelAction.REMOVE_SNPS,
     sex_check: Annotated[
-        str, typer.Option(help="On a failed sex check: fail, warn or off.")
-    ] = "warn",
-    min_dp: Annotated[int, typer.Option(help="Minimum FORMAT/DP of a call.")] = 10,
-    min_gq: Annotated[int, typer.Option(help="Minimum FORMAT/GQ of a call.")] = 20,
+        SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
+    ] = SexCheckPolicy.WARN,
+    min_dp: Annotated[
+        int, typer.Option(help="Minimum FORMAT/DP of a call.", min=0)
+    ] = 10,
+    min_gq: Annotated[
+        int, typer.Option(help="Minimum FORMAT/GQ of a call.", min=0)
+    ] = 20,
     keep_filtered: Annotated[
         bool, typer.Option(help="Use records that fail FILTER.")
     ] = False,
@@ -151,25 +190,26 @@ def run(
     ] = False,
     sample_names: Annotated[
         Path | None,
-        typer.Option(help="Two columns: pedigree IID, VCF sample name.", exists=True),
+        typer.Option(
+            help="Lines of 'IID name' or 'FID IID name' mapping pedigree "
+            "individuals to VCF sample names.",
+            exists=True,
+        ),
     ] = None,
     regions: Annotated[
-        str | None, typer.Option(help="Comma-separated chromosomes, e.g. 1,5,X.")
+        str | None,
+        typer.Option(
+            help="Comma-separated chromosomes or ranges, e.g. 1,chr5:1-2000,X."
+        ),
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
     from pylinkdatagen.io.genotypes.vcf import VcfFilters
-    from pylinkdatagen.qc import MendelAction
-    from pylinkdatagen.run.output import PROGRAMS, write_run
+    from pylinkdatagen.io.pedigree import read_sample_names
+    from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
 
-    programs = tuple(p.strip() for p in prog.split(","))
-    unknown = [p for p in programs if p not in PROGRAMS]
-    if unknown:
-        raise typer.BadParameter(f"unknown programs: {', '.join(unknown)}")
-    if sex_check not in ("fail", "warn", "off"):
-        raise typer.BadParameter("--sex-check must be fail, warn or off")
     config = RunConfig(
         ped=ped,
         vcfs=tuple(vcf),
@@ -177,14 +217,21 @@ def run(
         pop=pop,
         binsize=binsize,
         min_dist=min_dist,
-        mendel=MendelAction(mendel),
+        mendel=mendel,
         sex_check=sex_check,
         filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
         absent_as_ref=absent_as_ref,
         sample_names=read_sample_names(sample_names),
-        regions=tuple(regions.split(",")) if regions else None,
+        regions=parse_region_option(regions),
     )
-    info = write_run(out, run_pipeline(config), config, programs)
+    programs = parse_programs(prog)
+    result = run_pipeline(config)
+    if uncovered := result.vcf_report.uncovered_chromosomes:
+        typer.echo(
+            f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",
+            err=True,
+        )
+    info = write_run(out, result, config, programs)
     markers = info["markers"]
     typer.echo(
         f"{markers['called']} sites called, {markers['after_mendel']} after Mendel "

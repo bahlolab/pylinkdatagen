@@ -5,7 +5,7 @@ marker selection. Each stage is a plain function; `run_pipeline` chains them and
 returns everything the writers need. Nothing here writes files.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,8 +13,10 @@ import numpy as np
 import polars as pl
 from cyvcf2 import VCF
 
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
+from pylinkdatagen.io.annotation import Regions, in_regions
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.vcf import VcfFilters, VcfReport, read_vcf
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
@@ -36,13 +38,6 @@ from pylinkdatagen.selection import (
     sort_markers,
 )
 
-AUTOSOMES_AND_X = tuple(str(c) for c in range(1, 23)) + ("X",)
-PSEUDOAUTOSOMAL = {
-    "GRCh37": ((60_001, 2_699_520), (154_931_044, 155_260_560)),
-    "GRCh38": ((10_001, 2_781_479), (155_701_383, 156_030_895)),
-}
-"""X pseudoautosomal regions (1-based, inclusive) by build."""
-
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -55,11 +50,16 @@ class RunConfig:
     binsize: float = 0.3
     min_dist: float | None = None
     mendel: MendelAction = MendelAction.REMOVE_SNPS
-    sex_check: SexCheckPolicy = "warn"
+    sex_check: SexCheckPolicy = SexCheckPolicy.WARN
     filters: VcfFilters = field(default_factory=VcfFilters)
     absent_as_ref: bool = False
-    sample_names: Mapping[str, str] = field(default_factory=dict)
-    regions: tuple[str, ...] | None = None
+    sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
+    regions: Regions | None = None
+
+    @property
+    def region_chromosomes(self) -> tuple[str, ...] | None:
+        """Chromosomes named in `regions`, as the r997 tables and writers take them."""
+        return tuple(self.regions) if self.regions else None
 
 
 @dataclass(frozen=True)
@@ -102,22 +102,31 @@ def vcf_sample_names(paths: Sequence[Path]) -> set[str]:
 
 
 def map_samples(
-    frame: pl.DataFrame, available: set[str], renames: Mapping[str, str]
+    frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
 ) -> tuple[SampleMap, tuple[str, ...]]:
     """Genotyped pedigree rows and their VCF sample names, in pedigree order.
 
     An individual is genotyped when its IID (or its name in `renames`) is a VCF
-    sample. Genotype columns are numbered in pedigree order.
+    sample. Genotype columns are numbered in pedigree order. Two individuals
+    resolving to the same VCF sample are an error.
     """
     columns: list[int] = []
     names: list[str] = []
-    for iid in frame["iid"].to_list():
-        name = renames.get(iid, iid)
-        if name in available:
-            names.append(name)
-            columns.append(len(names))
-        else:
+    owner: dict[str, tuple[str, str]] = {}
+    for fid, iid in frame.select("fid", "iid").iter_rows():
+        name = renames.name(fid, iid)
+        if name not in available:
             columns.append(0)
+            continue
+        if name in owner:
+            first = " ".join(owner[name])
+            raise InputError(
+                f"pedigree individuals {first} and {fid} {iid} both match VCF sample "
+                f"{name}; give 'FID IID name' lines in --sample-names to tell them apart"
+            )
+        owner[name] = (fid, iid)
+        names.append(name)
+        columns.append(len(names))
     if not names:
         raise InputError("no pedigree individual matches a VCF sample name")
     return SampleMap(columns=tuple(columns)), tuple(names)
@@ -133,9 +142,8 @@ def load_pedigree(config: RunConfig) -> PedigreeInput:
     return PedigreeInput(frame, built, samples, names)
 
 
-def in_pseudoautosomal(frame: pl.DataFrame, build: str) -> pl.Expr:
-    """Rows on X inside the build's pseudoautosomal regions."""
-    regions = PSEUDOAUTOSOMAL.get(build, ())
+def in_pseudoautosomal(regions: Sequence[tuple[int, int]]) -> pl.Expr:
+    """Rows on X inside the given pseudoautosomal regions."""
     inside = pl.lit(False)
     for start, end in regions:
         inside = inside | pl.col("pos").is_between(start, end)
@@ -153,13 +161,17 @@ def load_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader, int]:
             f"population {config.pop} is not in {config.annotation}; "
             f"choose from {', '.join(header.populations)}"
         )
-    chroms = config.regions or AUTOSOMES_AND_X
     frame = markers.frame.filter(
-        pl.col("chrom").is_in(chroms) & pl.col(config.pop).is_not_null()
+        pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(config.pop).is_not_null()
     )
-    par = in_pseudoautosomal(frame, header.meta.get("build", ""))
-    dropped = frame.filter(par).height
-    frame = frame.filter(~par)
+    if config.regions:
+        frame = in_regions(frame, config.regions)
+    dropped = 0
+    if (frame["chrom"] == "X").any():
+        build = header.meta.get("build", "")
+        par = in_pseudoautosomal(pseudoautosomal_regions(build))
+        dropped = frame.filter(par).height
+        frame = frame.filter(~par)
     if frame.is_empty():
         raise InputError("no annotation markers left after filtering")
     return Markers(frame, markers.format, markers.freq_allele), header, dropped
@@ -209,7 +221,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     kept, kept_genotypes = apply_mendel_action(
         called, mendel, inputs.pedigree, inputs.samples, config.mendel
     )
-    ordered = sort_markers(kept, config.regions)
+    ordered = sort_markers(kept, config.region_chromosomes)
     min_dist = (
         config.min_dist
         if config.min_dist is not None

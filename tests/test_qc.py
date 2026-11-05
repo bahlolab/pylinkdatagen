@@ -1,5 +1,7 @@
 """Sex check, Mendel checks, actions and their tables on small synthetic families."""
 
+import contextlib
+import warnings
 from collections.abc import Sequence
 
 import numpy as np
@@ -18,6 +20,7 @@ from pylinkdatagen.model import (
 )
 from pylinkdatagen.qc import (
     MendelAction,
+    SexCheckPolicy,
     SexCheckWarning,
     apply_mendel_action,
     chromosome_classes,
@@ -250,14 +253,25 @@ def test_sex_check_failure_warns_by_default():
 
 
 @pytest.mark.divergence(16)
-def test_sex_check_failure_can_stop_the_run():
+@pytest.mark.parametrize(
+    ("policy", "outcome"),
+    [
+        (SexCheckPolicy.FAIL, pytest.raises(InputError, match="Individual F w99")),
+        (SexCheckPolicy.WARN, pytest.warns(SexCheckWarning, match="Individual F w99")),
+        (SexCheckPolicy.OFF, contextlib.nullcontext()),
+    ],
+)
+def test_sex_check_policy_decides_what_a_failure_does(
+    policy: SexCheckPolicy, outcome: contextlib.AbstractContextManager
+):
     # Arrange
     check, pedigree = failing_sex_check()
 
     # Act / Assert
-    with pytest.raises(InputError, match="Individual F w99"):
-        enforce_sex_check(check, pedigree, policy="fail")
-    enforce_sex_check(check, pedigree, policy="off")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error" if policy is SexCheckPolicy.OFF else "default")
+        with outcome:
+            enforce_sex_check(check, pedigree, policy=policy)
 
 
 def two_families() -> tuple[Markers, Genotypes, Pedigree, SampleMap]:

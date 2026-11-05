@@ -3,6 +3,7 @@
 import json
 from collections.abc import Collection
 from dataclasses import asdict
+from enum import StrEnum
 from importlib.metadata import version
 from pathlib import Path
 
@@ -34,13 +35,18 @@ from pylinkdatagen.writers.common import LinkageData, linkage_data, output_chrom
 from pylinkdatagen.writers.merlin import write_merlin
 from pylinkdatagen.writers.plink import write_plink
 
-PROGRAMS = ("merlin", "plink")
+
+class Program(StrEnum):
+    """Linkage programs `run` writes inputs for."""
+
+    MERLIN = "merlin"
+    PLINK = "plink"
 
 
 def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
     """Pedigree, call-rate, sex-check and Mendel tables under r997's names."""
     frame = result.inputs.frame
-    regions = config.regions
+    regions = config.region_chromosomes
     write_pedigree_table(out / "pedigree.txt", frame, result.inputs.samples)
     sample_ids = ped_io.sample_ids(frame, result.inputs.samples)
     write_call_rates(
@@ -92,16 +98,16 @@ def assemble(result: RunResult, config: RunConfig) -> LinkageData:
         result.inputs.frame,
         result.inputs.samples,
         config.pop,
-        output_chromosomes(present, config.regions),
+        output_chromosomes(present, config.region_chromosomes),
         ped_io.output_stem(config.ped),
     )
 
 
-def write_programs(out: Path, data: LinkageData, programs: Collection[str]) -> None:
+def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
     """Linkage program inputs, each in its own directory."""
-    if "merlin" in programs:
+    if Program.MERLIN in programs:
         write_merlin(out / "merlin", data)
-    if "plink" in programs:
+    if Program.PLINK in programs:
         write_plink(out / "plink", data)
 
 
@@ -130,7 +136,7 @@ def summary(result: RunResult, config: RunConfig) -> dict:
 
 
 def write_run(
-    out: Path, result: RunResult, config: RunConfig, programs: Collection[str]
+    out: Path, result: RunResult, config: RunConfig, programs: Collection[Program]
 ) -> dict:
     """Write every output of a run into `out` and return the summary."""
     out.mkdir(parents=True, exist_ok=True)

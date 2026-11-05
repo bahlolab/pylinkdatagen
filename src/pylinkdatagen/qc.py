@@ -21,7 +21,6 @@ import operator
 import warnings
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
 
 import numpy as np
 import polars as pl
@@ -36,7 +35,13 @@ SEX_Z_LIMIT = 5.0
 MALE = 1
 FEMALE = 2
 
-SexCheckPolicy = Literal["fail", "warn", "off"]
+
+class SexCheckPolicy(StrEnum):
+    """What to do when an individual fails the sex check."""
+
+    FAIL = "fail"
+    WARN = "warn"
+    OFF = "off"
 
 
 class SexCheckWarning(UserWarning):
@@ -214,13 +219,13 @@ def sex_check_failures(check: SexCheck) -> np.ndarray:
 
 
 def enforce_sex_check(
-    check: SexCheck, pedigree: Pedigree, policy: SexCheckPolicy = "warn"
+    check: SexCheck, pedigree: Pedigree, policy: SexCheckPolicy = SexCheckPolicy.WARN
 ) -> None:
     """Warn about, or stop on, individuals failing the sex check.
 
     r997 always stops; `warn` (the default) reports each one and carries on.
     """
-    if policy == "off":
+    if policy is SexCheckPolicy.OFF:
         return
     for row in sex_check_failures(check):
         fid, iid = pedigree.frame.row(int(row))[:2]
@@ -228,7 +233,7 @@ def enforce_sex_check(
             f"Individual {fid} {iid} seems unlikely to have the recorded sex "
             f"(X heterozygosity z-score {check.z[row]:.2f}). Please check your data."
         )
-        if policy == "fail":
+        if policy is SexCheckPolicy.FAIL:
             raise InputError(message)
         warnings.warn(message, SexCheckWarning, stacklevel=2)
 

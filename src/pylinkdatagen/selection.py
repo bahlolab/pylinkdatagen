@@ -168,6 +168,8 @@ def bin_walk(
     `last_marker_alone` (bug 4) a bin closes on reaching the last marker, which then
     forms a bin of its own.
     """
+    if binsize <= 0:
+        raise ValueError(f"bin size must be positive, not {binsize}")
     n = len(cm)
     keep_until = n - 1 if last_marker_alone else n
     upper = binsize
@@ -260,6 +262,8 @@ def select_markers(
     among the markers past that distance. `binsize` 0 keeps every marker, including
     those on other chromosomes, as r997 does.
     """
+    if binsize < 0 or min_dist < 0:
+        raise InputError("bin size and minimum distance must not be negative")
     het = heterozygosity(ordered.markers, pop)
     if binsize == 0:
         rows = np.arange(len(het))

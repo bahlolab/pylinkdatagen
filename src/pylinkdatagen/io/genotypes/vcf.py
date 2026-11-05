@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 from cyvcf2 import VCF
 
+from pylinkdatagen.chromosomes import bare_chrom
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import MISSING, Genotypes, Markers
 
@@ -94,11 +95,6 @@ class RecordKind(Enum):
     """A single-base REF with alternative bases."""
     INDEL = auto()
     """A multi-base REF; it says nothing usable about a SNP at its position."""
-
-
-def bare_chrom(chrom: str) -> str:
-    """Chromosome name without a `chr` prefix."""
-    return chrom.removeprefix("chr")
 
 
 def site_index(markers: Markers) -> dict[str, SiteIndex]:

@@ -29,11 +29,12 @@ MISSING = -1
 
 
 class AnnotationFormat(StrEnum):
-    """The legacy annotation layouts r997 reads."""
+    """Annotation layouts: the three r997 reads, and the build-agnostic version 2."""
 
     AFFY = "affy"
     ILLUMINA_LEGACY = "illumina_legacy"
     UNIVERSAL = "universal"
+    LINKDATAGEN = "linkdatagen"
 
 
 @dataclass(frozen=True)

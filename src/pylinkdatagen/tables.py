@@ -69,6 +69,19 @@ def sex_chromosome_fields(markers: Markers, pop: str) -> pl.DataFrame:
                 "allele_b",
                 "topbot",
             ]
+        case AnnotationFormat.LINKDATAGEN:
+            # Version 2 has no r997 layout; frequencies are of allele B.
+            columns = [
+                "id",
+                "chrom",
+                "allele_a",
+                cm,
+                freq,
+                het,
+                "rsid",
+                pos,
+                "allele_b",
+            ]
     return markers.frame.select(
         (c if isinstance(c, pl.Expr) else pl.col(c).cast(pl.String)).alias(f"f{i}")
         for i, c in enumerate(columns)

@@ -141,6 +141,10 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
             return read_illumina_legacy(path)
         case AnnotationFormat.UNIVERSAL:
             return read_universal(path)
+        case AnnotationFormat.LINKDATAGEN:
+            raise InputError(
+                f"{path} is a version-2 annotation; use read_annotation_v2."
+            )
 
 
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:

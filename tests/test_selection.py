@@ -6,7 +6,6 @@ import pytest
 from pylinkdatagen.chromosomes import OTHER
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
-from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import AnnotationFormat, Markers
 from pylinkdatagen.selection import (
     bin_walk,
@@ -266,19 +265,6 @@ def test_random_choice_skips_bin_without_eligible_marker():
     # Assert
     assert ids == ["rs1"]
     assert draws.calls == [1]
-
-
-def test_random_choice_replays_perl_rand():
-    # Arrange
-    markers = make_markers([(f"rs{i}", "1", i, i / 100, 0.5) for i in range(1, 21)])
-
-    # Act
-    first = selected_ids(markers, binsize=0.3, min_dist=0, random=PerlRand(1))
-    second = selected_ids(markers, binsize=0.3, min_dist=0, random=PerlRand(1))
-
-    # Assert
-    assert first == second
-    assert len(first) == 1
 
 
 def test_nan_map_position_is_rejected():

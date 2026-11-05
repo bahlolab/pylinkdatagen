@@ -1,29 +1,29 @@
 """Marker sorting and selection compared with the r997-tiebreak oracle.
 
-Each scenario's inputs are read as in `test_readers_oracle.py`. Mendelian error
-removal and WFHBS removal are not yet ported, so where a scenario removes SNPs the
-marker set is taken from the oracle's own `orderedSNPs.txt`, which r997 writes after
-those steps; sorting and selection are then checked in isolation. Selection runs as
-compat mode would, with the last marker of each chromosome binned alone (bug 4).
+Each run's inputs are read as in `test_readers_oracle.py`, then the Mendel check
+and action run as in `test_qc_oracle.py`, so the markers sorted are the package's
+own. WFHBS removal is not ported, so its run takes its marker set from the
+oracle's `orderedSNPs.txt`. Selection runs as compat mode would, with the last
+marker of each chromosome binned alone (bug 4).
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 import pytest
-from test_readers_oracle import (
-    DATA,
-    HAPMAP2U,
-    RUNS,
-    SCENARIOS,
-    Scenario,
-    run_readers,
+from oracle_support import (
+    ORACLE_RUNS,
+    OracleRun,
+    ReaderRun,
+    check_mendel,
+    oracle_run_dir,
+    scenario_regions,
 )
 
-from pylinkdatagen.io import annotation
 from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import Markers
+from pylinkdatagen.qc import apply_mendel_action
 from pylinkdatagen.selection import (
     OrderedMarkers,
     Selection,
@@ -38,108 +38,70 @@ from pylinkdatagen.selection_tables import (
     write_selected_snps,
     write_total_counts,
 )
+from pylinkdatagen.tables import Table
 
 pytestmark = pytest.mark.oracle
 
-
-@dataclass(frozen=True)
-class Run:
-    """How an oracle scenario reads its inputs and selects markers."""
-
-    reader: Scenario
-    binsize: float = 0.3
-    min_dist: float | None = None
-    seed: int | None = None
-    removes_snps: bool = True
-
-
-SELECTION_RUNS = {
-    "affy_all": Run(SCENARIOS["affy_all"]),
-    "affy_keep_bin0": Run(SCENARIOS["affy_all"], binsize=0, removes_snps=False),
-    "affy_gpf_random": Run(SCENARIOS["affy_all"], seed=12345),
-    "affy_wfhbs": Run(SCENARIOS["affy_all"]),
-    "affy_freq_pophet": Run(SCENARIOS["affy_freq_pophet"]),
-    "affy_regions_maf": Run(SCENARIOS["affy_regions_maf"], binsize=0.5, min_dist=0.3),
-    "mps_famA": Run(SCENARIOS["mps_famA"]),
-    "mps_famT": Run(Scenario("m", "famT.ped", "famT.ws", HAPMAP2U)),
-    "mps_famM": Run(SCENARIOS["mps_famM"]),
-    "mps_famM_hapmap3": Run(SCENARIOS["mps_famM_hapmap3"]),
-    "illumina_famA_610": Run(SCENARIOS["illumina_famA_610"]),
-    "illumina_famT_610": Run(SCENARIOS["illumina_famT_610"]),
-    "affy_random_seed7_bin05": Run(
-        SCENARIOS["affy_all"], binsize=0.5, min_dist=0.1, seed=7
-    ),
-    "affy_random_default_seed_regions": Run(
-        Scenario(
-            "a",
-            "ped1.ped",
-            "wsf",
-            SCENARIOS["affy_all"].annot,
-            calls=SCENARIOS["affy_all"].calls,
-            regions="2,7,X",
-        ),
-        seed=12345,
-    ),
-    "mps_famM_random": Run(
-        SCENARIOS["mps_famM"], binsize=0.2, min_dist=0.05, seed=2026
-    ),
-}
 TABLES = (
-    "SNP_TotalCountPerChromosome.txt",
-    "orderedSNPs.txt",
-    "missingMarkers.txt",
-    "SNP_SelectedCountPerChromosome.txt",
+    Table.TOTAL_COUNTS,
+    Table.ORDERED_SNPS,
+    Table.MISSING_MARKERS,
+    Table.SELECTED_COUNTS,
 )
 
 
 def oracle_marker_ids(tables: Path) -> pl.Series:
     """IDs r997 listed in `orderedSNPs.txt`, after its Mendel and WFHBS removal."""
-    lines = (tables / "orderedSNPs.txt").read_text().splitlines()[1:]
+    lines = (tables / Table.ORDERED_SNPS).read_text().splitlines()[1:]
     return pl.Series([line.split("\t")[1] for line in lines if "\t" in line])
 
 
 def keep_oracle_markers(markers: Markers, tables: Path) -> Markers:
-    """Markers that r997 still held when it sorted them."""
+    """Markers that r997 still held when it sorted them (for unported steps)."""
     keep = markers.frame["id"].is_in(oracle_marker_ids(tables).implode())
-    return Markers(markers.frame.filter(keep), markers.format, markers.freq_allele)
+    return markers.with_frame(markers.frame.filter(keep))
+
+
+def checked_markers(oracle: OracleRun, read: ReaderRun, tables: Path) -> Markers:
+    """The markers r997 sorts: after the Mendel action, and WFHBS from the oracle."""
+    markers, _ = apply_mendel_action(read.markers, check_mendel(read), oracle.action)
+    return keep_oracle_markers(markers, tables) if oracle.wfhbs else markers
 
 
 def run_selection(
-    run: Run, tables: Path, out: Path
+    oracle: OracleRun, markers: Markers, out: Path
 ) -> tuple[OrderedMarkers, Selection]:
-    """Sort and select a scenario's markers and write the five tables to `out`."""
-    markers = run_readers(run.reader, tables.parent, out).markers
-    if run.removes_snps:
-        markers = keep_oracle_markers(markers, tables)
-    regions = (
-        annotation.parse_regions(run.reader.regions) if run.reader.regions else None
+    """Sort and select markers as an oracle run did and write its tables to `out`."""
+    pop = oracle.scenario.pop
+    ordered = sort_markers(markers, scenario_regions(oracle.scenario))
+    min_dist = (
+        default_min_dist(oracle.binsize) if oracle.min_dist is None else oracle.min_dist
     )
-    ordered = sort_markers(markers, regions)
-    min_dist = default_min_dist(run.binsize) if run.min_dist is None else run.min_dist
-    rng = PerlRand(run.seed) if run.seed is not None else None
+    rng = PerlRand(oracle.seed) if oracle.seed is not None else None
     selection = select_markers(
-        ordered, run.reader.pop, run.binsize, min_dist, rng, last_marker_alone=True
+        ordered, pop, oracle.binsize, min_dist, rng, last_marker_alone=True
     )
-    write_total_counts(out / "SNP_TotalCountPerChromosome.txt", ordered)
-    write_ordered_snps(out / "orderedSNPs.txt", ordered, run.reader.pop)
-    write_missing_markers(out / "missingMarkers.txt", ordered, selection)
-    write_selected_snps(out / "selectedSNPs.txt", ordered, selection)
-    if run.binsize != 0:
-        write_selected_counts(
-            out / "SNP_SelectedCountPerChromosome.txt", ordered, selection
-        )
+    write_total_counts(out / Table.TOTAL_COUNTS, ordered)
+    write_ordered_snps(out / Table.ORDERED_SNPS, ordered, pop)
+    write_missing_markers(out / Table.MISSING_MARKERS, ordered, selection)
+    write_selected_snps(out / Table.SELECTED_SNPS, ordered, selection)
+    if oracle.binsize != 0:
+        write_selected_counts(out / Table.SELECTED_COUNTS, ordered, selection)
     return ordered, selection
 
 
-@pytest.fixture(scope="module", params=list(SELECTION_RUNS))
-def selection_run(request, tmp_path_factory):
+@pytest.fixture(scope="module", params=list(ORACLE_RUNS))
+def selection_run(
+    request, tmp_path_factory, oracle_readers: Callable[[str, Path], ReaderRun]
+):
     name = request.param
-    run = RUNS / name
-    if not (run / "manifest.json").exists() or not DATA.exists():
-        pytest.skip(f"no oracle run at {run}; see docs/testing.md")
+    run = oracle_run_dir(name)
+    oracle = ORACLE_RUNS[name]
+    tables = run / "out_tables"
+    markers = checked_markers(oracle, oracle_readers(oracle.inputs, run), tables)
     out = tmp_path_factory.mktemp(name)
-    run_selection(SELECTION_RUNS[name], run / "out_tables", out)
-    return run / "out_tables", out
+    run_selection(oracle, markers, out)
+    return tables, out
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -164,8 +126,8 @@ def test_selected_snps_match_oracle(selection_run):
     expected, actual = selection_run
 
     # Act
-    actual_ids = (actual / "selectedSNPs.txt").read_text().splitlines()
-    expected_ids = (expected / "selectedSNPs.txt").read_text().splitlines()
+    actual_ids = (actual / Table.SELECTED_SNPS).read_text().splitlines()
+    expected_ids = (expected / Table.SELECTED_SNPS).read_text().splitlines()
 
     # Assert
     assert len(actual_ids) == len(set(actual_ids))

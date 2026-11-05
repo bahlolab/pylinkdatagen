@@ -3,8 +3,8 @@
 from pathlib import Path
 
 import numpy as np
-import polars as pl
 import pytest
+from builders import markers_from, vcf_header
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
@@ -14,18 +14,13 @@ from pylinkdatagen.io.genotypes.vcf import (
     alt_copies,
     read_vcf,
 )
-from pylinkdatagen.model import MISSING, AnnotationFormat, Markers
+from pylinkdatagen.model import MISSING, Markers
 
-HEADER = """##fileformat=VCFv4.2
-##contig=<ID=chr1,length=1000>
-##contig=<ID=chrX,length=1000>
-##INFO=<ID=END,Number=1,Type=Integer,Description="End">
-##FILTER=<ID=LowQual,Description="Low quality">
-##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
-##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
-##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Quality">
-#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\tS3
-"""
+GVCF_LINES = (
+    '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
+    '##FILTER=<ID=LowQual,Description="Low quality">',
+)
+HEADER = vcf_header(["S1", "S2", "S3"], extra=GVCF_LINES)
 RECORDS = [
     "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99",
     "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ\t0/0:20:30\t0/0:5:30\t./.:0:0",
@@ -49,8 +44,7 @@ def markers() -> Markers:
 
 
 def make_markers(columns: dict[str, list]) -> Markers:
-    frame = pl.DataFrame(columns)
-    return Markers(frame=frame, format=AnnotationFormat.LINKDATAGEN, freq_allele="B")
+    return markers_from(columns)
 
 
 @pytest.fixture
@@ -183,8 +177,7 @@ def test_other_alt_at_same_position_sets_its_carriers_missing(
 
 
 def single_sample_header(name: str) -> str:
-    *meta, columns = HEADER.splitlines()
-    return "\n".join([*meta, "\t".join(columns.split("\t")[:9] + [name])]) + "\n"
+    return vcf_header([name], extra=GVCF_LINES)
 
 
 def test_single_sample_haploid_alt_is_homozygous(tmp_path: Path) -> None:

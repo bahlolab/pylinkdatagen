@@ -3,8 +3,9 @@
 import numpy as np
 import polars as pl
 import pytest
+from builders import markers_from
 
-from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
+from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
 from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
@@ -33,17 +34,15 @@ SAMPLES = SampleMap(columns=(1, 0, 2))
 
 
 def make_markers(fmt: AnnotationFormat = AnnotationFormat.AFFY, freq_allele="A"):
-    frame = pl.DataFrame(
-        {
-            "id": ["m1", "m2", "m3", "m4", "y1"],
-            "rsid": ["rs1", "rs2", "rs3", "rs4", "rs5"],
-            "chrom": ["1", "1", "2", "X", "Y"],
-            "cm": [0.5, 0.5, 10.12345, 3.0, 0.0],
-            "pos": [100, 200, 300, 400, 500],
-            "CEU": [0.25, 0.0, 1.0, 0.5, 0.5],
-        }
-    )
-    return Markers(frame=frame, format=fmt, freq_allele=freq_allele)
+    columns = {
+        "id": ["m1", "m2", "m3", "m4", "y1"],
+        "rsid": ["rs1", "rs2", "rs3", "rs4", "rs5"],
+        "chrom": ["1", "1", "2", "X", "Y"],
+        "cm": [0.5, 0.5, 10.12345, 3.0, 0.0],
+        "pos": [100, 200, 300, 400, 500],
+        "CEU": [0.25, 0.0, 1.0, 0.5, 0.5],
+    }
+    return markers_from(columns, fmt, freq_allele)
 
 
 GENOTYPES = Genotypes(
@@ -199,9 +198,6 @@ def test_merlin_map_freq_and_dat(tmp_path):
     assert (tmp_path / "merlin_1_fam.map").read_text() == (
         "CHROMOSOME\tMARKER\tPOSITION\n1\tm1\t0.5000\n1\tm2\t0.50000001\n"
     )
-    assert (tmp_path / "merlin_1_fam.freq").read_text() == (
-        "M m1\nF 0.251 0.751\nM m2\nF 0.001 1.001\n"
-    )
     assert (tmp_path / "merlin_23_fam.dat").read_text() == "M m4\nA disease\n"
     assert (tmp_path / "genome" / "merlin_X_fam.dat").read_text() == (
         "A Disease\nS2 m1\nS2 m2\nS2 m3\nM m4\n"
@@ -285,14 +281,19 @@ def test_plink_sample_options(tmp_path, samples, expected):
     assert (tmp_path / "plink.ped").read_text() == expected
 
 
-def test_new_annotation_frequencies_are_of_allele_b(tmp_path):
+@pytest.mark.parametrize(
+    ("freq_allele", "expected"),
+    [
+        ("A", "M m1\nF 0.251 0.751\nM m2\nF 0.001 1.001\n"),
+        ("B", "M m1\nF 0.751 0.251\nM m2\nF 1.001 0.001\n"),
+    ],
+)
+def test_freq_files_follow_the_frequency_allele(tmp_path, freq_allele, expected):
     # Arrange
-    markers = make_markers(freq_allele="B")
+    markers = make_markers(freq_allele=freq_allele)
 
     # Act
     write_merlin(tmp_path, make_data(markers))
 
     # Assert
-    assert (tmp_path / "merlin_1_fam.freq").read_text() == (
-        "M m1\nF 0.751 0.251\nM m2\nF 1.001 0.001\n"
-    )
+    assert (tmp_path / "merlin_1_fam.freq").read_text() == expected

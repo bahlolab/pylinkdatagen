@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+from builders import vcf_header
 from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
@@ -75,21 +76,13 @@ def family_genotypes(rng: np.random.Generator) -> tuple[list[str], list[list[str
 
 def write_vcf(path: Path, sites: pl.DataFrame, rng: np.random.Generator) -> None:
     chrom, rows = family_genotypes(rng)
-    header = [
-        "##fileformat=VCFv4.2",
-        "##contig=<ID=chr1,length=248956422>",
-        "##contig=<ID=chrX,length=156040895>",
-        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
-        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">',
-        '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Quality">',
-        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(SAMPLES),
-    ]
+    header = vcf_header(SAMPLES, contigs=(("chr1", 248_956_422), ("chrX", 156_040_895)))
     records = [
         f"{c}\t{p}\t.\tA\tG\t50\tPASS\t.\tGT:DP:GQ\t"
         + "\t".join(f"{gt}:30:99" for gt in gts)
         for c, p, gts in zip(chrom, sites["pos"].to_list(), rows, strict=True)
     ]
-    path.write_text("\n".join(header + records) + "\n")
+    path.write_text(header + "\n".join(records) + "\n")
 
 
 def make_inputs(

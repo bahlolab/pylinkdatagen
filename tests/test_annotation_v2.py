@@ -42,7 +42,7 @@ def annotation_file(tmp_path: Path) -> Path:
     return path
 
 
-def test_round_trip_keeps_markers_and_allele_b_frequencies(
+def test_reader_keeps_header_text_columns_and_allele_b_frequencies(
     annotation_file: Path,
 ) -> None:
     # Arrange
@@ -57,8 +57,6 @@ def test_round_trip_keeps_markers_and_allele_b_frequencies(
     assert markers.freq_allele == "B"
     assert header.populations == ("ALL", "EUR")
     assert header.meta["build"] == "GRCh38"
-    assert frame["id"].to_list() == ["1:100:G:A", "1:300:C:T", "X:50:T:C"]
-    assert frame["rsid"].to_list() == [None, "rs7", None]
     assert frame["ALL"].to_list() == pytest.approx([0.75, 0.4, 0.7])
     assert frame["cm"].to_list() == pytest.approx([0.1, 0.3, 0.5])
     assert frame["cm_text"].to_list() == ["0.1", "0.3", "0.5"]

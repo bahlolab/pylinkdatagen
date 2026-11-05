@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import numpy as np
 import polars as pl
 import pytest
+from builders import markers_from
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.pedigree import build_pedigree
@@ -60,17 +61,15 @@ def make_pedigree(rows: Sequence[tuple[str, ...]]) -> Pedigree:
 def make_markers(chroms: list[str], positions: list[int] | None = None) -> Markers:
     n = len(chroms)
     pos = positions or list(range(1000, 1000 * (n + 1), 1000))
-    frame = pl.DataFrame(
-        {
-            "id": [f"snp{i}" for i in range(n)],
-            "rsid": [f"rs{i}" for i in range(n)],
-            "chrom": chroms,
-            "pos": pos,
-            "cm": [0.5 * i for i in range(n)],
-            "pos_text": [str(p) for p in pos],
-        }
-    )
-    return Markers(frame=frame, format=AnnotationFormat.UNIVERSAL)
+    columns = {
+        "id": [f"snp{i}" for i in range(n)],
+        "rsid": [f"rs{i}" for i in range(n)],
+        "chrom": chroms,
+        "pos": pos,
+        "cm": [0.5 * i for i in range(n)],
+        "pos_text": [str(p) for p in pos],
+    }
+    return markers_from(columns, AnnotationFormat.UNIVERSAL, "A")
 
 
 def make_genotypes(markers: Markers, calls: list[list[int]]) -> Genotypes:

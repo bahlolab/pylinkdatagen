@@ -17,6 +17,7 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation_v2 import MAGIC
 from pylinkdatagen.io.compressed import csv_source, open_text, read_text
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
@@ -111,9 +112,11 @@ def annotation_path(data: str, chip: int, annot_dir: Path) -> Path:
 
 
 def sniff_format(path: Path) -> AnnotationFormat:
-    """Detect a legacy annotation layout from the file's first lines."""
+    """Detect an annotation layout from the file's first lines."""
     with open_text(path) as handle:
         for line in handle:
+            if line.startswith(MAGIC):
+                return AnnotationFormat.LINKDATAGEN
             if line.startswith("# Minimum LINKDATAGEN revision"):
                 return AnnotationFormat.UNIVERSAL
             if line.startswith("#"):

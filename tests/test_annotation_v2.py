@@ -7,7 +7,8 @@ import polars as pl
 import pytest
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation_v2 import is_annotation_v2, read_annotation_v2
+from pylinkdatagen.io.annotation import read_annotation, sniff_format
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.model import AnnotationFormat
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
@@ -69,8 +70,26 @@ def test_detects_version_2_by_magic_line(annotation_file: Path, tmp_path: Path) 
     legacy.write_text("Probe_set_ID\tdbSNP_RS_ID\n")
 
     # Act / Assert
-    assert is_annotation_v2(annotation_file)
-    assert not is_annotation_v2(legacy)
+    assert sniff_format(annotation_file) is AnnotationFormat.LINKDATAGEN
+    assert sniff_format(legacy) is AnnotationFormat.AFFY
+    with pytest.raises(InputError, match="use read_annotation_v2"):
+        read_annotation(annotation_file)
+
+
+def test_repeated_header_keys_do_not_shift_the_data(annotation_file: Path) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    lines.insert(1, lines[1])
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(lines)
+
+    # Act
+    markers, header = read_annotation_v2(annotation_file)
+
+    # Assert
+    assert header.lines == sum(line.startswith("#") for line in lines)
+    assert markers.frame.height == 3
 
 
 def test_rejects_unknown_version(tmp_path: Path) -> None:

@@ -28,24 +28,17 @@ class AnnotationHeader:
     meta: dict[str, str]
     columns: tuple[str, ...]
     populations: tuple[str, ...]
-
-    @property
-    def lines(self) -> int:
-        """Lines before the data: the `##` lines plus the column line."""
-        return len(self.meta) + 1
-
-
-def is_annotation_v2(path: Path) -> bool:
-    """Whether the file starts with the version-2 magic line."""
-    with open_text(path) as handle:
-        return handle.readline().startswith(MAGIC)
+    lines: int
+    """Lines before the data: the `##` lines plus the column line."""
 
 
 def read_header(path: Path) -> AnnotationHeader:
     """Parse the `##` lines and the `#` column line."""
     meta: dict[str, str] = {}
+    lines = 0
     with open_text(path) as handle:
         for line in handle:
+            lines += 1
             if line.startswith("##"):
                 key, _, value = line[2:].rstrip("\n").partition("=")
                 meta[key] = value
@@ -66,7 +59,7 @@ def read_header(path: Path) -> AnnotationHeader:
     absent = [p for p in pops if p not in columns]
     if absent:
         raise InputError(f"{path}: populations without columns: {', '.join(absent)}")
-    return AnnotationHeader(meta=meta, columns=columns, populations=pops)
+    return AnnotationHeader(meta=meta, columns=columns, populations=pops, lines=lines)
 
 
 def read_annotation_v2(path: Path) -> tuple[Markers, AnnotationHeader]:

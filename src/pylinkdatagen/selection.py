@@ -9,6 +9,7 @@ set, as compat mode does. The writers produce r997's table layouts, including th
 malformed `missingMarkers.txt` lines of bug 7.
 """
 
+import dataclasses
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,7 @@ from pylinkdatagen.chromosomes import (
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.io.output import write_lines
-from pylinkdatagen.model import Markers
+from pylinkdatagen.model import Genotypes, Markers
 from pylinkdatagen.tables import format_field, sex_chromosome_fields
 
 ORDERED_FIELDS = 8
@@ -48,12 +49,22 @@ class OrderedMarkers:
 
     `chromosome[i]` is the r997 chromosome number of row i of `markers.frame`: 1 to
     22, 23 for X, or `OTHER`. `included` lists the chromosomes from 1 to 23 that
-    regions leave in the output, in order.
+    regions leave in the output, in order. `source_rows[i]` is the row of the
+    unsorted markers that became row i.
     """
 
     markers: Markers
     chromosome: np.ndarray
     included: tuple[int, ...]
+    source_rows: np.ndarray
+
+    def genotypes(self, genotypes: Genotypes) -> Genotypes:
+        """Genotypes row-aligned with the unsorted markers, put in sorted order."""
+        return dataclasses.replace(
+            genotypes,
+            marker_ids=genotypes.marker_ids[self.source_rows],
+            calls=genotypes.calls[self.source_rows],
+        )
 
     def rows(self, chrom: int) -> range:
         """The rows of one chromosome, which are contiguous."""
@@ -111,14 +122,17 @@ def sort_markers(
         .otherwise(number)
         .alias("_chrom"),
         pl.col("pos").fill_null(0).alias("_pos"),
+        pl.int_range(pl.len(), dtype=pl.Int64).alias("_source"),
     ).sort("_chrom", "_pos", "id", maintain_order=True)
     chromosome = frame["_chrom"].to_numpy().copy()
     chromosome[chromosome > X_CHROMOSOME] = OTHER
-    frame = frame.drop("_chrom", "_pos")
+    source_rows = frame["_source"].to_numpy()
+    frame = frame.drop("_chrom", "_pos", "_source")
     return OrderedMarkers(
         markers=markers.with_frame(frame),
         chromosome=chromosome,
         included=included_chromosomes(regions),
+        source_rows=source_rows,
     )
 
 

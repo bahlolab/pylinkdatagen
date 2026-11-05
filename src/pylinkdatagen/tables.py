@@ -125,19 +125,24 @@ def write_sex_chromosome_tables(directory: Path, markers: Markers, pop: str) -> 
         )
 
 
+def require_calls(
+    sample_ids: tuple[tuple[str, str], ...], tallies: CallTallies
+) -> None:
+    """Stop if any sample had no calls read, where r997 dies dividing by zero."""
+    for (fid, iid), total in zip(sample_ids, tallies.total, strict=True):
+        if total == 0:
+            raise InputError(f"No genotype calls were read for sample {fid} {iid}.")
+
+
 def write_call_rates(
     path: Path, sample_ids: tuple[tuple[str, str], ...], tallies: CallTallies
 ) -> None:
-    """`genotypeCallRateHomHetMiss.txt`: call rate and hom/het/missing proportions.
-
-    A sample with no calls is an error, where r997 dies dividing by zero.
-    """
+    """`genotypeCallRateHomHetMiss.txt`: call rate and hom/het/missing proportions."""
+    require_calls(sample_ids, tallies)
     rows = []
     for (fid, iid), hom, het, miss, total in zip(
         sample_ids, tallies.hom, tallies.het, tallies.miss, tallies.total, strict=True
     ):
-        if total == 0:
-            raise InputError(f"No genotype calls were read for sample {fid} {iid}.")
         rates = (1 - miss / total, hom / total, het / total, miss / total)
         rows.append(f"{fid}\t{iid}\t" + "\t".join(fixed4(r) for r in rates))
     write_lines(path, rows, header="FID\tIID\tCalRate\tHom\tHet\tMiss")

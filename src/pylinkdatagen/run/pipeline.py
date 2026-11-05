@@ -1,26 +1,29 @@
 """Computation for `linkdatagen run`, in r997's stage order.
 
 Pedigree, annotation, genotypes (VCF), sex check, Mendel check and action, sorting,
-marker selection. Each stage is a plain function; `run_pipeline` chains them and
-returns everything the writers need. Nothing here writes files.
+marker selection. `read_inputs` reads the pedigree, annotation and VCF headers;
+the genotypes are read once the annotation is filtered; every other stage is a
+pure function. `run_pipeline` chains them and returns everything the writers need.
+Nothing here writes files.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import polars as pl
-from cyvcf2 import VCF
 
+from pylinkdatagen import tool_version
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation import Regions, in_regions, region_mask
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
-from pylinkdatagen.io.genotypes.vcf import VcfFilters, VcfReport, read_vcf
+from pylinkdatagen.io.genotypes.brlmm import tally
+from pylinkdatagen.io.genotypes.vcf import VcfFilters, VcfReport, read_vcf, vcf_samples
 from pylinkdatagen.model import (
     MISSING,
+    CallTallies,
     Genotypes,
     Markers,
     Pedigree,
@@ -38,12 +41,15 @@ from pylinkdatagen.qc import (
     sex_check,
 )
 from pylinkdatagen.selection import (
+    OTHER,
     OrderedMarkers,
     Selection,
     default_min_dist,
     select_markers,
     sort_markers,
 )
+from pylinkdatagen.tables import require_calls
+from pylinkdatagen.writers.common import LinkageData, linkage_data, output_chromosomes
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,16 @@ class RunConfig:
 
 
 @dataclass(frozen=True)
+class RawInputs:
+    """The files a run reads before genotypes: pedigree, annotation, VCF samples."""
+
+    pedigree: pl.DataFrame
+    markers: Markers
+    header: AnnotationHeader
+    vcf_samples: set[str]
+
+
+@dataclass(frozen=True)
 class PedigreeInput:
     """The pedigree as read, built, and mapped to VCF samples."""
 
@@ -77,6 +93,11 @@ class PedigreeInput:
     pedigree: Pedigree
     samples: SampleMap
     vcf_names: tuple[str, ...]
+
+    @property
+    def sample_ids(self) -> tuple[tuple[str, str], ...]:
+        """(FID, IID) of each genotyped individual, in genotype column order."""
+        return ped_io.sample_ids(self.frame, self.samples)
 
 
 @dataclass(frozen=True)
@@ -87,6 +108,7 @@ class RunResult:
     header: AnnotationHeader
     called: Markers
     called_genotypes: Genotypes
+    call_tallies: CallTallies
     vcf_report: VcfReport
     sex: SexCheck
     mendel: MendelCheck
@@ -94,18 +116,48 @@ class RunResult:
     genotypes: Genotypes
     ordered: OrderedMarkers
     selection: Selection
-    selected_rows: np.ndarray
+    linkage: LinkageData
     dropped_par: int
 
 
-def vcf_sample_names(paths: Sequence[Path]) -> set[str]:
-    """Every sample name in the VCF headers."""
-    names: set[str] = set()
-    for path in paths:
-        vcf = VCF(str(path))
-        names.update(vcf.samples)
-        vcf.close()
-    return names
+@dataclass(frozen=True)
+class MarkerCounts:
+    """Markers left at each stage."""
+
+    pseudoautosomal_dropped: int
+    called: int
+    after_mendel: int
+    selected: int
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """Counts and settings recorded in run.json."""
+
+    tool: str
+    annotation: dict[str, str]
+    population: str
+    vcfs: list[str]
+    samples: list[str]
+    filters: VcfFilters
+    absent_as_ref: bool
+    vcf: VcfReport
+    markers: MarkerCounts
+    mendel_action: str
+    mendel_errors: int
+    binsize: float
+    min_dist: float
+
+
+def read_inputs(config: RunConfig) -> RawInputs:
+    """Read the pedigree, the annotation and the VCF sample names."""
+    markers, header = read_annotation_v2(config.annotation)
+    return RawInputs(
+        pedigree=ped_io.read_pedigree(config.ped),
+        markers=markers,
+        header=header,
+        vcf_samples=vcf_samples(config.vcfs),
+    )
 
 
 def map_samples(
@@ -139,41 +191,48 @@ def map_samples(
     return SampleMap(columns=tuple(columns)), tuple(names)
 
 
-def load_pedigree(config: RunConfig) -> PedigreeInput:
-    """Read and check the pedigree and match it to the VCF samples."""
-    frame = ped_io.read_pedigree(config.ped)
+def match_pedigree(
+    frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
+) -> PedigreeInput:
+    """Check the pedigree and match its individuals to VCF samples."""
     built = ped_io.build_pedigree(frame)
-    samples, names = map_samples(
-        frame, vcf_sample_names(config.vcfs), config.sample_names
-    )
+    samples, names = map_samples(frame, available, renames)
     return PedigreeInput(frame, built, samples, names)
 
 
-def load_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader, int]:
-    """Annotation markers usable for `pop`: autosomes and X, outside the X PARs.
-
-    PAR markers are dropped until they can be treated as autosomal (divergence 17).
-    """
-    markers, header = read_annotation_v2(config.annotation)
-    if config.pop not in header.populations:
+def check_population(header: AnnotationHeader, pop: str) -> None:
+    """Stop unless the annotation has frequencies for `pop`."""
+    if pop not in header.populations:
         raise InputError(
-            f"population {config.pop} is not in {config.annotation}; "
+            f"population {pop} is not in the annotation; "
             f"choose from {', '.join(header.populations)}"
         )
+
+
+def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> Markers:
+    """Markers on autosomes and X with a `pop` frequency, inside `regions` if given."""
     frame = markers.frame.filter(
-        pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(config.pop).is_not_null()
+        pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()
     )
-    if config.regions:
-        frame = in_regions(frame, config.regions)
-    dropped = 0
-    if (frame["chrom"] == "X").any():
-        build = header.meta.get("build", "")
-        par = region_mask({"X": list(pseudoautosomal_regions(build))})
-        dropped = frame.filter(par).height
-        frame = frame.filter(~par)
-    if frame.is_empty():
+    if regions:
+        frame = in_regions(frame, regions)
+    return markers.with_frame(frame)
+
+
+def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
+    """Markers outside the build's X PARs, and how many were dropped.
+
+    PAR markers are dropped until they can be treated as autosomal (divergence 17).
+    The build only matters, and must be known, when there are X markers.
+    """
+    frame = markers.frame
+    if not (frame["chrom"] == "X").any():
+        return markers, 0
+    par = region_mask({"X": list(pseudoautosomal_regions(build))})
+    kept = frame.filter(~par)
+    if kept.is_empty():
         raise InputError("no annotation markers left after filtering")
-    return markers.with_frame(frame), header, dropped
+    return markers.with_frame(kept), frame.height - kept.height
 
 
 def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genotypes]:
@@ -184,29 +243,49 @@ def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genoty
     return subset_rows(markers, genotypes, keep)
 
 
-def rows_by_id(
-    markers: Markers, ordered: OrderedMarkers, rows: np.ndarray
-) -> np.ndarray:
-    """Rows of `markers` holding the given rows of the ordered markers."""
-    index = {marker: i for i, marker in enumerate(markers.frame["id"].to_list())}
-    ids = ordered.markers.frame["id"].to_list()
-    return np.array([index[ids[r]] for r in rows], dtype=np.int64)
+def linkage_input(
+    ordered: OrderedMarkers,
+    selection: Selection,
+    genotypes: Genotypes,
+    inputs: PedigreeInput,
+    config: RunConfig,
+) -> LinkageData:
+    """The writers' input: selected markers and calls in output order."""
+    present = set(np.unique(ordered.chromosome).tolist()) - {OTHER}
+    return linkage_data(
+        ordered.markers,
+        ordered.genotypes(genotypes),
+        selection.rows,
+        inputs.frame,
+        inputs.samples,
+        config.pop,
+        output_chromosomes(present, config.region_chromosomes),
+        ped_io.output_stem(config.ped),
+    )
 
 
 def run_pipeline(config: RunConfig) -> RunResult:
     """Run every stage and return the results for writing."""
-    inputs = load_pedigree(config)
-    markers, header, dropped_par = load_annotation(config)
-    sample_ids = ped_io.sample_ids(inputs.frame, inputs.samples)
+    raw = read_inputs(config)
+    inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+    check_population(raw.header, config.pop)
+    usable = filter_chromosomes(raw.markers, config.pop, config.regions)
+    if usable.frame.is_empty():
+        raise InputError("no annotation markers left after filtering")
+    markers, dropped_par = drop_pseudoautosomal(
+        usable, raw.header.meta.get("build", "")
+    )
     genotypes, vcf_report = read_vcf(
         config.vcfs,
         markers,
         inputs.vcf_names,
-        sample_ids,
+        inputs.sample_ids,
         config.filters,
         config.absent_as_ref,
     )
     called, called_genotypes = keep_called(markers, genotypes)
+    tallies = tally(called_genotypes.calls)
+    require_calls(inputs.sample_ids, tallies)
     sex = sex_check(called, called_genotypes, inputs.pedigree, inputs.samples)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(called, called_genotypes, inputs.pedigree, inputs.samples)
@@ -222,9 +301,10 @@ def run_pipeline(config: RunConfig) -> RunResult:
     selection = select_markers(ordered, config.pop, config.binsize, min_dist)
     return RunResult(
         inputs=inputs,
-        header=header,
+        header=raw.header,
         called=called,
         called_genotypes=called_genotypes,
+        call_tallies=tallies,
         vcf_report=vcf_report,
         sex=sex,
         mendel=mendel,
@@ -232,6 +312,30 @@ def run_pipeline(config: RunConfig) -> RunResult:
         genotypes=kept_genotypes,
         ordered=ordered,
         selection=selection,
-        selected_rows=rows_by_id(kept, ordered, selection.rows),
+        linkage=linkage_input(ordered, selection, kept_genotypes, inputs, config),
         dropped_par=dropped_par,
+    )
+
+
+def summarise(result: RunResult, config: RunConfig) -> RunSummary:
+    """The run's counts and settings."""
+    return RunSummary(
+        tool=tool_version(),
+        annotation={"path": str(config.annotation), **result.header.meta},
+        population=config.pop,
+        vcfs=[str(p) for p in config.vcfs],
+        samples=list(result.inputs.vcf_names),
+        filters=config.filters,
+        absent_as_ref=config.absent_as_ref,
+        vcf=result.vcf_report,
+        markers=MarkerCounts(
+            pseudoautosomal_dropped=result.dropped_par,
+            called=result.called.frame.height,
+            after_mendel=result.markers.frame.height,
+            selected=int(result.selection.rows.size),
+        ),
+        mendel_action=str(config.mendel),
+        mendel_errors=int(result.mendel.errors.sum()),
+        binsize=config.binsize,
+        min_dist=result.selection.min_dist,
     )

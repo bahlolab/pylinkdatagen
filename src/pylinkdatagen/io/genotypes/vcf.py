@@ -384,6 +384,18 @@ def read_file(
     return names, set(spans)
 
 
+def vcf_samples(paths: Sequence[Path]) -> set[str]:
+    """Every sample name in the files' headers."""
+    names: set[str] = set()
+    for path in paths:
+        vcf = VCF(str(path))
+        try:
+            names.update(vcf.samples)
+        finally:
+            vcf.close()
+    return names
+
+
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
     """Convert ALT allele counts to copies of allele B, keeping missing calls."""
     alt_is_b = (markers.frame["alt"] == markers.frame["allele_b"]).to_numpy()[:, None]

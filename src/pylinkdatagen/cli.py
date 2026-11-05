@@ -208,7 +208,7 @@ def run(
     from pylinkdatagen.io.genotypes.vcf import VcfFilters
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.run.output import write_run
-    from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
+    from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
 
     config = RunConfig(
         ped=ped,
@@ -231,9 +231,10 @@ def run(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",
             err=True,
         )
-    info = write_run(out, result, config, programs)
-    markers = info["markers"]
+    summary = summarise(result, config)
+    write_run(out, result, config, summary, programs)
+    counts = summary.markers
     typer.echo(
-        f"{markers['called']} sites called, {markers['after_mendel']} after Mendel "
-        f"checks, {markers['selected']} selected. Outputs in {out}"
+        f"{counts.called} sites called, {counts.after_mendel} after Mendel "
+        f"checks, {counts.selected} selected. Outputs in {out}"
     )

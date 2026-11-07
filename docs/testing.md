@@ -36,6 +36,21 @@ uv run scripts/oracle.py golden       # refresh tests/oracle/golden.json
 
 Scenarios are defined in `tests/oracle/scenarios.toml`. Each run writes a `manifest.json` with the SHA-256 of every output file, raw and with lines sorted, plus wall time and peak memory for each step. `tests/oracle/golden.json` holds the `r997-tiebreak` manifests and is committed, so a test can confirm that a regenerated oracle matches.
 
+## Comparing on VCF data
+
+r997 cannot read version-2 annotations, and its `vcf2linkdatagen.pl` handles VCFs differently from the port's reader, so `linkdatagen run` is compared in a different way: the port's called genotypes are given to `linkdatagen.pl -data m`, and both programs start from the same markers. `scripts/oracle_vcf.py` does both halves:
+
+```sh
+uv run scripts/oracle_vcf.py inputs --ped fam.ped --vcf calls.vcf.gz --annot annot.tsv.gz \
+    --pop CEU --regions 22,X --out in
+# run r997-tiebreak on in/ (see the script's docstring), and linkdatagen run on the same VCF
+uv run scripts/oracle_vcf.py compare --perl perl --port port --names in/names.tsv
+```
+
+`inputs` writes a universal-format annotation and a BRLMM call file, with alleles A and B swapped so that r997 reads the same allele-B frequencies as the port. Computing allele-A frequencies as 1 - B would change the last bit of some heterozygosities and flip ties in marker selection. `compare` checks every r997 output against the port's after undoing the swap and the synthetic marker names. Differences that come from documented divergences are reported, not failed. Divergence 4 is the one that shows up: when it changes the last marker chosen on a chromosome, those markers are left out of the MERLIN and PLINK comparisons and the rest is still checked.
+
+On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on the 1000 Genomes CEU trio from `validate_1kg_trio.sbatch`, using the oracle image converted to an apptainer image. Build that image for `linux/amd64`, since Milton cannot run an arm64 image built on a Mac.
+
 ## When the Perl changes
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.

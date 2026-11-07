@@ -1,0 +1,414 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["polars>=1", "liftover>=1.3"]
+# ///
+"""Compare parametric LOD scores from r997 on hg19 with `linkdatagen run` on GRCh38.
+
+The Smith et al. (2011) families are run through r997 on hg19 (vcf2linkdatagen.pl,
+then linkdatagen.pl with the HapMap II annotation). The same calls are then lifted
+to GRCh38 and run through the port with the GRCh38 annotation, so the genotypes are
+shared and only the build, marker panel and genetic map differ:
+
+  uv run scripts/lod_check.py vcf --calls calls.brlmm --ws famA.ws --ped famA.ped \\
+      --hg19 annotHapMap2U.txt --grch38 annot.tsv.gz --chain hg19ToHg38.over.chain.gz \\
+      --out famA.vcf --lifted famA.lifted.tsv
+  linkdatagen run --ped famA.ped --vcf famA.vcf --annot annot.tsv.gz --pop CEU ...
+  uv run scripts/lod_check.py lods --merlin DIR --ped famA.ped --model recessive \\
+      --out lods.tsv
+  uv run scripts/lod_check.py compare --hg19 lods_r997.tsv --grch38 lods_port.tsv \\
+      --lifted famA.lifted.tsv --family A >> report.md
+
+`vcf` writes a GRCh38 VCF of the r997 calls at sites where the lifted position and
+alleles (complemented when the annotation or the chain is on the minus strand) match
+the GRCh38 annotation, and a table of every lifted marker. `lods` adds the affection
+status from the pedigree to each autosome's MERLIN files and runs MERLIN with a fully
+penetrant model and a disease allele frequency of 0.0001. `compare` places both LOD
+curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
+of each maximum.
+
+`scripts/annotation/lod_check_smith.sbatch` runs the whole check on Milton.
+"""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+import polars as pl
+from liftover import ChainFile
+
+BASES, COMPLEMENTS = ["A", "C", "G", "T"], ["T", "G", "C", "A"]
+MODELS = {"recessive": "0.0,0.0,1.0", "dominant": "0.0,1.0,1.0"}
+DISEASE_FREQ = "0.0001"
+PEAK_MARGIN = 0.1
+AUTOSOMES = [str(c) for c in range(1, 23)]
+
+
+def read_hg19(path: Path) -> pl.DataFrame:
+    """The HapMap II universal annotation's position, strand and alleles by rs name."""
+    frame = pl.read_csv(path, separator="\t", comment_prefix="#", infer_schema=False)
+    return frame.select(
+        rs=pl.col("rs_name"),
+        chrom=pl.col("Chrom").str.strip_prefix("chr"),
+        pos=pl.col("physical_position_build37").cast(pl.Int64),
+        strand=pl.col("Strand"),
+        a=pl.col("A"),
+        b=pl.col("B"),
+    )
+
+
+def read_calls(path: Path, ws: Path, ped: Path) -> pl.DataFrame:
+    """BRLMM calls (copies of allele B, -1 missing) with columns named by IID."""
+    columns = [int(x) for x in ws.read_text().split()]
+    iids = [line.split()[1] for line in ped.read_text().splitlines() if line.strip()]
+    calls = pl.read_csv(path, separator="\t", has_header=False, infer_schema=False)
+    names = calls.columns
+    return calls.select(
+        pl.col(names[0]).alias("rs"),
+        *[
+            pl.col(names[c]).cast(pl.Int8).alias(iid)
+            for iid, c in zip(iids, columns)
+            if c > 0
+        ],
+    )
+
+
+def lift(frame: pl.DataFrame, chain: Path) -> pl.DataFrame:
+    """Add GRCh38 chromosome, position and strand; rows that do not lift are dropped."""
+    lifter = ChainFile(str(chain), "hg19", "hg38", one_based=True)
+    hits = [lifter[f"chr{c}"][p] for c, p in zip(frame["chrom"], frame["pos"])]
+    unique = [h[0] if len(h) == 1 else (None, None, None) for h in hits]
+    return frame.with_columns(
+        chrom38=pl.Series([u[0] for u in unique], dtype=pl.String).str.strip_prefix(
+            "chr"
+        ),
+        pos38=pl.Series([u[1] for u in unique], dtype=pl.Int64),
+        chain_strand=pl.Series([u[2] for u in unique], dtype=pl.String),
+    ).filter(pl.col("pos38").is_not_null() & (pl.col("chrom38") == pl.col("chrom")))
+
+
+def complement(column: str) -> pl.Expr:
+    """The complementary base of a single-base allele column."""
+    return pl.col(column).str.replace_many(BASES, COMPLEMENTS)
+
+
+def oriented_alleles(frame: pl.DataFrame) -> pl.DataFrame:
+    """Alleles A and B on the GRCh38 forward strand."""
+    flip = (pl.col("strand") == "-") ^ (pl.col("chain_strand") == "-")
+    return frame.with_columns(
+        a38=pl.when(flip).then(complement("a")).otherwise(pl.col("a")),
+        b38=pl.when(flip).then(complement("b")).otherwise(pl.col("b")),
+    )
+
+
+def read_grch38_sites(path: Path, chroms: list[str]) -> pl.DataFrame:
+    """Position, REF and ALT of the version-2 annotation's sites."""
+    frame = pl.scan_csv(
+        path, separator="\t", comment_prefix="##", infer_schema=False
+    ).select(
+        chrom38=pl.col("#chrom"),
+        pos38=pl.col("pos").cast(pl.Int64),
+        ref="ref",
+        alt="alt",
+    )
+    return frame.filter(pl.col("chrom38").is_in(chroms)).collect()
+
+
+def match_sites(lifted: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFrame:
+    """Lifted markers whose alleles are the annotation's REF and ALT, one per site."""
+    joined = lifted.join(sites, on=["chrom38", "pos38"], how="inner")
+    same = ((pl.col("a38") == pl.col("ref")) & (pl.col("b38") == pl.col("alt"))) | (
+        (pl.col("a38") == pl.col("alt")) & (pl.col("b38") == pl.col("ref"))
+    )
+    matched = joined.filter(same)
+    return matched.unique(["chrom38", "pos38"], keep="none")
+
+
+def genotype(alt_copies: int | None) -> str:
+    """A VCF GT string from a count of ALT alleles."""
+    return {0: "0/0", 1: "0/1", 2: "1/1"}.get(alt_copies, "./.")
+
+
+def vcf_lines(matched: pl.DataFrame, samples: list[str]) -> list[str]:
+    """Header and records of a GRCh38 VCF of the calls."""
+    header = [
+        "##fileformat=VCFv4.2",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        *[f"##contig=<ID=chr{c}>" for c in AUTOSOMES + ["X"]],
+        "\t".join(
+            [
+                "#CHROM",
+                "POS",
+                "ID",
+                "REF",
+                "ALT",
+                "QUAL",
+                "FILTER",
+                "INFO",
+                "FORMAT",
+                *samples,
+            ]
+        ),
+    ]
+    order = {c: i for i, c in enumerate(AUTOSOMES + ["X"])}
+    rows = sorted(
+        matched.iter_rows(named=True),
+        key=lambda r: (order.get(r["chrom38"], 99), r["pos38"]),
+    )
+    records = []
+    for row in rows:
+        b_is_alt = row["b38"] == row["alt"]
+        gts = []
+        for s in samples:
+            k = row[s]
+            alt = None if k is None or k < 0 else (k if b_is_alt else 2 - k)
+            gts.append(genotype(alt))
+        records.append(
+            "\t".join(
+                [
+                    f"chr{row['chrom38']}",
+                    str(row["pos38"]),
+                    row["rs"],
+                    row["ref"],
+                    row["alt"],
+                    ".",
+                    "PASS",
+                    ".",
+                    "GT",
+                    *gts,
+                ]
+            )
+        )
+    return header + records
+
+
+def write_vcf(args: argparse.Namespace) -> None:
+    """Lift r997's hg19 calls to GRCh38 and write them as a VCF."""
+    calls = read_calls(args.calls, args.ws, args.ped)
+    samples = calls.columns[1:]
+    markers = read_hg19(args.hg19).join(calls, on="rs", how="inner")
+    lifted = oriented_alleles(lift(markers, args.chain))
+    sites = read_grch38_sites(args.grch38, AUTOSOMES + ["X"])
+    matched = match_sites(lifted, sites)
+    args.out.write_text("\n".join(vcf_lines(matched, samples)) + "\n")
+    lifted.select("rs", "chrom", "pos", "chrom38", "pos38").write_csv(
+        args.lifted, separator="\t"
+    )
+    print(
+        f"{markers.height} called markers, {lifted.height} lifted, "
+        f"{matched.height} matched GRCh38 annotation sites",
+        file=sys.stderr,
+    )
+
+
+def affection(ped: Path) -> dict[tuple[str, str], str]:
+    """Affection status (column 6) by (FID, IID)."""
+    rows = [line.split() for line in ped.read_text().splitlines() if line.strip()]
+    return {(r[0], r[1]): r[5] for r in rows}
+
+
+def merlin_stem(merlin: Path, chrom: str) -> Path:
+    """The prefix of one chromosome's MERLIN files, e.g. DIR/merlin_1_famA."""
+    found = sorted(merlin.glob(f"merlin_{chrom}_*.dat"))
+    if len(found) != 1:
+        raise SystemExit(
+            f"expected one merlin_{chrom}_*.dat in {merlin}, found {found}"
+        )
+    return found[0].with_suffix("")
+
+
+def with_affection(stem: Path, status: dict[tuple[str, str], str], work: Path) -> Path:
+    """Copy one chromosome's .dat and .ped into `work` with a disease column added."""
+    out = work / stem.name
+    dat = stem.with_suffix(".dat").read_text()
+    out.with_suffix(".dat").write_text("A disease\n" + dat)
+    lines = []
+    for line in stem.with_suffix(".ped").read_text().splitlines():
+        f = line.split()
+        lines.append(" ".join([*f[:5], status.get((f[0], f[1]), "0"), *f[5:]]))
+    out.with_suffix(".ped").write_text("\n".join(lines) + "\n")
+    return out
+
+
+def run_merlin(stem: Path, work: Path, model: Path) -> Path:
+    """Parametric MERLIN at each marker; returns the -parametric.tbl table."""
+    disease = work / stem.name
+    cmd = [
+        "merlin",
+        "-d",
+        f"{disease}.dat",
+        "-p",
+        f"{disease}.ped",
+        "-f",
+        f"{stem}.freq",
+        "-m",
+        f"{stem}.map",
+        "--model",
+        str(model),
+        "--markerNames",
+        "--tabulate",
+        "--prefix",
+        str(disease),
+    ]
+    with open(f"{disease}.out", "w") as log:
+        subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
+    return Path(f"{disease}-parametric.tbl")
+
+
+def read_lods(table: Path) -> pl.DataFrame:
+    """Chromosome, cM, marker and LOD from a MERLIN parametric table."""
+    frame = pl.read_csv(table, separator="\t", infer_schema=False)
+    return frame.select(
+        chrom=pl.col("CHR"),
+        cm=pl.col("POS").cast(pl.Float64),
+        marker=pl.col("LABEL"),
+        lod=pl.col("LOD").cast(pl.Float64, strict=False),
+    )
+
+
+def lods(args: argparse.Namespace) -> None:
+    """Run MERLIN on every autosome and write one LOD table."""
+    work = args.out.parent / f"{args.out.stem}_work"
+    work.mkdir(parents=True, exist_ok=True)
+    model = work / "model.tbl"
+    model.write_text(f"disease {DISEASE_FREQ} {MODELS[args.model]} {args.model}\n")
+    status = affection(args.ped)
+    tables = []
+    for chrom in AUTOSOMES:
+        stem = merlin_stem(args.merlin, chrom)
+        with_affection(stem, status, work)
+        tables.append(read_lods(run_merlin(stem, work, model)))
+    pl.concat(tables).write_csv(args.out, separator="\t")
+
+
+def grch38_positions(curve: pl.DataFrame, lifted: pl.DataFrame | None) -> pl.DataFrame:
+    """Add each marker's GRCh38 position, from the lift table or from a chr:pos:.. ID."""
+    if lifted is None:
+        parts = pl.col("marker").str.split(":")
+        return curve.with_columns(pos38=parts.list.get(1).cast(pl.Int64))
+    table = lifted.select(marker="rs", pos38=pl.col("pos38").cast(pl.Int64))
+    return curve.join(table, on="marker", how="left").filter(
+        pl.col("pos38").is_not_null()
+    )
+
+
+def peak_intervals(curve: pl.DataFrame, threshold: float) -> pl.DataFrame:
+    """Runs of consecutive markers with LOD at or above `threshold`, per chromosome."""
+    runs = (
+        curve.sort("chrom", "pos38")
+        .with_columns(high=pl.col("lod") >= threshold)
+        .with_columns(
+            run=pl.col("high")
+            .ne(pl.col("high").shift())
+            .fill_null(True)
+            .cum_sum()
+            .over("chrom")
+        )
+    )
+    return (
+        runs.filter("high")
+        .group_by("chrom", "run")
+        .agg(
+            start=pl.col("pos38").min(),
+            end=pl.col("pos38").max(),
+            markers=pl.len(),
+            max_lod=pl.col("lod").max(),
+        )
+        .drop("run")
+        .sort(pl.col("chrom").cast(pl.Int32), "start")
+    )
+
+
+def overlap_bp(a: pl.DataFrame, b: pl.DataFrame) -> int:
+    """Base pairs covered by intervals in both tables."""
+    total = 0
+    for x in a.iter_rows(named=True):
+        for y in b.filter(pl.col("chrom") == x["chrom"]).iter_rows(named=True):
+            total += max(0, min(x["end"], y["end"]) - max(x["start"], y["start"]))
+    return total
+
+
+def span_bp(intervals: pl.DataFrame) -> int:
+    """Base pairs covered by a table of non-overlapping intervals."""
+    return int((intervals["end"] - intervals["start"]).sum())
+
+
+def format_intervals(intervals: pl.DataFrame, min_bp: int) -> list[str]:
+    """Markdown rows for intervals of at least `min_bp`."""
+    big = intervals.filter((pl.col("end") - pl.col("start")) >= min_bp)
+    return [
+        f"| {r['chrom']} | {r['start']:,} | {r['end']:,} | {r['markers']} | "
+        f"{r['max_lod']:.3f} |"
+        for r in big.iter_rows(named=True)
+    ]
+
+
+def compare(args: argparse.Namespace) -> None:
+    """Report LOD maxima and peak overlap between the hg19 and GRCh38 curves."""
+    lifted = pl.read_csv(args.lifted, separator="\t", infer_schema=False)
+    hg19 = grch38_positions(
+        pl.read_csv(args.hg19, separator="\t", schema_overrides={"chrom": pl.String}),
+        lifted,
+    )
+    grch38 = grch38_positions(
+        pl.read_csv(args.grch38, separator="\t", schema_overrides={"chrom": pl.String}),
+        None,
+    )
+    max19, max38 = hg19["lod"].max(), grch38["lod"].max()
+    peaks19 = peak_intervals(hg19, max19 - PEAK_MARGIN)
+    peaks38 = peak_intervals(grch38, max38 - PEAK_MARGIN)
+    both = overlap_bp(peaks19, peaks38)
+    union = span_bp(peaks19) + span_bp(peaks38) - both
+    lines = [
+        f"## Family {args.family}",
+        "",
+        (
+            f"Markers: hg19 r997 {hg19.height}, GRCh38 port {grch38.height}. "
+            f"Maximum LOD: hg19 {max19:.3f}, GRCh38 {max38:.3f}."
+        ),
+        "",
+        (
+            f"Peaks within {PEAK_MARGIN} of the maximum cover {span_bp(peaks19):,} bp "
+            f"(hg19, in GRCh38 coordinates) and {span_bp(peaks38):,} bp (GRCh38); "
+            f"{both:,} bp are shared (Jaccard {both / union if union else 1:.3f})."
+        ),
+        "",
+    ]
+    for name, peaks in (("hg19 r997", peaks19), ("GRCh38 port", peaks38)):
+        lines += [
+            f"{name} peaks of 1 Mb or more:",
+            "",
+            "| chrom | start | end | markers | max LOD |",
+            "| --- | ---: | ---: | ---: | ---: |",
+            *format_intervals(peaks, 1_000_000),
+            "",
+        ]
+    print("\n".join(lines))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    v = sub.add_parser("vcf", help="Lift r997 hg19 calls to a GRCh38 VCF.")
+    for flag in ("calls", "ws", "ped", "hg19", "grch38", "chain", "out", "lifted"):
+        v.add_argument(f"--{flag}", type=Path, required=True)
+    v.set_defaults(func=write_vcf)
+    lo = sub.add_parser("lods", help="Run parametric MERLIN on every autosome.")
+    lo.add_argument("--merlin", type=Path, required=True)
+    lo.add_argument("--ped", type=Path, required=True)
+    lo.add_argument("--model", choices=sorted(MODELS), required=True)
+    lo.add_argument("--out", type=Path, required=True)
+    lo.set_defaults(func=lods)
+    c = sub.add_parser("compare", help="Compare hg19 and GRCh38 LOD curves.")
+    for flag in ("hg19", "grch38", "lifted"):
+        c.add_argument(f"--{flag}", type=Path, required=True)
+    c.add_argument("--family", required=True)
+    c.set_defaults(func=compare)
+    args = parser.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

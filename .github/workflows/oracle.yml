@@ -41,8 +41,9 @@ concurrency:
 permissions:
   contents: read
 
+# Test data and Perl outputs use the default PYLINKDATAGEN_CACHE, ~/.cache/pylinkdatagen.
+# actions/cache rejects paths containing "..", so keep the cache paths absolute or ~-based.
 env:
-  PYLINKDATAGEN_CACHE: ${{ github.workspace }}/../ldg-cache
   FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
 jobs:
@@ -61,7 +62,7 @@ jobs:
       - name: Restore downloaded test data
         uses: actions/cache@v6
         with:
-          path: ${{ env.PYLINKDATAGEN_CACHE }}/downloads
+          path: ~/.cache/pylinkdatagen/downloads
           key: oracle-downloads-${{ hashFiles('tests/oracle/datasets.toml') }}
       - name: Fetch and unpack test data
         run: uv run scripts/fetch_data.py
@@ -71,7 +72,7 @@ jobs:
         if: env.FRESH != 'true'
         uses: actions/cache@v6
         with:
-          path: ${{ env.PYLINKDATAGEN_CACHE }}/oracle/r997-tiebreak
+          path: ~/.cache/pylinkdatagen/oracle/r997-tiebreak
           key: oracle-r997-tiebreak-${{ hashFiles('tests/oracle/**', 'scripts/oracle.py') }}
       - name: Build the oracle image
         if: steps.perl.outputs.cache-hit != 'true'

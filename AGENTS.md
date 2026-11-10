@@ -37,4 +37,8 @@ uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/test
 
 Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997`, `r997-tiebreak`, `main`, `devel`), the public datasets it uses, the scenarios run through it, and `golden.json` with output checksums from `r997-tiebreak`. Python outputs must match `r997-tiebreak` exactly except for documented, intentional divergences.
 
-`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, and `docs/tasks.md`, the running tally of done and to-do work) and `papers/` are git-ignored and excluded from the site; never commit or publish them. Read `docs/tasks.md` at the start of a session and update it when work finishes.
+`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, `docs/tasks.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them, and never copy their private details (collaborators, cluster paths, job IDs) into issues or PRs.
+
+## Task tracking
+
+Open work is in GitHub issues (`gh issue list`), grouped by milestone and labelled by where it can run: `agent:cloud` (code and unit tests only), `agent:local` (needs the oracle cache or container), `needs-hpc` (needs the HPC cluster), `human` (needs a person). Close issues from PRs with `Closes #n`. When you find new work, open an issue rather than leaving a note. If `docs/tasks.md` exists (private notes and validation records), read it at the start of a session.

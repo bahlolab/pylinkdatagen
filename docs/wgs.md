@@ -52,17 +52,34 @@ bcftools index family_sites.vcf.gz
 
 `sexes.txt` has one line per sample, the sample name and `M` or `F`, so that males are called haploid on X outside the pseudoautosomal regions. Do not pass `-v` to `bcftools call`: it would drop the homozygous reference sites this approach exists to keep. GATK users can get the same result by running GenotypeGVCFs with `--include-non-variant-sites` on a combined gVCF.
 
-### Joint-called variant-only VCFs, with `--absent-as-ref`
+### Joint-called VCFs
 
-A joint-called VCF from a cohort pipeline usually contains only sites where at least one sample carries a variant. Without further information, every other annotation site is missing, which removes most markers. `--absent-as-ref` calls those absent sites homozygous reference instead.
+A cohort pipeline's joint-called VCF usually contains only sites where at least one sample carries a variant. The best fix is to re-genotype at the panel sites, which needs no assumptions. Cohort pipelines normally keep the per-sample gVCFs or a GenomicsDB workspace, so the family can be genotyped at every annotation site with GATK:
 
-This is an assumption, not an observation: a site with no coverage is called reference just like a site where everyone matches the reference. Use it only when all of the following hold:
+```sh
+zcat grch38_1kg30x_decode2019.tsv.gz | grep -v '^#' \
+  | awk -v OFS='\t' '{print "chr"$1, $2 - 1, $2}' > panel_sites.bed
+gatk GenotypeGVCFs -R GRCh38.fa -V gendb://family_db \
+  -L panel_sites.bed --include-non-variant-sites -O family_sites.vcf.gz
+```
 
-- the VCF was joint-called, so a site appears when any sample in it carries a variant;
-- every family member given in that file was part of the joint call;
-- the file is a variant-only VCF, not a gVCF.
+With several million intervals GATK can be slow to start. Running over whole chromosomes with `--include-non-variant-sites` also works: `linkdatagen run` picks out the panel sites itself.
 
-Do not combine `--absent-as-ref` with gVCFs. In a gVCF, a gap between records is a region without usable coverage, and the option would turn it into reference calls. Absent sites are filled only between the first and last record a file has on each chromosome, and only for that file's samples; the run warns about chromosomes no file has records on. Mendel checks catch some of the errors this assumption introduces, but a wrong reference call that is consistent with the rest of the family goes undetected.
+#### `--absent-as-ref`, when re-genotyping is not possible
+
+If only a variant-only VCF is available, annotation sites without a record are missing for everyone, and `linkdatagen run` drops markers that no one was called at. The markers that remain are then only those where some family member carries the ALT allele. Marker selection and the linkage programs use population allele frequencies, so this selection makes the family's alleles look rarer than they are, which can inflate allele sharing and LOD scores. Losing markers is the smaller problem.
+
+`--absent-as-ref` calls absent sites homozygous reference instead. Whether that is right depends on why a site is absent: either every sample in the joint call matches the reference, or the site had no usable coverage or was removed by the pipeline's variant filtering. Which explanation is likely depends on how many samples were called together. Treating the samples as unrelated, the chance that a site with ALT frequency *p* is absent because all *n* samples are homozygous reference is about (1 − <i>p</i>)<sup>2<i>n</i></sup>:
+
+| Samples in the joint call | *p* = 0.05 | *p* = 0.2 | *p* = 0.5 |
+|---|---|---|---|
+| 5 (one family) | 0.60 | 0.11 | 0.001 |
+| 50 | 0.006 | < 10⁻⁹ | < 10⁻³⁰ |
+| 500 | < 10⁻²² | < 10⁻⁹⁶ | < 10⁻³⁰⁰ |
+
+Relatives share alleles, so the true values for a family are somewhat higher. In a VCF called for one family, most absent sites really are homozygous reference and `--absent-as-ref` is mostly right. In a cohort VCF of more than a few dozen samples, almost every absent panel site is a coverage gap or a filtered record, and the option fills in reference calls that were never observed. Do not use it there; re-genotype instead.
+
+Use `--absent-as-ref` only for a variant-only VCF joint-called for the family alone or a few families, never with gVCFs (a gap between gVCF records is a region without usable coverage). Absent sites are filled only between the first and last record a file has on each chromosome, and only for that file's samples. After the run, compare `vcf.imputed_ref` in `run.json` with the number of sites times the number of samples: a large share of imputed calls means the result rests heavily on the assumption. Mendel checks catch some wrong reference calls, but not those consistent with the rest of the family.
 
 ## Matching pedigree individuals to VCF samples
 

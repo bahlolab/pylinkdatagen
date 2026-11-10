@@ -16,7 +16,7 @@ gVCF reference blocks give homozygous reference calls at every annotation site t
 
 ## `--absent-as-ref`
 
-A joint-called VCF usually omits sites where every sample matches the reference. `--absent-as-ref` calls such sites homozygous reference, but only between the first and last record each file has on a chromosome, and only for the samples in that file. A chromosome a file has no records on is left missing, and the run warns about chromosomes no file covers. Prefer gVCFs, or calling at the annotation sites, where possible.
+A joint-called VCF usually omits sites where every sample matches the reference. `--absent-as-ref` calls such sites homozygous reference, but only between the first and last record each file has on a chromosome, and only for the samples in that file. A chromosome a file has no records on is left missing, and the run warns about chromosomes no file covers. Prefer gVCFs, or calling at the annotation sites, where possible. [Linkage from WGS](../wgs.md#joint-called-vcfs) explains when filling is safe; it is not for cohort VCFs.
 
 ## Pseudoautosomal regions
 

@@ -4,6 +4,8 @@ pylinkdatagen aims to give the same results as LINKDATAGEN r997, the February 20
 
 Each entry has a number that stays fixed, so it can be cited in issues and release notes. Gaps in the numbering (10 to 12 and 26) are problems in the Perl's messages or unused code that have no effect on output and so do not arise in the port.
 
+Behaviour that r997 never had is not listed here. One example is the panel conflict check of [`annot build`](cli/annot/build.md), which applies only to annotations built from sequencing panels.
+
 The Status column says whether the new behaviour is implemented and tested yet. pylinkdatagen is under development, so most entries are still planned.
 
 ## Marker selection and outputs

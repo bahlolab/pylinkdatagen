@@ -52,3 +52,4 @@ papers/
 # Claude Code (project settings and hooks in .claude/ are shared)
 .claude/worktrees/
 .claude/settings.local.json
+CLAUDE.local.md

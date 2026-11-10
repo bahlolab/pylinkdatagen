@@ -9,6 +9,8 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.qc import MendelAction, SexCheckPolicy
 
 if TYPE_CHECKING:
+    import polars as pl
+
     from pylinkdatagen.io.annotation import Regions
     from pylinkdatagen.run.output import Program
 
@@ -61,6 +63,22 @@ def annot_build(
     frequencies: Annotated[
         str, typer.Option(help="Frequency source description.")
     ] = "1000G_30x",
+    panel_vcf: Annotated[
+        list[Path] | None,
+        typer.Option(
+            help="Sites-only VCF/BCF of the full panel (repeatable); sites sharing "
+            "a position with, or lying inside, another panel record are dropped.",
+            exists=True,
+        ),
+    ] = None,
+    min_span_af: Annotated[
+        float,
+        typer.Option(
+            help="Lowest AF of a deletion that drops the sites it covers.",
+            min=0.0,
+            max=1.0,
+        ),
+    ] = 0.01,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
     from pylinkdatagen.chromosomes import canonical_build
@@ -83,8 +101,13 @@ def annot_build(
         for column, path in (("cm_male", male_map), ("cm_female", female_map))
         if path is not None
     }
+    table = read_sites(sites)
+    exclusions = None
+    if panel_vcf:
+        exclusions = panel_conflicts(table, panel_vcf, min_span_af)
+        panel = f"{panel}; panel_conflicts_removed(min_span_af={min_span_af:g})"
     annotation = build_annotation(
-        read_sites(sites), read_eagle_map(genetic_map), sex_maps
+        table, read_eagle_map(genetic_map), sex_maps, exclusions
     )
     info = BuildInfo(
         canonical,
@@ -95,6 +118,30 @@ def annot_build(
     )
     write_annotation(out, annotation, info)
     typer.echo(f"Wrote {annotation.height} markers to {out}")
+
+
+def panel_conflicts(
+    sites: "pl.DataFrame", panel_vcf: list[Path], min_span_af: float
+) -> "pl.DataFrame":
+    """Sites that conflict with the full panel, with a count per cause echoed."""
+    import polars as pl
+
+    from pylinkdatagen.resources.panel import (
+        exclusion_counts,
+        panel_exclusions,
+        read_panel_records,
+    )
+
+    # One file at a time keeps memory to one chromosome's panel records.
+    exclusions = pl.concat(
+        panel_exclusions(sites, read_panel_records([path]), min_span_af)
+        for path in panel_vcf
+    ).unique()
+    for cause, count in exclusion_counts(exclusions).items():
+        typer.echo(f"Panel conflicts, {cause}: {count} positions")
+    total = exclusions.select("chrom", "pos").n_unique()
+    typer.echo(f"Panel conflicts, total: {total} positions")
+    return exclusions
 
 
 def show_version(value: bool) -> None:

@@ -18,6 +18,7 @@ nav:
       - linkdatagen run: cli/run.md
       - linkdatagen annot: cli/annot.md
       - linkdatagen annot build: cli/annot/build.md
+  - Linkage from WGS: wgs.md
   - Testing against the Perl: testing.md
   - Differences from the Perl: divergences.md
   - Credits and AI use: credits.md

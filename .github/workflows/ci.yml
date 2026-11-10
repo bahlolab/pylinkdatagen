@@ -44,6 +44,19 @@ jobs:
       - name: Smoke test the wheel
         run: uv run --isolated --no-project --with dist/*.whl linkdatagen --help
 
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run mkdocs build --strict --site-dir ${{ runner.temp }}/site
+
   test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20

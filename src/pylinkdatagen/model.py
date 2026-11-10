@@ -1,5 +1,6 @@
 """In-memory data model shared by every stage: markers, genotypes, pedigree, samples."""
 
+import dataclasses
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -29,11 +30,12 @@ MISSING = -1
 
 
 class AnnotationFormat(StrEnum):
-    """The legacy annotation layouts r997 reads."""
+    """Annotation layouts: the three r997 reads, and the build-agnostic version 2."""
 
     AFFY = "affy"
     ILLUMINA_LEGACY = "illumina_legacy"
     UNIVERSAL = "universal"
+    LINKDATAGEN = "linkdatagen"
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,21 @@ class Markers:
     frame: pl.DataFrame
     format: AnnotationFormat
     freq_allele: str = "A"
+
+    def with_frame(self, frame: pl.DataFrame) -> "Markers":
+        """The same layout and frequency allele over a different frame."""
+        return dataclasses.replace(self, frame=frame)
+
+    @property
+    def name_column(self) -> str:
+        """r997's annotation field 0: the rs name for legacy Illumina, else the ID."""
+        return "rsid" if self.format is AnnotationFormat.ILLUMINA_LEGACY else "id"
+
+    def duplicate_id(self) -> str | None:
+        """The first marker ID that appears more than once, if any."""
+        ids = self.frame["id"]
+        duplicated = ids.filter(ids.is_duplicated())
+        return duplicated[0] if len(duplicated) else None
 
 
 @dataclass(frozen=True)
@@ -105,3 +122,14 @@ class SampleMap:
     def genotyped(self) -> list[int]:
         """Pedigree rows with genotypes, in pedigree order (the output column order)."""
         return [i for i, column in enumerate(self.columns) if column != 0]
+
+
+def subset_rows(
+    markers: Markers, genotypes: Genotypes, keep: np.ndarray
+) -> tuple[Markers, Genotypes]:
+    """Row-aligned markers and genotypes, keeping the rows where `keep` is true."""
+    frame = markers.frame.filter(pl.Series(keep))
+    kept = dataclasses.replace(
+        genotypes, marker_ids=genotypes.marker_ids[keep], calls=genotypes.calls[keep]
+    )
+    return markers.with_frame(frame), kept

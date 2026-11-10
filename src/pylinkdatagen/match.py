@@ -41,8 +41,11 @@ def intersect[G: (Genotypes, AlleleCalls)](
 
     Marker IDs must be unique in both; apply `dedupe_last` to the annotation first.
     """
-    if markers.frame["id"].is_duplicated().any():
-        raise ValueError("intersect needs unique annotation IDs; apply dedupe_last.")
+    if (duplicate := markers.duplicate_id()) is not None:
+        raise ValueError(
+            f"intersect needs unique annotation IDs ({duplicate} repeats); "
+            "apply dedupe_last."
+        )
     index = pl.DataFrame(
         {
             "id": genotypes.marker_ids.tolist(),

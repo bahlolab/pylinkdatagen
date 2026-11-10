@@ -1,0 +1,101 @@
+"""Tests for reading version-2 linkdatagen annotations."""
+
+import gzip
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation import read_annotation, sniff_format
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
+from pylinkdatagen.model import AnnotationFormat
+from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+
+
+@pytest.fixture
+def annotation_file(tmp_path: Path) -> Path:
+    sites = pl.DataFrame(
+        {
+            "chrom": ["chr1", "chr1", "chrX"],
+            "pos": [100, 300, 50],
+            "id": [".", "rs7", "."],
+            "ref": ["G", "C", "T"],
+            "alt": ["A", "T", "C"],
+            "ALL": [0.25, 0.4, 0.3],
+            "EUR": [0.2, 0.4, 0.3],
+        }
+    )
+    genetic_map = pl.DataFrame(
+        {
+            "chrom": ["1", "1", "X", "X"],
+            "pos": [0, 1000, 0, 100],
+            "cm": [0.0, 1.0, 0.0, 1.0],
+        }
+    )
+    path = tmp_path / "annot.tsv.gz"
+    write_annotation(
+        path,
+        build_annotation(sites, genetic_map),
+        BuildInfo("GRCh38", "test", "eagle", "1000G_30x", "test"),
+    )
+    return path
+
+
+def test_reader_keeps_header_text_columns_and_allele_b_frequencies(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    path = annotation_file
+
+    # Act
+    markers, header = read_annotation_v2(path)
+
+    # Assert
+    frame = markers.frame
+    assert markers.format is AnnotationFormat.LINKDATAGEN
+    assert markers.freq_allele == "B"
+    assert header.populations == ("ALL", "EUR")
+    assert header.meta["build"] == "GRCh38"
+    assert frame["ALL"].to_list() == pytest.approx([0.75, 0.4, 0.7])
+    assert frame["cm"].to_list() == pytest.approx([0.1, 0.3, 0.5])
+    assert frame["cm_text"].to_list() == ["0.1", "0.3", "0.5"]
+
+
+def test_detects_version_2_by_magic_line(annotation_file: Path, tmp_path: Path) -> None:
+    # Arrange
+    legacy = tmp_path / "legacy.txt"
+    legacy.write_text("Probe_set_ID\tdbSNP_RS_ID\n")
+
+    # Act / Assert
+    assert sniff_format(annotation_file) is AnnotationFormat.LINKDATAGEN
+    assert sniff_format(legacy) is AnnotationFormat.AFFY
+    with pytest.raises(InputError, match="use read_annotation_v2"):
+        read_annotation(annotation_file)
+
+
+def test_repeated_header_keys_do_not_shift_the_data(annotation_file: Path) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    lines.insert(1, lines[1])
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(lines)
+
+    # Act
+    markers, header = read_annotation_v2(annotation_file)
+
+    # Assert
+    assert header.lines == sum(line.startswith("#") for line in lines)
+    assert markers.frame.height == 3
+
+
+def test_rejects_unknown_version(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "annot.tsv.gz"
+    with gzip.open(path, "wt") as out:
+        out.write("##linkdatagen_annotation=9\n#chrom\tpos\n1\t1\n")
+
+    # Act / Assert
+    with pytest.raises(InputError, match="unsupported annotation version"):
+        read_annotation_v2(path)

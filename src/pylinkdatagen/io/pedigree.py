@@ -9,6 +9,8 @@ errors may report a different one first.
 """
 
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -213,3 +215,40 @@ def output_stem(path: Path, compat: bool = False) -> str:
     if compat:
         return str(path).split(".")[0]
     return path.stem
+
+
+@dataclass(frozen=True)
+class SampleNames:
+    """VCF sample names for pedigree individuals, by (FID, IID) or by IID alone."""
+
+    by_id: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    by_iid: Mapping[str, str] = field(default_factory=dict)
+
+    def name(self, fid: str, iid: str) -> str:
+        """The VCF sample name of an individual: FID-qualified first, then IID."""
+        return self.by_id.get((fid, iid), self.by_iid.get(iid, iid))
+
+
+def read_sample_names(path: Path | None) -> SampleNames:
+    """Read `IID name` or `FID IID name` lines (whitespace-separated)."""
+    if path is None:
+        return SampleNames()
+    by_id: dict[tuple[str, str], str] = {}
+    by_iid: dict[str, str] = {}
+    for number, line in enumerate(read_text(path).splitlines(), start=1):
+        match line.split():
+            case []:
+                continue
+            case [iid, name]:
+                duplicate = iid in by_iid
+                by_iid[iid] = name
+            case [fid, iid, name]:
+                duplicate = (fid, iid) in by_id
+                by_id[(fid, iid)] = name
+            case _:
+                raise InputError(
+                    f"{path} line {number}: expected 'IID name' or 'FID IID name'"
+                )
+        if duplicate:
+            raise InputError(f"{path} line {number}: individual listed twice")
+    return SampleNames(by_id=by_id, by_iid=by_iid)

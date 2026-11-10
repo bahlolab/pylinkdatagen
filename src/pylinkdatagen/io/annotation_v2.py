@@ -1,0 +1,127 @@
+"""Read and write linkdatagen annotation files (format version 2).
+
+These are gzipped TSVs with `##key=value` provenance lines, a `#`-prefixed column
+line, and per-population frequencies of allele B. Markers are keyed by
+`chrom:pos:ref:alt`.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import polars as pl
+
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.compressed import open_text, read_tsv
+from pylinkdatagen.io.output import write_text
+from pylinkdatagen.model import TEXT_SUFFIX, AnnotationFormat, Markers
+
+VERSION = "2"
+"""Version written in the `##linkdatagen_annotation` header line."""
+MAGIC = "##linkdatagen_annotation="
+SUPPORTED_VERSIONS = (VERSION,)
+COLUMNS = ("chrom", "pos", "id", "rsid", "ref", "alt", "allele_a", "allele_b", "cm")
+"""Fixed columns, in file order; sex-specific maps and population frequencies follow."""
+SEX_MAP_COLUMNS = ("cm_male", "cm_female")
+"""Optional sex-specific genetic positions, after `cm`."""
+REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
+MAP_DECIMALS = 6
+LEGACY_ONLY_COLUMNS = ("snp_type", "strand", "topbot")
+
+
+@dataclass(frozen=True)
+class AnnotationHeader:
+    """Provenance lines and population columns of an annotation file."""
+
+    meta: dict[str, str]
+    columns: tuple[str, ...]
+    populations: tuple[str, ...]
+    lines: int
+    """Lines before the data: the `##` lines plus the column line."""
+
+
+def read_header(path: Path) -> AnnotationHeader:
+    """Parse the `##` lines and the `#` column line."""
+    meta: dict[str, str] = {}
+    lines = 0
+    with open_text(path) as handle:
+        for line in handle:
+            lines += 1
+            if line.startswith("##"):
+                key, _, value = line[2:].rstrip("\n").partition("=")
+                meta[key] = value
+                continue
+            if not line.startswith("#"):
+                raise InputError(f"{path}: no '#' column line after the '##' header")
+            columns = tuple(line[1:].rstrip("\n").split("\t"))
+            break
+        else:
+            raise InputError(f"{path}: header only, no column line")
+    version = meta.get("linkdatagen_annotation")
+    if version not in SUPPORTED_VERSIONS:
+        raise InputError(f"{path}: unsupported annotation version {version!r}")
+    missing = [c for c in REQUIRED_COLUMNS if c not in columns]
+    if missing:
+        raise InputError(f"{path}: missing columns {', '.join(missing)}")
+    pops = tuple(meta["populations"].split(",")) if meta.get("populations") else ()
+    absent = [p for p in pops if p not in columns]
+    if absent:
+        raise InputError(f"{path}: populations without columns: {', '.join(absent)}")
+    return AnnotationHeader(meta=meta, columns=columns, populations=pops, lines=lines)
+
+
+def read_annotation_v2(path: Path) -> tuple[Markers, AnnotationHeader]:
+    """Read a version-2 annotation into `Markers` with allele-B frequencies."""
+    header = read_header(path)
+    raw = read_tsv(
+        path,
+        has_header=False,
+        new_columns=header.columns,
+        skip_rows=header.lines,
+        null_values=["NA", ""],
+    )
+    maps = tuple(c for c in ("cm", *SEX_MAP_COLUMNS) if c in header.columns)
+    numeric = ("pos", *maps, *header.populations)
+    frame = raw.with_columns(
+        pl.col(c).alias(f"{c}{TEXT_SUFFIX}") for c in numeric
+    ).with_columns(
+        pl.col("pos").cast(pl.Int64),
+        pl.col(*maps, *header.populations).cast(pl.Float64),
+        *(
+            pl.lit(None, pl.String).alias(c)
+            for c in ("rsid", *LEGACY_ONLY_COLUMNS)
+            if c not in raw.columns
+        ),
+    )
+    if frame["chrom"].null_count() or frame["pos"].null_count():
+        raise InputError(f"{path}: rows without a chromosome or position")
+    if frame.is_empty():
+        raise InputError(f"{path}: no markers")
+    markers = Markers(frame=frame, format=AnnotationFormat.LINKDATAGEN, freq_allele="B")
+    return markers, header
+
+
+def annotation_populations(annotation: pl.DataFrame) -> list[str]:
+    """Population frequency columns: those after the fixed and map columns."""
+    fixed = (*COLUMNS, *SEX_MAP_COLUMNS)
+    return [c for c in annotation.columns if c not in fixed]
+
+
+def format_header(meta: Mapping[str, str]) -> str:
+    """The `##key=value` lines, magic line first, ending with the `#` column marker."""
+    lines = [f"{MAGIC}{VERSION}", *(f"##{k}={v}" for k, v in meta.items())]
+    return "\n".join(lines) + "\n#"
+
+
+def write_annotation_v2(
+    path: Path, annotation: pl.DataFrame, meta: Mapping[str, str]
+) -> None:
+    """Write gzipped TSV: the header, `#`-prefixed column names, then the rows.
+
+    Genetic positions and frequencies are rounded to `MAP_DECIMALS`; nulls are NA.
+    """
+    pops = annotation_populations(annotation)
+    maps = [c for c in ("cm", *SEX_MAP_COLUMNS) if c in annotation.columns]
+    body = annotation.with_columns(pl.col(*maps, *pops).round(MAP_DECIMALS))
+    text = format_header(meta) + body.write_csv(separator="\t", null_value="NA")
+    write_text(path, text, compress=True)

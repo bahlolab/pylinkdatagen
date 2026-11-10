@@ -14,6 +14,10 @@ hooks:
   - hooks/cli_docs.py
 nav:
   - pylinkdatagen: index.md
+  - Commands:
+      - linkdatagen run: cli/run.md
+      - linkdatagen annot: cli/annot.md
+      - linkdatagen annot build: cli/annot/build.md
   - Testing against the Perl: testing.md
   - Differences from the Perl: divergences.md
   - Credits and AI use: credits.md

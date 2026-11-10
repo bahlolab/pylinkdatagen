@@ -1,0 +1,98 @@
+"""Writers for `linkdatagen run`: r997's tables, linkage program inputs, run.json."""
+
+import json
+from collections.abc import Collection
+from dataclasses import asdict
+from enum import StrEnum
+from pathlib import Path
+
+from pylinkdatagen.io.output import write_text
+from pylinkdatagen.qc import MendelAction
+from pylinkdatagen.qc_tables import (
+    write_mendel_errors,
+    write_mendel_errors_per_chromosome,
+    write_mendel_errors_per_sample,
+    write_mendel_errors_per_snp,
+    write_wiped_genotypes,
+    write_x_het_rates,
+    write_y_call_rates,
+)
+from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
+from pylinkdatagen.selection_tables import (
+    write_missing_markers,
+    write_ordered_snps,
+    write_selected_counts,
+    write_selected_snps,
+    write_total_counts,
+)
+from pylinkdatagen.tables import Table, write_call_rates, write_pedigree_table
+from pylinkdatagen.writers.common import (
+    LinkageData,
+    output_directory,
+)
+from pylinkdatagen.writers.merlin import write_merlin
+from pylinkdatagen.writers.plink import write_plink
+
+
+class Program(StrEnum):
+    """Linkage programs `run` writes inputs for."""
+
+    MERLIN = "merlin"
+    PLINK = "plink"
+
+
+def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
+    """Pedigree, call-rate, sex-check and Mendel tables under r997's names."""
+    frame = result.inputs.frame
+    regions = config.region_chromosomes
+    write_pedigree_table(out / Table.PEDIGREE, frame, result.inputs.samples)
+    write_call_rates(
+        out / Table.CALL_RATES, result.inputs.sample_ids, result.call_tallies
+    )
+    write_x_het_rates(out / Table.X_HET_RATES, frame, result.sex)
+    write_y_call_rates(out / Table.Y_CALL_RATES, frame, result.sex)
+    write_mendel_errors(
+        out / Table.MENDEL_ERRORS, result.called, result.mendel, regions
+    )
+    write_mendel_errors_per_sample(
+        out / Table.MENDEL_PER_SAMPLE, frame, result.mendel, regions
+    )
+    write_mendel_errors_per_snp(out / Table.MENDEL_PER_SNP, result.mendel, frame.height)
+    write_mendel_errors_per_chromosome(
+        out / Table.MENDEL_PER_CHROMOSOME, result.mendel, regions
+    )
+    if config.mendel is MendelAction.REMOVE_GPF:
+        write_wiped_genotypes(out / Table.WIPED_GENOTYPES, result.called, result.mendel)
+
+
+def write_selection_tables(out: Path, result: RunResult, pop: str) -> None:
+    """Sorting and selection tables under r997's names."""
+    ordered, selection = result.ordered, result.selection
+    write_total_counts(out / Table.TOTAL_COUNTS, ordered)
+    write_ordered_snps(out / Table.ORDERED_SNPS, ordered, pop)
+    write_selected_snps(out / Table.SELECTED_SNPS, ordered, selection)
+    write_selected_counts(out / Table.SELECTED_COUNTS, ordered, selection)
+    write_missing_markers(out / Table.MISSING_MARKERS, ordered, selection)
+
+
+def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
+    """Linkage program inputs, each in its own directory."""
+    if Program.MERLIN in programs:
+        write_merlin(out / output_directory(None, Program.MERLIN), data)
+    if Program.PLINK in programs:
+        write_plink(out / output_directory(None, Program.PLINK), data)
+
+
+def write_run(
+    out: Path,
+    result: RunResult,
+    config: RunConfig,
+    summary: RunSummary,
+    programs: Collection[Program],
+) -> None:
+    """Write every output of a run into `out`."""
+    out.mkdir(parents=True, exist_ok=True)
+    write_qc_tables(out, result, config)
+    write_selection_tables(out, result, config.pop)
+    write_programs(out, result.linkage, programs)
+    write_text(out / "run.json", json.dumps(asdict(summary), indent=2) + "\n")

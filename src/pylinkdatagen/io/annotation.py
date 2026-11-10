@@ -17,7 +17,8 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.compressed import csv_source, open_text, read_text
+from pylinkdatagen.io.annotation_v2 import MAGIC
+from pylinkdatagen.io.compressed import open_text, read_text, read_tsv
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     TEXT_SUFFIX,
@@ -111,9 +112,11 @@ def annotation_path(data: str, chip: int, annot_dir: Path) -> Path:
 
 
 def sniff_format(path: Path) -> AnnotationFormat:
-    """Detect a legacy annotation layout from the file's first lines."""
+    """Detect an annotation layout from the file's first lines."""
     with open_text(path) as handle:
         for line in handle:
+            if line.startswith(MAGIC):
+                return AnnotationFormat.LINKDATAGEN
             if line.startswith("# Minimum LINKDATAGEN revision"):
                 return AnnotationFormat.UNIVERSAL
             if line.startswith("#"):
@@ -141,19 +144,15 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
             return read_illumina_legacy(path)
         case AnnotationFormat.UNIVERSAL:
             return read_universal(path)
+        case AnnotationFormat.LINKDATAGEN:
+            raise InputError(
+                f"{path} is a version-2 annotation; use read_annotation_v2."
+            )
 
 
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
-    frame = pl.read_csv(
-        csv_source(path),
-        separator="\t",
-        has_header=False,
-        skip_rows=1,
-        infer_schema=False,
-        quote_char=None,
-        truncate_ragged_lines=False,
-    )
+    frame = read_tsv(path, has_header=False, skip_rows=1, truncate_ragged_lines=False)
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."
@@ -251,13 +250,7 @@ def read_universal(path: Path) -> tuple[Markers, AnnotationReport]:
     """Read a universal MPS/Illumina file (r997 `read_in_annot_mps_illuminaSNP`)."""
     comments = read_comment_block(path)
     check_revision(comments)
-    frame = pl.read_csv(
-        csv_source(path),
-        separator="\t",
-        skip_rows=len(comments),
-        infer_schema=False,
-        quote_char=None,
-    )
+    frame = read_tsv(path, skip_rows=len(comments))
     frame = frame.rename(universal_columns(frame.columns))
     frame = frame.with_columns(rsid=pl.col("id"))
     report = AnnotationReport(total_lines=len(comments) + 1 + frame.height)
@@ -314,7 +307,7 @@ def usable(markers: Markers, pop: str) -> Markers:
                 )
             keep &= pl.col("strand") != "-"
     frame = frame.filter(keep)
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
@@ -357,13 +350,18 @@ def read_regions_file(path: Path) -> Regions:
     return regions
 
 
-def in_regions(frame: pl.DataFrame, regions: Regions) -> pl.DataFrame:
-    """Keep rows inside any region (bounds inclusive; chromosome names compared as text)."""
-    keep = pl.lit(False)
+def region_mask(regions: Regions) -> pl.Expr:
+    """Rows inside any region (bounds inclusive; chromosome names compared as text)."""
+    inside = pl.lit(False)
     for chrom, intervals in regions.items():
         for start, end in intervals:
-            keep |= (pl.col("chrom") == chrom) & pl.col("pos").is_between(start, end)
-    return frame.filter(keep)
+            inside |= (pl.col("chrom") == chrom) & pl.col("pos").is_between(start, end)
+    return inside
+
+
+def in_regions(frame: pl.DataFrame, regions: Regions) -> pl.DataFrame:
+    """Keep rows inside any region."""
+    return frame.filter(region_mask(regions))
 
 
 def drop_indels_and_ambiguous(
@@ -418,10 +416,10 @@ def filter_annotation(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)
 
 
 def dedupe_last(markers: Markers) -> Markers:
     """Keep the last row for each marker ID, as r997's hash assignment does."""
     frame = markers.frame.unique(subset="id", keep="last", maintain_order=True)
-    return Markers(frame=frame, format=markers.format, freq_allele=markers.freq_allele)
+    return markers.with_frame(frame)

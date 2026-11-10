@@ -10,14 +10,14 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 
 | # | r997 | pylinkdatagen | `--compat r997` | Status |
 | --- | --- | --- | --- | --- |
-| 1 | `-minDist 0` selects no SNPs. | Selects the best SNP in each bin. | Fixed | Planned |
+| 1 | `-minDist 0` selects no SNPs. | Selects the best SNP in each bin. | Fixed | Done |
 | 2 | `-popHetTest` restricts every output to SNPs with 0.4 ≤ p ≤ 0.6, not just the test. | Only the test uses the restriction. | Fixed | Planned |
 | 3 | Missing genotypes at selected SNPs are written as homozygous AA. | Written as missing. | Fixed | Planned |
-| 4 | The last SNP of each chromosome is put in a bin on its own. | Binned like any other SNP. | Reproduced | Planned |
-| 5 | The MERLIN writer compares each chromosome's first marker with its last. | Compares adjacent markers. | Reproduced | Planned |
+| 4 | The last SNP of each chromosome is put in a bin on its own. | Binned like any other SNP. | Reproduced | Done |
+| 5 | The MERLIN writer compares each chromosome's first marker with its last, so a chromosome whose first and last markers share a genetic position gets a numbered first position. | Compares adjacent markers only. | Reproduced | Done |
 | 6 | ALLEGRO, PREST and MORGAN files round allele frequencies to two decimals, so rare alleles print as 0.00. | Four decimals, kept away from 0 and 1. | Reproduced | Planned |
 | 7 | Some lines of `missingMarkers.txt` are malformed. | A well-formed tab-separated file. | Reproduced | Planned |
-| - | SNPs with equal heterozygosity, or at the same position, are ordered by Perl's hash order, which changes between runs. | Ties are broken by heterozygosity, then position, then SNP name. | Not reproducible | Planned |
+| - | SNPs with equal heterozygosity, or at the same position, are ordered by Perl's hash order, which changes between runs. | Ties are broken by heterozygosity, then position, then SNP name. | Not reproducible | Done |
 | 14 | `-bestPopTest` reuses genotypes that earlier steps have already wiped. | Works on an unmodified copy. | Fixed | Planned |
 | 15 | fastPHASE output ignores `-regions`. | Respects `-regions`. | Fixed | Planned |
 
@@ -25,7 +25,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 
 | # | r997 | pylinkdatagen | `--compat r997` | Status |
 | --- | --- | --- | --- | --- |
-| 16 | One sample failing the sex check stops the whole run. | Warns by default (`--sex-check warn`). | Fixed | Planned |
+| 16 | One sample failing the sex check stops the whole run. | Warns by default (`--sex-check warn`). | Fixed | Done |
 | 17 | Heterozygous male genotypes in the pseudoautosomal regions count as errors. | The pseudoautosomal regions are treated as autosomal. | Fixed | Planned |
 
 ## Reading inputs
@@ -57,7 +57,7 @@ These entries cover `vcf2linkdatagen.pl` in r997 and features that exist only on
 | 23 | `devel` in practice needs `-rs_index`. | Matching by position works. | Fixed | Planned |
 | 24 | `devel` discards a site when one sample fails a filter. | Only that sample is set to missing. | Fixed | Planned |
 | 25 | `devel` divides missingness by the number of files rather than samples. | Divides by the number of samples. | Fixed | Planned |
-| 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls are accepted; multi-allelic sites are skipped and counted. | Fixed | Planned |
+| 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls count as homozygous; at a multi-allelic record the site's own ALT is counted and carriers of other alleles are set missing. | Fixed | Done |
 
 ## Reproducing an entry
 

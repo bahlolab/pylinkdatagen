@@ -181,6 +181,8 @@ def test_annot_build_with_panel_vcf_drops_markers_and_records_the_rule(
     assert "Wrote 5 markers" in with_panel.output
     assert "inside_deletion: 2 positions" in with_panel.output
     with gzip.open(out, "rt") as handle:
-        header = [line for line in handle if line.startswith("##panel=")]
-    rule = "panel_conflicts_removed(min_span_af=0.01)"
-    assert header == [f"##panel=1000G_30x_biallelic_snv_maf0.05; {rule}\n"]
+        header = [line for line in handle if line.startswith("##panel")]
+    assert header == [
+        "##panel=1000G_30x_biallelic_snv_maf0.05\n",
+        "##panel_filter=conflicts_removed; min_span_af=0.01\n",
+    ]

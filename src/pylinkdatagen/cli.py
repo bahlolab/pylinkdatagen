@@ -103,9 +103,10 @@ def annot_build(
     }
     table = read_sites(sites)
     exclusions = None
+    panel_filter = None
     if panel_vcf:
         exclusions = panel_conflicts(table, panel_vcf, min_span_af)
-        panel = f"{panel}; panel_conflicts_removed(min_span_af={min_span_af:g})"
+        panel_filter = f"conflicts_removed; min_span_af={min_span_af:g}"
     annotation = build_annotation(
         table, read_eagle_map(genetic_map), sex_maps, exclusions
     )
@@ -115,6 +116,7 @@ def annot_build(
         map_name,
         frequencies,
         tool_version(),
+        panel_filter=panel_filter,
     )
     write_annotation(out, annotation, info)
     typer.echo(f"Wrote {annotation.height} markers to {out}")

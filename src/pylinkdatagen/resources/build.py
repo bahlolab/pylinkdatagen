@@ -42,6 +42,8 @@ class BuildInfo:
     tool: str
     created: date | None = None
     """Build date for the header; defaults to `SOURCE_DATE_EPOCH`, else today."""
+    panel_filter: str | None = None
+    """Filters applied against the full panel, written as `##panel_filter` if set."""
 
 
 def read_eagle_map(path: Path) -> pl.DataFrame:
@@ -216,9 +218,11 @@ def build_date(info: BuildInfo) -> date:
 
 def metadata(info: BuildInfo, pops: Sequence[str]) -> dict[str, str]:
     """The provenance written as `##key=value` lines after the magic line."""
+    panel_filter = {"panel_filter": info.panel_filter} if info.panel_filter else {}
     return {
         "build": info.build,
         "panel": info.panel,
+        **panel_filter,
         "genetic_map": info.genetic_map,
         "frequencies": f"{info.frequencies}; allele=B",
         "populations": ",".join(pops),

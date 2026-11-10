@@ -31,6 +31,8 @@ uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
 ```
 
+The pre-commit hooks are the quality gate: never skip them with `--no-verify`; fix what they report. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+
 ## Architecture
 
 `src/pylinkdatagen/cli.py` is the single typer app. As commands are added, each delegates to a package with a `pipeline.py` (pure computation returning dataclass results) and an `output.py` (writers), following the layout used in bustr.

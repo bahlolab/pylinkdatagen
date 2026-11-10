@@ -48,3 +48,7 @@ site/
 docs/design*.md
 docs/tasks.md
 papers/
+
+# Claude Code (project settings and hooks in .claude/ are shared)
+.claude/worktrees/
+.claude/settings.local.json

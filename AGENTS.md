@@ -2,16 +2,13 @@
 
 pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it to GRCh38, T2T-CHM13 and PLINK 1/2 data.
 
-## Project Setup and Management
+## Conventions
 
-- python >= 3.12
-- manage dependencies with `uv`
-- if a well maintained python package is available that solves a problem, prefer that to hand rolling your own function.
-- use `commitizen` for managing commit messages, changelogs and releases
-- use type hints for function signatures
-- functions should always be single purpose only
-- CLIs are written with `typer`
-- Use the Arrange, Act, Assert (AAA) pattern for tests. Visually separate these phases with blank lines or comments.
+- Run Python and manage dependencies with `uv` only (`uv add`, `uv run`), never pip.
+- Prefer a well-maintained package to a hand-rolled function.
+- Type-hint every function signature. Give each function one job; if its name needs "and", split it.
+- Tests follow Arrange, Act, Assert, with the phases separated by blank lines or comments.
+- Docs, commit bodies and PR descriptions use full sentences and no em-dashes.
 - Licence is GPL-2.0-or-later (the port translates GPL Perl). Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
 
 ## Data governance
@@ -31,14 +28,18 @@ uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
 ```
 
+Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, pytest on push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+
 ## Architecture
 
-`src/pylinkdatagen/cli.py` is the single typer app. As commands are added, each delegates to a package with a `pipeline.py` (pure computation returning dataclass results) and an `output.py` (writers), following the layout used in bustr.
+`src/pylinkdatagen/cli.py` is the single typer app. As commands are added, each delegates to a package with a `pipeline.py` (pure computation returning dataclass results) and an `output.py` (writers), as `src/pylinkdatagen/run/` does.
 
 Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997`, `r997-tiebreak`, `main`, `devel`), the public datasets it uses, the scenarios run through it, and `golden.json` with output checksums from `r997-tiebreak`. Python outputs must match `r997-tiebreak` exactly except for documented, intentional divergences.
 
 `docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, `docs/tasks.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them, and never copy their private details (collaborators, cluster paths, job IDs) into issues or PRs.
 
-## Task tracking
+## Workflow
+
+Branch from `origin/main`. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
 
 Open work is in GitHub issues (`gh issue list`), grouped by milestone and labelled by where it can run: `agent:cloud` (code and unit tests only), `agent:local` (needs the oracle cache or container), `needs-hpc` (needs the HPC cluster), `human` (needs a person). Close issues from PRs with `Closes #n`. When you find new work, open an issue rather than leaving a note. If `docs/tasks.md` exists (private notes and validation records), read it at the start of a session.

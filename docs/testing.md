@@ -36,6 +36,10 @@ uv run scripts/oracle.py golden       # refresh tests/oracle/golden.json
 
 Scenarios are defined in `tests/oracle/scenarios.toml`. Each run writes a `manifest.json` with the SHA-256 of every output file, raw and with lines sorted, plus wall time and peak memory for each step. `tests/oracle/golden.json` holds the `r997-tiebreak` manifests and is committed, so a test can confirm that a regenerated oracle matches.
 
+### In CI
+
+The `Oracle` workflow (`.github/workflows/oracle.yml`) runs the tests marked `oracle` on pull requests that touch the code, tests or oracle scripts. It caches the downloaded archives, keyed on `tests/oracle/datasets.toml`, and the `r997-tiebreak` outputs, keyed on everything under `tests/oracle/` plus `scripts/oracle.py`. On a cache hit it skips the container build and the Perl. Scenarios run one at a time, because the largest peaks at about 4.2 GB. Once a week, and when it is started by hand with `fresh` set, the workflow ignores the output cache, rebuilds the image and reruns the Perl, so a change in the base image shows up as a mismatch with `golden.json`.
+
 ## Comparing on VCF data
 
 r997 cannot read version-2 annotations, and its `vcf2linkdatagen.pl` handles VCFs differently from the port's reader, so `linkdatagen run` is compared in a different way: the port's called genotypes are given to `linkdatagen.pl -data m`, and both programs start from the same markers. `scripts/oracle_vcf.py` does both halves:

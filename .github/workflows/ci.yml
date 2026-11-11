@@ -9,12 +9,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v10.3.0
         with:
@@ -27,20 +32,42 @@ jobs:
       - run: uv run pre-commit run --all-files --show-diff-on-failure
       - name: Check commit messages
         if: github.event_name == 'pull_request'
-        run: uv run cz check --rev-range origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: uv run cz check --rev-range "origin/$BASE_REF..$HEAD_SHA"
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v10.3.0
       - run: uv build
       - run: uvx twine check --strict dist/*
       - name: Smoke test the wheel
         run: uv run --isolated --no-project --with dist/*.whl linkdatagen --help
 
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --group docs
+      - run: uv run mkdocs build --strict --site-dir ${{ runner.temp }}/site
+
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +75,8 @@ jobs:
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v10.3.0
         with:
           enable-cache: true

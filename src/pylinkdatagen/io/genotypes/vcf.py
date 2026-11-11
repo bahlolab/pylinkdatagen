@@ -7,7 +7,9 @@ other allele are missing. gVCF reference blocks (`INFO/END`) give homozygous
 reference calls at every annotation site they cover, which is how sites where the
 whole family matches the reference get genotyped. Haploid calls (male chrX) count
 as homozygous. Per-sample depth and genotype quality filters set only that sample
-missing.
+missing. A sample carrying a deletion that spans a site (a record upstream whose
+REF runs past the site, or a symbolic `<DEL>`) is missing at that site, whatever
+other records say there.
 """
 
 import dataclasses
@@ -51,6 +53,8 @@ class VcfReport:
     indel_records: int = 0
     other_allele_records: int = 0
     other_allele_calls: int = 0
+    deletion_records: int = 0
+    deleted_calls: int = 0
     sites_called: int = 0
     block_sites: int = 0
     failed_calls: int = 0
@@ -74,14 +78,16 @@ class CallMatrix:
 
     `seen` marks calls some record spoke for, usable or not. `other` marks samples
     carrying an allele that is neither the site's REF nor its ALT (from another
-    record at the same position); those calls end up missing. `covered` marks calls
-    inside the span of records a sample's file has on that chromosome, the only
-    places `absent_as_ref` may fill in.
+    record at the same position), and `deleted` marks samples carrying a deletion
+    that starts upstream and spans the site; both end up missing. `covered` marks
+    calls inside the span of records a sample's file has on that chromosome, the
+    only places `absent_as_ref` may fill in.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     other: np.ndarray
+    deleted: np.ndarray
     covered: np.ndarray
     report: VcfReport = field(default_factory=VcfReport)
 
@@ -118,6 +124,7 @@ def empty_matrix(sites: int, samples: int) -> CallMatrix:
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
         other=np.zeros(shape, bool),
+        deleted=np.zeros(shape, bool),
         covered=np.zeros(shape, bool),
     )
 
@@ -213,6 +220,21 @@ def classify_record(variant) -> RecordKind:
     return RecordKind.SITE
 
 
+def deleted_sites(variant, kind: RecordKind, sites: SiteIndex) -> slice:
+    """Index range of annotation sites inside the reference bases a record removes.
+
+    A multi-base REF (a deletion, MNP or complex record) replaces the bases after
+    its POS up to POS + len(REF) - 1, and a symbolic `<DEL>` those up to `INFO/END`;
+    cyvcf2 reports either as the record's end. Reference blocks never delete.
+    """
+    symbolic = kind is RecordKind.SITE and any(
+        alt.startswith("<DEL") for alt in variant.ALT
+    )
+    if kind is RecordKind.INDEL or symbolic:
+        return covered_sites(sites, variant.POS + 1, variant.end)
+    return slice(0, 0)
+
+
 def store(
     matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, calls: np.ndarray
 ) -> None:
@@ -236,6 +258,21 @@ def mark_other_alleles(
     """
     carriers = (gt > 0).any(axis=1)
     matrix.other[row, out] |= carriers
+
+
+def deletion_calls(
+    matrix: CallMatrix, sites: SiteIndex, span: slice, out: np.ndarray, gt: np.ndarray
+) -> None:
+    """Flag samples carrying a deletion at every annotation site it spans.
+
+    A carrier has at most one copy of the reference sequence there, so no record
+    at the site itself can give a usable diploid call; the calls are set missing at
+    the end. Non-carriers are untouched: the record says nothing about them.
+    """
+    carriers = (gt > 0).any(axis=1)
+    rows = sites.row[span]
+    matrix.deleted[np.ix_(rows, out)] |= carriers[None, :]
+    matrix.report.deletion_records += 1
 
 
 def ref_block_calls(
@@ -288,21 +325,26 @@ def read_record(
     filters: VcfFilters,
     matrix: CallMatrix,
 ) -> None:
-    """Fill in calls from one record at the annotation sites it covers."""
+    """Fill in calls from one record at the annotation sites it covers or deletes."""
     kind = classify_record(variant)
     end = variant.end if kind is RecordKind.BLOCK else variant.POS
     span = covered_sites(sites, variant.POS, end)
-    if span.start == span.stop:
+    deleted = deleted_sites(variant, kind, sites)
+    if span.start == span.stop and deleted.start == deleted.stop:
         return
     if not record_passes(variant, filters):
         matrix.report.failed_filter += 1
         mark_seen(matrix, sites.row[span], out)
         return
+    gt = allele_columns(variant.genotype.array()[columns])
+    if deleted.start != deleted.stop:
+        deletion_calls(matrix, sites, deleted, out, gt)
+    if span.start == span.stop:
+        return
     if kind is RecordKind.INDEL:
         matrix.report.indel_records += 1
         mark_seen(matrix, sites.row[span], out)
         return
-    gt = allele_columns(variant.genotype.array()[columns])
     passing = passing_calls(variant, columns, filters)
     match kind:
         case RecordKind.BLOCK:
@@ -404,16 +446,21 @@ def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
 
 
 def fill_absent_as_ref(matrix: CallMatrix) -> None:
-    """Call homozygous reference wherever a covering file has no record for a sample."""
-    absent = matrix.covered & ~matrix.seen
+    """Call homozygous reference wherever a covering file has no record for a sample.
+
+    Calls already known to be unusable (a third allele or a spanning deletion) are
+    left alone, so the count is of calls that really end up as reference.
+    """
+    absent = matrix.covered & ~matrix.seen & ~matrix.other & ~matrix.deleted
     matrix.alt[absent] = 0
     matrix.report.imputed_ref = int(absent.sum())
 
 
-def mask_other_alleles(matrix: CallMatrix) -> None:
-    """Set calls of samples carrying a third allele missing."""
+def mask_unusable_calls(matrix: CallMatrix) -> None:
+    """Set calls of samples carrying a third allele or a spanning deletion missing."""
     matrix.report.other_allele_calls = int(matrix.other.sum())
-    matrix.alt[matrix.other] = MISSING
+    matrix.report.deleted_calls = int(matrix.deleted.sum())
+    matrix.alt[matrix.other | matrix.deleted] = MISSING
 
 
 def read_vcf(
@@ -429,7 +476,8 @@ def read_vcf(
     Output columns follow `samples`. A site no file covers for a sample is missing,
     unless `absent_as_ref`, which calls it homozygous reference when it lies within
     the span of records the sample's file has on that chromosome (only safe for
-    joint-called VCFs that omit sites where every sample is reference).
+    joint-called VCFs that omit sites where every sample is reference). A sample
+    carrying a deletion that spans the site is missing there either way.
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
@@ -448,7 +496,7 @@ def read_vcf(
     matrix.report.uncovered_chromosomes = [c for c in index if c not in chroms]
     if absent_as_ref:
         fill_absent_as_ref(matrix)
-    mask_other_alleles(matrix)
+    mask_unusable_calls(matrix)
     genotypes = Genotypes(
         marker_ids=markers.frame["id"].to_numpy(),
         sample_ids=sample_ids,

@@ -1,0 +1,188 @@
+"""Tests for dropping annotation sites that conflict with the full panel."""
+
+import gzip
+from pathlib import Path
+
+import polars as pl
+import pytest
+from typer.testing import CliRunner
+
+from pylinkdatagen.cli import app
+from pylinkdatagen.resources.build import build_annotation
+from pylinkdatagen.resources.panel import (
+    allele_frequency,
+    panel_exclusions,
+    read_panel_records,
+    same_position_conflicts,
+    spanning_conflicts,
+)
+
+PANEL = Path(__file__).parent / "data" / "panel_conflicts.vcf"
+
+SITE_ROWS = [
+    (100, "A", "G"),  # alone: kept
+    (200, "C", "T"),  # rare C>A at the same position: same_pos_snv
+    (300, "G", "T"),  # G>GA at the same position: same_pos_other
+    (400, "A", "G"),  # inside a deletion with AF 0.2: dropped
+    (500, "A", "G"),  # inside the same deletion with AF 0.001: kept
+    (600, "C", "T"),  # inside a <DEL> with AF 0.05: dropped
+    (800, "G", "A"),  # inside a <DUP>: kept
+    (900, "T", "C"),  # end of the <DUP>, beside an insertion: kept
+    (954, "G", "A"),  # one base past TACG>T at 950: kept
+]
+
+
+@pytest.fixture
+def records() -> pl.DataFrame:
+    return read_panel_records([PANEL])
+
+
+def sites_frame() -> pl.DataFrame:
+    pos, ref, alt = zip(*SITE_ROWS, strict=True)
+    n = len(pos)
+    return pl.DataFrame(
+        {
+            "chrom": ["chr1"] * n,
+            "pos": list(pos),
+            "id": ["."] * n,
+            "ref": list(ref),
+            "alt": list(alt),
+            "ALL": [0.3] * n,
+        }
+    )
+
+
+def bare_sites() -> pl.DataFrame:
+    return sites_frame().with_columns(pl.lit("1").alias("chrom"))
+
+
+def test_read_panel_records_gives_one_row_per_record(records: pl.DataFrame) -> None:
+    # Act
+    deletion = records.filter(pl.col("pos") == 550).row(0, named=True)
+
+    # Assert
+    assert records.height == 17
+    assert records["chrom"].unique().to_list() == ["1"]
+    assert deletion == {
+        "chrom": "1",
+        "pos": 550,
+        "ref": "G",
+        "alt": "<DEL>",
+        "svtype": "DEL",
+        "end": 700,
+        "af": pytest.approx(0.05),
+    }
+
+
+def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
+    # Act
+    values = [allele_frequency((0.1, 0.2), 1), allele_frequency(0.5, 0)]
+
+    # Assert
+    assert values == [pytest.approx(0.2), 0.5]
+    assert allele_frequency(None, 0) is None
+
+
+def test_same_position_conflicts_flag_other_records_at_any_af(
+    records: pl.DataFrame,
+) -> None:
+    # Act
+    conflicts = same_position_conflicts(bare_sites(), records)
+
+    # Assert
+    assert sorted(conflicts.select("pos", "cause").rows()) == [
+        (200, "same_pos_snv"),
+        (300, "same_pos_other"),
+    ]
+
+
+def test_spanning_conflicts_respect_the_af_floor_and_svtype(
+    records: pl.DataFrame,
+) -> None:
+    # Act
+    conflicts = spanning_conflicts(bare_sites(), records, min_af=0.01)
+
+    # Assert
+    assert sorted(conflicts["pos"].to_list()) == [400, 600]
+    assert set(conflicts["cause"]) == {"inside_deletion"}
+
+
+def test_spanning_conflicts_with_zero_floor_include_rare_deletions(
+    records: pl.DataFrame,
+) -> None:
+    # Act
+    conflicts = spanning_conflicts(bare_sites(), records, min_af=0.0)
+
+    # Assert
+    assert sorted(conflicts["pos"].to_list()) == [400, 500, 600]
+
+
+def test_panel_exclusions_accept_prefixed_chromosomes(records: pl.DataFrame) -> None:
+    # Act
+    exclusions = panel_exclusions(sites_frame(), records, min_af=0.01)
+
+    # Assert
+    assert exclusions.rows() == [
+        ("1", 200, "same_pos_snv"),
+        ("1", 300, "same_pos_other"),
+        ("1", 400, "inside_deletion"),
+        ("1", 600, "inside_deletion"),
+    ]
+
+
+def test_build_annotation_drops_exclusions_and_duplicate_positions(
+    records: pl.DataFrame,
+) -> None:
+    # Arrange
+    duplicate = pl.DataFrame(
+        {
+            "chrom": ["chr1"],
+            "pos": [954],
+            "id": ["."],
+            "ref": ["G"],
+            "alt": ["C"],
+            "ALL": [0.2],
+        }
+    )
+    sites = pl.concat([sites_frame(), duplicate])
+    genetic_map = pl.DataFrame(
+        {"chrom": ["1", "1"], "pos": [0, 1000], "cm": [0.0, 1.0]}
+    )
+    exclusions = panel_exclusions(sites, records, min_af=0.01)
+
+    # Act
+    annotation = build_annotation(sites, genetic_map, exclusions=exclusions)
+
+    # Assert
+    assert annotation["pos"].to_list() == [100, 500, 800, 900]
+
+
+def test_annot_build_with_panel_vcf_drops_markers_and_records_the_rule(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n1 0 1 0\n1 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    plain = CliRunner().invoke(app, args)
+    with_panel = CliRunner().invoke(app, [*args, "--panel-vcf", str(PANEL)])
+
+    # Assert
+    assert plain.exit_code == 0, plain.output
+    assert with_panel.exit_code == 0, with_panel.output
+    assert "Wrote 9 markers" in plain.output
+    assert "Wrote 5 markers" in with_panel.output
+    assert "inside_deletion: 2 positions" in with_panel.output
+    with gzip.open(out, "rt") as handle:
+        header = [line for line in handle if line.startswith("##panel")]
+    assert header == [
+        "##panel=1000G_30x_biallelic_snv_maf0.05\n",
+        "##panel_filter=conflicts_removed; min_span_af=0.01\n",
+    ]

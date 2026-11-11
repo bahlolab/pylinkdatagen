@@ -7,8 +7,11 @@
 #
 # Writes $OUT/sites/chr<N>.tsv.gz: chrom, pos, id, ref, alt, then AF of the ALT
 # allele for ALL, each superpopulation and each population. Only biallelic SNVs
-# with MAF >= $MIN_MAF in at least one superpopulation are kept. Split multiallelic
-# sites (several records at one position) are removed later, by the build step.
+# with MAF >= $MIN_MAF in at least one superpopulation are kept. Also writes
+# $OUT/panel/chr<N>.sites.bcf, the whole panel without genotypes. The build step
+# (`linkdatagen annot build --panel-vcf`) uses it to drop sites that share their
+# position with, or lie inside, another panel record, including records that fail
+# the MAF filter here.
 #SBATCH --job-name=grch38-1kg-sites
 #SBATCH --array=1-23
 #SBATCH --cpus-per-task=4
@@ -30,7 +33,7 @@ chrom=$([ "$SLURM_ARRAY_TASK_ID" -eq 23 ] && echo X || echo "$SLURM_ARRAY_TASK_I
 vcf_name="1kGP_high_coverage_Illumina.chr${chrom}.filtered.SNV_INDEL_SV_phased_panel.vcf.gz"
 [ "$chrom" = X ] && vcf_name="1kGP_high_coverage_Illumina.chrX.filtered.SNV_INDEL_SV_phased_panel.v2.vcf.gz"
 
-mkdir -p "$OUT/vcf" "$OUT/sites" "$OUT/meta"
+mkdir -p "$OUT/vcf" "$OUT/sites" "$OUT/panel" "$OUT/meta"
 cd "$OUT"
 
 # Sample groups: "sample<TAB>superpop,pop", shared by all tasks.
@@ -64,6 +67,14 @@ fetch() { # url dest
 for f in "$vcf_name" "$vcf_name.tbi"; do
     fetch "$PANEL/$f" "vcf/$f"
 done
+
+# Genotype-free copy of the whole panel, for the build step's conflict check.
+panel="panel/chr${chrom}.sites.bcf"
+if [ ! -s "$panel.csi" ]; then
+    bcftools view --threads 3 -G -Ob -o "$panel.part" "vcf/$vcf_name"
+    mv "$panel.part" "$panel"
+    bcftools index -f "$panel"
+fi
 
 superpops=$(cut -f2 "$groups" | cut -d, -f1 | sort -u)
 pops=$(cut -f2 "$groups" | cut -d, -f2 | sort -u)

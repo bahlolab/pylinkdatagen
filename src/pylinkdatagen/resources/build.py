@@ -2,6 +2,7 @@
 
 The sites table comes from `scripts/annotation/grch38_1kg_sites.sbatch`: one row per
 biallelic SNV with the ALT allele frequency in each population. This step removes
+sites that conflict with other panel records (when given, see `resources.panel`) and
 split multiallelic positions, orders alleles alphabetically (allele A before allele
 B, the legacy convention behind 1/2 coding), turns ALT frequencies into allele B
 frequencies, interpolates genetic positions from a build-native map and writes the
@@ -41,6 +42,8 @@ class BuildInfo:
     tool: str
     created: date | None = None
     """Build date for the header; defaults to `SOURCE_DATE_EPOCH`, else today."""
+    panel_filter: str | None = None
+    """Filters applied against the full panel, written as `##panel_filter` if set."""
 
 
 def read_eagle_map(path: Path) -> pl.DataFrame:
@@ -76,6 +79,14 @@ def population_columns(sites: pl.DataFrame) -> list[str]:
 def drop_multiallelic(sites: pl.DataFrame) -> pl.DataFrame:
     """Remove positions with more than one record (split multiallelic sites)."""
     return sites.filter(pl.len().over("chrom", "pos") == 1)
+
+
+def drop_positions(sites: pl.DataFrame, exclusions: pl.DataFrame) -> pl.DataFrame:
+    """Remove sites at the (chrom, pos) pairs of `exclusions`."""
+    keys = exclusions.select(
+        bare_chroms(pl.col("chrom")).alias("chrom"), pl.col("pos").cast(pl.Int64)
+    ).unique()
+    return sites.join(keys, on=["chrom", "pos"], how="anti", maintain_order="left")
 
 
 def orient_alleles(sites: pl.DataFrame, pops: Sequence[str]) -> pl.DataFrame:
@@ -167,10 +178,12 @@ def build_annotation(
     sites: pl.DataFrame,
     genetic_map: pl.DataFrame,
     sex_maps: Mapping[str, pl.DataFrame] | None = None,
+    exclusions: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """Turn a sites table into annotation rows (section 5.3 columns).
 
-    `sex_maps` optionally gives maps for `cm_male` and `cm_female`.
+    `sex_maps` optionally gives maps for `cm_male` and `cm_female`. `exclusions`
+    (chrom, pos) lists positions to drop, such as panel conflicts.
     """
     sex_maps = sex_maps or {}
     unknown = set(sex_maps) - set(SEX_MAP_COLUMNS)
@@ -178,6 +191,8 @@ def build_annotation(
         raise ValueError(f"sex_maps keys must be among {SEX_MAP_COLUMNS}: {unknown}")
     pops = population_columns(sites)
     bare = sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    if exclusions is not None:
+        bare = drop_positions(bare, exclusions)
     oriented = orient_alleles(drop_multiallelic(bare), pops)
     with_cm = add_genetic_positions(oriented, genetic_map)
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]
@@ -203,9 +218,11 @@ def build_date(info: BuildInfo) -> date:
 
 def metadata(info: BuildInfo, pops: Sequence[str]) -> dict[str, str]:
     """The provenance written as `##key=value` lines after the magic line."""
+    panel_filter = {"panel_filter": info.panel_filter} if info.panel_filter else {}
     return {
         "build": info.build,
         "panel": info.panel,
+        **panel_filter,
         "genetic_map": info.genetic_map,
         "frequencies": f"{info.frequencies}; allele=B",
         "populations": ",".join(pops),

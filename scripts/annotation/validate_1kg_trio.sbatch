@@ -6,10 +6,11 @@
 #   sbatch --export=ALL,OUT=/vast/scratch/users/$USER/pylinkdatagen/grch38,SRC=<checkout> \
 #     scripts/annotation/validate_1kg_trio.sbatch
 #
-# CHROMS (default: every finished sites table) limits the chromosomes used.
+# CHROMS (default: every finished sites table) limits the chromosomes used. Each
+# chromosome also needs panel/chr<N>.sites.bcf from grch38_1kg_panel.sbatch.
 #SBATCH --job-name=grch38-trio
 #SBATCH --cpus-per-task=4
-#SBATCH --mem=32G
+#SBATCH --mem=48G
 #SBATCH --time=2:00:00
 #SBATCH --output=%x_%j.log
 
@@ -24,6 +25,7 @@ if [ -z "${CHROMS:-}" ]; then
 fi
 tag=$(echo $CHROMS | tr ' ' '_')
 sites=$(for c in $CHROMS; do printf 'sites/chr%s.tsv.gz ' "$c"; done)
+panel=$(for c in $CHROMS; do printf -- '--panel-vcf panel/chr%s.sites.bcf ' "$c"; done)
 
 # deCODE 2019 maps from scripts/annotation/decode_map.py, copied into meta/.
 annot="annot/grch38_1kg30x_decode2019_chr${tag}.tsv.gz"
@@ -31,7 +33,7 @@ mkdir -p annot trio
 uv run --project "$SRC" linkdatagen annot build $sites \
     --map meta/decode2019_avg_hg38.txt.gz \
     --male-map meta/decode2019_pat_hg38.txt.gz \
-    --female-map meta/decode2019_mat_hg38.txt.gz --out "$annot"
+    --female-map meta/decode2019_mat_hg38.txt.gz $panel --out "$annot"
 
 trio=trio/ceu_trio_chr${tag}.vcf.gz
 vcfs=$(for c in $CHROMS; do ls vcf/*.chr${c}.filtered.*.vcf.gz; done)

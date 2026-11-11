@@ -334,6 +334,7 @@ def write_vcf(path: Path, records: list[str]) -> Path:
     return path
 
 
+@pytest.mark.divergence(35)
 @pytest.mark.parametrize("deletion_first", [True, False])
 def test_deletion_starting_upstream_sets_its_carriers_missing(
     tmp_path: Path, deletion_first: bool
@@ -368,6 +369,7 @@ def test_absent_as_ref_never_fills_a_site_inside_a_carriers_deletion(
     assert report.imputed_ref == 1 + 3  # S2 at 300, everyone at 360
 
 
+@pytest.mark.divergence(35)
 def test_symbolic_deletion_spans_to_its_end(tmp_path: Path) -> None:
     # Arrange
     sv = "chr1\t250\t.\tA\t<DEL>\t50\tPASS\tEND=320\tGT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/0:30:99"
@@ -418,6 +420,7 @@ def test_haploid_deletion_carrier_is_missing_at_spanned_x_site(tmp_path: Path) -
     np.testing.assert_array_equal(genotypes.calls[4], [MISSING, 1, 2])
 
 
+@pytest.mark.divergence(35)
 def test_gvcf_reference_block_inside_a_deletion_does_not_call_the_carrier(
     tmp_path: Path,
 ) -> None:

@@ -4,7 +4,7 @@ pylinkdatagen aims to give the same results as LINKDATAGEN r997, the February 20
 
 Each entry has a number that stays fixed, so it can be cited in issues and release notes. Gaps in the numbering (10 to 12 and 26) are problems in the Perl's messages or unused code that have no effect on output and so do not arise in the port.
 
-Behaviour that r997 never had is not listed here. Examples are the panel conflict check of [`annot build`](cli/annot/build.md), which applies only to annotations built from sequencing panels, and the [spanning-deletion check](wgs.md#call-filters) of the VCF reader.
+Behaviour that r997 never had is not listed here. One example is the panel conflict check of [`annot build`](cli/annot/build.md), which applies only to annotations built from sequencing panels.
 
 The Status column says whether the new behaviour is implemented and tested yet. pylinkdatagen is under development, so most entries are still planned.
 
@@ -60,6 +60,7 @@ These entries cover `vcf2linkdatagen.pl` in r997 and features that exist only on
 | 24 | `devel` discards a site when one sample fails a filter. | Only that sample is set to missing. | Fixed | Planned |
 | 25 | `devel` divides missingness by the number of files rather than samples. | Divides by the number of samples. | Fixed | Planned |
 | 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls count as homozygous; at a multi-allelic record the site's own ALT is counted and carriers of other alleles are set missing. | Fixed | Done |
+| 35 | Records are looked up only by the site's own position and indel records are skipped, so a deletion that starts upstream and spans the site is never seen, and a carrier keeps the call from the site's record. | A sample carrying a passing deletion, MNP or complex record, or a symbolic `<DEL>`, that spans the site is set missing there, overriding the site's own record, a gVCF reference block and `--absent-as-ref` (see [Call filters](wgs.md#call-filters)). | Fixed | Done |
 
 ## Reproducing an entry
 

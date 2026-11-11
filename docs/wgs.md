@@ -99,13 +99,16 @@ A line with a family ID applies only to that family, which is needed when severa
 
 By default, a sample's call is used when its `FORMAT/DP` is at least 10 and its `FORMAT/GQ` at least 20, and the record's FILTER is `PASS` (or `RefCall`). A call that fails is missing for that sample only. Change the thresholds with `--min-dp` and `--min-gq`, or use records that fail FILTER with `--keep-filtered`. A threshold on a field the file's header does not declare is skipped for that file. The defaults suit 30x WGS; lower `--min-dp` for low-coverage data rather than turning the filters off.
 
+A sample that carries a deletion spanning an annotation site has at most one copy of the site, so it is set missing there, whatever the site's own record or `--absent-as-ref` would have said. The reader works this out for each ALT allele of a record upstream: a sequence allele removes the REF bases it does not share with REF at either end (so an insertion removes nothing), and a symbolic `<DEL>` or `<CN0>` removes the bases up to `INFO/END`, or up to POS plus `|SVLEN|` when END is absent. Only samples carrying an allele that removes the site are set missing, and only when their call at the deletion record passes `--min-dp` and `--min-gq`. Records that fail FILTER are not used for this unless `--keep-filtered` is given. Copy-number calls given only as `FORMAT/CN` are not read. Non-carriers keep their calls. GATK's `*` allele at the site itself already sets carriers missing; this check covers callers and joint VCFs that do not write it.
+
 ## Checking a run
 
 `run.json` in the output directory records what happened while reading the VCFs. The fields worth checking first are:
 
 - `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
-- `vcf.failed_filter` and `vcf.failed_calls`: records and calls removed by FILTER and by the depth and quality thresholds.
+- `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
 - `vcf.imputed_ref`: calls filled in by `--absent-as-ref`.
+- `vcf.deletion_records` and `vcf.deleted_calls`: records with an allele that removes an annotation site, and the carrier calls set missing because of them. A call already set missing for carrying another allele at the site (`vcf.other_allele_calls`) is counted only once, under whichever record was read first.
 - `vcf.uncovered_chromosomes`: annotation chromosomes no VCF has records on.
 - `markers.called`, `markers.after_mendel` and `markers.selected`: markers left after reading, after the Mendel checks and after thinning to one marker per bin.
 

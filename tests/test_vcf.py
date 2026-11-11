@@ -19,6 +19,7 @@ from pylinkdatagen.model import MISSING, Markers
 GVCF_LINES = (
     '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
     '##FILTER=<ID=LowQual,Description="Low quality">',
+    '##INFO=<ID=SVLEN,Number=A,Type=Integer,Description="SV length">',
 )
 HEADER = vcf_header(["S1", "S2", "S3"], extra=GVCF_LINES)
 RECORDS = [
@@ -370,9 +371,16 @@ def test_absent_as_ref_never_fills_a_site_inside_a_carriers_deletion(
 
 
 @pytest.mark.divergence(35)
-def test_symbolic_deletion_spans_to_its_end(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("alt", "info"),
+    [("<DEL>", "END=320"), ("<DEL>", "SVLEN=-70"), ("<CN0>", "END=320")],
+    ids=["del_end", "del_svlen", "cn0"],
+)
+def test_symbolic_deletion_spans_to_its_end(
+    tmp_path: Path, alt: str, info: str
+) -> None:
     # Arrange
-    sv = "chr1\t250\t.\tA\t<DEL>\t50\tPASS\tEND=320\tGT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/0:30:99"
+    sv = f"chr1\t250\t.\tA\t{alt}\t50\tPASS\t{info}\tGT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/0:30:99"
     path = write_vcf(tmp_path / "sv.vcf", [sv, SITE_300])
 
     # Act
@@ -404,6 +412,7 @@ def test_records_that_do_not_delete_the_site_leave_its_calls(
     # Assert
     np.testing.assert_array_equal(genotypes.calls[1], [0, 0, 0])
     assert report.deleted_calls == 0
+    assert report.failed_filter == 0  # no annotation site at the record's POS
 
 
 def test_haploid_deletion_carrier_is_missing_at_spanned_x_site(tmp_path: Path) -> None:
@@ -439,3 +448,60 @@ def test_gvcf_reference_block_inside_a_deletion_does_not_call_the_carrier(
     assert genotypes.calls[1, 0] == MISSING
     assert report.block_sites == 1
     assert report.deleted_calls == 1
+
+
+@pytest.mark.divergence(35)
+@pytest.mark.parametrize(
+    "record",
+    [
+        # A removes 300 to 302; AC only 301 to 302; ACGTA inserts; TCGT changes 299
+        (
+            "chr1\t299\t.\tACGT\tA,AC,ACGTA,TCGT\t50\tPASS\t.\tGT:DP:GQ"
+            "\t0/1:30:99\t2/3:30:99\t0/4:30:99"
+        ),
+        # S1 carries the deletion; S2 and S3 only the SNP allele
+        (
+            "chr1\t250\t.\tA\tT,<DEL>\t50\tPASS\tEND=320\tGT:DP:GQ"
+            "\t0/2:30:99\t0/1:30:99\t1/1:30:99"
+        ),
+    ],
+    ids=["sequence_alleles", "snp_and_symbolic"],
+)
+def test_only_carriers_of_an_allele_that_removes_the_site_are_missing(
+    tmp_path: Path, record: str
+) -> None:
+    # Arrange
+    path = write_vcf(tmp_path / "multi.vcf", [record, SITE_300])
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[1], [MISSING, 0, 0])
+    assert report.deleted_calls == 1
+
+
+def test_deletion_call_failing_depth_or_quality_does_not_mask(tmp_path: Path) -> None:
+    # Arrange: S1's deletion call is too shallow and too uncertain to use
+    deletion = DELETION.replace("0/1:30:99", "0/1:2:3")
+    path = write_vcf(tmp_path / "joint.vcf", [deletion, SITE_300])
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[1], [0, 0, MISSING])
+    assert report.deleted_calls == 1
+
+
+def test_keep_filtered_uses_failing_deletion_records(tmp_path: Path) -> None:
+    # Arrange
+    deletion = DELETION.replace("PASS", "LowQual")
+    path = write_vcf(tmp_path / "joint.vcf", [deletion, SITE_300])
+    filters = VcfFilters(pass_only=False)
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1", "S2", "S3"], ids(), filters)
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[1], [MISSING, 0, MISSING])

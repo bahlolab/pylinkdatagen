@@ -7,19 +7,20 @@ other allele are missing. gVCF reference blocks (`INFO/END`) give homozygous
 reference calls at every annotation site they cover, which is how sites where the
 whole family matches the reference get genotyped. Haploid calls (male chrX) count
 as homozygous. Per-sample depth and genotype quality filters set only that sample
-missing. A sample carrying a deletion that spans a site (a record upstream whose
-REF runs past the site, or a symbolic `<DEL>`) is missing at that site, whatever
-other records say there.
+missing. A sample with a passing call carrying an allele that removes a site (a
+deletion, MNP or complex allele whose REF bases run past the site, or a symbolic
+`<DEL>` or `<CN0>`) is missing at that site, whatever other records say there.
 """
 
 import dataclasses
+import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 
 import numpy as np
-from cyvcf2 import VCF
+from cyvcf2 import VCF, Variant
 
 from pylinkdatagen.chromosomes import bare_chrom
 from pylinkdatagen.errors import InputError
@@ -27,6 +28,8 @@ from pylinkdatagen.model import MISSING, Genotypes, Markers
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
 """ALT entries that carry no alternative base: gVCF and all-sites placeholders."""
+SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
+"""Prefixes of symbolic ALT alleles that remove the reference bases they span."""
 PASSING_FILTERS = frozenset({"RefCall"})
 """Non-PASS FILTER values that still mean a valid call (DeepVariant hom-ref)."""
 HAPLOID_PAD = -2
@@ -45,7 +48,11 @@ class VcfFilters:
 
 @dataclass
 class VcfReport:
-    """Counts gathered while reading VCF files."""
+    """Counts gathered while reading VCF files.
+
+    `other_allele_calls` and `deleted_calls` count distinct calls set missing; a
+    call flagged both ways is counted under the record read first.
+    """
 
     records: int = 0
     failed_filter: int = 0
@@ -76,18 +83,17 @@ class SiteIndex:
 class CallMatrix:
     """ALT allele counts being filled in, sites by samples, and what was observed.
 
-    `seen` marks calls some record spoke for, usable or not. `other` marks samples
-    carrying an allele that is neither the site's REF nor its ALT (from another
-    record at the same position), and `deleted` marks samples carrying a deletion
-    that starts upstream and spans the site; both end up missing. `covered` marks
-    calls inside the span of records a sample's file has on that chromosome, the
-    only places `absent_as_ref` may fill in.
+    `seen` marks calls some record spoke for, usable or not. `unusable` marks
+    samples carrying an allele that is neither the site's REF nor its ALT (from
+    another record at the same position), or an allele from upstream that removes
+    the site; these end up missing. `covered` marks calls inside the span of
+    records a sample's file has on that chromosome, the only places
+    `absent_as_ref` may fill in.
     """
 
     alt: np.ndarray
     seen: np.ndarray
-    other: np.ndarray
-    deleted: np.ndarray
+    unusable: np.ndarray
     covered: np.ndarray
     report: VcfReport = field(default_factory=VcfReport)
 
@@ -123,8 +129,7 @@ def empty_matrix(sites: int, samples: int) -> CallMatrix:
     return CallMatrix(
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
-        other=np.zeros(shape, bool),
-        deleted=np.zeros(shape, bool),
+        unusable=np.zeros(shape, bool),
         covered=np.zeros(shape, bool),
     )
 
@@ -173,7 +178,9 @@ def ref_copies(gt: np.ndarray) -> np.ndarray:
     return np.where(hom_ref, 0, MISSING).astype(np.int8)
 
 
-def passing_calls(variant, columns: np.ndarray, filters: VcfFilters) -> np.ndarray:
+def passing_calls(
+    variant: Variant, columns: np.ndarray, filters: VcfFilters
+) -> np.ndarray:
     """Whether each selected sample's call meets the depth and quality thresholds."""
     keep = np.ones(columns.size, dtype=bool)
     if filters.min_dp > 0 and (depth := variant.format("DP")) is not None:
@@ -198,7 +205,7 @@ def file_filters(vcf: VCF, filters: VcfFilters) -> VcfFilters:
     )
 
 
-def record_passes(variant, filters: VcfFilters) -> bool:
+def record_passes(variant: Variant, filters: VcfFilters) -> bool:
     """Whether the record's FILTER allows its calls to be used."""
     status = variant.FILTER
     return not filters.pass_only or status is None or status in PASSING_FILTERS
@@ -211,28 +218,75 @@ def covered_sites(sites: SiteIndex, start: int, end: int) -> slice:
     return slice(lo, hi)
 
 
-def classify_record(variant) -> RecordKind:
+def classify_record(ref: str, alts: Sequence[str]) -> RecordKind:
     """Whether a record is a reference block, a SNP-style site or an indel."""
-    if not variant.ALT or all(alt in REF_ONLY_ALTS for alt in variant.ALT):
+    if not alts or all(alt in REF_ONLY_ALTS for alt in alts):
         return RecordKind.BLOCK
-    if len(variant.REF) != 1:
+    if len(ref) != 1:
         return RecordKind.INDEL
     return RecordKind.SITE
 
 
-def deleted_sites(variant, kind: RecordKind, sites: SiteIndex) -> slice:
-    """Index range of annotation sites inside the reference bases a record removes.
+def symbolic_end(variant: Variant, allele: int) -> int:
+    """Last reference base a symbolic deletion removes: `INFO/END`, else POS + |SVLEN|.
 
-    A multi-base REF (a deletion, MNP or complex record) replaces the bases after
-    its POS up to POS + len(REF) - 1, and a symbolic `<DEL>` those up to `INFO/END`;
-    cyvcf2 reports either as the record's end. Reference blocks never delete.
+    `SVLEN` may hold one value per ALT allele (VCF 4.4); `allele` is 1-based.
     """
-    symbolic = kind is RecordKind.SITE and any(
-        alt.startswith("<DEL") for alt in variant.ALT
-    )
-    if kind is RecordKind.INDEL or symbolic:
-        return covered_sites(sites, variant.POS + 1, variant.end)
-    return slice(0, 0)
+    if variant.INFO.get("END") is not None:
+        return variant.end
+    svlen = variant.INFO.get("SVLEN")
+    if svlen is None:
+        return variant.POS
+    if isinstance(svlen, tuple):
+        svlen = svlen[allele - 1]
+    return variant.POS + abs(int(svlen))
+
+
+def replaced_bases(pos: int, ref: str, alt: str) -> tuple[int, int]:
+    """First and last reference positions a sequence ALT changes or removes.
+
+    Bases REF and ALT share at either end are left out, so an insertion replaces
+    nothing (an empty range, last < first) and a deletion only what it removes.
+    """
+    prefix = len(os.path.commonprefix([ref, alt]))
+    tail_ref, tail_alt = ref[prefix:][::-1], alt[prefix:][::-1]
+    suffix = len(os.path.commonprefix([tail_ref, tail_alt]))
+    return pos + prefix, pos + len(ref) - suffix - 1
+
+
+def removed_range(variant: Variant, ref: str, alt: str, allele: int) -> tuple[int, int]:
+    """First and last reference positions one ALT allele removes or replaces."""
+    if alt.startswith(SYMBOLIC_DELETIONS):
+        return variant.POS + 1, symbolic_end(variant, allele)
+    if alt.startswith("<") or alt in REF_ONLY_ALTS:
+        return variant.POS, variant.POS - 1
+    return replaced_bases(variant.POS, ref, alt)
+
+
+def deletion_spans(
+    variant: Variant,
+    kind: RecordKind,
+    ref: str,
+    alts: Sequence[str],
+    sites: SiteIndex,
+) -> list[tuple[int, slice]]:
+    """Annotation sites after a record's POS that each ALT allele removes.
+
+    Returns (1-based allele, site range) for alleles whose range holds a site. Only
+    multi-base REF records and symbolic deletions can remove a downstream site;
+    sites at POS itself are read from the record as usual.
+    """
+    if kind is RecordKind.BLOCK:
+        return []
+    if kind is RecordKind.SITE and not any(alt.startswith("<") for alt in alts):
+        return []
+    spans = []
+    for allele, alt in enumerate(alts, start=1):
+        first, last = removed_range(variant, ref, alt, allele)
+        span = covered_sites(sites, max(first, variant.POS + 1), last)
+        if span.start != span.stop:
+            spans.append((allele, span))
+    return spans
 
 
 def store(
@@ -248,31 +302,55 @@ def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
     matrix.seen[np.ix_(rows, out)] = True
 
 
+def carriers(gt: np.ndarray, allele: int | None = None) -> np.ndarray:
+    """Samples carrying `allele`, or any non-reference allele when it is None."""
+    if allele is None:
+        return (gt > 0).any(axis=1)
+    return (gt == allele).any(axis=1)
+
+
+def flag_unusable(
+    matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, flagged: np.ndarray
+) -> int:
+    """Mark the flagged samples' calls at `rows` unusable; return how many are new."""
+    cells = np.ix_(rows, out)
+    before = matrix.unusable[cells]
+    new = flagged[None, :] & ~before
+    matrix.unusable[cells] = before | new
+    return int(new.sum())
+
+
 def mark_other_alleles(
-    matrix: CallMatrix, row: int, out: np.ndarray, gt: np.ndarray
+    matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, gt: np.ndarray
 ) -> None:
     """Flag samples carrying a non-reference allele of a record without the site's ALT.
 
     Such a record (a split multiallelic site, say) says nothing about the site's
     ALT allele, so it never writes calls; its carriers are set missing at the end.
     """
-    carriers = (gt > 0).any(axis=1)
-    matrix.other[row, out] |= carriers
+    matrix.report.other_allele_calls += flag_unusable(matrix, rows, out, carriers(gt))
 
 
 def deletion_calls(
-    matrix: CallMatrix, sites: SiteIndex, span: slice, out: np.ndarray, gt: np.ndarray
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    spans: list[tuple[int, slice]],
+    out: np.ndarray,
+    gt: np.ndarray,
+    passing: np.ndarray,
 ) -> None:
-    """Flag samples carrying a deletion at every annotation site it spans.
+    """Flag carriers of each allele at every annotation site that allele removes.
 
     A carrier has at most one copy of the reference sequence there, so no record
     at the site itself can give a usable diploid call; the calls are set missing at
-    the end. Non-carriers are untouched: the record says nothing about them.
+    the end. Only calls passing the depth and quality thresholds count. Samples
+    carrying other alleles, or none, are untouched.
     """
-    carriers = (gt > 0).any(axis=1)
-    rows = sites.row[span]
-    matrix.deleted[np.ix_(rows, out)] |= carriers[None, :]
-    matrix.report.deletion_records += 1
+    report = matrix.report
+    for allele, span in spans:
+        flagged = carriers(gt, allele) & passing
+        report.deleted_calls += flag_unusable(matrix, sites.row[span], out, flagged)
+    report.deletion_records += 1
 
 
 def ref_block_calls(
@@ -291,7 +369,8 @@ def ref_block_calls(
 
 
 def site_calls(
-    variant,
+    ref: str,
+    alts: list[str],
     matrix: CallMatrix,
     sites: SiteIndex,
     i: int,
@@ -302,15 +381,15 @@ def site_calls(
     """Calls at annotation site `i` from a record at its position."""
     report = matrix.report
     row = sites.row[i : i + 1]
-    if variant.REF != sites.ref[i]:
+    if ref != sites.ref[i]:
         report.ref_mismatch += 1
         mark_seen(matrix, row, out)
         return
-    if sites.alt[i] not in variant.ALT:
-        mark_other_alleles(matrix, int(row[0]), out, gt)
+    if sites.alt[i] not in alts:
+        mark_other_alleles(matrix, row, out, gt)
         report.other_allele_records += 1
         return
-    alt_index = variant.ALT.index(sites.alt[i]) + 1
+    alt_index = alts.index(sites.alt[i]) + 1
     calls = np.where(passing, alt_copies(gt, alt_index), MISSING).astype(np.int8)
     report.failed_calls += int((~passing).sum())
     store(matrix, row, out, calls[None, :])
@@ -318,7 +397,7 @@ def site_calls(
 
 
 def read_record(
-    variant,
+    variant: Variant,
     sites: SiteIndex,
     columns: np.ndarray,
     out: np.ndarray,
@@ -326,32 +405,35 @@ def read_record(
     matrix: CallMatrix,
 ) -> None:
     """Fill in calls from one record at the annotation sites it covers or deletes."""
-    kind = classify_record(variant)
+    ref, alts = variant.REF, variant.ALT
+    kind = classify_record(ref, alts)
     end = variant.end if kind is RecordKind.BLOCK else variant.POS
     span = covered_sites(sites, variant.POS, end)
-    deleted = deleted_sites(variant, kind, sites)
-    if span.start == span.stop and deleted.start == deleted.stop:
+    at_site = span.start != span.stop
+    deletions = deletion_spans(variant, kind, ref, alts, sites)
+    if not at_site and not deletions:
         return
     if not record_passes(variant, filters):
-        matrix.report.failed_filter += 1
-        mark_seen(matrix, sites.row[span], out)
-        return
-    gt = allele_columns(variant.genotype.array()[columns])
-    if deleted.start != deleted.stop:
-        deletion_calls(matrix, sites, deleted, out, gt)
-    if span.start == span.stop:
+        if at_site:
+            matrix.report.failed_filter += 1
+            mark_seen(matrix, sites.row[span], out)
         return
     if kind is RecordKind.INDEL:
-        matrix.report.indel_records += 1
-        mark_seen(matrix, sites.row[span], out)
-        return
+        if at_site:
+            matrix.report.indel_records += 1
+            mark_seen(matrix, sites.row[span], out)
+        if not deletions:
+            return
+    gt = allele_columns(variant.genotype.array()[columns])
     passing = passing_calls(variant, columns, filters)
+    if deletions:
+        deletion_calls(matrix, sites, deletions, out, gt, passing)
     match kind:
         case RecordKind.BLOCK:
             ref_block_calls(matrix, sites, span, out, gt, passing)
-        case RecordKind.SITE:
+        case RecordKind.SITE if at_site:
             for i in range(span.start, span.stop):
-                site_calls(variant, matrix, sites, i, out, gt, passing)
+                site_calls(ref, alts, matrix, sites, i, out, gt, passing)
 
 
 def is_indexed(path: Path) -> bool:
@@ -451,16 +533,14 @@ def fill_absent_as_ref(matrix: CallMatrix) -> None:
     Calls already known to be unusable (a third allele or a spanning deletion) are
     left alone, so the count is of calls that really end up as reference.
     """
-    absent = matrix.covered & ~matrix.seen & ~matrix.other & ~matrix.deleted
+    absent = matrix.covered & ~matrix.seen & ~matrix.unusable
     matrix.alt[absent] = 0
     matrix.report.imputed_ref = int(absent.sum())
 
 
 def mask_unusable_calls(matrix: CallMatrix) -> None:
     """Set calls of samples carrying a third allele or a spanning deletion missing."""
-    matrix.report.other_allele_calls = int(matrix.other.sum())
-    matrix.report.deleted_calls = int(matrix.deleted.sum())
-    matrix.alt[matrix.other | matrix.deleted] = MISSING
+    matrix.alt[matrix.unusable] = MISSING
 
 
 def read_vcf(

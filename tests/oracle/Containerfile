@@ -7,7 +7,9 @@
 # CRLF line endings are stripped from every copy so the patch applies; this does not
 # change behaviour. Build with scripts/oracle.py, or:
 #   podman build -t pylinkdatagen-oracle -f tests/oracle/Containerfile tests/oracle
-FROM docker.io/library/perl:5.36
+# The base image is pinned by digest so a rebuild starts from the same Perl. apt packages
+# can still drift; the weekly Oracle workflow rebuilds and checks outputs against golden.json.
+FROM docker.io/library/perl:5.36@sha256:4a7dcd778e99d7766a245107a5ebbd2d55ac8355560deea633f1ee52768440ac
 
 RUN apt-get update && apt-get install -y --no-install-recommends time \
     && rm -rf /var/lib/apt/lists/* \

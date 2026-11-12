@@ -38,8 +38,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: {}
 
 # Test data and Perl outputs use the default PYLINKDATAGEN_CACHE, ~/.cache/pylinkdatagen.
 # actions/cache rejects paths containing "..", so keep the cache paths absolute or ~-based.
@@ -50,8 +49,10 @@ jobs:
   oracle:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.3.3
@@ -60,7 +61,7 @@ jobs:
       - run: uv sync --locked
 
       - name: Restore downloaded test data
-        uses: actions/cache@v6
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/pylinkdatagen/downloads
           key: oracle-downloads-${{ hashFiles('tests/oracle/datasets.toml') }}
@@ -70,7 +71,7 @@ jobs:
       - name: Restore Perl outputs
         id: perl
         if: env.FRESH != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/pylinkdatagen/oracle/r997-tiebreak
           key: oracle-r997-tiebreak-${{ hashFiles('tests/oracle/**', 'scripts/oracle.py') }}

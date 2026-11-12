@@ -12,6 +12,9 @@ updates:
       prefix: chore
       include: scope
     open-pull-requests-limit: 5
+    # Wait before taking a new release, so a compromised one is likely pulled first.
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: uv
     directory: /
@@ -26,6 +29,9 @@ updates:
       prefix: chore
       include: scope
     open-pull-requests-limit: 5
+    # Wait before taking a new release, so a compromised one is likely pulled first.
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: pre-commit
     directory: /
@@ -38,3 +44,6 @@ updates:
       prefix: chore
       include: scope
     open-pull-requests-limit: 5
+    # Wait before taking a new release, so a compromised one is likely pulled first.
+    cooldown:
+      default-days: 7

@@ -2,7 +2,7 @@
 # End-to-end validation of `linkdatagen run` on public multi-generation WGS families
 # prepared by families_prep.sbatch. One array task per case:
 #
-#   0 pp_dv_absent      Platinum Pedigree, HiFi DeepVariant, 23 members, --absent-as-ref
+#   0 pp_dv_absent      Platinum Pedigree, HiFi DeepVariant, 22 members, --absent-as-ref
 #   1 pp_dv             the same without --absent-as-ref
 #   2 pp_dragen_absent  Platinum Pedigree, Illumina DRAGEN, 11 members, --absent-as-ref
 #   3 pp_dragen         the same without --absent-as-ref

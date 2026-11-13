@@ -1,8 +1,8 @@
 #!/bin/bash
 # Download and prepare the public family data for validate_families.sbatch:
 #   - the CEPH 1463 Platinum Pedigree joint-called GRCh38 small-variant VCFs (HiFi
-#     DeepVariant + GLnexus, 23 members; Illumina DRAGEN, 11 members). These are the
-#     open-access ("oa") files on AWS Open Data; the five members held only in dbGaP
+#     DeepVariant + GLnexus, 22 members; Illumina DRAGEN, 11 members). These are the
+#     open-access ("oa") files on AWS Open Data; members held only in dbGaP
 #     are not in them and are never downloaded.
 #   - the pedigree and GRCh38 inheritance table from Platinum-Pedigree-Inheritance,
 #     pinned by commit;

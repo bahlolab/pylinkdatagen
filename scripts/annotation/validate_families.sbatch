@@ -1,0 +1,175 @@
+#!/bin/bash
+# End-to-end validation of `linkdatagen run` on public multi-generation WGS families
+# prepared by families_prep.sbatch. One array task per case:
+#
+#   0 pp_dv_absent      Platinum Pedigree, HiFi DeepVariant, 23 members, --absent-as-ref
+#   1 pp_dv             the same without --absent-as-ref
+#   2 pp_dragen_absent  Platinum Pedigree, Illumina DRAGEN, 11 members, --absent-as-ref
+#   3 pp_dragen         the same without --absent-as-ref
+#   4 kg_chs            1000 Genomes CHS three-generation family (--pop CHS)
+#   5 kg_mxl1           1000 Genomes MXL family m004/m009 (--pop MXL)
+#   6 kg_mxl2           1000 Genomes MXL family m008/m011 (--pop MXL)
+#
+# Each task (1) runs the port genome-wide; (2) compares it with r997-tiebreak on
+# REGIONS (default 22,X), both starting from the port's called markers, as
+# compare_r997_trio.sbatch does; (3) runs pedstats and MERLIN/MINX error checks on
+# each sub-pedigree small enough for MERLIN; and (4) for the Platinum Pedigree, scores
+# the planted dominant and recessive traits (families/trait, from family_check.py
+# plant) with MERLIN and checks the peaks against the inheritance table. Results go to
+# $OUT/families/<case>/summary.md; a task exits 1 if the r997 comparison or a LOD check
+# fails, after finishing every step.
+#
+#   jid=$(sbatch --parsable --array=0-6 --export=ALL,OUT=<out>,SRC=<checkout>,\
+#   SIF=<oracle .sif>,ANNOT=<genome-wide v2 annotation> \
+#     scripts/annotation/validate_families.sbatch)
+#   sbatch --dependency=afterany:$jid --export=ALL,OUT=<out>,SRC=<checkout>,CASE=report \
+#     scripts/annotation/validate_families.sbatch
+#
+# The report step (CASE=report) collects the summaries, a marker-count table and the
+# DeepVariant vs DRAGEN genotype concordance into families/report.md; it runs after any
+# outcome so that failures are reported too. MERLIN, MINX and pedstats must be on PATH
+# or in ~/bin. SIF is the amd64 oracle image (see compare_r997_trio.sbatch).
+#SBATCH --job-name=families
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=64G
+#SBATCH --time=12:00:00
+#SBATCH --output=%x_%A_%a.log
+
+set -euo pipefail
+: "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
+REGIONS="${REGIONS:-22,X}"
+module load apptainer uv
+export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
+export PATH="$HOME/bin:$PATH"
+cd "$OUT"
+peds=families/peds
+data=families/data
+fc() { uv run "$SRC/scripts/family_check.py" "$@"; }
+
+CASES=(pp_dv_absent pp_dv pp_dragen_absent pp_dragen kg_chs kg_mxl1 kg_mxl2)
+CASE="${CASE:-${CASES[${SLURM_ARRAY_TASK_ID:?set CASE or run as an array}]}}"
+
+# --- report -------------------------------------------------------------------------
+
+if [ "$CASE" = report ]; then
+    report=families/report.md
+    {
+        printf '# Family validation\n\nCode %s, annotation %s.\n\n' \
+            "$(git -C "$SRC" rev-parse --short HEAD)" "${ANNOT:-see run.json}"
+        printf '| case | samples | called | after Mendel | Mendel errors | selected |\n'
+        printf '| --- | ---: | ---: | ---: | ---: | ---: |\n'
+        for c in "${CASES[@]}"; do
+            j=families/$c/port/run.json
+            if [ -s "$j" ]; then
+                uv run --project "$SRC" python -I -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+m = r["markers"]
+counts = [m["called"], m["after_mendel"], r["mendel_errors"], m["selected"]]
+cells = [sys.argv[2], str(len(r["samples"]))] + [format(n, ",") for n in counts]
+print("| " + " | ".join(cells) + " |")
+' "$j" "$c"
+            else
+                printf '| %s | no run.json | | | | |\n' "$c"
+            fi
+        done
+        printf '\n'
+        for c in "${CASES[@]}"; do
+            [ -s "families/$c/summary.md" ] && cat "families/$c/summary.md" && printf '\n'
+        done
+        for mode in _absent ""; do
+            a=families/pp_dv$mode/cmp/in b=families/pp_dragen$mode/cmp/in
+            if [ -d "$a" ] && [ -d "$b" ]; then
+                printf '## DeepVariant vs DRAGEN calls on %s%s\n\n' "$REGIONS" \
+                    "${mode:+ (--absent-as-ref)}"
+                fc concordance --a "$a" --b "$b" --ped-a "$a/pp_dv.ped" \
+                    --ped-b "$b/pp_dragen.ped" --label-a DeepVariant --label-b DRAGEN
+                printf '\n'
+            fi
+        done
+    } > "$report"
+    cat "$report"
+    exit 0
+fi
+
+# --- one case -----------------------------------------------------------------------
+
+: "${SIF:?set SIF to the oracle apptainer image}" "${ANNOT:?set ANNOT}"
+absent=()
+case "$CASE" in
+pp_dv*)     ped=pp_dv;     vcf=$data/CEPH1463.GRCh38.deepvariant.glnexus.oa.vcf.gz
+            pop=CEU; perl_pop=CEU; subpeds="pp_core pp_g4a pp_g4b"; lod=yes ;;
+pp_dragen*) ped=pp_dragen; vcf=$data/CEPH1463.GRCh38.illumina-dragen.oa.vcf.gz
+            pop=CEU; perl_pop=CEU; subpeds="pp_core"; lod=yes ;;
+kg_chs)     ped=kg_chs;  vcf=families/kg/kg_chs.bcf;  pop=CHS; perl_pop=CHB
+            subpeds="kg_chs"; lod=no ;;
+kg_mxl*)    ped=$CASE;   vcf=families/kg/$CASE.bcf;   pop=MXL; perl_pop=MEX
+            subpeds="$CASE"; lod=no ;;
+*) echo "unknown case $CASE" >&2; exit 2 ;;
+esac
+[[ "$CASE" == *_absent ]] && absent=(--absent-as-ref)
+
+dir=families/$CASE
+rm -rf "$dir" && mkdir -p "$dir"
+summary=$dir/summary.md
+failed=0
+printf '## %s\n\nPedigree %s, VCF %s, --pop %s%s.\n\n' "$CASE" "$ped" "$(basename "$vcf")" \
+    "$pop" "${absent:+, ${absent[*]}}" > "$summary"
+
+# 1. The port, genome-wide.
+uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
+    --annot "$ANNOT" --pop "$pop" "${absent[@]}" --out "$dir/port"
+
+# 2. r997-tiebreak against the port on REGIONS, from the port's called markers.
+cmp=$dir/cmp
+uv run "$SRC/scripts/oracle_vcf.py" inputs --ped "$peds/$ped.ped" --vcf "$vcf" \
+    --annot "$ANNOT" --pop "$pop" --perl-pop "$perl_pop" --regions "$REGIONS" \
+    "${absent[@]}" --out "$cmp/in"
+mkdir "$cmp/perl"
+cp "$cmp/in/$ped.ped" "$cmp/in/$ped.ws" "$cmp/perl/"
+(cd "$cmp/perl" && apptainer exec --bind ../in:/in "$SIF" \
+    perl /opt/ldg/r997-tiebreak/linkdatagen.pl -data m -pedfile "$ped.ped" \
+    -whichSamplesFile "$ped.ws" -callFile /in/calls.brlmm -chip 1 -annotDir /in \
+    -pop "$perl_pop" -prog me,pl -binsize 0.3 -MendelErrors removeSNPs \
+    -outputDir out > perl.log 2>&1)
+uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
+    --annot "$ANNOT" --pop "$pop" "${absent[@]}" --regions "$REGIONS" --binsize 0.3 \
+    --mendel removeSNPs --out "$cmp/port"
+if uv run "$SRC/scripts/oracle_vcf.py" compare --perl "$cmp/perl" --port "$cmp/port" \
+    --names "$cmp/in/names.tsv" > "$cmp/compare.txt"; then
+    printf -- '- r997-tiebreak on %s: PASS (`cmp/compare.txt`).\n' "$REGIONS" >> "$summary"
+else
+    printf -- '- r997-tiebreak on %s: FAIL, see `cmp/compare.txt`.\n' "$REGIONS" >> "$summary"
+    failed=1
+fi
+
+# 3. pedstats and MERLIN (MINX on X) error checks on each sub-pedigree.
+for sub in $subpeds; do
+    m=$dir/merlin_$sub
+    fc subped --merlin "$dir/port/merlin" --keep "$peds/$sub.ped" --out "$m"
+    total=0
+    for dat in "$m"/merlin_*.dat; do
+        f=${dat%.dat}
+        prog=merlin
+        [[ "$(basename "$f")" == merlin_23_* ]] && prog=minx
+        pedstats -d "$f.dat" -p "$f.ped" > "$f.pedstats.out" 2>&1
+        $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
+            --prefix "$f.check" > "$f.check.out" 2>&1
+        total=$((total + $(wc -l < "$f.check.err") - 1))
+    done
+    printf -- '- MERLIN/MINX on %s (%s individuals): %s unlikely genotypes.\n' \
+        "$sub" "$(wc -l < "$peds/$sub.ped")" "$total" >> "$summary"
+done
+
+# 4. Planted traits (Platinum Pedigree only), on the G1 to G3 pedigree.
+if [ "$lod" = yes ]; then
+    for model in dominant recessive; do
+        uv run "$SRC/scripts/lod_check.py" lods --merlin "$dir/merlin_pp_core" \
+            --ped families/trait/$model.ped --model "$model" --out "$dir/lod_$model.tsv"
+        fc lodcheck --lods "$dir/lod_$model.tsv" --expected families/trait/$model.tsv \
+            --loci families/trait/loci.tsv --model "$model" >> "$summary" || failed=1
+    done
+fi
+
+cat "$summary"
+exit $failed

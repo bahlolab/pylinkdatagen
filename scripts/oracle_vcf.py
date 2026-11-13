@@ -149,6 +149,7 @@ def write_inputs(args: argparse.Namespace) -> None:
         vcfs=tuple(args.vcf),
         annotation=args.annot,
         pop=args.pop,
+        absent_as_ref=args.absent_as_ref,
         regions=parse_regions(args.regions) if args.regions else None,
     )
     called, calls, inputs = called_markers(config)
@@ -515,6 +516,11 @@ def main() -> None:
         "--perl-pop", default="CEU", help="HapMap2 population name to give r997 (-pop)"
     )
     inputs.add_argument("--regions", default=None, help="e.g. 22,X; default all")
+    inputs.add_argument(
+        "--absent-as-ref",
+        action="store_true",
+        help="as linkdatagen run --absent-as-ref",
+    )
     inputs.add_argument("--out", type=Path, required=True)
     cmp = sub.add_parser("compare", help="Compare r997 outputs with the port's.")
     cmp.add_argument("--perl", type=Path, required=True, help="r997 -outputDir parent")

@@ -10,6 +10,9 @@
 #   5 kg_mxl1           1000 Genomes MXL family m004/m009 (--pop MXL)
 #   6 kg_mxl2           1000 Genomes MXL family m008/m011 (--pop MXL)
 #
+# r997 accepts only CEU, CHB, JPT and YRI for sequencing data, so the MXL frequencies
+# are given to it in the CEU column; the column's name does not change the result.
+#
 # Each task (1) runs the port genome-wide; (2) compares it with r997-tiebreak on
 # REGIONS (default 22,X), both starting from the port's called markers, as
 # compare_r997_trio.sbatch does; (3) runs pedstats and MERLIN/MINX error checks on
@@ -103,7 +106,7 @@ pp_dragen*) ped=pp_dragen; vcf=$data/CEPH1463.GRCh38.illumina-dragen.oa.vcf.gz
             pop=CEU; perl_pop=CEU; subpeds="pp_core"; lod=yes ;;
 kg_chs)     ped=kg_chs;  vcf=families/kg/kg_chs.bcf;  pop=CHS; perl_pop=CHB
             subpeds="kg_chs"; lod=no ;;
-kg_mxl*)    ped=$CASE;   vcf=families/kg/$CASE.bcf;   pop=MXL; perl_pop=MEX
+kg_mxl*)    ped=$CASE;   vcf=families/kg/$CASE.bcf;   pop=MXL; perl_pop=CEU
             subpeds="$CASE"; lod=no ;;
 *) echo "unknown case $CASE" >&2; exit 2 ;;
 esac
@@ -150,9 +153,9 @@ for sub in $subpeds; do
     total=0
     for dat in "$m"/merlin_*.dat; do
         f=${dat%.dat}
-        prog=merlin
-        [[ "$(basename "$f")" == merlin_23_* ]] && prog=minx
-        pedstats -d "$f.dat" -p "$f.ped" > "$f.pedstats.out" 2>&1
+        prog=merlin xflag=()
+        [[ "$(basename "$f")" == merlin_23_* ]] && prog=minx xflag=(--chromosomeX)
+        pedstats -d "$f.dat" -p "$f.ped" "${xflag[@]}" > "$f.pedstats.out" 2>&1
         $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
             --prefix "$f.check" > "$f.check.out" 2>&1
         total=$((total + $(wc -l < "$f.check.err") - 1))

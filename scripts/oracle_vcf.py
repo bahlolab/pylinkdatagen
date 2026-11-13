@@ -114,11 +114,17 @@ def universal_annotation(
 ) -> pl.DataFrame:
     """r997's universal annotation with A and B swapped, so A's frequency is the port's B.
 
-    The port's `pop` frequencies go in r997's `perl_pop` column. Positions, cM and
-    frequencies are written as the port read them (`TEXT_SUFFIX`).
+    The port's `pop` frequencies go in r997's `perl_pop` column and the other
+    population columns are NA; r997 finds a population by its column's position, so
+    the columns keep r997's order. Positions, cM and frequencies are written as the
+    port read them (`TEXT_SUFFIX`).
     """
     if perl_pop not in ("CEU", *OTHER_HAPMAP2):
         raise SystemExit(f"--perl-pop must be a HapMap2 population, not {perl_pop}")
+    populations: dict[str, str | pl.Series] = {
+        frequency_column(p): "NA" for p in ("CEU", *OTHER_HAPMAP2)
+    }
+    populations[frequency_column(perl_pop)] = frame[f"{pop}{TEXT_SUFFIX}"]
     return pl.DataFrame(
         {
             "Chrom": "chr" + frame["chrom"],
@@ -129,8 +135,7 @@ def universal_annotation(
             "deCODE_genetic_map_position": frame[f"cm{TEXT_SUFFIX}"],
             "A": frame["allele_b"],
             "B": frame["allele_a"],
-            frequency_column(perl_pop): frame[f"{pop}{TEXT_SUFFIX}"],
-            **{p: "NA" for p in OTHER_HAPMAP2 if p != perl_pop},
+            **populations,
         }
     )
 

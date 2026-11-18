@@ -61,6 +61,19 @@ Matching files show that the port reproduces r997, but not that a new build give
 
 On Milton, `scripts/annotation/lod_check_smith.sbatch` runs the check for all three families and writes `lod_smith/report.md`. The pedigrees are reconstructions (`tests/oracle/pedigrees/README.md`), so the check measures agreement between builds, not the published LOD scores. On the first run (November 2026), each family's maximum LOD agreed to 0.001 and reached its pedigree's ceiling: 1.204 for A, 1.504 for T and 0.301 for M. The peak intervals overlapped with a Jaccard index of 0.92 (A), 0.97 (T) and 0.93 (M).
 
+## Multi-generation WGS families
+
+The CEU trio has only two meioses and its calls come from a phased panel with no depth, quality or missing calls. Two public sources of larger families fill that gap:
+
+- The CEPH 1463 Platinum Pedigree (Porubsky et al. 2025), whose open-access members are on AWS Open Data. Its joint-called GRCh38 VCFs come from HiFi DeepVariant with GLnexus (22 members over four generations) and from Illumina DRAGEN (11 members over three), with depth, genotype quality, filters and no-calls as real pipelines write them. The other six members are not in the open-access files and are left out of the pedigree.
+- Three 1000 Genomes families with three sequenced generations, one CHS and two MXL (`tests/oracle/pedigrees/kg_*.ped`), which test populations other than CEU.
+
+`scripts/annotation/families_prep.sbatch` downloads and prepares the data, and `scripts/annotation/validate_families.sbatch` runs seven cases as a Slurm array: each Platinum Pedigree call set with and without `--absent-as-ref`, and each 1000 Genomes family. Every case runs the port genome-wide and compares it with `r997-tiebreak` on chromosomes 22 and X as above, then runs pedstats and MERLIN (MINX on X) error checks. The 22-member pedigree is too large for MERLIN as a whole, so it is checked as three sub-pedigrees: the first three generations, and each fourth-generation sibship with its parents.
+
+The Platinum Pedigree also publishes which of the parents' haplotypes each third-generation child inherited along the genome. `scripts/family_check.py plant` uses that table to give the children a dominant trait carried by one of the father's haplotypes in one segment, and a recessive trait carried by one haplotype from each parent in a segment on another chromosome. Under a fully penetrant model MERLIN's LOD reaches its maximum wherever the affected children share the same inheritance pattern, which the table also gives, so the check passes when the planted segment is in a peak within 0.1 of the maximum and the peaks overlap those segments with a Jaccard index of at least 0.8. This tests marker selection, genetic positions and the MERLIN files against a known answer. A final report step collects every case into `families/report.md`, with marker counts and the genotype concordance of the two Platinum Pedigree call sets.
+
+On the first full run (November 2026), all seven cases matched `r997-tiebreak` on chromosomes 22 and X apart from divergence 4. In all four Platinum Pedigree cases the maximum LOD was at the planted locus: 1.204 for the dominant trait, with a Jaccard index of 0.95, and 0.977 for the recessive trait, with a Jaccard index of 0.88 to 0.96. The DeepVariant and DRAGEN genotypes disagreed at between 1 and 6 in 10,000 markers called by both.
+
 ## When the Perl changes
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
     from pylinkdatagen.io.annotation import Regions
     from pylinkdatagen.run.output import Program
+    from pylinkdatagen.run.pipeline import CallableBeds
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 annot_app = typer.Typer(
@@ -192,6 +193,37 @@ def parse_region_option(spec: str | None) -> "Regions | None":
         raise typer.BadParameter(str(error), param_hint="--regions") from error
 
 
+def parse_callable(specs: list[str]) -> "CallableBeds":
+    """The `--callable` options as a shared BED and per-sample BEDs.
+
+    A spec naming an existing file is shared by every sample; otherwise it is split
+    at its first `=` into a VCF sample name and a path.
+    """
+    from pylinkdatagen.run.pipeline import CallableBeds
+
+    shared: Path | None = None
+    per_sample: dict[str, Path] = {}
+    for spec in specs:
+        if Path(spec).is_file():
+            if shared is not None:
+                raise typer.BadParameter(
+                    f"two shared BEDs, {shared} and {spec}", param_hint="--callable"
+                )
+            shared = Path(spec)
+            continue
+        sample, sep, path = spec.partition("=")
+        if not sep or not sample or not Path(path).is_file():
+            raise typer.BadParameter(
+                f"{spec} is neither a file nor SAMPLE=FILE", param_hint="--callable"
+            )
+        if sample in per_sample:
+            raise typer.BadParameter(
+                f"two BEDs for sample {sample}", param_hint="--callable"
+            )
+        per_sample[sample] = Path(path)
+    return CallableBeds(shared, per_sample)
+
+
 @app.command("run")
 def run(
     ped: Annotated[
@@ -233,10 +265,28 @@ def run(
     absent_as_ref: Annotated[
         bool,
         typer.Option(
-            help="Call annotation sites absent from every VCF homozygous reference. "
-            "Only for joint-called VCFs; prefer gVCFs or calling at the panel sites."
+            help="Call a sample homozygous reference at annotation sites its VCF has "
+            "no record at, inside its --callable BED or, without one, within "
+            "--absent-window of its own usable calls. Only for VCFs joint-called "
+            "for one or a few families; prefer gVCFs or calling at the panel sites."
         ),
     ] = False,
+    callable_beds: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--callable",
+            help="With --absent-as-ref, a BED of callable regions as SAMPLE=PATH for "
+            "one VCF sample, or PATH for every sample; repeat for several.",
+        ),
+    ] = None,
+    absent_window: Annotated[
+        int,
+        typer.Option(
+            help="With --absent-as-ref, fill a sample without a --callable BED only "
+            "within this many bp of a record where its call is usable.",
+            min=0,
+        ),
+    ] = 10_000,
     sample_names: Annotated[
         Path | None,
         typer.Option(
@@ -254,11 +304,15 @@ def run(
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
-    from pylinkdatagen.io.genotypes.vcf import VcfFilters
+    from pylinkdatagen.io.genotypes.vcf import COHORT_SAMPLES, VcfFilters
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
 
+    if not absent_as_ref and (callable_beds or absent_window != 10_000):
+        raise typer.BadParameter(
+            "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
+        )
     config = RunConfig(
         ped=ped,
         vcfs=tuple(vcf),
@@ -270,6 +324,8 @@ def run(
         sex_check=sex_check,
         filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
         absent_as_ref=absent_as_ref,
+        absent_window=absent_window,
+        callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
     )
@@ -278,6 +334,13 @@ def run(
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",
+            err=True,
+        )
+    if cohort := result.vcf_report.cohort_files:
+        typer.echo(
+            f"Warning: --absent-as-ref used on VCFs with more than {COHORT_SAMPLES} "
+            f"samples ({', '.join(cohort)}); absent sites in a cohort VCF are mostly "
+            "coverage gaps or filtered records, so re-genotype instead",
             err=True,
         )
     summary = summarise(result, config)

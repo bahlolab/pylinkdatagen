@@ -87,7 +87,7 @@ def called_markers(config: RunConfig) -> tuple[Markers, Genotypes, PedigreeInput
         inputs.vcf_names,
         inputs.sample_ids,
         config.filters,
-        config.absent_as_ref,
+        config.absent_fill(inputs.vcf_names),
     )
     called, calls = keep_called(markers, genotypes)
     return called, calls, inputs

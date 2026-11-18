@@ -7,6 +7,7 @@ pure function. `run_pipeline` chains them and returns everything the writers nee
 Nothing here writes files.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +21,13 @@ from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation import Regions, in_regions, region_mask
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.brlmm import tally
-from pylinkdatagen.io.genotypes.vcf import VcfFilters, VcfReport, read_vcf, vcf_samples
+from pylinkdatagen.io.genotypes.vcf import (
+    AbsentFill,
+    VcfFilters,
+    VcfReport,
+    read_vcf,
+    vcf_samples,
+)
 from pylinkdatagen.model import (
     MISSING,
     CallTallies,
@@ -53,6 +60,19 @@ from pylinkdatagen.writers.common import LinkageData, linkage_data, output_chrom
 
 
 @dataclass(frozen=True)
+class CallableBeds:
+    """`--callable` BEDs: one for every sample, and per-sample ones that override it."""
+
+    shared: Path | None = None
+    per_sample: dict[str, Path] = field(default_factory=dict)
+
+    def for_samples(self, samples: Sequence[str]) -> dict[str, Path]:
+        """Each sample's BED, its own if given, else the shared one."""
+        shared = {s: self.shared for s in samples} if self.shared else {}
+        return shared | self.per_sample
+
+
+@dataclass(frozen=True)
 class RunConfig:
     """Options of one `linkdatagen run`."""
 
@@ -66,6 +86,8 @@ class RunConfig:
     sex_check: SexCheckPolicy = SexCheckPolicy.WARN
     filters: VcfFilters = field(default_factory=VcfFilters)
     absent_as_ref: bool = False
+    absent_window: int = 10_000
+    callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
 
@@ -73,6 +95,12 @@ class RunConfig:
     def region_chromosomes(self) -> tuple[str, ...] | None:
         """Chromosomes named in `regions`, as the r997 tables and writers take them."""
         return tuple(self.regions) if self.regions else None
+
+    def absent_fill(self, samples: Sequence[str]) -> AbsentFill | None:
+        """How the VCF reader fills absent calls for `samples`, if at all."""
+        if not self.absent_as_ref:
+            return None
+        return AbsentFill(self.absent_window, self.callable_beds.for_samples(samples))
 
 
 @dataclass(frozen=True)
@@ -141,6 +169,8 @@ class RunSummary:
     samples: list[str]
     filters: VcfFilters
     absent_as_ref: bool
+    absent_window: int
+    callable: dict[str, str]
     vcf: VcfReport
     markers: MarkerCounts
     mendel_action: str
@@ -281,7 +311,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
         inputs.vcf_names,
         inputs.sample_ids,
         config.filters,
-        config.absent_as_ref,
+        config.absent_fill(inputs.vcf_names),
     )
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)
@@ -317,6 +347,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
 
 def summarise(result: RunResult, config: RunConfig) -> RunSummary:
     """The run's counts and settings."""
+    fill = config.absent_fill(result.inputs.vcf_names)
     return RunSummary(
         tool=tool_version(),
         annotation={"path": str(config.annotation), **result.header.meta},
@@ -325,6 +356,8 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         samples=list(result.inputs.vcf_names),
         filters=config.filters,
         absent_as_ref=config.absent_as_ref,
+        absent_window=config.absent_window,
+        callable={s: str(p) for s, p in fill.beds.items()} if fill else {},
         vcf=result.vcf_report,
         markers=MarkerCounts(
             pseudoautosomal_dropped=result.dropped_par,

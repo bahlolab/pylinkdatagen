@@ -221,6 +221,10 @@ def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
         ("--binsize", "-0.3"),
         ("--prog", "merlin,lod"),
         ("--regions", "chr1:a-b"),
+        ("--absent-window", "500"),
+        ("--absent-as-ref", "--absent-window", "-1"),
+        ("--absent-as-ref", "--callable", "P1=missing.bed"),
+        ("--absent-as-ref", "--callable", "missing.bed"),
     ],
 )
 def test_invalid_options_are_usage_errors(
@@ -231,6 +235,67 @@ def test_invalid_options_are_usage_errors(
 
     # Assert
     assert result.exit_code == 2, result.output
+
+
+def test_callable_beds_only_apply_with_absent_as_ref(inputs: dict[str, Path]) -> None:
+    # Arrange
+    bed = inputs["out"].parent / "callable.bed"
+    bed.write_text("chr1\t0\t1000000\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--callable", str(bed)))
+
+    # Assert
+    assert result.exit_code == 2, result.output
+
+
+def test_absent_as_ref_records_its_evidence_in_run_json(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    shared = inputs["out"].parent / "shared.bed"
+    shared.write_text("chr1\t0\t1000000\n")
+    own = inputs["out"].parent / "P1.bed"
+    own.write_text("chr1\t0\t5000\n")
+    args = run_args(
+        inputs,
+        "--absent-as-ref",
+        "--callable", str(shared),
+        "--callable", f"P1={own}",
+        "--absent-window", "2000",
+    )  # fmt: skip
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["absent_window"] == 2000
+    assert summary["callable"] == {
+        "P1": str(own),
+        "P2": str(shared),
+        "C1": str(shared),
+        "C2": str(shared),
+    }
+    assert set(summary["vcf"]["imputed_ref_per_sample"]) == set(SAMPLES)
+    assert summary["vcf"]["cohort_files"] == []
+
+
+def test_callable_bed_for_a_sample_not_in_the_vcfs_is_an_error(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    bed = inputs["out"].parent / "callable.bed"
+    bed.write_text("chr1\t0\t1000000\n")
+    args = run_args(inputs, "--absent-as-ref", "--callable", f"NOBODY={bed}")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "NOBODY" in str(result.exception)
 
 
 def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:

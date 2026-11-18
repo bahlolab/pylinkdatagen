@@ -79,7 +79,24 @@ If only a variant-only VCF is available, annotation sites without a record are m
 
 Relatives share alleles, so the true values for a family are somewhat higher. In a VCF called for one family, most absent sites really are homozygous reference and `--absent-as-ref` is mostly right. In a cohort VCF of more than a few dozen samples, almost every absent panel site is a coverage gap or a filtered record, and the option fills in reference calls that were never observed. Do not use it there; re-genotype instead.
 
-Use `--absent-as-ref` only for a variant-only VCF joint-called for the family alone or a few families, never with gVCFs (a gap between gVCF records is a region without usable coverage). Absent sites are filled only between the first and last record a file has on each chromosome, and only for that file's samples. After the run, compare `vcf.imputed_ref` in `run.json` with the number of sites times the number of samples: a large share of imputed calls means the result rests heavily on the assumption. Mendel checks catch some wrong reference calls, but not those consistent with the rest of the family.
+Use `--absent-as-ref` only for a variant-only VCF joint-called for the family alone or a few families, never with gVCFs (a gap between gVCF records is a region without usable coverage). The run warns when a file used with the option has more than 100 samples.
+
+Even in a family VCF, an absent site is called reference only where there is evidence that the sample could have been called there, and only for the samples of a file with records on that chromosome. The evidence comes from one of two places.
+
+- **A callable BED** given with `--callable`. Absent sites inside the sample's BED intervals are filled; sites outside them are left missing, however close to a record. Give `--callable SAMPLE=path.bed` for each VCF sample, or `--callable path.bed` once for a track that applies to every sample (a sample's own BED takes precedence). Both plain and gzip-compressed BED files work, with 0-based, half-open coordinates as usual; header, `track` and `browser` lines are skipped.
+- **Nearby calls**, for samples without a BED. Absent sites are filled only within `--absent-window` bp (10 kb by default) of a record where that sample's own call is usable: the record passes FILTER, and the sample's GT is called and passes `--min-dp` and `--min-gq`. A sample that is a no-call, or too shallow, across a stretch of the genome is therefore not filled there, even if its relatives are.
+
+The default window rests on variant density. A 30x genome has about 4.5 million variant records over 3.1 Gb, about one every 700 bp, and in a family VCF each sample is also called at its relatives' variants. A 10 kb stretch would hold about 14 records in which the sample is called, so a stretch with none is much more likely a coverage gap or a filtered region than a run of reference sequence (the chance of seeing none by chance is below 10⁻⁶). Lower-coverage data, or regions of low diversity, call for a smaller window or a BED.
+
+A callable BED is the stronger evidence. `mosdepth` writes one from each alignment file; with a minimum depth of 10, matching the default `--min-dp`:
+
+```sh
+MOSDEPTH_Q0=LOW MOSDEPTH_Q1=CALLABLE \
+  mosdepth --no-per-base --quantize 0:10: --fasta GRCh38.fa child1 child1.cram
+zcat child1.quantized.bed.gz | awk '$4 == "CALLABLE"' | gzip > child1.callable.bed.gz
+```
+
+After the run, compare `vcf.imputed_ref_per_sample` in `run.json` with the number of sites: a large share of imputed calls means the result rests heavily on the assumption, and a sample with many more than its relatives deserves a look. Mendel checks catch some wrong reference calls, but not those consistent with the rest of the family.
 
 ## Matching pedigree individuals to VCF samples
 
@@ -107,7 +124,8 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 
 - `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
 - `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
-- `vcf.imputed_ref`: calls filled in by `--absent-as-ref`.
+- `vcf.imputed_ref` and `vcf.imputed_ref_per_sample`: calls filled in by `--absent-as-ref`, in total and per VCF sample. `callable` and `absent_window` record which samples were filled from a BED and the window used for the rest.
+- `vcf.cohort_files`: files used with `--absent-as-ref` that have more than 100 samples.
 - `vcf.deletion_records` and `vcf.deleted_calls`: records with an allele that removes an annotation site, and the carrier calls set missing because of them. A call already set missing for carrying another allele at the site (`vcf.other_allele_calls`) is counted only once, under whichever record was read first.
 - `vcf.uncovered_chromosomes`: annotation chromosomes no VCF has records on.
 - `markers.called`, `markers.after_mendel` and `markers.selected`: markers left after reading, after the Mendel checks and after thinning to one marker per bin.

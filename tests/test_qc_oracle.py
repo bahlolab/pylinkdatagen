@@ -1,7 +1,7 @@
 """Sex check and Mendel outputs compared with the r997-tiebreak oracle.
 
 Each run's inputs are read as in `test_readers_oracle`, then the sex check, Mendel
-check and `-MendelErrors` action run as r997 runs them.
+check, `-MendelErrors` action and `-removeWFHBS` run as r997 runs them.
 """
 
 from dataclasses import dataclass
@@ -25,6 +25,7 @@ from pylinkdatagen.qc import (
     apply_mendel_action,
     chromosome_classes,
     qc_inputs,
+    remove_wfhbs,
     sex_check,
 )
 from pylinkdatagen.qc_tables import (
@@ -58,7 +59,6 @@ class QcRun:
     actual: Path
     action: MendelAction
     kept_ids: set[str]
-    wfhbs: bool
 
 
 def run_qc(
@@ -92,11 +92,12 @@ def qc_run(request, tmp_path_factory, oracle_readers):
     oracle = ORACLE_RUNS[name]
     read = oracle_readers(oracle.inputs, run)
     out = tmp_path_factory.mktemp(name)
-    markers, _, _ = run_qc(oracle.scenario, oracle.action, read, out)
+    markers, genotypes, check = run_qc(oracle.scenario, oracle.action, read, out)
+    markers, _ = remove_wfhbs(markers, genotypes, check, oracle.wfhbs)
     # orderedSNPs.txt lists chromosomes 1-22 and those ending in X only.
     listed = chromosome_classes(markers).group >= 0
     kept_ids = set(markers.frame.filter(pl.Series(listed))["id"].to_list())
-    return QcRun(run / "out_tables", out, oracle.action, kept_ids, oracle.wfhbs)
+    return QcRun(run / "out_tables", out, oracle.action, kept_ids)
 
 
 def ordered_snp_ids(path: Path) -> set[str]:
@@ -130,10 +131,6 @@ def test_wiped_genotypes_match_oracle(qc_run):
 
 
 def test_kept_markers_match_oracle(qc_run):
-    # Arrange
-    if qc_run.wfhbs:
-        pytest.skip("WFHBS removal is not ported")
-
     # Act
     expected = ordered_snp_ids(qc_run.expected / Table.ORDERED_SNPS)
 

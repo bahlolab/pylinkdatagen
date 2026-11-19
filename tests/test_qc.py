@@ -19,7 +19,7 @@ from pylinkdatagen.model import (
     Pedigree,
     SampleMap,
 )
-from pylinkdatagen.options import MendelAction, SexCheckPolicy
+from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.qc import (
     SexCheckWarning,
     apply_mendel_action,
@@ -27,9 +27,12 @@ from pylinkdatagen.qc import (
     enforce_sex_check,
     mendel_errors,
     qc_inputs,
+    remove_wfhbs,
     sex_check,
     sex_check_failures,
     sex_z_scores,
+    wfhbs_flags,
+    wfhbs_markers,
 )
 from pylinkdatagen.qc_tables import (
     write_mendel_errors,
@@ -311,6 +314,76 @@ def test_mendel_actions(action, ids, calls):
     assert kept_markers.frame["id"].to_list() == ids
     assert kept.marker_ids.to_list() == ids
     assert kept.calls.tolist() == calls
+
+
+@pytest.mark.parametrize(
+    ("calls", "flagged"),
+    [
+        ([0, 0, _], True),  # AA or missing
+        ([2, _, 2], True),  # BB or missing
+        ([_, _, _], True),  # all missing counts, as in r997
+        ([0, 1, 0], False),
+        ([0, 2, 0], False),  # homozygous, but not by state
+    ],
+)
+def test_wfhbs_flags_one_family(calls, flagged):
+    # Arrange
+    array = np.array([calls], dtype=np.int8)
+    member_of = np.zeros(3, dtype=np.int64)
+
+    # Act
+    flags = wfhbs_flags(array, member_of, 1)
+
+    # Assert
+    assert flags.tolist() == [[flagged]]
+
+
+def test_wfhbs_flags_per_family():
+    # Arrange: samples 0 and 1 in family 0, sample 2 in family 1
+    array = np.array([[0, 0, 1], [0, 1, 2]], dtype=np.int8)
+    member_of = np.array([0, 0, 1])
+
+    # Act
+    flags = wfhbs_flags(array, member_of, 2)
+
+    # Assert
+    assert flags.tolist() == [[True, False], [False, True]]
+
+
+@pytest.mark.parametrize(
+    ("mode", "removed"),
+    [
+        (WfhbsMode.OFF, [False, False, False]),
+        (WfhbsMode.UNION, [True, True, False]),
+        (WfhbsMode.INTERSECTION, [False, True, False]),
+    ],
+)
+def test_wfhbs_markers_by_mode(mode, removed):
+    # Arrange
+    flags = np.array([[True, False], [True, True], [False, False]])
+
+    # Act
+    result = wfhbs_markers(flags, mode)
+
+    # Assert
+    assert result.tolist() == removed
+
+
+@pytest.mark.divergence(36)
+def test_remove_wfhbs_ignores_families_without_genotypes():
+    # Arrange: family H has no genotyped member (divergence 36)
+    pedigree = make_pedigree([*TRIO_ROWS, ("H", "h", "0", "0", "1", "1")])
+    samples = SampleMap(columns=(1, 2, 3, 0))
+    markers = make_markers(["1", "1", "1"])
+    genotypes = make_genotypes(markers, [[0, 0, 0], [0, 1, 1], [2, 2, 2]])
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, samples))
+
+    # Act
+    kept_markers, kept = remove_wfhbs(markers, genotypes, check, WfhbsMode.UNION)
+
+    # Assert
+    assert kept_markers.frame["id"].to_list() == ["snp1"]
+    assert kept.calls.tolist() == [[0, 1, 1]]
 
 
 def test_mendel_tables(tmp_path):

@@ -32,7 +32,7 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
-from pylinkdatagen.options import MendelAction, SexCheckPolicy
+from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
@@ -413,3 +413,47 @@ def apply_mendel_action(
             wipe = check.family_flags[:, check.member_of]
             calls = set_missing(genotypes.calls, wipe)
             return markers, dataclasses.replace(genotypes, calls=calls)
+
+
+def wfhbs_flags(calls: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
+    """Markers by families: whether the family is homozygous by state there.
+
+    As r997 `removeWFHBS` (L2718-2853), a family is homozygous by state at a marker
+    when its genotyped members' calls are all missing or AA, or all missing or BB.
+    A family whose calls are all missing counts. Only families with a genotyped
+    member are tested (`MendelCheck.families`); r997 also counts families without
+    one as homozygous by state everywhere (divergence 36).
+    """
+    flagged = np.zeros((calls.shape[0], count), dtype=bool)
+    for f in range(count):
+        family = calls[:, member_of == f]
+        missing = family == MISSING
+        no_b = (missing | (family == 0)).all(axis=1)
+        no_a = (missing | (family == 2)).all(axis=1)
+        flagged[:, f] = no_b | no_a
+    return flagged
+
+
+def wfhbs_markers(flags: np.ndarray, mode: WfhbsMode) -> np.ndarray:
+    """Markers to remove under `mode`, from the markers-by-families flags."""
+    match mode:
+        case WfhbsMode.OFF:
+            return np.zeros(flags.shape[0], dtype=bool)
+        case WfhbsMode.UNION:
+            return flags.any(axis=1)
+        case WfhbsMode.INTERSECTION:
+            return flags.all(axis=1)
+
+
+def remove_wfhbs(
+    markers: Markers, genotypes: Genotypes, check: MendelCheck, mode: WfhbsMode
+) -> tuple[Markers, Genotypes]:
+    """Markers and genotypes without the within-family homozygous-by-state markers.
+
+    r997 runs this after the Mendel action, on the calls that action left, so
+    `genotypes` must be the action's output.
+    """
+    if mode is WfhbsMode.OFF:
+        return markers, genotypes
+    flags = wfhbs_flags(genotypes.calls, check.member_of, len(check.families))
+    return subset_rows(markers, genotypes, ~wfhbs_markers(flags, mode))

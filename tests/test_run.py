@@ -145,6 +145,23 @@ def test_run_writes_linkage_inputs_and_removes_mendel_errors(
     assert (out / "merlin" / "merlin_23_fam.ped").exists()
     assert (out / "plink" / "plink.ped").exists()
     assert (out / "MendelErrorsPerSNP.txt").exists()
+    assert markers["after_wfhbs"] == markers["after_mendel"]
+
+
+def test_run_removes_wfhbs_markers_when_asked(inputs: dict[str, Path]) -> None:
+    # Arrange
+    args = run_args(inputs, "--wfhbs", "union")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    markers = run_markers(inputs)
+    assert 0 < markers["after_wfhbs"] < markers["after_mendel"]
+    assert "after WFHBS removal" in result.output
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["wfhbs"] == "union"
 
 
 def test_build_aliases_find_the_pseudoautosomal_regions(tmp_path: Path) -> None:

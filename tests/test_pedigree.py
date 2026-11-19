@@ -192,16 +192,16 @@ def test_check_sample_count_reports_both_lengths(tmp_path):
 
 @pytest.mark.divergence(13)
 @pytest.mark.parametrize(
-    ("path", "compat", "expected"),
+    ("path", "r997", "expected"),
     [
         ("data/my.fam.ped", False, "my.fam"),
         ("data/my.fam.ped", True, "data/my"),
         ("famA.ped", True, "famA"),
     ],
 )
-def test_output_stem(path, compat, expected):
+def test_output_stem(path, r997, expected):
     # Act
-    stem = pedigree.output_stem(Path(path), compat)
+    stem = pedigree.output_stem(Path(path), r997)
 
     # Assert
     assert stem == expected

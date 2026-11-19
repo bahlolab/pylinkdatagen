@@ -3,8 +3,9 @@
 Each run's inputs are read as in `test_readers_oracle.py`, then the Mendel check
 and action run as in `test_qc_oracle.py`, so the markers sorted are the package's
 own. WFHBS removal is not ported, so its run takes its marker set from the
-oracle's `orderedSNPs.txt`. Selection runs as compat mode would, with the last
-marker of each chromosome binned alone (bug 4).
+oracle's `orderedSNPs.txt`. Selection reproduces r997's binning, with the last
+marker of each chromosome binned alone (bug 4), and random runs draw from Perl's
+`rand` replayed by `PerlRand`.
 """
 
 from collections.abc import Callable

@@ -5,7 +5,7 @@ L3887-4033) and `select_per_bin` (L4040-4390), with ties broken as in the
 `r997-tiebreak` oracle: markers at the same position by ID, and markers of equal
 heterozygosity by position. Bug 1 (`minDist 0` selects nothing) is fixed; bug 4 (the
 last marker of a chromosome binned alone) is reproduced when `last_marker_alone` is
-set, as compat mode does. Their tables are written by `selection_tables`.
+set, which only the oracle tests do. Their tables are written by `selection_tables`.
 """
 
 import dataclasses

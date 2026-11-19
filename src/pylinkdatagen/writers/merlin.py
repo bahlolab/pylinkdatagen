@@ -6,7 +6,8 @@ data file, and a run script; and a README in each directory. Allele 1 is allele 
 a call coded 0 (no copies of B) prints as `1/1`.
 
 Divergence: r997 compares the first marker of each chromosome with the last when it
-numbers markers at the same genetic position (bug 5); `compat=True` reproduces it.
+numbers markers at the same genetic position (bug 5). `r997=True` reproduces it for
+the oracle tests; `linkdatagen run` never sets it.
 """
 
 from pathlib import Path
@@ -101,12 +102,12 @@ GENOME_README = (
 )
 
 
-def write_merlin(directory: Path, data: LinkageData, compat: bool = False) -> None:
+def write_merlin(directory: Path, data: LinkageData, r997: bool = False) -> None:
     """Write every MERLIN file r997 writes into `directory` and `directory/genome`."""
     genome = directory / "genome"
     genome.mkdir(parents=True, exist_ok=True)
     write_pedigrees(directory, data)
-    write_maps(directory, data, compat)
+    write_maps(directory, data, r997)
     write_frequencies(directory, data)
     write_data_files(directory, data)
     write_run_scripts(directory, data.chromosomes, data.stem)
@@ -151,11 +152,11 @@ def write_pedigrees(directory: Path, data: LinkageData) -> None:
     )
 
 
-def map_positions(cm: list[float], compat: bool = False) -> list[str]:
+def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     """Genetic positions as `%1.4f`, numbering repeats so each position is distinct.
 
     A marker at the same position as the one before gets a four-digit counter
-    appended (`12.34560001`, `12.34560002`). With `compat`, the first marker is
+    appended (`12.34560001`, `12.34560002`). With `r997`, the first marker is
     compared with the last, as r997 does (bug 5).
     """
     texts = []
@@ -164,7 +165,7 @@ def map_positions(cm: list[float], compat: bool = False) -> list[str]:
         if j > 0:
             previous: float | None = cm[j - 1]
         else:
-            previous = cm[-1] if compat else None
+            previous = cm[-1] if r997 else None
         if previous is not None and value == previous:
             repeat += 1
             texts.append(f"{value:.4f}{repeat:04d}")
@@ -174,10 +175,10 @@ def map_positions(cm: list[float], compat: bool = False) -> list[str]:
     return texts
 
 
-def map_lines(data: LinkageData, chrom: int, compat: bool) -> list[str]:
+def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     """One chromosome's `.map` lines: annotated chromosome, marker, position."""
     markers = data.markers[data.slot_rows(chrom)]
-    positions = map_positions(markers["cm"].to_list(), compat)
+    positions = map_positions(markers["cm"].to_list(), r997)
     return [
         f"{c}\t{name}\t{position}\n"
         for c, name, position in zip(
@@ -186,12 +187,12 @@ def map_lines(data: LinkageData, chrom: int, compat: bool) -> list[str]:
     ]
 
 
-def write_maps(directory: Path, data: LinkageData, compat: bool = False) -> None:
+def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
     """`.map` files per chromosome and genome-wide, each with a header."""
     header = "CHROMOSOME\tMARKER\tPOSITION\n"
     genome = [header]
     for chrom in data.chromosomes:
-        lines = map_lines(data, chrom, compat)
+        lines = map_lines(data, chrom, r997)
         write_lines(
             merlin_path(directory, chrom, data.stem, "map"),
             [header, *lines],

@@ -40,13 +40,15 @@ class OrderedMarkers:
     `chromosome[i]` is the r997 chromosome number of row i of `markers.frame`: 1 to
     22, 23 for X, or `OTHER`. `included` lists the chromosomes from 1 to 23 that
     regions leave in the output, in order. `source_rows[i]` is the row of the
-    unsorted markers that became row i.
+    unsorted markers that became row i. `starts[c - 1]` is the first row of
+    chromosome c (1 to 23), and `starts[23]` is the first row of other chromosomes.
     """
 
     markers: Markers
     chromosome: np.ndarray
     included: tuple[int, ...]
     source_rows: np.ndarray
+    starts: np.ndarray
 
     def genotypes(self, genotypes: Genotypes) -> Genotypes:
         """Genotypes row-aligned with the unsorted markers, put in sorted order."""
@@ -57,9 +59,8 @@ class OrderedMarkers:
         )
 
     def rows(self, chrom: int) -> range:
-        """The rows of one chromosome, which are contiguous."""
-        found = np.flatnonzero(self.chromosome == chrom)
-        return range(int(found[0]), int(found[-1]) + 1) if len(found) else range(0)
+        """The rows of chromosome 1 to 23, which are contiguous."""
+        return range(int(self.starts[chrom - 1]), int(self.starts[chrom]))
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,7 @@ def sort_markers(
         pl.int_range(pl.len(), dtype=pl.Int64).alias("_source"),
     ).sort("_chrom", "_pos", "id", maintain_order=True)
     chromosome = frame["_chrom"].to_numpy().copy()
+    starts = np.searchsorted(chromosome, np.arange(1, X_CHROMOSOME + 2))
     chromosome[chromosome > X_CHROMOSOME] = OTHER
     source_rows = frame["_source"].to_numpy()
     frame = frame.drop("_chrom", "_pos", "_source")
@@ -123,6 +125,7 @@ def sort_markers(
         chromosome=chromosome,
         included=included_chromosomes(regions),
         source_rows=source_rows,
+        starts=starts,
     )
 
 
@@ -207,11 +210,12 @@ def select_chromosome(
     walk = bin_walk(cm[span.start : span.stop], binsize, last_marker_alone)
     for upper, start, stop in walk:
         rows = range(span.start + start, span.start + stop)
-        chosen = None
-        if rows and rng is not None:
-            chosen = random_candidate(rows, cm, last_cm, min_dist, rng)
-        elif rows:
-            chosen = best_candidate(rows, het, cm, last_cm, min_dist)
+        # Both helpers return None for an empty bin, and draw no random number.
+        chosen = (
+            random_candidate(rows, cm, last_cm, min_dist, rng)
+            if rng is not None
+            else best_candidate(rows, het, cm, last_cm, min_dist)
+        )
         if chosen is not None:
             last_cm = cm[chosen]
         bins.append(Bin(chrom, upper, rows, chosen))

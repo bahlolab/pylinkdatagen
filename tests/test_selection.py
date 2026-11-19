@@ -85,6 +85,7 @@ def test_sort_orders_by_chromosome_position_then_id():
     assert ordered.chromosome.tolist() == [2, 2, 2, 10, 23, OTHER]
     assert ordered.rows(2) == range(3)
     assert ordered.rows(5) == range(0)
+    assert ordered.rows(23) == range(4, 5)
 
 
 def test_bin_walk_reports_empty_bins():

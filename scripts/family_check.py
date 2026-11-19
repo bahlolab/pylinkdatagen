@@ -15,6 +15,8 @@ Pedigree (open-access members) and on three-generation 1000 Genomes families:
   uv run scripts/family_check.py lodcheck --lods lods.tsv --expected trait/dominant.tsv \\
       --loci trait/loci.tsv --model dominant
   uv run scripts/family_check.py concordance --a A/in --b B/in --ped-a A.ped --ped-b B.ped
+  uv run scripts/family_check.py counts --run case=RUN/run.json --time case=RUN.time
+  uv run scripts/family_check.py usage --time "step=step.time" ...
 
 `ped` writes a six-column pedigree of the individuals present in the VCF, so that
 members whose data are not open access are left out. `subped` copies a run's MERLIN
@@ -27,9 +29,13 @@ a fully penetrant model's LOD reaches its maximum there and nowhere else. `lodch
 compares the intervals within 0.1 of a MERLIN curve's maximum with those segments.
 `concordance` compares the called genotypes of two `oracle_vcf.py inputs` directories
 for the samples they share, for example the same family called by two pipelines.
+`counts` tabulates the marker counts of `linkdatagen run` outputs, with the wall time
+and peak memory from `/usr/bin/time -v` when given; `usage` tabulates such logs alone.
 """
 
 import argparse
+import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -405,6 +411,90 @@ def concordance(args: argparse.Namespace) -> None:
         )
 
 
+# --- run counts ---------------------------------------------------------------------
+
+
+def labelled_paths(specs: list[str]) -> dict[str, Path]:
+    """`LABEL=PATH` options as a mapping, in the order given."""
+    paths: dict[str, Path] = {}
+    for spec in specs:
+        label, sep, path = spec.partition("=")
+        if not sep or not label:
+            raise SystemExit(f"expected LABEL=PATH, got {spec}")
+        paths[label] = Path(path)
+    return paths
+
+
+def run_counts(path: Path) -> list[str]:
+    """Samples, called, after Mendel, Mendel errors, selected and imputed calls."""
+    run = json.loads(path.read_text())
+    markers = run["markers"]
+    counts = [
+        markers["called"],
+        markers["after_mendel"],
+        run["mendel_errors"],
+        markers["selected"],
+        run["vcf"]["imputed_ref"],
+    ]
+    return [str(len(run["samples"]))] + [format(n, ",") for n in counts]
+
+
+def wall_seconds(clock: str) -> float:
+    """`/usr/bin/time -v` elapsed time (`h:mm:ss` or `m:ss.ss`) in seconds."""
+    seconds = 0.0
+    for part in clock.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+def time_usage(path: Path) -> list[str]:
+    """Wall time in minutes and peak memory in GB from a `/usr/bin/time -v` log."""
+    if not path.is_file():
+        return ["", ""]
+    text = path.read_text()
+    clock = re.search(r"Elapsed \(wall clock\) time .*: (\S+)", text)
+    rss = re.search(r"Maximum resident set size \(kbytes\): (\d+)", text)
+    if clock is None or rss is None:
+        return ["", ""]
+    return [
+        f"{wall_seconds(clock.group(1)) / 60:.1f}",
+        f"{int(rss.group(1)) / 1024**2:.2f}",
+    ]
+
+
+def counts(args: argparse.Namespace) -> None:
+    """Markdown table of marker counts per run, with time and memory if given."""
+    runs = labelled_paths(args.run)
+    times = labelled_paths(args.time)
+    header = [
+        "case",
+        "samples",
+        "called",
+        "after Mendel",
+        "Mendel errors",
+        "selected",
+        "imputed ref",
+    ]
+    if times:
+        header += ["minutes", "peak GB"]
+    print("| " + " | ".join(header) + " |")
+    print("| --- |" + " ---: |" * (len(header) - 1))
+    for label, path in runs.items():
+        cells = run_counts(path) if path.is_file() else ["no run.json"] + [""] * 5
+        if times:
+            log = times.get(label)
+            cells += time_usage(log) if log else ["", ""]
+        print("| " + " | ".join([label, *cells]) + " |")
+
+
+def usage(args: argparse.Namespace) -> None:
+    """Markdown table of wall time and peak memory from `/usr/bin/time -v` logs."""
+    print("| step | minutes | peak GB |")
+    print("| --- | ---: | ---: |")
+    for label, path in labelled_paths(args.time).items():
+        print("| " + " | ".join([label, *time_usage(path)]) + " |")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -439,6 +529,19 @@ def main() -> None:
     c.add_argument("--label-a", default="A")
     c.add_argument("--label-b", default="B")
     c.set_defaults(func=concordance)
+    n = sub.add_parser("counts", help="Marker counts of linkdatagen run outputs.")
+    n.add_argument("--run", action="append", required=True, metavar="LABEL=RUN_JSON")
+    n.add_argument(
+        "--time",
+        action="append",
+        default=[],
+        metavar="LABEL=TIME_LOG",
+        help="output of /usr/bin/time -v for that run",
+    )
+    n.set_defaults(func=counts)
+    u = sub.add_parser("usage", help="Time and memory from /usr/bin/time -v logs.")
+    u.add_argument("--time", action="append", required=True, metavar="LABEL=TIME_LOG")
+    u.set_defaults(func=usage)
     args = parser.parse_args()
     args.func(args)
 

@@ -1,9 +1,9 @@
 """Computation for `linkdatagen run`, in r997's stage order.
 
 Pedigree, annotation, genotypes (VCF), sex check, Mendel check and action, optional
-WFHBS removal, sorting, marker selection. `read_inputs` reads the pedigree, annotation and VCF headers;
-the genotypes are read once the annotation is filtered; every other stage is a
-pure function. `run_pipeline` chains them and returns everything the writers need.
+WFHBS removal, sorting, marker selection. `read_inputs` reads the pedigree,
+annotation and VCF headers; the genotypes are read once the annotation is
+filtered; every other stage is a pure function. `run_pipeline` chains them and returns everything the writers need.
 Nothing here writes files.
 """
 
@@ -45,12 +45,13 @@ from pylinkdatagen.options import (
 from pylinkdatagen.qc import (
     MendelCheck,
     SexCheck,
-    apply_mendel_action,
     enforce_sex_check,
+    mendel_action_calls,
     mendel_errors,
+    mendel_keep,
     qc_inputs,
-    remove_wfhbs,
     sex_check,
+    wfhbs_mask,
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
@@ -338,12 +339,10 @@ def run_pipeline(config: RunConfig) -> RunResult:
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(qc)
-    consistent, consistent_genotypes = apply_mendel_action(
-        called, mendel, config.mendel
-    )
-    kept, kept_genotypes = remove_wfhbs(
-        consistent, consistent_genotypes, mendel, config.wfhbs
-    )
+    action_calls = mendel_action_calls(mendel, config.mendel)
+    consistent = mendel_keep(mendel, config.mendel)
+    keep = consistent & ~wfhbs_mask(action_calls, mendel, config.wfhbs)
+    kept, kept_genotypes = subset_rows(called, action_calls, keep)
     ordered = sort_markers(kept, config.region_chromosomes)
     selection = select_markers(
         ordered, config.pop, config.binsize, config.resolved_min_dist
@@ -357,7 +356,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
         vcf_report=vcf_report,
         sex=sex,
         mendel=mendel,
-        after_mendel=consistent.frame.height,
+        after_mendel=int(consistent.sum()),
         markers=kept,
         genotypes=kept_genotypes,
         ordered=ordered,

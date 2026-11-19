@@ -226,8 +226,10 @@ def run(
         WfhbsMode,
         typer.Option(
             help="Remove markers where every genotyped member of a family is "
-            "homozygous for the same allele: in any family (union) or in all "
-            "(intersection). The markers left are more heterozygous than chance."
+            "missing or homozygous for the same allele, so a family with no calls "
+            "at a marker counts: in any family (union) or in all (intersection). "
+            "With sparse VCF calls this removes many markers. The markers left are "
+            "more heterozygous than chance."
         ),
     ] = WfhbsMode.OFF,
     sex_check: Annotated[

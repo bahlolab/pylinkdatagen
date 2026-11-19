@@ -326,7 +326,7 @@ def test_mendel_actions(action, ids, calls):
         ([0, 2, 0], False),  # homozygous, but not by state
     ],
 )
-def test_wfhbs_flags_one_family(calls, flagged):
+def test_wfhbs_flags_one_family(calls: list[int], flagged: bool) -> None:
     # Arrange
     array = np.array([calls], dtype=np.int8)
     member_of = np.zeros(3, dtype=np.int64)
@@ -338,7 +338,7 @@ def test_wfhbs_flags_one_family(calls, flagged):
     assert flags.tolist() == [[flagged]]
 
 
-def test_wfhbs_flags_per_family():
+def test_wfhbs_flags_per_family() -> None:
     # Arrange: samples 0 and 1 in family 0, sample 2 in family 1
     array = np.array([[0, 0, 1], [0, 1, 2]], dtype=np.int8)
     member_of = np.array([0, 0, 1])
@@ -358,7 +358,7 @@ def test_wfhbs_flags_per_family():
         (WfhbsMode.INTERSECTION, [False, True, False]),
     ],
 )
-def test_wfhbs_markers_by_mode(mode, removed):
+def test_wfhbs_markers_by_mode(mode: WfhbsMode, removed: list[bool]) -> None:
     # Arrange
     flags = np.array([[True, False], [True, True], [False, False]])
 
@@ -369,8 +369,20 @@ def test_wfhbs_markers_by_mode(mode, removed):
     assert result.tolist() == removed
 
 
+@pytest.mark.parametrize("mode", list(WfhbsMode))
+def test_wfhbs_markers_without_families_removes_nothing(mode: WfhbsMode) -> None:
+    # Arrange
+    flags = np.zeros((3, 0), dtype=bool)
+
+    # Act
+    result = wfhbs_markers(flags, mode)
+
+    # Assert
+    assert result.tolist() == [False, False, False]
+
+
 @pytest.mark.divergence(36)
-def test_remove_wfhbs_ignores_families_without_genotypes():
+def test_remove_wfhbs_ignores_families_without_genotypes() -> None:
     # Arrange: family H has no genotyped member (divergence 36)
     pedigree = make_pedigree([*TRIO_ROWS, ("H", "h", "0", "0", "1", "1")])
     samples = SampleMap(columns=(1, 2, 3, 0))

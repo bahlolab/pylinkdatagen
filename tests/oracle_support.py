@@ -75,6 +75,12 @@ SCENARIOS = {
     ),
     "affy_freq_pophet": dataclasses.replace(AFFY, pop="YRI", pop_het_test=True, log={}),
     "affy_regions_x": dataclasses.replace(AFFY, regions="2,7,X", log={}),
+    "affy_wfhbs_union_fams": dataclasses.replace(
+        AFFY, ped="affy_fams.ped", samples="affy_fams.ws"
+    ),
+    "affy_wfhbs_inter_fams": dataclasses.replace(
+        AFFY, ped="affy_fams3.ped", samples="affy_fams3.ws"
+    ),
     "mps_famA": Scenario("m", "famA.ped", "famA.ws", HAPMAP2U),
     "mps_famT": Scenario("m", "famT.ped", "famT.ws", HAPMAP2U),
     "mps_famM": Scenario("m", "famM.ped", "famM.ws", HAPMAP2U),
@@ -120,6 +126,10 @@ ORACLE_RUNS = {
     "affy_keep_bin0": OracleRun("affy_all", MendelAction.KEEP, binsize=0),
     "affy_gpf_random": OracleRun("affy_all", MendelAction.REMOVE_GPF, seed=12345),
     "affy_wfhbs": OracleRun("affy_all", wfhbs=WfhbsMode.UNION),
+    "affy_wfhbs_union_fams": OracleRun("affy_wfhbs_union_fams", wfhbs=WfhbsMode.UNION),
+    "affy_wfhbs_inter_fams": OracleRun(
+        "affy_wfhbs_inter_fams", wfhbs=WfhbsMode.INTERSECTION
+    ),
     "affy_freq_pophet": OracleRun("affy_freq_pophet"),
     "affy_regions_maf": OracleRun("affy_regions_maf", binsize=0.5, min_dist=0.3),
     "affy_random_seed7_bin05": OracleRun("affy_all", binsize=0.5, min_dist=0.1, seed=7),
@@ -212,8 +222,14 @@ def check_mendel(read: ReaderRun) -> MendelCheck:
     )
 
 
-def checked_markers(oracle: OracleRun, read: ReaderRun) -> tuple[Markers, Genotypes]:
+def apply_qc_actions(
+    oracle: OracleRun, markers: Markers, check: MendelCheck
+) -> tuple[Markers, Genotypes]:
     """Markers and genotypes after the run's Mendel action and WFHBS removal."""
-    check = check_mendel(read)
-    markers, genotypes = apply_mendel_action(read.markers, check, oracle.action)
-    return remove_wfhbs(markers, genotypes, check, oracle.wfhbs)
+    kept, genotypes = apply_mendel_action(markers, check, oracle.action)
+    return remove_wfhbs(kept, genotypes, check, oracle.wfhbs)
+
+
+def checked_markers(oracle: OracleRun, read: ReaderRun) -> tuple[Markers, Genotypes]:
+    """The Mendel check on what the readers produced, then `apply_qc_actions`."""
+    return apply_qc_actions(oracle, read.markers, check_mendel(read))

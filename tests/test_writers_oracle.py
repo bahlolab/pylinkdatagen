@@ -2,10 +2,9 @@
 
 Each run's inputs are read as in `test_readers_oracle.py` and its Mendel action and
 WFHBS removal applied as in `test_qc_oracle.py`, which also wipes heterozygous male
-X calls. To
-test the writers on their own, the selected markers come from the oracle's
-`selectedSNPs.txt` and the chromosomes holding markers before selection from its
-`orderedSNPs.txt`; `test_selection_oracle.py` checks selection itself.
+X calls. To test the writers on their own, the selected markers come from the
+oracle's `selectedSNPs.txt` and the chromosomes holding markers before selection
+from its `orderedSNPs.txt`; `test_selection_oracle.py` checks selection itself.
 """
 
 import shutil
@@ -47,6 +46,8 @@ WRITER_PROGRAMS = {
     "affy_regions_maf": BOTH,
     "affy_random_seed7_bin05": ("merlin",),
     "affy_wfhbs": ("merlin",),
+    "affy_wfhbs_union_fams": ("merlin",),
+    "affy_wfhbs_inter_fams": ("merlin",),
     "mps_famA": BOTH,
     "mps_famM": BOTH,
     "mps_famM_hapmap3": BOTH,

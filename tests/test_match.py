@@ -1,11 +1,12 @@
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation
-from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.match import NO_ALLELE, allele_codes, intersect, recode_illumina
 from pylinkdatagen.model import AlleleCalls, Genotypes
 
 DATA = Path(__file__).parent / "data"
@@ -149,3 +150,14 @@ def test_recode_rejects_identical_alleles(tmp_path):
     # Act and assert
     with pytest.raises(InputError, match="same allele twice"):
         recode_illumina(matched, calls)
+
+
+def test_allele_codes_give_no_code_to_alleles_longer_than_one_character():
+    # Arrange
+    alleles = pl.Series(["A", "AT", "?"])
+
+    # Act
+    codes = allele_codes(alleles)
+
+    # Assert
+    assert codes[:, 0].tolist() == [ord("A"), int(NO_ALLELE), ord("?")]

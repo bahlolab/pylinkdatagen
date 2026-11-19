@@ -1,5 +1,6 @@
 """Tests for reading genotypes at annotation sites from VCF and gVCF files."""
 
+import gzip
 from pathlib import Path
 
 import numpy as np
@@ -9,12 +10,14 @@ from builders import markers_from, vcf_header
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.io.genotypes.vcf import (
+    AbsentFill,
     VcfFilters,
+    VcfReport,
     allele_columns,
     alt_copies,
     read_vcf,
 )
-from pylinkdatagen.model import MISSING, Markers
+from pylinkdatagen.model import MISSING, Genotypes, Markers
 
 GVCF_LINES = (
     '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
@@ -89,7 +92,7 @@ def test_absent_as_ref_calls_uncovered_sites_homozygous_reference(
     samples = ["S1", "S2", "S3"]
 
     # Act
-    genotypes, _ = read_vcf([vcf_path], markers(), samples, ids(), absent_as_ref=True)
+    genotypes, _ = read_vcf([vcf_path], markers(), samples, ids(), absent=AbsentFill())
 
     # Assert
     np.testing.assert_array_equal(genotypes.calls[3], [0, 0, 0])  # ref A is allele A
@@ -248,7 +251,7 @@ def test_absent_as_ref_never_fills_an_observed_unusable_record(
 
     # Act
     genotypes, report = read_vcf(
-        [path], markers(), ["S1", "S2", "S3"], ids(), absent_as_ref=True
+        [path], markers(), ["S1", "S2", "S3"], ids(), absent=AbsentFill()
     )
 
     # Assert
@@ -265,12 +268,12 @@ def test_absent_as_ref_skips_chromosomes_a_file_has_no_records_on(
 
     # Act
     genotypes, report = read_vcf(
-        [path], markers(), ["S1", "S2", "S3"], ids(), absent_as_ref=True
+        [path], markers(), ["S1", "S2", "S3"], ids(), absent=AbsentFill(window=100)
     )
 
     # Assert
     np.testing.assert_array_equal(genotypes.calls[4], [MISSING] * 3)
-    np.testing.assert_array_equal(genotypes.calls[3], [MISSING] * 3)  # past the span
+    np.testing.assert_array_equal(genotypes.calls[3], [MISSING] * 3)  # past window
     assert report.uncovered_chromosomes == ["X"]
     assert report.imputed_ref == 0
 
@@ -362,7 +365,7 @@ def test_absent_as_ref_never_fills_a_site_inside_a_carriers_deletion(
 
     # Act
     genotypes, report = read_vcf(
-        [path], markers(), ["S1", "S2", "S3"], ids(), absent_as_ref=True
+        [path], markers(), ["S1", "S2", "S3"], ids(), absent=AbsentFill()
     )
 
     # Assert
@@ -505,3 +508,146 @@ def test_keep_filtered_uses_failing_deletion_records(tmp_path: Path) -> None:
 
     # Assert
     np.testing.assert_array_equal(genotypes.calls[1], [MISSING, 0, MISSING])
+
+
+WIDE_HEADER = vcf_header(
+    ["S1", "S2", "S3"], contigs=(("chr1", 100_000), ("chrX", 100_000))
+)
+SPREAD_SITES = (1_000, 12_500, 30_000, 30_500)
+"""Sites near the record at 2,000; between windows; at and near the record at 30,000."""
+SPREAD_RECORDS = [
+    # S1 is called, S2 is a no-call, S3 fails --min-dp
+    "chr1\t2000\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t./.:.:.\t0/0:5:99",
+    "chr1\t30000\t.\tA\tG\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t0/1:30:99\t0/1:30:99",
+]
+
+
+def spread_markers() -> Markers:
+    n = len(SPREAD_SITES) + 1
+    return make_markers(
+        {
+            "id": [f"1:{p}:A:G" for p in SPREAD_SITES] + ["X:50:A:G"],
+            "chrom": ["1"] * (n - 1) + ["X"],
+            "pos": [*SPREAD_SITES, 50],
+            "ref": ["A"] * n,
+            "alt": ["G"] * n,
+            "allele_a": ["A"] * n,
+            "allele_b": ["G"] * n,
+        }
+    )
+
+
+def read_spread(
+    tmp_path: Path, absent: AbsentFill | None
+) -> tuple[Genotypes, VcfReport]:
+    path = tmp_path / "joint.vcf"
+    path.write_text(WIDE_HEADER + "\n".join(SPREAD_RECORDS) + "\n")
+    return read_vcf([path], spread_markers(), ["S1", "S2", "S3"], ids(), absent=absent)
+
+
+def test_absent_calls_are_filled_only_near_the_samples_own_usable_calls(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    absent = AbsentFill(window=10_000)
+
+    # Act
+    genotypes, report = read_spread(tmp_path, absent)
+
+    # Assert
+    m = MISSING
+    np.testing.assert_array_equal(
+        genotypes.calls,
+        [
+            [0, m, m],  # 1 kb from S1's call; S2 no-call, S3 too shallow there
+            [m, m, m],  # over 10 kb from every record
+            [1, 1, 1],
+            [0, 0, 0],  # 500 bp from everyone's call
+            [m, m, m],  # no records on X
+        ],
+    )
+    assert report.imputed_ref_per_sample == {"S1": 2, "S2": 1, "S3": 1}
+    assert report.imputed_ref == 4
+
+
+def test_a_smaller_window_fills_fewer_absent_calls(tmp_path: Path) -> None:
+    # Arrange
+    absent = AbsentFill(window=100)
+
+    # Act
+    genotypes, report = read_spread(tmp_path, absent)
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[0], [MISSING] * 3)
+    assert report.imputed_ref_per_sample == {"S1": 0, "S2": 0, "S3": 0}
+
+
+def test_absent_calls_are_filled_only_inside_a_callable_bed(tmp_path: Path) -> None:
+    # Arrange: chr1 1-15,000 and X 1-1,000 callable for everyone
+    bed = tmp_path / "callable.bed"
+    bed.write_text("chr1\t0\t15000\nchrX\t0\t1000\n")
+    absent = AbsentFill(beds={"S1": bed, "S2": bed, "S3": bed})
+
+    # Act
+    genotypes, report = read_spread(tmp_path, absent)
+
+    # Assert
+    m = MISSING
+    np.testing.assert_array_equal(
+        genotypes.calls,
+        [
+            [0, 0, 0],  # inside the BED, whatever the records say nearby
+            [0, 0, 0],  # inside the BED, far from any record
+            [1, 1, 1],
+            [m, m, m],  # next to a record, but outside the BED
+            [m, m, m],  # in the BED, but the file has no records on X
+        ],
+    )
+    assert report.imputed_ref == 6
+
+
+def test_samples_without_a_bed_fall_back_to_the_window(tmp_path: Path) -> None:
+    # Arrange: only S2 has a BED, callable 20,001-31,000
+    bed = tmp_path / "S2.bed.gz"
+    bed.write_bytes(gzip.compress(b"track name=S2\n1\t20000\t31000\tCALLABLE\n"))
+    absent = AbsentFill(window=10_000, beds={"S2": bed})
+
+    # Act
+    genotypes, report = read_spread(tmp_path, absent)
+
+    # Assert
+    m = MISSING
+    np.testing.assert_array_equal(genotypes.calls[0], [0, m, m])
+    np.testing.assert_array_equal(genotypes.calls[1], [m, m, m])
+    np.testing.assert_array_equal(genotypes.calls[3], [0, 0, 0])
+    assert report.imputed_ref_per_sample == {"S1": 2, "S2": 1, "S3": 1}
+
+
+def test_bed_for_a_sample_not_being_read_is_an_error(tmp_path: Path) -> None:
+    # Arrange
+    bed = tmp_path / "callable.bed"
+    bed.write_text("chr1\t0\t15000\n")
+    absent = AbsentFill(beds={"S9": bed})
+
+    # Act / Assert
+    with pytest.raises(InputError, match="S9"):
+        read_spread(tmp_path, absent)
+
+
+@pytest.mark.parametrize(("absent", "flagged"), [(AbsentFill(), True), (None, False)])
+def test_files_with_over_100_samples_are_flagged_only_when_filling(
+    tmp_path: Path, absent: AbsentFill | None, flagged: bool
+) -> None:
+    # Arrange
+    samples = [f"S{i}" for i in range(1, 102)]
+    calls = "\t".join(["0/1:30:99"] * len(samples))
+    path = tmp_path / "cohort.vcf"
+    path.write_text(
+        vcf_header(samples) + f"chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t{calls}\n"
+    )
+
+    # Act
+    _, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),), absent=absent)
+
+    # Assert
+    assert report.cohort_files == ([str(path)] if flagged else [])

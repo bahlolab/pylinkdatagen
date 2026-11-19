@@ -10,6 +10,10 @@ as homozygous. Per-sample depth and genotype quality filters set only that sampl
 missing. A sample with a passing call carrying an allele that removes a site (a
 deletion, MNP or complex allele whose REF bases run past the site, or a symbolic
 `<DEL>` or `<CN0>`) is missing at that site, whatever other records say there.
+
+Sites a file has no record at stay missing unless absent calls are filled (see
+`AbsentFill`), which calls them homozygous reference only where there is evidence
+the sample was callable: inside its callable BED, or else near its own usable calls.
 """
 
 import dataclasses
@@ -24,6 +28,7 @@ from cyvcf2 import VCF, Variant
 
 from pylinkdatagen.chromosomes import bare_chrom
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
 from pylinkdatagen.model import MISSING, Genotypes, Markers
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
@@ -35,6 +40,31 @@ PASSING_FILTERS = frozenset({"RefCall"})
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
 INDEX_SUFFIXES = (".tbi", ".csi")
+UNKNOWN_GT = 2
+"""cyvcf2's `gt_types` code for a missing genotype (with `gts012=False`)."""
+COHORT_SAMPLES = 100
+"""Above this many samples, a file's absent sites are mostly coverage gaps."""
+
+
+@dataclass(frozen=True)
+class AbsentFill:
+    """Which absent calls to fill as homozygous reference.
+
+    A sample with a callable BED in `beds` (keyed by VCF sample name) is filled
+    inside it; any other sample only within `window` bp of a record where its own
+    call is usable. Either way, only on chromosomes the sample's file has records on.
+    """
+
+    window: int = 10_000
+    beds: dict[str, Path] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FillEvidence:
+    """`AbsentFill` with the BEDs read, keyed by VCF sample name."""
+
+    window: int
+    callable: dict[str, Intervals]
 
 
 @dataclass(frozen=True)
@@ -66,7 +96,9 @@ class VcfReport:
     block_sites: int = 0
     failed_calls: int = 0
     imputed_ref: int = 0
+    imputed_ref_per_sample: dict[str, int] = field(default_factory=dict)
     uncovered_chromosomes: list[str] = field(default_factory=list)
+    cohort_files: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -86,15 +118,15 @@ class CallMatrix:
     `seen` marks calls some record spoke for, usable or not. `unusable` marks
     samples carrying an allele that is neither the site's REF nor its ALT (from
     another record at the same position), or an allele from upstream that removes
-    the site; these end up missing. `covered` marks calls inside the span of
-    records a sample's file has on that chromosome, the only places
-    `absent_as_ref` may fill in.
+    the site; these end up missing. `fillable` marks calls where there is evidence
+    the sample was callable (see `AbsentFill`), the only places absent calls may be
+    filled in.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     unusable: np.ndarray
-    covered: np.ndarray
+    fillable: np.ndarray
     report: VcfReport = field(default_factory=VcfReport)
 
 
@@ -130,7 +162,7 @@ def empty_matrix(sites: int, samples: int) -> CallMatrix:
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
-        covered=np.zeros(shape, bool),
+        fillable=np.zeros(shape, bool),
     )
 
 
@@ -451,27 +483,132 @@ def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator:
             yield from vcf(name)
 
 
-def extend_span(spans: dict[str, list[int]], chrom: str, start: int, end: int) -> None:
-    """Widen a chromosome's observed record span to include start..end."""
-    span = spans.get(chrom)
-    if span is None:
-        spans[chrom] = [start, end]
-    else:
-        span[0] = min(span[0], start)
-        span[1] = max(span[1], end)
+def usable_calls(
+    variant: Variant, columns: np.ndarray, filters: VcfFilters
+) -> np.ndarray:
+    """Whether each selected sample has a called genotype passing every filter."""
+    if not record_passes(variant, filters):
+        return np.zeros(columns.size, bool)
+    called = variant.gt_types[columns] != UNKNOWN_GT
+    return called & passing_calls(variant, columns, filters)
 
 
-def mark_covered(
+@dataclass
+class UsableRecords:
+    """The span of each record on one chromosome and who has a usable call there."""
+
+    chrom: str
+    first: list[int] = field(default_factory=list)
+    last: list[int] = field(default_factory=list)
+    usable: list[np.ndarray] = field(default_factory=list)
+
+    def add(self, variant: Variant, usable: np.ndarray) -> None:
+        """Record one record's span and usable calls."""
+        self.first.append(variant.POS)
+        self.last.append(variant.end)
+        self.usable.append(usable)
+
+
+def mark_window_fillable(
     matrix: CallMatrix,
-    index: dict[str, SiteIndex],
-    spans: dict[str, list[int]],
+    sites: SiteIndex,
+    found: UsableRecords,
+    out: np.ndarray,
+    window: int,
+) -> None:
+    """Mark sites within `window` bp of a record where each sample's call is usable."""
+    if not found.usable:
+        return
+    first = np.asarray(found.first) - window
+    last = np.asarray(found.last) + window
+    usable = np.stack(found.usable)
+    for j, column in enumerate(out):
+        keep = usable[:, j]
+        inside = in_intervals(sites.pos, first[keep], last[keep])
+        matrix.fillable[sites.row[inside], column] = True
+
+
+def mark_bed_fillable(
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    chrom: str,
+    beds: Sequence[Intervals],
     out: np.ndarray,
 ) -> None:
-    """Mark the annotation sites inside a file's record spans for its samples."""
-    for chrom, (start, end) in spans.items():
-        sites = index[chrom]
-        rows = sites.row[covered_sites(sites, start, end)]
-        matrix.covered[np.ix_(rows, out)] = True
+    """Mark sites inside each sample's callable intervals on one chromosome."""
+    for intervals, column in zip(beds, out, strict=True):
+        if chrom in intervals:
+            inside = in_intervals(sites.pos, *intervals[chrom])
+            matrix.fillable[sites.row[inside], column] = True
+
+
+@dataclass(frozen=True)
+class FileFill:
+    """One file's samples split by how absent calls are filled for them."""
+
+    window: int
+    window_columns: np.ndarray
+    window_out: np.ndarray
+    beds: list[Intervals]
+    bed_out: np.ndarray
+
+
+def file_fill(
+    evidence: FillEvidence,
+    samples: Sequence[str],
+    columns: np.ndarray,
+    out: np.ndarray,
+) -> FileFill:
+    """Split a file's samples into those with a callable BED and the rest."""
+    has_bed = np.array([samples[o] in evidence.callable for o in out], bool)
+    return FileFill(
+        window=evidence.window,
+        window_columns=columns[~has_bed],
+        window_out=out[~has_bed],
+        beds=[evidence.callable[samples[o]] for o in out[has_bed]],
+        bed_out=out[has_bed],
+    )
+
+
+def mark_fillable(
+    matrix: CallMatrix,
+    index: dict[str, SiteIndex],
+    fill: FileFill,
+    found: UsableRecords,
+) -> None:
+    """Mark one chromosome's fillable sites for a file's samples."""
+    sites = index[found.chrom]
+    mark_window_fillable(matrix, sites, found, fill.window_out, fill.window)
+    mark_bed_fillable(matrix, sites, found.chrom, fill.beds, fill.bed_out)
+
+
+@dataclass
+class FillTracker:
+    """Marks a file's fillable calls as its records are read, a chromosome at a time.
+
+    Only one chromosome's records are held at once, to bound memory on whole genomes.
+    """
+
+    matrix: CallMatrix
+    index: dict[str, SiteIndex]
+    fill: FileFill
+    filters: VcfFilters
+    found: UsableRecords | None = None
+
+    def see(self, variant: Variant, chrom: str) -> None:
+        """Note a record on an annotation chromosome."""
+        if self.found is None or self.found.chrom != chrom:
+            self.finish()
+            self.found = UsableRecords(chrom)
+        columns = self.fill.window_columns
+        if columns.size:
+            self.found.add(variant, usable_calls(variant, columns, self.filters))
+
+    def finish(self) -> None:
+        """Mark the fillable calls of the chromosome being read."""
+        if self.found is not None:
+            mark_fillable(self.matrix, self.index, self.fill, self.found)
+            self.found = None
 
 
 def read_file(
@@ -480,12 +617,14 @@ def read_file(
     samples: Sequence[str],
     filters: VcfFilters,
     matrix: CallMatrix,
+    evidence: FillEvidence | None = None,
 ) -> tuple[set[str], set[str]]:
-    """Read one VCF/BCF/gVCF into the call matrix.
+    """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
     Returns the file's sample names and the annotation chromosomes it has records on.
     """
     vcf = VCF(str(path), gts012=False, lazy=True, threads=2)
+    chroms: set[str] = set()
     try:
         names = set(vcf.samples)
         mapping = sample_columns(vcf.samples, samples)
@@ -494,18 +633,28 @@ def read_file(
         columns = np.fromiter(mapping.keys(), dtype=np.int64)
         out = np.fromiter(mapping.values(), dtype=np.int64)
         usable = file_filters(vcf, filters)
-        spans: dict[str, list[int]] = {}
+        tracker = (
+            FillTracker(
+                matrix, index, file_fill(evidence, samples, columns, out), usable
+            )
+            if evidence
+            else None
+        )
         for variant in records(vcf, path, set(index)):
             matrix.report.records += 1
             chrom = bare_chrom(variant.CHROM)
             sites = index.get(chrom)
-            if sites is not None:
-                extend_span(spans, chrom, variant.POS, variant.end)
-                read_record(variant, sites, columns, out, usable, matrix)
+            if sites is None:
+                continue
+            chroms.add(chrom)
+            read_record(variant, sites, columns, out, usable, matrix)
+            if tracker:
+                tracker.see(variant, chrom)
+        if tracker:
+            tracker.finish()
     finally:
         vcf.close()
-    mark_covered(matrix, index, spans, out)
-    return names, set(spans)
+    return names, chroms
 
 
 def vcf_samples(paths: Sequence[Path]) -> set[str]:
@@ -527,15 +676,36 @@ def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
     return np.where(alt == MISSING, MISSING, b).astype(np.int8)
 
 
-def fill_absent_as_ref(matrix: CallMatrix) -> None:
-    """Call homozygous reference wherever a covering file has no record for a sample.
+def read_fill_evidence(absent: AbsentFill, samples: Sequence[str]) -> FillEvidence:
+    """Read the callable BEDs of `samples`, each file once."""
+    unknown = sorted(set(absent.beds) - set(samples))
+    if unknown:
+        raise InputError(
+            f"callable BEDs given for unknown samples: {', '.join(unknown)}"
+        )
+    read: dict[Path, Intervals] = {}
+    for path in absent.beds.values():
+        if path not in read:
+            read[path] = read_bed(path)
+    return FillEvidence(
+        window=absent.window,
+        callable={sample: read[path] for sample, path in absent.beds.items()},
+    )
+
+
+def fill_absent_as_ref(matrix: CallMatrix, samples: Sequence[str]) -> None:
+    """Call homozygous reference wherever a sample is fillable but has no record.
 
     Calls already known to be unusable (a third allele or a spanning deletion) are
-    left alone, so the count is of calls that really end up as reference.
+    left alone, so the counts are of calls that really end up as reference.
     """
-    absent = matrix.covered & ~matrix.seen & ~matrix.unusable
+    absent = matrix.fillable & ~matrix.seen & ~matrix.unusable
     matrix.alt[absent] = 0
-    matrix.report.imputed_ref = int(absent.sum())
+    per_sample = absent.sum(axis=0)
+    matrix.report.imputed_ref = int(per_sample.sum())
+    matrix.report.imputed_ref_per_sample = dict(
+        zip(samples, per_sample.tolist(), strict=True)
+    )
 
 
 def mask_unusable_calls(matrix: CallMatrix) -> None:
@@ -549,33 +719,36 @@ def read_vcf(
     samples: Sequence[str],
     sample_ids: tuple[tuple[str, str], ...],
     filters: VcfFilters | None = None,
-    absent_as_ref: bool = False,
+    absent: AbsentFill | None = None,
 ) -> tuple[Genotypes, VcfReport]:
     """Genotypes at every annotation site for `samples`, merged across `paths`.
 
-    Output columns follow `samples`. A site no file covers for a sample is missing,
-    unless `absent_as_ref`, which calls it homozygous reference when it lies within
-    the span of records the sample's file has on that chromosome (only safe for
-    joint-called VCFs that omit sites where every sample is reference). A sample
-    carrying a deletion that spans the site is missing there either way.
+    Output columns follow `samples`. A site no file has a record at for a sample is
+    missing, unless `absent` is given, which calls it homozygous reference where
+    there is evidence the sample was callable (only safe for joint-called VCFs that
+    omit sites where every sample is reference; see `AbsentFill`). A sample carrying
+    a deletion that spans the site is missing there either way.
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
+    evidence = read_fill_evidence(absent, samples) if absent else None
     matrix = empty_matrix(markers.frame.height, len(samples))
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
     for path in paths:
-        names, seen_chroms = read_file(path, index, samples, filters, matrix)
+        names, seen_chroms = read_file(path, index, samples, filters, matrix, evidence)
         found |= names
         chroms |= seen_chroms
-    absent = [s for s in samples if s not in found]
-    if absent:
-        raise InputError(f"samples not in any VCF: {', '.join(absent)}")
+        if evidence and len(names) > COHORT_SAMPLES:
+            matrix.report.cohort_files.append(str(path))
+    missing = [s for s in samples if s not in found]
+    if missing:
+        raise InputError(f"samples not in any VCF: {', '.join(missing)}")
     matrix.report.uncovered_chromosomes = [c for c in index if c not in chroms]
-    if absent_as_ref:
-        fill_absent_as_ref(matrix)
+    if evidence:
+        fill_absent_as_ref(matrix, samples)
     mask_unusable_calls(matrix)
     genotypes = Genotypes(
         marker_ids=markers.frame["id"].to_numpy(),

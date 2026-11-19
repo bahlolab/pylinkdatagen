@@ -89,7 +89,7 @@ def oracle_linkage_data(name: str, run: Path, read: ReaderRun) -> LinkageData:
         output_chromosomes(
             oracle_present_slots(tables), scenario_regions(oracle.scenario)
         ),
-        pedigree.output_stem(Path(oracle.scenario.ped)),
+        pedigree.output_stem(Path(oracle.scenario.ped), compat=True),
     )
 
 
@@ -108,7 +108,7 @@ def writer_run(
     read = oracle_readers(ORACLE_RUNS[name].inputs, run)
     data = oracle_linkage_data(name, run, read)
     if "merlin" in programs:
-        write_merlin(out / "out_merlin", data)
+        write_merlin(out / "out_merlin", data, compat=True)
     if "plink" in programs:
         write_plink(out / "out_plink", data)
     return name, run, out, programs

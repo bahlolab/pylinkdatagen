@@ -210,12 +210,10 @@ def sample_ids(frame: pl.DataFrame, samples: SampleMap) -> tuple[tuple[str, str]
     return tuple(pairs[i] for i in samples.genotyped())
 
 
-def output_stem(path: Path) -> str:
-    """Name used in output files: the file stem.
-
-    r997 takes the path's text before its first dot, which breaks on a directory
-    path or a dotted name (bug 13); the two agree for a bare name with one dot.
-    """
+def output_stem(path: Path, compat: bool = False) -> str:
+    """Name used in output files: the file stem, or r997's text before the first dot."""
+    if compat:
+        return str(path).split(".")[0]
     return path.stem
 
 

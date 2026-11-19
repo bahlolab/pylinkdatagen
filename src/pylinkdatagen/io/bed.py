@@ -65,7 +65,5 @@ def in_intervals(pos: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.nda
     starts = first[order]
     reach = np.maximum.accumulate(last[order])
     nearest = np.searchsorted(starts, pos, side="right") - 1
-    inside = np.zeros(pos.shape, bool)
-    found = nearest >= 0
-    inside[found] = reach[nearest[found]] >= pos[found]
-    return inside
+    # A position before every interval has nearest -1, which still indexes `reach`.
+    return (nearest >= 0) & (reach[nearest] >= pos)

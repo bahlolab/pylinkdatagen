@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.bed import in_intervals, read_bed
@@ -84,3 +86,23 @@ def test_no_intervals_hold_no_positions() -> None:
 
     # Assert
     np.testing.assert_array_equal(inside, [False, False])
+
+
+@given(
+    st.lists(st.tuples(st.integers(0, 60), st.integers(0, 20)), min_size=1, max_size=8),
+    st.lists(st.integers(-5, 90), min_size=1, max_size=30),
+)
+def test_in_intervals_matches_a_direct_check(
+    spans: list[tuple[int, int]], positions: list[int]
+) -> None:
+    # Arrange
+    first = np.array([start for start, _ in spans])
+    last = np.array([start + length for start, length in spans])
+    pos = np.array(positions)
+
+    # Act
+    inside = in_intervals(pos, first, last)
+
+    # Assert
+    expected = [any(a <= p <= b for a, b in zip(first, last)) for p in positions]
+    assert inside.tolist() == expected

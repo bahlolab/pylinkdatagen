@@ -87,6 +87,16 @@ class ChromosomeClasses:
 
 
 @dataclass(frozen=True)
+class QcInputs:
+    """What the sex and Mendel checks read: called genotypes, pedigree and classes."""
+
+    genotypes: Genotypes
+    pedigree: Pedigree
+    samples: SampleMap
+    classes: ChromosomeClasses
+
+
+@dataclass(frozen=True)
 class SexCheck:
     """Sex-check statistics per pedigree row (NaN where r997 prints `na`)."""
 
@@ -138,24 +148,40 @@ class MendelCheck:
 
 
 def chromosome_classes(markers: Markers) -> ChromosomeClasses:
-    """Classify each marker's chromosome name as r997's checks do."""
-    chrom = markers.frame["chrom"]
-    numbered = chrom.str.contains(r"\d").fill_null(False).to_numpy()
-    x_suffix = chrom.str.ends_with("X").fill_null(False).to_numpy()
-    x = (chrom == "X").fill_null(False).to_numpy()
-    y = (chrom == "Y").fill_null(False).to_numpy()
-    autosome = (
+    """Classify each marker's chromosome name as r997's checks do.
+
+    Each distinct name is classified once, then joined back to the markers.
+    """
+    chrom = pl.col("chrom")
+    names = markers.frame.select(chrom.unique()).with_columns(
+        chrom.str.contains(r"\d").fill_null(False).alias("numbered"),
+        chrom.str.ends_with("X").fill_null(False).alias("x_suffix"),
+        (chrom == "X").fill_null(False).alias("x"),
+        (chrom == "Y").fill_null(False).alias("y"),
         chrom.replace_strict(
             {name: i for i, name in enumerate(AUTOSOMES)},
             default=NO_SLOT,
             return_dtype=pl.Int8,
         )
         .fill_null(NO_SLOT)
-        .to_numpy()
+        .alias("autosome"),
+    )
+    classes = markers.frame.select("chrom").join(
+        names, on="chrom", how="left", nulls_equal=True, maintain_order="left"
+    )
+    numbered, x_suffix, x, y, autosome = (
+        classes[c].to_numpy() for c in ("numbered", "x_suffix", "x", "y", "autosome")
     )
     slot = np.where(x, X_SLOT, autosome)
     group = np.where(x_suffix & ~numbered, X_SLOT, autosome)
     return ChromosomeClasses(numbered, x_suffix, x, y, slot, group)
+
+
+def qc_inputs(
+    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
+) -> QcInputs:
+    """Bundle the checks' inputs, classifying the chromosomes once."""
+    return QcInputs(genotypes, pedigree, samples, chromosome_classes(markers))
 
 
 def pedigree_sexes(pedigree: Pedigree) -> np.ndarray:
@@ -200,13 +226,11 @@ def per_row(values: np.ndarray, genotyped: np.ndarray, fill: float) -> np.ndarra
     return out
 
 
-def sex_check(
-    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
-) -> SexCheck:
+def sex_check(inputs: QcInputs) -> SexCheck:
     """X heterozygosity, sex-specific z-scores and Y call rate for each individual."""
-    classes = chromosome_classes(markers)
-    sex = pedigree_sexes(pedigree)
-    genotyped = genotyped_mask(samples)
+    genotypes, classes = inputs.genotypes, inputs.classes
+    sex = pedigree_sexes(inputs.pedigree)
+    genotyped = genotyped_mask(inputs.samples)
     x_calls = genotypes.calls[classes.x_suffix]
     x_called = (x_calls != MISSING).sum(axis=0)
     x_hets = (x_calls == 1).sum(axis=0)
@@ -355,11 +379,10 @@ def flag_families(errors: np.ndarray, member_of: np.ndarray, count: int) -> np.n
     return flagged
 
 
-def mendel_errors(
-    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
-) -> MendelCheck:
+def mendel_errors(inputs: QcInputs) -> MendelCheck:
     """Find Mendelian errors and set heterozygous male X calls to missing."""
-    classes = chromosome_classes(markers)
+    genotypes, classes = inputs.genotypes, inputs.classes
+    pedigree, samples = inputs.pedigree, inputs.samples
     sex = pedigree_sexes(pedigree)
     genotyped = genotyped_mask(samples)
     male = sex[genotyped] == MALE

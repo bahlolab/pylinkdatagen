@@ -45,6 +45,7 @@ from pylinkdatagen.qc import (
     apply_mendel_action,
     enforce_sex_check,
     mendel_errors,
+    qc_inputs,
     sex_check,
 )
 from pylinkdatagen.selection import (
@@ -325,9 +326,10 @@ def run_pipeline(config: RunConfig) -> RunResult:
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
-    sex = sex_check(called, called_genotypes, inputs.pedigree, inputs.samples)
+    qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
+    sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
-    mendel = mendel_errors(called, called_genotypes, inputs.pedigree, inputs.samples)
+    mendel = mendel_errors(qc)
     kept, kept_genotypes = apply_mendel_action(called, mendel, config.mendel)
     ordered = sort_markers(kept, config.region_chromosomes)
     selection = select_markers(

@@ -63,7 +63,7 @@ A byte-for-byte match with r997 cannot catch a fault that r997 shares, so `scrip
 uv run scripts/plink_check.py --plink run/plink --mendel
 ```
 
-Each PLINK reads the text files, converts them to its binary format and exports them back to text. If PLINK reports an error or a warning, the check fails. If the export changes any pedigree field, marker or call, the check also fails. A heterozygous call on a male X chromosome is one fault that it catches. Give `--mendel` for a run that removed Mendel-error SNPs. If PLINK 1.9 `--mendel` then finds an error in a trio, the check fails. `tests/test_writers_oracle.py` runs the check on the port's PLINK files for each oracle scenario, and `tests/test_plink_check.py` runs it on small synthetic trios. Both skip unless `plink` (version 1.9) and `plink2` are on `PATH`.
+Each PLINK reads the text files, converts them to its binary format and exports them back to text. If PLINK reports an error or a warning, the check fails. If the export changes any pedigree field, marker or call, the check also fails. A heterozygous call on a male X chromosome is one fault that it catches. Give `--mendel` for a run that removed Mendel-error SNPs. If PLINK 1.9 `--mendel` then finds an error in a trio, the check fails. `tests/test_writers_oracle.py` runs the check on the port's PLINK files for each oracle scenario, and `tests/test_plink_check.py` runs it on small synthetic trios. Both skip unless `plink` (version 1.9) and `plink2` are on `PATH`. The Oracle workflow and the Ubuntu legs of the CI test job install the Ubuntu `plink1.9` and `plink2` packages. They link `plink1.9` as `plink`, so these tests run there. On macOS they still skip.
 
 ## LOD scores across builds
 

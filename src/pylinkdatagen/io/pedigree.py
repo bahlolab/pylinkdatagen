@@ -22,6 +22,8 @@ from pylinkdatagen.io.compressed import read_text
 from pylinkdatagen.model import Pedigree, SampleMap
 
 COLUMNS = ("fid", "iid", "pid", "mid", "sex", "affection")
+SEXES = frozenset({"0", "1", "2"})
+"""Valid sex codes: unknown, male, female."""
 HeaderRule = Literal["auto", "legacy", "yes", "no"]
 
 
@@ -43,6 +45,20 @@ def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
             return stripped.startswith("#") or stripped.upper().startswith("FID")
 
 
+def check_row(fields: list[str]) -> None:
+    """Raise if a pedigree row lacks six fields or has an invalid sex code."""
+    if len(fields) != 6:
+        raise InputError(
+            f"Error in pedigree file: A line has {len(fields)} entries instead of 6."
+        )
+    if fields[4] not in SEXES:
+        raise InputError(
+            "The 5th column of your pedfile should describe the sex of the "
+            "individuals.\n\nIt can only take values 0 (unknown), 1 (male) or "
+            f"2 (female). Invalid value identified: {fields[4]}"
+        )
+
+
 def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
     """Read the six pedigree columns as strings, in file order."""
     lines = read_text(path).splitlines()
@@ -50,16 +66,7 @@ def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
         lines = lines[1:]
     rows = [line.split() for line in lines]
     for fields in rows:
-        if len(fields) != 6:
-            raise InputError(
-                f"Error in pedigree file: A line has {len(fields)} entries instead of 6."
-            )
-        if re.fullmatch(r"[012]", fields[4]) is None:
-            raise InputError(
-                "The 5th column of your pedfile should describe the sex of the "
-                "individuals.\n\nIt can only take values 0 (unknown), 1 (male) or "
-                f"2 (female). Invalid value identified: {fields[4]}"
-            )
+        check_row(fields)
     return pl.DataFrame(rows, schema=dict.fromkeys(COLUMNS, pl.String), orient="row")
 
 

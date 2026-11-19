@@ -48,7 +48,7 @@ def make_markers(fmt: AnnotationFormat = AnnotationFormat.AFFY, freq_allele="A")
 
 
 GENOTYPES = Genotypes(
-    marker_ids=np.array(["m1", "m2", "m3", "m4", "y1"]),
+    marker_ids=pl.Series(["m1", "m2", "m3", "m4", "y1"]),
     sample_ids=(("F", "1"), ("F", "3")),
     calls=np.array([[0, 1], [2, -1], [1, 1], [0, 2], [0, 0]], dtype=np.int8),
 )

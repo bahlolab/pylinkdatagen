@@ -730,7 +730,7 @@ def read_vcf(
         fill_absent_as_ref(matrix, samples)
     mask_unusable_calls(matrix)
     genotypes = Genotypes(
-        marker_ids=markers.frame["id"].to_numpy(),
+        marker_ids=markers.frame["id"],
         sample_ids=sample_ids,
         calls=to_allele_b(markers, matrix.alt),
     )

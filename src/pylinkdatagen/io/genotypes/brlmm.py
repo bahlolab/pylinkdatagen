@@ -186,7 +186,7 @@ def read_brlmm(
     ids, calls = read_calls(path, columns, affy_only, crlmm)
     keep = last_occurrences(ids)
     genotypes = Genotypes(
-        marker_ids=np.array(ids, dtype=object)[keep],
+        marker_ids=pl.Series("id", ids, dtype=pl.String).gather(keep),
         sample_ids=sample_ids,
         calls=calls[keep],
     )

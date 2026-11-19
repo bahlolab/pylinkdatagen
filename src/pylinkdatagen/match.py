@@ -4,7 +4,6 @@ Follows r997 `check_geno_markers` (linkdatagen.pl L2667-2715) and
 `recode_illumina_data` (L2859-2943).
 """
 
-import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,6 +16,7 @@ from pylinkdatagen.model import (
     AlleleCalls,
     AnnotationFormat,
     Genotypes,
+    MarkerCalls,
     Markers,
 )
 
@@ -34,7 +34,7 @@ class MatchReport:
     matched: int
 
 
-def intersect[G: (Genotypes, AlleleCalls)](
+def intersect[G: MarkerCalls](
     markers: Markers, genotypes: G
 ) -> tuple[Markers, G, MatchReport]:
     """Keep markers present in both inputs, in annotation order.
@@ -48,7 +48,7 @@ def intersect[G: (Genotypes, AlleleCalls)](
         )
     index = pl.DataFrame(
         {
-            "id": genotypes.marker_ids.tolist(),
+            "id": genotypes.marker_ids,
             "_row": np.arange(len(genotypes.marker_ids)),
         },
         schema={"id": pl.String, "_row": pl.Int64},
@@ -64,11 +64,7 @@ def intersect[G: (Genotypes, AlleleCalls)](
     )
     return (
         markers.with_frame(joined.drop("_row")),
-        dataclasses.replace(
-            genotypes,
-            marker_ids=genotypes.marker_ids[rows],
-            calls=genotypes.calls[rows],
-        ),
+        genotypes.take(rows),
         report,
     )
 

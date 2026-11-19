@@ -22,7 +22,7 @@ def test_read_brlmm_keeps_affymetrix_markers_and_last_duplicate():
     )
 
     # Assert
-    assert genotypes.marker_ids.tolist() == ["SNP_A-5", "SNP_A-7", "SNP_A-1"]
+    assert genotypes.marker_ids.to_list() == ["SNP_A-5", "SNP_A-7", "SNP_A-1"]
     assert genotypes.calls.tolist() == [[2, -1], [1, 1], [-1, 2]]
     assert tallies.total.tolist() == [4, 4]
     assert tallies.hom.tolist() == [2, 2]
@@ -109,7 +109,7 @@ def test_read_brlmm_splits_on_any_whitespace(tmp_path, text):
     genotypes, _ = brlmm.read_brlmm(path, [1, 2], IDS)
 
     # Assert
-    assert genotypes.marker_ids.tolist() == ["rs1", "rs2"]
+    assert genotypes.marker_ids.to_list() == ["rs1", "rs2"]
     assert genotypes.calls.tolist() == [[0, 1], [2, -1]]
 
 
@@ -186,7 +186,7 @@ def test_combine_final_reports_keeps_common_snps_with_remove_ais():
     calls, tallies = illumina.combine_final_reports([a, b], IDS, remove_ais=True)
 
     # Assert
-    assert calls.marker_ids.tolist() == ["rs1"]
+    assert calls.marker_ids.to_list() == ["rs1"]
     assert calls.calls.tolist() == [["AA", "GG"]]
     assert tallies.total.tolist() == [2, 1]
 

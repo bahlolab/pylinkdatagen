@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import open_text
@@ -103,8 +104,8 @@ def combine_final_reports(
                 "consider using -removeAIS to override this issue."
             )
         every = {snp: None for snp in every if snp in common}
-    ids = np.array(list(every), dtype=object)
-    calls = np.array([[r.calls[snp] for r in reports] for snp in ids], dtype="<U2")
+    ids = pl.Series("id", list(every), dtype=pl.String)
+    calls = np.array([[r.calls[snp] for r in reports] for snp in every], dtype="<U2")
     tallies = CallTallies(
         hom=np.array([r.hom for r in reports]),
         het=np.array([r.het for r in reports]),

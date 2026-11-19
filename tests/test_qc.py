@@ -76,7 +76,7 @@ def make_markers(chroms: list[str], positions: list[int] | None = None) -> Marke
 def make_genotypes(markers: Markers, calls: list[list[int]]) -> Genotypes:
     array = np.array(calls, dtype=np.int8)
     return Genotypes(
-        marker_ids=markers.frame["id"].to_numpy(),
+        marker_ids=markers.frame["id"],
         sample_ids=tuple(("F", str(j)) for j in range(array.shape[1])),
         calls=array,
     )
@@ -310,7 +310,7 @@ def test_mendel_actions(action, ids, calls):
 
     # Assert
     assert kept_markers.frame["id"].to_list() == ids
-    assert kept.marker_ids.tolist() == ids
+    assert kept.marker_ids.to_list() == ids
     assert kept.calls.tolist() == calls
 
 

@@ -8,7 +8,6 @@ last marker of a chromosome binned alone) is reproduced when `last_marker_alone`
 set, which only the oracle tests do. Their tables are written by `selection_tables`.
 """
 
-import dataclasses
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import Protocol
@@ -52,11 +51,7 @@ class OrderedMarkers:
 
     def genotypes(self, genotypes: Genotypes) -> Genotypes:
         """Genotypes row-aligned with the unsorted markers, put in sorted order."""
-        return dataclasses.replace(
-            genotypes,
-            marker_ids=genotypes.marker_ids[self.source_rows],
-            calls=genotypes.calls[self.source_rows],
-        )
+        return genotypes.take(self.source_rows)
 
     def rows(self, chrom: int) -> range:
         """The rows of chromosome 1 to 23, which are contiguous."""

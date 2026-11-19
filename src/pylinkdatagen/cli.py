@@ -21,6 +21,14 @@ annot_app = typer.Typer(
 )
 app.add_typer(annot_app, name="annot")
 
+ABSENT_WINDOW = 10_000
+"""Default of `--absent-window`, in bp; the same as `RunConfig.absent_window`."""
+
+
+def bad_option(message: str, option: str) -> typer.BadParameter:
+    """A usage error naming the offending option."""
+    return typer.BadParameter(message, param_hint=option)
+
 
 @annot_app.command("build")
 def annot_build(
@@ -57,7 +65,7 @@ def annot_build(
     ] = "GRCh38",
     panel: Annotated[
         str, typer.Option(help="Marker panel description for the header.")
-    ] = ("1000G_30x_biallelic_snv_maf0.05"),
+    ] = "1000G_30x_biallelic_snv_maf0.05",
     map_name: Annotated[str, typer.Option(help="Genetic map description.")] = (
         "decode2019_avg_hg38 (interpolated; X is female)"
     ),
@@ -93,9 +101,8 @@ def annot_build(
 
     canonical = canonical_build(build)
     if canonical is None:
-        raise typer.BadParameter(
-            f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
-            param_hint="--build",
+        raise bad_option(
+            f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)", "--build"
         )
     sex_maps = {
         column: read_eagle_map(path)
@@ -190,7 +197,7 @@ def parse_region_option(spec: str | None) -> "Regions | None":
     try:
         return parse_regions(",".join(item.strip() for item in spec.split(",")))
     except InputError as error:
-        raise typer.BadParameter(str(error), param_hint="--regions") from error
+        raise bad_option(str(error), "--regions") from error
 
 
 def parse_callable(specs: list[str]) -> "CallableBeds":
@@ -206,20 +213,14 @@ def parse_callable(specs: list[str]) -> "CallableBeds":
     for spec in specs:
         if Path(spec).is_file():
             if shared is not None:
-                raise typer.BadParameter(
-                    f"two shared BEDs, {shared} and {spec}", param_hint="--callable"
-                )
+                raise bad_option(f"two shared BEDs, {shared} and {spec}", "--callable")
             shared = Path(spec)
             continue
         sample, sep, path = spec.partition("=")
         if not sep or not sample or not Path(path).is_file():
-            raise typer.BadParameter(
-                f"{spec} is neither a file nor SAMPLE=FILE", param_hint="--callable"
-            )
+            raise bad_option(f"{spec} is neither a file nor SAMPLE=FILE", "--callable")
         if sample in per_sample:
-            raise typer.BadParameter(
-                f"two BEDs for sample {sample}", param_hint="--callable"
-            )
+            raise bad_option(f"two BEDs for sample {sample}", "--callable")
         per_sample[sample] = Path(path)
     return CallableBeds(shared, per_sample)
 
@@ -286,7 +287,7 @@ def run(
             "within this many bp of a record where its call is usable.",
             min=0,
         ),
-    ] = 10_000,
+    ] = ABSENT_WINDOW,
     sample_names: Annotated[
         Path | None,
         typer.Option(
@@ -309,9 +310,9 @@ def run(
     from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
 
-    if not absent_as_ref and (callable_beds or absent_window != 10_000):
-        raise typer.BadParameter(
-            "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
+    if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
+        raise bad_option(
+            "only applies with --absent-as-ref", "--callable/--absent-window"
         )
     config = RunConfig(
         ped=ped,

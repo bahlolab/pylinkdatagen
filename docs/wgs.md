@@ -29,6 +29,21 @@ Reference blocks give homozygous reference calls at every annotation site they c
 
 Index the files with `bcftools index` or `tabix`. With an index, only the annotation's chromosomes are read; without one, the whole file is scanned.
 
+The reading time depends on the number of records. On a node with 4 CPUs, a genome-wide DeepVariant gVCF of 90 million records took 22 minutes to read. A full run on a trio of such gVCFs took 65 minutes and needed 46 GB of memory. HaplotypeCaller writes about four times as many records as DeepVariant over the same region, and its gVCFs take about three times as long to read.
+
+To halve the reading time, cut each gVCF down to the records that overlap an annotation site before the run. With `--targets-overlap record`, bcftools keeps the reference blocks and deletions that span a site, so the calls do not change:
+
+```sh
+zcat grch38_1kg30x_decode2019.tsv.gz | grep -v '^#' \
+  | awk -v OFS='\t' '{print "chr"$1, $2}' | bgzip > panel_pos.tsv.gz
+tabix -s1 -b2 -e2 panel_pos.tsv.gz
+bcftools view -T panel_pos.tsv.gz --targets-overlap record \
+  -Oz -o child1.sites.g.vcf.gz child1.g.vcf.gz
+bcftools index -t child1.sites.g.vcf.gz
+```
+
+On the 90-million-record gVCF, bcftools took 1 minute and kept 8 million records. The run then read the file in 10.5 minutes and gave the same calls. The memory use did not fall, because it depends on the number of annotation sites, not on the number of records.
+
 ### Calling at the panel sites
 
 If gVCFs are not available but the BAM or CRAM files are, call genotypes only at the annotation sites and write every site, not only variant ones. With bcftools, first write the sites from the annotation (adding the `chr` prefix when the alignments use it):

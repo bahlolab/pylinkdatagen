@@ -18,9 +18,11 @@
 # compare_r997_trio.sbatch does; (3) runs pedstats and MERLIN/MINX error checks on
 # each sub-pedigree small enough for MERLIN; and (4) for the Platinum Pedigree, scores
 # the planted dominant and recessive traits (families/trait, from family_check.py
-# plant) with MERLIN and checks the peaks against the inheritance table. Results go to
-# $OUT/families/<case>/summary.md; a task exits 1 if the r997 comparison or a LOD check
-# fails, after finishing every step.
+# plant) with MERLIN and checks the peaks against the inheritance table; and (5) loads
+# the port's PLINK files into PLINK 1.9 and plink2 with plink_check.py, which also
+# expects PLINK 1.9 --mendel to find no errors. Results go to
+# $OUT/families/<case>/summary.md; a task exits 1 if the r997 comparison, a LOD check
+# or the PLINK check fails, after finishing every step.
 #
 #   jid=$(sbatch --parsable --array=0-6 --export=ALL,OUT=<out>,SRC=<checkout>,\
 #   SIF=<oracle .sif>,ANNOT=<genome-wide v2 annotation> \
@@ -41,7 +43,7 @@
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 REGIONS="${REGIONS:-22,X}"
-module load apptainer uv
+module load apptainer uv plink plink2
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 export PATH="$HOME/bin:$PATH"
 cd "$OUT"
@@ -173,6 +175,11 @@ if [ "$lod" = yes ]; then
             --loci families/trait/loci.tsv --model "$model" >> "$summary" || failed=1
     done
 fi
+
+# 5. PLINK 1.9 and plink2 read the genome-wide PLINK files as written. The port ran
+# with its default --mendel removeSNPs, so PLINK must find no Mendel errors either.
+uv run "$SRC/scripts/plink_check.py" --plink "$dir/port/plink" --mendel \
+    --work "$dir/plink_check" >> "$summary" || failed=1
 
 cat "$summary"
 exit $failed

@@ -55,6 +55,16 @@ uv run scripts/oracle_vcf.py compare --perl perl --port port --names in/names.ts
 
 On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on the 1000 Genomes CEU trio from `validate_1kg_trio.sbatch`, using the oracle image converted to an apptainer image. Build that image for `linux/amd64`, since Milton cannot run an arm64 image built on a Mac.
 
+## Loading the PLINK files into PLINK
+
+A byte-for-byte match with r997 cannot catch a fault that r997 shares, so `scripts/plink_check.py` loads `plink.ped` and `plink.map` into PLINK 1.9 and plink2:
+
+```sh
+uv run scripts/plink_check.py --plink run/plink --mendel
+```
+
+Each PLINK reads the text files, converts them to its binary format and exports them back to text. If PLINK reports an error or a warning, the check fails. If the export changes any pedigree field, marker or call, the check also fails. A heterozygous call on a male X chromosome is one fault that it catches. Give `--mendel` for a run that removed Mendel-error SNPs. If PLINK 1.9 `--mendel` then finds an error in a trio, the check fails. `tests/test_writers_oracle.py` runs the check on the port's PLINK files for each oracle scenario, and `tests/test_plink_check.py` runs it on small synthetic trios. Both skip unless `plink` (version 1.9) and `plink2` are on `PATH`.
+
 ## LOD scores across builds
 
 Matching files show that the port reproduces r997, but not that a new build gives the same linkage results. `scripts/lod_check.py` checks that on the Smith et al. (2011) families. r997 runs on hg19 with the HapMap II annotation. Its calls are then lifted to GRCh38 and kept where the position and alleles match the GRCh38 annotation, and `linkdatagen run` prepares them with that annotation. Both sides therefore share their genotypes, and only the build, marker panel and genetic map differ. MERLIN scores each autosome under a fully penetrant model: recessive for families A and T, dominant for family M. The script then compares the maximum LOD and the intervals within 0.1 of it.
@@ -68,7 +78,7 @@ The CEU trio has only two meioses and its calls come from a phased panel with no
 - The CEPH 1463 Platinum Pedigree (Porubsky et al. 2025), whose open-access members are on AWS Open Data. Its joint-called GRCh38 VCFs come from HiFi DeepVariant with GLnexus (22 members over four generations) and from Illumina DRAGEN (11 members over three), with depth, genotype quality, filters and no-calls as real pipelines write them. The other six members are not in the open-access files and are left out of the pedigree.
 - Three 1000 Genomes families with three sequenced generations, one CHS and two MXL (`tests/oracle/pedigrees/kg_*.ped`), which test populations other than CEU.
 
-`scripts/annotation/families_prep.sbatch` downloads and prepares the data, and `scripts/annotation/validate_families.sbatch` runs seven cases as a Slurm array: each Platinum Pedigree call set with and without `--absent-as-ref`, and each 1000 Genomes family. Every case runs the port genome-wide and compares it with `r997-tiebreak` on chromosomes 22 and X as above, then runs pedstats and MERLIN (MINX on X) error checks. The 22-member pedigree is too large for MERLIN as a whole, so it is checked as three sub-pedigrees: the first three generations, and each fourth-generation sibship with its parents.
+`scripts/annotation/families_prep.sbatch` downloads and prepares the data, and `scripts/annotation/validate_families.sbatch` runs seven cases as a Slurm array: each Platinum Pedigree call set with and without `--absent-as-ref`, and each 1000 Genomes family. Every case runs the port genome-wide and compares it with `r997-tiebreak` on chromosomes 22 and X as above. It then runs pedstats and MERLIN (MINX on X) error checks. It also runs `plink_check.py --mendel` on the genome-wide PLINK files. The 22-member pedigree is too large for MERLIN as a whole, so it is checked as three sub-pedigrees: the first three generations, and each fourth-generation sibship with its parents.
 
 The Platinum Pedigree also publishes which of the parents' haplotypes each third-generation child inherited along the genome. `scripts/family_check.py plant` uses that table to give the children a dominant trait carried by one of the father's haplotypes in one segment, and a recessive trait carried by one haplotype from each parent in a segment on another chromosome. Under a fully penetrant model MERLIN's LOD reaches its maximum wherever the affected children share the same inheritance pattern, which the table also gives, so the check passes when the planted segment is in a peak within 0.1 of the maximum and the peaks overlap those segments with a Jaccard index of at least 0.8. This tests marker selection, genetic positions and the MERLIN files against a known answer. A final report step collects every case into `families/report.md`, with marker counts and the genotype concordance of the two Platinum Pedigree call sets.
 

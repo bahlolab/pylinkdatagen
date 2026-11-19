@@ -13,15 +13,10 @@ import polars as pl
 from pylinkdatagen.chromosomes import included_chromosomes
 from pylinkdatagen.formats import fixed4
 from pylinkdatagen.io.output import write_lines
-from pylinkdatagen.model import (
-    TEXT_SUFFIX,
-    AnnotationFormat,
-    Markers,
-)
-from pylinkdatagen.qc import MendelCheck, SexCheck
+from pylinkdatagen.model import TEXT_SUFFIX, Markers
+from pylinkdatagen.qc import FEMALE, MALE, X_SLOT, MendelCheck, SexCheck
 
-SEX_LABELS = {0: "unknown", 1: "male", 2: "female"}
-X_SLOT = 22
+SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
 RULE = "=" * 27
 
 
@@ -40,10 +35,16 @@ def id_rows(frame: pl.DataFrame) -> Iterable[tuple[str, str]]:
     return frame.select("fid", "iid").iter_rows()
 
 
+def sex_row(fid: str, iid: str, sex: int, *values: float) -> str:
+    """FID, IID, sex label, then each value as `%1.4f` or `na`."""
+    cells = "\t".join(fixed4_or_na(v) for v in values)
+    return f"{fid}\t{iid}\t{SEX_LABELS[int(sex)]}\t{cells}"
+
+
 def write_x_het_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
     """`chrX_HetRatePerSample.txt`: X heterozygosity and sex-specific z-score."""
     rows = (
-        f"{fid}\t{iid}\t{SEX_LABELS[int(sex)]}\t{fixed4_or_na(rate)}\t{fixed4_or_na(z)}"
+        sex_row(fid, iid, sex, rate, z)
         for (fid, iid), sex, rate, z in zip(
             id_rows(frame), check.sex, check.x_het_rate, check.z, strict=True
         )
@@ -57,19 +58,12 @@ def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None
         write_lines(path, [])
         return
     rows = (
-        f"{fid}\t{iid}\t{SEX_LABELS[int(sex)]}\t{fixed4_or_na(rate)}"
+        sex_row(fid, iid, sex, rate)
         for (fid, iid), sex, rate in zip(
             id_rows(frame), check.sex, check.y_call_rate, strict=True
         )
     )
     write_lines(path, rows, header="FID\tIID\tSex\tChrY_Call_Rate")
-
-
-def snp_name_column(markers: Markers) -> str:
-    """The column r997 prints as a SNP's name (its first annotation field)."""
-    if markers.format is AnnotationFormat.ILLUMINA_LEGACY:
-        return "rsid"
-    return "id"
 
 
 def mendel_error_snps(
@@ -85,7 +79,7 @@ def mendel_error_snps(
             "chrom",
             pl.col("cm").fill_null(0.0),
             pl.col("pos").fill_null(0),
-            pl.col(snp_name_column(markers)).alias("name"),
+            pl.col(markers.name_column).alias("name"),
             "id",
         )
         .with_columns(
@@ -119,7 +113,7 @@ def mendel_sample_fields(check: MendelCheck, row: int, x_listed: bool) -> str:
     if not check.genotyped[row]:
         return "na\tna\tno Mendelian error check; individual not genotyped"
     errors = int(check.sample_errors[row])
-    male = check.sex[row] == 1
+    male = check.sex[row] == MALE
     if male and not check.checked[row]:
         if not x_listed or check.called_x[row] == 0:
             return (
@@ -189,10 +183,12 @@ def write_wiped_genotypes(path: Path, markers: Markers, check: MendelCheck) -> N
     Families in pedigree order, then SNPs in marker order; r997 writes both in Perl
     hash order, so only the set of lines is comparable.
     """
-    fields = markers.frame.select("chrom", f"pos{TEXT_SUFFIX}", "id").rows()
+    flagged = np.flatnonzero(check.family_flags.any(axis=1))
+    selected = markers.frame[flagged].select("chrom", f"pos{TEXT_SUFFIX}", "id")
+    fields = dict(zip(flagged.tolist(), selected.iter_rows(), strict=True))
     rows = (
         f"{family}\t" + "\t".join(str(v) for v in fields[snp])
         for f, family in enumerate(check.families)
-        for snp in np.flatnonzero(check.family_flags[:, f])
+        for snp in np.flatnonzero(check.family_flags[:, f]).tolist()
     )
     write_lines(path, rows, header="Family\tChr\tPhyPos\tSNP_ID")

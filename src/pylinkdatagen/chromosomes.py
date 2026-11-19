@@ -65,9 +65,8 @@ def bare_chrom(chrom: str) -> str:
 
 
 def bare_chroms(chrom: pl.Expr) -> pl.Expr:
-    """`bare_chrom` on a column."""
-    bare = chrom.cast(pl.String).str.strip_prefix("chr")
-    return pl.when(bare == "23").then(pl.lit("X")).otherwise(bare)
+    """`bare_chrom` on a column, keeping the column's name."""
+    return chrom.cast(pl.String).str.strip_prefix("chr").replace("23", "X")
 
 
 def chromosome_numbers(chrom: pl.Expr) -> pl.Expr:
@@ -78,15 +77,10 @@ def chromosome_numbers(chrom: pl.Expr) -> pl.Expr:
     `1_random` is 1), and `OTHER` when that is not 1 to 23.
     """
     lead = chrom.str.extract(r"^\s*(\d+)", 1).cast(pl.Int64, strict=False)
+    # A null name, or one with no digit, has a null `lead` and so falls to OTHER.
     return (
-        pl.when(chrom.is_null())
-        .then(pl.lit(OTHER, pl.Int64))
-        .when(~chrom.str.contains(r"\d"))
-        .then(
-            pl.when(chrom.str.ends_with("X"))
-            .then(pl.lit(X_CHROMOSOME, pl.Int64))
-            .otherwise(pl.lit(OTHER, pl.Int64))
-        )
+        pl.when(~chrom.str.contains(r"\d") & chrom.str.ends_with("X"))
+        .then(pl.lit(X_CHROMOSOME, pl.Int64))
         .when(lead.is_between(1, X_CHROMOSOME))
         .then(lead)
         .otherwise(pl.lit(OTHER, pl.Int64))

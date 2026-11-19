@@ -62,11 +62,15 @@ def intersect[G: (Genotypes, AlleleCalls)](
         absent_from_genotypes=markers.frame.height - joined.height,
         matched=joined.height,
     )
-    matched_markers = dataclasses.replace(markers, frame=joined.drop("_row"))
-    matched_genotypes = dataclasses.replace(
-        genotypes, marker_ids=genotypes.marker_ids[rows], calls=genotypes.calls[rows]
+    return (
+        markers.with_frame(joined.drop("_row")),
+        dataclasses.replace(
+            genotypes,
+            marker_ids=genotypes.marker_ids[rows],
+            calls=genotypes.calls[rows],
+        ),
+        report,
     )
-    return matched_markers, matched_genotypes, report
 
 
 def complement(alleles: pl.Expr) -> pl.Expr:
@@ -90,14 +94,8 @@ def top_strand_alleles(markers: Markers) -> pl.DataFrame:
         flip = frame["topbot"] == "B"
     alleles = pl.DataFrame({"first": first, "second": second, "flip": flip})
     return alleles.select(
-        pl.when("flip")
-        .then(complement(pl.col("first")))
-        .otherwise("first")
-        .alias("first"),
-        pl.when("flip")
-        .then(complement(pl.col("second")))
-        .otherwise("second")
-        .alias("second"),
+        pl.when("flip").then(complement(pl.col(c))).otherwise(c).alias(c)
+        for c in ("first", "second")
     )
 
 
@@ -128,7 +126,7 @@ def flip_bottom_strand_frequencies(markers: Markers) -> Markers:
         pl.when(bottom).then(1 - pl.col(pop)).otherwise(pl.col(pop)).alias(pop)
         for pop in HAPMAP_POPULATIONS
     )
-    return dataclasses.replace(markers, frame=frame)
+    return markers.with_frame(frame)
 
 
 def recode_illumina(
@@ -147,14 +145,8 @@ def recode_illumina(
         raise InputError(f"Annotation has the same allele twice: {same.row(0)}")
     known = pl.col("first").is_not_null() & pl.col("second").is_not_null()
     ordered = alleles.select(
-        pl.when(known)
-        .then(pl.min_horizontal("first", "second"))
-        .otherwise(pl.lit("?"))
-        .alias("lo"),
-        pl.when(known)
-        .then(pl.max_horizontal("first", "second"))
-        .otherwise(pl.lit("?"))
-        .alias("hi"),
+        pl.when(known).then(pick("first", "second")).otherwise(pl.lit("?")).alias(name)
+        for name, pick in (("lo", pl.min_horizontal), ("hi", pl.max_horizontal))
     )
     lo = ordered["lo"].to_numpy().astype(str)[:, None]
     hi = ordered["hi"].to_numpy().astype(str)[:, None]

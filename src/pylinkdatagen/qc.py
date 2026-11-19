@@ -40,6 +40,10 @@ SEX_Z_LIMIT = 5.0
 
 MALE = 1
 FEMALE = 2
+X_SLOT = 22
+"""Chromosome slot of X; 0 to 21 are chromosomes 1 to 22."""
+NO_SLOT = -1
+"""Slot of chromosomes r997 does not count (Y, MT and others)."""
 
 
 class SexCheckPolicy(StrEnum):
@@ -141,14 +145,14 @@ def chromosome_classes(markers: Markers) -> ChromosomeClasses:
     autosome = (
         chrom.replace_strict(
             {name: i for i, name in enumerate(AUTOSOMES)},
-            default=-1,
+            default=NO_SLOT,
             return_dtype=pl.Int8,
         )
-        .fill_null(-1)
+        .fill_null(NO_SLOT)
         .to_numpy()
     )
-    slot = np.where(x, 22, autosome)
-    group = np.where(x_suffix & ~numbered, 22, autosome)
+    slot = np.where(x, X_SLOT, autosome)
+    group = np.where(x_suffix & ~numbered, X_SLOT, autosome)
     return ChromosomeClasses(numbered, x_suffix, x, y, slot, group)
 
 
@@ -300,7 +304,14 @@ def wipe_male_x_heterozygotes(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Male heterozygous X calls, and the calls with them set to missing."""
     hets = male_x_heterozygotes(calls, classes.x_suffix, male)
-    return hets, np.where(hets, MISSING, calls).astype(calls.dtype)
+    return hets, set_missing(calls, hets)
+
+
+def set_missing(calls: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """A copy of `calls` with the masked calls missing."""
+    out = calls.copy()
+    out[mask] = MISSING
+    return out
 
 
 def sample_error_counts(
@@ -311,7 +322,7 @@ def sample_error_counts(
     The X heterozygotes of every individual not recorded as female are added, so
     individuals of unknown sex count theirs although their calls are kept.
     """
-    x_hets = ((calls == 1) & classes.x_suffix[:, None]).sum(axis=0)
+    x_hets = (calls[classes.x_suffix] == 1).sum(axis=0)
     return trio.sum(axis=0) + np.where(sex != FEMALE, x_hets, 0)
 
 
@@ -320,15 +331,15 @@ def call_counts(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Called genotypes per sample on chromosomes 1 to 22 and X, and on X alone."""
     called = calls != MISSING
-    counted = np.isin(classes.slot, np.arange(23))
-    return called[counted].sum(axis=0), called[classes.x].sum(axis=0)
+    counted = (classes.slot != NO_SLOT)[:, None]
+    return called.sum(axis=0, where=counted), called[classes.x].sum(axis=0)
 
 
 def sample_families(
     pedigree: Pedigree, samples: SampleMap
 ) -> tuple[tuple[str, ...], np.ndarray]:
     """Families with a genotyped member, in pedigree order, and each sample's family."""
-    fids = [pedigree.frame["fid"][i] for i in samples.genotyped()]
+    fids = pedigree.frame["fid"].gather(samples.genotyped()).to_list()
     families = tuple(dict.fromkeys(fids))
     index = {family: i for i, family in enumerate(families)}
     return families, np.array([index[f] for f in fids], dtype=np.int64)
@@ -391,7 +402,5 @@ def apply_mendel_action(
             return subset_rows(markers, genotypes, check.snp_errors == 0)
         case MendelAction.REMOVE_GPF:
             wipe = check.family_flags[:, check.member_of]
-            calls = np.where(wipe, MISSING, genotypes.calls).astype(
-                genotypes.calls.dtype
-            )
+            calls = set_missing(genotypes.calls, wipe)
             return markers, dataclasses.replace(genotypes, calls=calls)

@@ -51,7 +51,7 @@ def read_bed(path: Path) -> Intervals:
     if bad:
         raise InputError(f"{path}: {bad} lines are not 'chrom start end' BED intervals")
     intervals: Intervals = {}
-    frame = frame.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    frame = frame.with_columns(bare_chroms(pl.col("chrom")))
     for (chrom,), part in frame.group_by("chrom", maintain_order=True):
         intervals[str(chrom)] = (part["start"].to_numpy() + 1, part["end"].to_numpy())
     return intervals

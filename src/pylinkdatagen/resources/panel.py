@@ -17,6 +17,7 @@ Records are keyed on chromosome, position, REF and ALT; IDs are ignored.
 """
 
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
 import polars as pl
@@ -24,8 +25,12 @@ from cyvcf2 import VCF
 
 from pylinkdatagen.chromosomes import bare_chroms
 
-CAUSES = ("same_pos_snv", "same_pos_other", "inside_deletion")
-"""Exclusion causes, in the order they are reported."""
+CAUSES = SAME_POS_SNV, SAME_POS_OTHER, INSIDE_DELETION = (
+    "same_pos_snv",
+    "same_pos_other",
+    "inside_deletion",
+)
+"""Exclusion causes (rules 1 to 3), in the order they are reported."""
 
 RECORD_SCHEMA = {
     "chrom": pl.String,
@@ -52,31 +57,30 @@ def allele_frequency(value: object, index: int) -> float | None:
 
 def read_panel_file(path: Path) -> pl.DataFrame:
     """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`)."""
-    columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
-    vcf = VCF(str(path), lazy=True, threads=2)
-    try:
+    rows = []
+    with closing(VCF(str(path), lazy=True, threads=2)) as vcf:
         for variant in vcf:
             info = variant.INFO
-            af = info.get("AF")
-            svtype = info.get("SVTYPE")
-            end = info.get("END")
-            for index, alt in enumerate(variant.ALT):
-                columns["chrom"].append(variant.CHROM)
-                columns["pos"].append(variant.POS)
-                columns["ref"].append(variant.REF)
-                columns["alt"].append(alt)
-                columns["svtype"].append(svtype)
-                columns["end"].append(end)
-                columns["af"].append(allele_frequency(af, index))
-    finally:
-        vcf.close()
-    return pl.DataFrame(columns, schema=RECORD_SCHEMA)
+            af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
+            rows.extend(
+                (
+                    variant.CHROM,
+                    variant.POS,
+                    variant.REF,
+                    alt,
+                    svtype,
+                    end,
+                    allele_frequency(af, index),
+                )
+                for index, alt in enumerate(variant.ALT)
+            )
+    return pl.DataFrame(rows, schema=RECORD_SCHEMA, orient="row")
 
 
 def read_panel_records(paths: Sequence[Path]) -> pl.DataFrame:
     """Stack panel files as chrom (bare names), pos, ref, alt, svtype, end, af."""
     records = pl.concat([read_panel_file(p) for p in paths], how="vertical")
-    return records.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    return records.with_columns(bare_chroms(pl.col("chrom")))
 
 
 def is_snv() -> pl.Expr:
@@ -90,7 +94,9 @@ def same_position_conflicts(sites: pl.DataFrame, records: pl.DataFrame) -> pl.Da
     others = keys.join(records, on=["chrom", "pos"]).filter(
         (pl.col("ref") != pl.col("site_ref")) | (pl.col("alt") != pl.col("site_alt"))
     )
-    cause = pl.when(is_snv()).then(pl.lit(CAUSES[0])).otherwise(pl.lit(CAUSES[1]))
+    cause = (
+        pl.when(is_snv()).then(pl.lit(SAME_POS_SNV)).otherwise(pl.lit(SAME_POS_OTHER))
+    )
     return (
         others.select("chrom", "pos", cause.alias("cause"))
         .unique()
@@ -127,14 +133,13 @@ def spanning_conflicts(
     sites: pl.DataFrame, records: pl.DataFrame, min_af: float
 ) -> pl.DataFrame:
     """Sites inside a deletion, MNP or `<DEL>` with AF >= `min_af` (rule 3)."""
-    spans = deletion_spans(records, min_af)
+    spans_by_chrom = deletion_spans(records, min_af).partition_by("chrom", as_dict=True)
     parts = [pl.DataFrame(schema={"chrom": pl.String, "pos": pl.Int64})]
-    for (chrom,), part in sites.select("chrom", "pos").group_by("chrom"):
-        chrom_spans = spans.filter(pl.col("chrom") == chrom)
-        if not chrom_spans.is_empty():
-            parts.append(covered_positions(part, chrom_spans))
+    for key, part in sites.select("chrom", "pos").group_by("chrom"):
+        if (spans := spans_by_chrom.get(key)) is not None:
+            parts.append(covered_positions(part, spans))
     covered = pl.concat(parts).unique()
-    return covered.with_columns(pl.lit(CAUSES[2]).alias("cause")).cast(
+    return covered.with_columns(pl.lit(INSIDE_DELETION).alias("cause")).cast(
         EXCLUSION_SCHEMA  # ty: ignore[invalid-argument-type]
     )
 
@@ -143,15 +148,14 @@ def panel_exclusions(
     sites: pl.DataFrame, records: pl.DataFrame, min_af: float
 ) -> pl.DataFrame:
     """Sites to drop as chrom, pos, cause; a site may appear once per cause."""
-    bare = sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    bare = sites.with_columns(bare_chroms(pl.col("chrom")))
     found = pl.concat(
         [
             same_position_conflicts(bare, records),
             spanning_conflicts(bare, records, min_af),
         ]
     )
-    rank = pl.col("cause").replace_strict({c: i for i, c in enumerate(CAUSES)})
-    return found.unique().sort(rank, "chrom", "pos")
+    return found.unique().sort(pl.col("cause").cast(pl.Enum(CAUSES)), "chrom", "pos")
 
 
 def exclusion_counts(exclusions: pl.DataFrame) -> dict[str, int]:

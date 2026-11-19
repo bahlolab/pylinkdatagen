@@ -60,6 +60,20 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
 
+      # Ubuntu's `plink` package is PLINK 1.07; PLINK 1.9 is `plink1.9`, so link it
+      # as `plink` for scripts/plink_check.py and the PLINK load tests.
+      - name: Install PLINK 1.9 and plink2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends plink1.9 plink2
+          mkdir -p "$RUNNER_TEMP/plink-bin"
+          ln -s /usr/bin/plink1.9 "$RUNNER_TEMP/plink-bin/plink"
+          echo "$RUNNER_TEMP/plink-bin" >> "$GITHUB_PATH"
+      - name: Show PLINK versions
+        run: |
+          plink --version | grep -F 'v1.9'
+          plink2 --version
+
       - name: Restore downloaded test data
         uses: actions/cache@v6.1.0
         with:

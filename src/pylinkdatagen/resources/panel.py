@@ -116,25 +116,34 @@ def deletion_spans(records: pl.DataFrame, min_af: float) -> pl.DataFrame:
     )
 
 
-def covered_positions(positions: pl.DataFrame, spans: pl.DataFrame) -> pl.DataFrame:
-    """The rows of `positions` (one chromosome) that lie inside any span."""
-    reach = spans.sort("start").select("start", pl.col("stop").cum_max().alias("reach"))
-    joined = positions.sort("pos").join_asof(
-        reach, left_on="pos", right_on="start", strategy="backward"
-    )
-    return joined.filter(pl.col("reach") >= pl.col("pos")).select(positions.columns)
-
-
 def spanning_conflicts(
     sites: pl.DataFrame, records: pl.DataFrame, min_af: float
 ) -> pl.DataFrame:
-    """Sites inside a deletion, MNP or `<DEL>` with AF >= `min_af` (rule 3)."""
-    spans_by_chrom = deletion_spans(records, min_af).partition_by("chrom", as_dict=True)
-    parts = [pl.DataFrame(schema={"chrom": pl.String, "pos": pl.Int64})]
-    for key, part in sites.select("chrom", "pos").group_by("chrom"):
-        if (spans := spans_by_chrom.get(key)) is not None:
-            parts.append(covered_positions(part, spans))
-    covered = pl.concat(parts).unique()
+    """Sites inside a deletion, MNP or `<DEL>` with AF >= `min_af` (rule 3).
+
+    Each site joins the last span starting at or before it on its chromosome. It is
+    covered when the furthest stop of the spans so far reaches it.
+    """
+    reach = (
+        deletion_spans(records, min_af)
+        .sort("chrom", "start")
+        .select("chrom", "start", pl.col("stop").cum_max().over("chrom").alias("reach"))
+    )
+    covered = (
+        sites.select("chrom", "pos")
+        .unique()
+        .sort("chrom", "pos")
+        .join_asof(
+            reach,
+            left_on="pos",
+            right_on="start",
+            by="chrom",
+            strategy="backward",
+            check_sortedness=False,  # both sides are sorted just above
+        )
+        .filter(pl.col("reach") >= pl.col("pos"))
+        .select("chrom", "pos")
+    )
     return covered.with_columns(pl.lit(INSIDE_DELETION).alias("cause")).cast(
         EXCLUSION_SCHEMA  # ty: ignore[invalid-argument-type]
     )

@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.resources.build import build_annotation
 from pylinkdatagen.resources.panel import (
+    RECORD_SCHEMA,
     allele_frequency,
     panel_exclusions,
     read_panel_records,
@@ -130,6 +131,28 @@ def test_spanning_conflicts_with_zero_floor_include_rare_deletions(
 
     # Assert
     assert sorted(conflicts["pos"].to_list()) == [400, 500, 600]
+
+
+def test_spanning_conflicts_stay_on_their_own_chromosome() -> None:
+    # Arrange
+    records = pl.DataFrame(
+        [
+            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5),
+            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5),
+            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5),
+        ],
+        schema=RECORD_SCHEMA,
+        orient="row",
+    )
+    sites = pl.DataFrame(
+        {"chrom": ["1", "2", "3", "3", "3"], "pos": [500, 500, 500, 3000, 6000]}
+    )
+
+    # Act
+    conflicts = spanning_conflicts(sites, records, min_af=0.01)
+
+    # Assert
+    assert sorted(conflicts.select("chrom", "pos").rows()) == [("1", 500), ("3", 3000)]
 
 
 def test_panel_exclusions_accept_prefixed_chromosomes(records: pl.DataFrame) -> None:

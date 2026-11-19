@@ -10,7 +10,7 @@ annotation format of design section 5.3.
 """
 
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -84,7 +84,7 @@ def drop_multiallelic(sites: pl.DataFrame) -> pl.DataFrame:
 def drop_positions(sites: pl.DataFrame, exclusions: pl.DataFrame) -> pl.DataFrame:
     """Remove sites at the (chrom, pos) pairs of `exclusions`."""
     keys = exclusions.select(
-        bare_chroms(pl.col("chrom")).alias("chrom"), pl.col("pos").cast(pl.Int64)
+        bare_chroms(pl.col("chrom")), pl.col("pos").cast(pl.Int64)
     ).unique()
     return sites.join(keys, on=["chrom", "pos"], how="anti", maintain_order="left")
 
@@ -120,47 +120,33 @@ def interpolate(pos: np.ndarray, map_pos: np.ndarray, map_cm: np.ndarray) -> np.
     return cm
 
 
-def chromosome_parts(
-    sites: pl.DataFrame,
-) -> Iterator[tuple[tuple[object, ...], pl.DataFrame]]:
-    """Each chromosome's sites, sorted by position."""
-    yield from sites.sort("chrom", "pos").group_by("chrom", maintain_order=True)
-
-
-def with_positions(
-    part: pl.DataFrame, points: pl.DataFrame, column: str
-) -> pl.DataFrame:
-    """One chromosome's sites with `column` interpolated from its map points."""
-    cm = interpolate(
-        part["pos"].to_numpy(), points["pos"].to_numpy(), points["cm"].to_numpy()
-    )
-    return part.with_columns(pl.Series(column, cm))
-
-
 def add_genetic_positions(
-    sites: pl.DataFrame, genetic_map: pl.DataFrame, column: str = "cm"
+    sites: pl.DataFrame,
+    genetic_map: pl.DataFrame,
+    column: str = "cm",
+    *,
+    required: bool = True,
 ) -> pl.DataFrame:
-    """Add `column` interpolated from the map; every chromosome must be mapped."""
-    parts = []
-    for (chrom,), part in chromosome_parts(sites):
-        points = genetic_map.filter(pl.col("chrom") == chrom)
-        if points.is_empty():
-            raise InputError(f"the genetic map has no points on chromosome {chrom}")
-        parts.append(with_positions(part, points, column))
-    return pl.concat(parts)
+    """Add `column` interpolated from the map, sorting by chromosome and position.
 
-
-def add_optional_genetic_positions(
-    sites: pl.DataFrame, genetic_map: pl.DataFrame, column: str
-) -> pl.DataFrame:
-    """Add `column` from the map, null on chromosomes it lacks (the paternal X)."""
+    A chromosome the map lacks is an error when `required`, and null otherwise (the
+    paternal X of a male map).
+    """
+    points_by_chrom = genetic_map.partition_by("chrom", as_dict=True)
     parts = []
-    for (chrom,), part in chromosome_parts(sites):
-        points = genetic_map.filter(pl.col("chrom") == chrom)
-        if points.is_empty():
-            parts.append(part.with_columns(pl.lit(None, pl.Float64).alias(column)))
+    for key, part in sites.sort("chrom", "pos").group_by("chrom", maintain_order=True):
+        points = points_by_chrom.get(key)
+        if points is not None:
+            cm = interpolate(
+                part["pos"].to_numpy(),
+                points["pos"].to_numpy(),
+                points["cm"].to_numpy(),
+            )
+            parts.append(part.with_columns(pl.Series(column, cm)))
+        elif required:
+            raise InputError(f"the genetic map has no points on chromosome {key[0]}")
         else:
-            parts.append(with_positions(part, points, column))
+            parts.append(part.with_columns(pl.lit(None, pl.Float64).alias(column)))
     return pl.concat(parts)
 
 
@@ -190,19 +176,20 @@ def build_annotation(
     if unknown:
         raise ValueError(f"sex_maps keys must be among {SEX_MAP_COLUMNS}: {unknown}")
     pops = population_columns(sites)
-    bare = sites.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    bare = sites.with_columns(bare_chroms(pl.col("chrom")))
     if exclusions is not None:
         bare = drop_positions(bare, exclusions)
     oriented = orient_alleles(drop_multiallelic(bare), pops)
     with_cm = add_genetic_positions(oriented, genetic_map)
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]
     for column in sex_columns:
-        with_cm = add_optional_genetic_positions(with_cm, sex_maps[column], column)
-    rsid = with_cm.with_columns(
-        pl.when(pl.col("id").str.starts_with("rs")).then(pl.col("id")).alias("rsid")
-    )
-    keyed = rsid.with_columns(
-        pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt").alias("id")
+        with_cm = add_genetic_positions(
+            with_cm, sex_maps[column], column, required=False
+        )
+    # Both expressions read the original `id`, so it can be replaced in the same call.
+    keyed = with_cm.with_columns(
+        pl.when(pl.col("id").str.starts_with("rs")).then(pl.col("id")).alias("rsid"),
+        pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt").alias("id"),
     )
     return chromosome_order(keyed.select(*COLUMNS, *sex_columns, *pops))
 

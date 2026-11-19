@@ -7,7 +7,7 @@ from pylinkdatagen.chromosomes import (
     OTHER,
     bare_chrom,
     canonical_build,
-    chromosome_number,
+    chromosome_numbers,
     included_chromosomes,
     pseudoautosomal_regions,
 )
@@ -58,9 +58,9 @@ def test_unknown_build_has_no_pseudoautosomal_regions() -> None:
         (None, OTHER),
     ],
 )
-def test_chromosome_number(chrom: str | None, expected: int) -> None:
+def test_chromosome_numbers(chrom: str | None, expected: int) -> None:
     # Act
-    number = chromosome_number(chrom)
+    number = pl.select(chromosome_numbers(pl.lit(chrom, pl.String))).item()
 
     # Assert
     assert number == expected

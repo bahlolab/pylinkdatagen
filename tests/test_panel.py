@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.resources.build import build_annotation
 from pylinkdatagen.resources.panel import (
+    RECORD_SCHEMA,
     allele_frequency,
     panel_exclusions,
     read_panel_records,
@@ -74,6 +75,21 @@ def test_read_panel_records_gives_one_row_per_record(records: pl.DataFrame) -> N
     }
 
 
+def test_read_panel_records_rejects_a_fractional_end(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "float_end.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n##contig=<ID=1>\n"
+        '##INFO=<ID=END,Number=1,Type=Float,Description="End">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t5\t.\tA\t<DEL>\t.\t.\tEND=10.5\n"
+    )
+
+    # Act and assert
+    with pytest.raises(TypeError):
+        read_panel_records([vcf])
+
+
 def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
     # Act
     values = [allele_frequency((0.1, 0.2), 1), allele_frequency(0.5, 0)]
@@ -115,6 +131,28 @@ def test_spanning_conflicts_with_zero_floor_include_rare_deletions(
 
     # Assert
     assert sorted(conflicts["pos"].to_list()) == [400, 500, 600]
+
+
+def test_spanning_conflicts_stay_on_their_own_chromosome() -> None:
+    # Arrange
+    records = pl.DataFrame(
+        [
+            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5),
+            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5),
+            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5),
+        ],
+        schema=RECORD_SCHEMA,
+        orient="row",
+    )
+    sites = pl.DataFrame(
+        {"chrom": ["1", "2", "3", "3", "3"], "pos": [500, 500, 500, 3000, 6000]}
+    )
+
+    # Act
+    conflicts = spanning_conflicts(sites, records, min_af=0.01)
+
+    # Assert
+    assert sorted(conflicts.select("chrom", "pos").rows()) == [("1", 500), ("3", 3000)]
 
 
 def test_panel_exclusions_accept_prefixed_chromosomes(records: pl.DataFrame) -> None:
@@ -186,3 +224,25 @@ def test_annot_build_with_panel_vcf_drops_markers_and_records_the_rule(
         "##panel=1000G_30x_biallelic_snv_maf0.05\n",
         "##panel_filter=conflicts_removed; min_span_af=0.01\n",
     ]
+
+
+def test_annot_build_reports_panel_conflicts_before_a_map_failure(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the map has no chromosome 1, so the build fails after the panel scan.
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n2 0 1 0\n2 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    result = CliRunner().invoke(app, [*args, "--panel-vcf", str(PANEL)])
+
+    # Assert
+    assert result.exit_code != 0
+    assert "Panel conflicts, total:" in result.output
+    assert not out.exists()

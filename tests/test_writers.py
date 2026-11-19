@@ -12,8 +12,10 @@ from pylinkdatagen.writers.common import (
     output_directory,
 )
 from pylinkdatagen.writers.merlin import (
+    ANALYSIS_OPTIONS,
     allele_frequencies,
     chromosome_script,
+    genome_script,
     map_positions,
     write_merlin,
 )
@@ -46,7 +48,7 @@ def make_markers(fmt: AnnotationFormat = AnnotationFormat.AFFY, freq_allele="A")
 
 
 GENOTYPES = Genotypes(
-    marker_ids=np.array(["m1", "m2", "m3", "m4", "y1"]),
+    marker_ids=pl.Series(["m1", "m2", "m3", "m4", "y1"]),
     sample_ids=(("F", "1"), ("F", "3")),
     calls=np.array([[0, 1], [2, -1], [1, 1], [0, 2], [0, 0]], dtype=np.int8),
 )
@@ -231,6 +233,47 @@ def test_merlin_x_script_uses_minx():
     # Assert
     assert autosome.splitlines()[1].startswith("merlin -d merlin_1_fam.dat")
     assert x.splitlines()[1].startswith("minx -d merlin_23_fam.dat")
+
+
+def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
+    # Arrange
+    shared = "-f merlin_genome_fam.freq -m merlin_genome_fam.map"
+
+    # Act
+    lines = genome_script("fam").splitlines()
+
+    # Assert
+    assert lines == [
+        "mv param.tbl temp.tbl",
+        (
+            "merlin -d merlin_autosome_fam.dat -p merlin_genome_fam.ped "
+            f"{shared} --prefix merlin_autosome_fam --error"
+        ),
+        (
+            "pedwipe -d merlin_autosome_fam.dat -p merlin_genome_fam.ped "
+            "-e merlin_autosome_fam.err"
+        ),
+        "mv wiped.dat merlin_autosome_wiped_fam.dat",
+        "mv wiped.ped merlin_autosome_wiped_fam.ped",
+        (
+            "minx -d merlin_X_fam.dat -p merlin_genome_fam.ped "
+            f"{shared} --prefix merlin_X_fam --error"
+        ),
+        "pedwipe -d merlin_X_fam.dat -p merlin_genome_fam.ped -e merlin_X_fam.err",
+        "mv wiped.dat merlin_X_wiped_fam.dat",
+        "mv wiped.ped merlin_X_wiped_fam.ped",
+        "rm wiped.freq",
+        "mv temp.tbl param.tbl",
+        (
+            "merlin -d merlin_autosome_wiped_fam.dat -p merlin_autosome_wiped_fam.ped "
+            f"{shared}{ANALYSIS_OPTIONS} --prefix merlin_autosome_fam "
+            "> merlin_autosome_fam.out"
+        ),
+        (
+            "minx -d merlin_X_wiped_fam.dat -p merlin_X_wiped_fam.ped "
+            f"{shared}{ANALYSIS_OPTIONS} --prefix merlin_X_fam > merlin_X_fam.out"
+        ),
+    ]
 
 
 def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import open_text
@@ -46,10 +47,8 @@ def final_report_path(call_dir: str, entry: str | int) -> Path:
 
 def final_report_paths(call_dir: str, samples: SampleMap) -> list[Path]:
     """FinalReport paths of the genotyped samples, in pedigree order."""
-    rows = samples.genotyped()
-    if samples.files is not None:
-        return [final_report_path(call_dir, samples.files[i]) for i in rows]
-    return [final_report_path(call_dir, samples.columns[i]) for i in rows]
+    entries = samples.files if samples.files is not None else samples.columns
+    return [final_report_path(call_dir, entries[i]) for i in samples.genotyped()]
 
 
 def column_indices(header: list[str]) -> tuple[int, int, int]:
@@ -79,13 +78,14 @@ def read_final_report(path: Path) -> FinalReport:
             if RS_ID.fullmatch(fields[snp_col]) is None:
                 continue
             a1, a2 = fields[a1_col], fields[a2_col]
-            if "I" in a1 + a2 or "D" in a1 + a2:
+            pair = a1 + a2
+            if "I" in pair or "D" in pair:
                 continue
             rows += 1
-            miss += a1 + a2 == "--"
+            miss += pair == "--"
             hom += a1 != "-" and a1 == a2
             het += a1 != a2
-            calls[fields[snp_col]] = a1 + a2
+            calls[fields[snp_col]] = pair
     return FinalReport(calls=calls, rows=rows, hom=hom, het=het, miss=miss)
 
 
@@ -104,8 +104,8 @@ def combine_final_reports(
                 "consider using -removeAIS to override this issue."
             )
         every = {snp: None for snp in every if snp in common}
-    ids = np.array(list(every), dtype=object)
-    calls = np.array([[r.calls[snp] for r in reports] for snp in ids], dtype="<U2")
+    ids = pl.Series("id", list(every), dtype=pl.String)
+    calls = np.array([[r.calls[snp] for r in reports] for snp in every], dtype="<U2")
     tallies = CallTallies(
         hom=np.array([r.hom for r in reports]),
         het=np.array([r.het for r in reports]),

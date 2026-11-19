@@ -11,7 +11,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
 import polars as pl
 
 from pylinkdatagen import tool_version
@@ -37,18 +36,17 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
+from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, SexCheckPolicy
 from pylinkdatagen.qc import (
-    MendelAction,
     MendelCheck,
     SexCheck,
-    SexCheckPolicy,
     apply_mendel_action,
     enforce_sex_check,
     mendel_errors,
+    qc_inputs,
     sex_check,
 )
 from pylinkdatagen.selection import (
-    OTHER,
     OrderedMarkers,
     Selection,
     default_min_dist,
@@ -86,7 +84,7 @@ class RunConfig:
     sex_check: SexCheckPolicy = SexCheckPolicy.WARN
     filters: VcfFilters = field(default_factory=VcfFilters)
     absent_as_ref: bool = False
-    absent_window: int = 10_000
+    absent_window: int = ABSENT_WINDOW
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
@@ -95,6 +93,13 @@ class RunConfig:
     def region_chromosomes(self) -> tuple[str, ...] | None:
         """Chromosomes named in `regions`, as the r997 tables and writers take them."""
         return tuple(self.regions) if self.regions else None
+
+    @property
+    def resolved_min_dist(self) -> float:
+        """`min_dist`, or r997's default for `binsize` when not given (0 is valid)."""
+        if self.min_dist is not None:
+            return self.min_dist
+        return default_min_dist(self.binsize)
 
     def absent_fill(self, samples: Sequence[str]) -> AbsentFill | None:
         """How the VCF reader fills absent calls for `samples`, if at all."""
@@ -200,7 +205,7 @@ def map_samples(
     resolving to the same VCF sample are an error.
     """
     columns: list[int] = []
-    names: list[str] = []
+    # Each matched VCF sample name and its individual, in pedigree order.
     owner: dict[str, tuple[str, str]] = {}
     for fid, iid in frame.select("fid", "iid").iter_rows():
         name = renames.name(fid, iid)
@@ -214,11 +219,10 @@ def map_samples(
                 f"{name}; give 'FID IID name' lines in --sample-names to tell them apart"
             )
         owner[name] = (fid, iid)
-        names.append(name)
-        columns.append(len(names))
-    if not names:
+        columns.append(len(owner))
+    if not owner:
         raise InputError("no pedigree individual matches a VCF sample name")
-    return SampleMap(columns=tuple(columns)), tuple(names)
+    return SampleMap(columns=tuple(columns)), tuple(owner)
 
 
 def match_pedigree(
@@ -260,9 +264,14 @@ def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
         return markers, 0
     par = region_mask({"X": list(pseudoautosomal_regions(build))})
     kept = frame.filter(~par)
-    if kept.is_empty():
-        raise InputError("no annotation markers left after filtering")
+    require_markers(kept)
     return markers.with_frame(kept), frame.height - kept.height
+
+
+def require_markers(frame: pl.DataFrame) -> None:
+    """Stop when filtering left no annotation markers."""
+    if frame.is_empty():
+        raise InputError("no annotation markers left after filtering")
 
 
 def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genotypes]:
@@ -281,7 +290,6 @@ def linkage_input(
     config: RunConfig,
 ) -> LinkageData:
     """The writers' input: selected markers and calls in output order."""
-    present = set(np.unique(ordered.chromosome).tolist()) - {OTHER}
     return linkage_data(
         ordered.markers,
         ordered.genotypes(genotypes),
@@ -289,7 +297,7 @@ def linkage_input(
         inputs.frame,
         inputs.samples,
         config.pop,
-        output_chromosomes(present, config.region_chromosomes),
+        output_chromosomes(ordered.present(), config.region_chromosomes),
         ped_io.output_stem(config.ped),
     )
 
@@ -300,8 +308,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
-    if usable.frame.is_empty():
-        raise InputError("no annotation markers left after filtering")
+    require_markers(usable.frame)
     markers, dropped_par = drop_pseudoautosomal(
         usable, raw.header.meta.get("build", "")
     )
@@ -316,17 +323,15 @@ def run_pipeline(config: RunConfig) -> RunResult:
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
-    sex = sex_check(called, called_genotypes, inputs.pedigree, inputs.samples)
+    qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
+    sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
-    mendel = mendel_errors(called, called_genotypes, inputs.pedigree, inputs.samples)
+    mendel = mendel_errors(qc)
     kept, kept_genotypes = apply_mendel_action(called, mendel, config.mendel)
     ordered = sort_markers(kept, config.region_chromosomes)
-    min_dist = (
-        config.min_dist
-        if config.min_dist is not None
-        else default_min_dist(config.binsize)
+    selection = select_markers(
+        ordered, config.pop, config.binsize, config.resolved_min_dist
     )
-    selection = select_markers(ordered, config.pop, config.binsize, min_dist)
     return RunResult(
         inputs=inputs,
         header=raw.header,

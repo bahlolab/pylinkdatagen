@@ -1,5 +1,6 @@
 import bz2
 import gzip
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,19 @@ from pylinkdatagen.model import SampleMap
 
 DATA = Path(__file__).parent / "data"
 IDS = (("F", "1"), ("F", "2"))
+COMPRESSIONS = pytest.mark.parametrize(
+    "compress", [None, gzip.compress, bz2.compress], ids=["plain", "gzip", "bzip2"]
+)
+
+
+def write_calls(
+    directory: Path, text: str, compress: Callable[[bytes], bytes] | None
+) -> Path:
+    """A calls file holding `text`, compressed by `compress` if given."""
+    path = directory / "calls.txt"
+    data = text.encode()
+    path.write_bytes(compress(data) if compress else data)
+    return path
 
 
 def test_read_brlmm_keeps_affymetrix_markers_and_last_duplicate():
@@ -22,7 +36,7 @@ def test_read_brlmm_keeps_affymetrix_markers_and_last_duplicate():
     )
 
     # Assert
-    assert genotypes.marker_ids.tolist() == ["SNP_A-5", "SNP_A-7", "SNP_A-1"]
+    assert genotypes.marker_ids.to_list() == ["SNP_A-5", "SNP_A-7", "SNP_A-1"]
     assert genotypes.calls.tolist() == [[2, -1], [1, 1], [-1, 2]]
     assert tallies.total.tolist() == [4, 4]
     assert tallies.hom.tolist() == [2, 2]
@@ -54,10 +68,10 @@ def test_read_brlmm_shifts_crlmm_codes(tmp_path):
         ("rs1 0 1\n\nrs2 40000 0\n", "Line 3 .* genotype call '40000'"),
     ],
 )
-def test_read_brlmm_rejects_malformed_calls(tmp_path, text, message):
+@COMPRESSIONS
+def test_read_brlmm_rejects_malformed_calls(tmp_path, text, message, compress):
     # Arrange
-    path = tmp_path / "calls.txt"
-    path.write_text(text)
+    path = write_calls(tmp_path, text, compress)
 
     # Act and assert
     with pytest.raises(InputError, match=message):
@@ -100,16 +114,16 @@ def test_read_final_report_keeps_rs_snps_without_indels():
     ],
     ids=["tabs", "spaces", "mixed whitespace", "blank and long lines"],
 )
-def test_read_brlmm_splits_on_any_whitespace(tmp_path, text):
+@COMPRESSIONS
+def test_read_brlmm_splits_on_any_whitespace(tmp_path, text, compress):
     # Arrange
-    path = tmp_path / "calls.txt"
-    path.write_text(text)
+    path = write_calls(tmp_path, text, compress)
 
     # Act
     genotypes, _ = brlmm.read_brlmm(path, [1, 2], IDS)
 
     # Assert
-    assert genotypes.marker_ids.tolist() == ["rs1", "rs2"]
+    assert genotypes.marker_ids.to_list() == ["rs1", "rs2"]
     assert genotypes.calls.tolist() == [[0, 1], [2, -1]]
 
 
@@ -186,7 +200,7 @@ def test_combine_final_reports_keeps_common_snps_with_remove_ais():
     calls, tallies = illumina.combine_final_reports([a, b], IDS, remove_ais=True)
 
     # Assert
-    assert calls.marker_ids.tolist() == ["rs1"]
+    assert calls.marker_ids.to_list() == ["rs1"]
     assert calls.calls.tolist() == [["AA", "GG"]]
     assert tallies.total.tolist() == [2, 1]
 

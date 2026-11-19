@@ -42,14 +42,12 @@ def write_plink(
 
 def write_map(path: Path, data: LinkageData, rows: np.ndarray) -> None:
     """`plink.map`: slot, rs name, position in cM (`%1.2f`) and in bp."""
-    markers = data.markers[rows]
+    fields = data.markers[rows].select("slot", "rsid", "cm", "pos")
     write_lines(
         path,
         (
             f"{slot} {rsid} {cm:.2f} {pos} "
-            for slot, rsid, cm, pos in markers.select(
-                "slot", "rsid", "cm", "pos"
-            ).iter_rows()
+            for slot, rsid, cm, pos in fields.iter_rows()
         ),
     )
 
@@ -57,7 +55,7 @@ def write_map(path: Path, data: LinkageData, rows: np.ndarray) -> None:
 def pedigree_fields(row: tuple[str, ...], samples: PlinkSamples) -> str:
     """The six pedigree columns, space-terminated, parents zeroed for FOUNDERS."""
     if samples is PlinkSamples.FOUNDERS:
-        row = (row[0], row[1], "0", "0", row[4], row[5])
+        row = (*row[:2], "0", "0", *row[4:])
     return "".join(f"{field} " for field in row)
 
 
@@ -65,15 +63,15 @@ def write_ped(
     path: Path, data: LinkageData, rows: np.ndarray, samples: PlinkSamples
 ) -> None:
     """`plink.ped`: one line per included pedigree row, calls as allele pairs."""
+    keep_all = samples is PlinkSamples.ALL
     genotyped = set(data.genotyped)
     calls = individual_calls(data, rows, CALL_TEXT)
+    pairs = zip(data.pedigree.rows(), calls, strict=True)
     write_lines(
         path,
         (
             pedigree_fields(row, samples) + text
-            for i, (row, text) in enumerate(
-                zip(data.pedigree.rows(), calls, strict=True)
-            )
-            if i in genotyped or samples is PlinkSamples.ALL
+            for i, (row, text) in enumerate(pairs)
+            if keep_all or i in genotyped
         ),
     )

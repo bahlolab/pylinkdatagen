@@ -16,7 +16,8 @@ from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
 from pylinkdatagen.match import intersect, recode_illumina
 from pylinkdatagen.model import Genotypes, Markers, Pedigree, SampleMap
-from pylinkdatagen.qc import MendelAction, MendelCheck, mendel_errors
+from pylinkdatagen.options import MendelAction
+from pylinkdatagen.qc import MendelCheck, mendel_errors, qc_inputs
 from pylinkdatagen.tables import (
     Table,
     write_call_rates,
@@ -200,4 +201,6 @@ def scenario_regions(scenario: Scenario) -> annotation.Regions | None:
 
 def check_mendel(read: ReaderRun) -> MendelCheck:
     """The Mendel check on what the readers produced."""
-    return mendel_errors(read.markers, read.genotypes, read.pedigree, read.samples)
+    return mendel_errors(
+        qc_inputs(read.markers, read.genotypes, read.pedigree, read.samples)
+    )

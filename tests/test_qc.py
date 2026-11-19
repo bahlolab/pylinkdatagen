@@ -19,14 +19,14 @@ from pylinkdatagen.model import (
     Pedigree,
     SampleMap,
 )
+from pylinkdatagen.options import MendelAction, SexCheckPolicy
 from pylinkdatagen.qc import (
-    MendelAction,
-    SexCheckPolicy,
     SexCheckWarning,
     apply_mendel_action,
     chromosome_classes,
     enforce_sex_check,
     mendel_errors,
+    qc_inputs,
     sex_check,
     sex_check_failures,
     sex_z_scores,
@@ -75,7 +75,7 @@ def make_markers(chroms: list[str], positions: list[int] | None = None) -> Marke
 def make_genotypes(markers: Markers, calls: list[list[int]]) -> Genotypes:
     array = np.array(calls, dtype=np.int8)
     return Genotypes(
-        marker_ids=markers.frame["id"].to_numpy(),
+        marker_ids=markers.frame["id"],
         sample_ids=tuple(("F", str(j)) for j in range(array.shape[1])),
         calls=array,
     )
@@ -108,7 +108,7 @@ def test_autosomal_mendel_rules(dad, mum, kid, error):
     genotypes = make_genotypes(markers, [[dad, mum, kid]])
 
     # Act
-    check = mendel_errors(markers, genotypes, pedigree, everyone(pedigree))
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Assert
     assert check.errors[0].tolist() == [False, False, error]
@@ -122,7 +122,7 @@ def test_son_on_x_is_checked_against_mother_only():
     genotypes = make_genotypes(markers, [[0, 2, 2], [0, 2, 0]])
 
     # Act
-    check = mendel_errors(markers, genotypes, pedigree, everyone(pedigree))
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Assert
     assert check.errors[:, 2].tolist() == [False, True]
@@ -136,7 +136,7 @@ def test_male_x_heterozygotes_are_wiped_and_counted():
     genotypes = make_genotypes(markers, [[1, 1, 1], [2, 0, 0], [2, 0, 0]])
 
     # Act
-    check = mendel_errors(markers, genotypes, pedigree, everyone(pedigree))
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Assert
     assert check.genotypes.calls.tolist() == [[_, 1, _], [2, 0, 0], [2, 0, 0]]
@@ -155,7 +155,7 @@ def test_unknown_sex_x_heterozygotes_count_but_are_kept():
     genotypes = make_genotypes(markers, [[1], [1]])
 
     # Act
-    check = mendel_errors(markers, genotypes, pedigree, everyone(pedigree))
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Assert
     assert check.sample_errors.tolist() == [1]
@@ -171,7 +171,7 @@ def test_parents_found_through_sample_columns():
     genotypes = make_genotypes(markers, [[0, 0], [2, 0]])
 
     # Act
-    check = mendel_errors(markers, genotypes, pedigree, samples)
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, samples))
 
     # Assert
     assert check.checked.tolist() == [False, False, True]
@@ -199,7 +199,7 @@ def test_sex_check_rates():
     )
 
     # Act
-    check = sex_check(markers, genotypes, pedigree, everyone(pedigree))
+    check = sex_check(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Assert
     assert check.x_het_rate.tolist() == pytest.approx([0, 0.75, 0])
@@ -237,7 +237,9 @@ def failing_sex_check() -> tuple:
     woman = [1, 1, 1, 0, 0, 0, 0, 2, 2, 2]
     calls = np.array([woman] * 99 + [[0] * 10], dtype=np.int8).T
     genotypes = make_genotypes(markers, calls.tolist())
-    return sex_check(markers, genotypes, pedigree, everyone(pedigree)), pedigree
+    return sex_check(
+        qc_inputs(markers, genotypes, pedigree, everyone(pedigree))
+    ), pedigree
 
 
 @pytest.mark.divergence(16)
@@ -300,21 +302,21 @@ def two_families() -> tuple[Markers, Genotypes, Pedigree, SampleMap]:
 def test_mendel_actions(action, ids, calls):
     # Arrange
     markers, genotypes, pedigree, samples = two_families()
-    check = mendel_errors(markers, genotypes, pedigree, samples)
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, samples))
 
     # Act
     kept_markers, kept = apply_mendel_action(markers, check, action)
 
     # Assert
     assert kept_markers.frame["id"].to_list() == ids
-    assert kept.marker_ids.tolist() == ids
+    assert kept.marker_ids.to_list() == ids
     assert kept.calls.tolist() == calls
 
 
 def test_mendel_tables(tmp_path):
     # Arrange
     markers, genotypes, pedigree, samples = two_families()
-    check = mendel_errors(markers, genotypes, pedigree, samples)
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, samples))
     frame = pedigree.frame
 
     # Act
@@ -374,7 +376,7 @@ def test_mendel_errors_sorted_by_position_then_id(tmp_path):
         format=markers.format,
     )
     genotypes = make_genotypes(markers, [[1], [1], [0]])
-    check = mendel_errors(markers, genotypes, pedigree, everyone(pedigree))
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
 
     # Act
     write_mendel_errors(tmp_path / "me.txt", markers, check)
@@ -393,7 +395,9 @@ def test_sex_tables(tmp_path):
     pedigree = make_pedigree(TRIO_ROWS)
     markers = make_markers(["X", "X"])
     genotypes = make_genotypes(markers, [[0, 1, _], [0, 0, _]])
-    check = sex_check(markers, genotypes, pedigree, SampleMap(columns=(1, 2, 3)))
+    check = sex_check(
+        qc_inputs(markers, genotypes, pedigree, SampleMap(columns=(1, 2, 3)))
+    )
 
     # Act
     write_x_het_rates(tmp_path / "x.txt", pedigree.frame, check)

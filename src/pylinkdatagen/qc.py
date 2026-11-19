@@ -18,7 +18,6 @@ import dataclasses
 import math
 import warnings
 from dataclasses import dataclass
-from enum import StrEnum
 
 import numpy as np
 import polars as pl
@@ -33,6 +32,7 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
+from pylinkdatagen.options import MendelAction, SexCheckPolicy
 from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
@@ -40,26 +40,16 @@ SEX_Z_LIMIT = 5.0
 
 MALE = 1
 FEMALE = 2
-
-
-class SexCheckPolicy(StrEnum):
-    """What to do when an individual fails the sex check."""
-
-    FAIL = "fail"
-    WARN = "warn"
-    OFF = "off"
+SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
+"""Pedigree sex codes as the words used in messages and tables."""
+X_SLOT = 22
+"""Chromosome slot of X; 0 to 21 are chromosomes 1 to 22."""
+NO_SLOT = -1
+"""Slot of chromosomes r997 does not count (Y, MT and others)."""
 
 
 class SexCheckWarning(UserWarning):
     """An individual's X heterozygosity is unlikely for the recorded sex."""
-
-
-class MendelAction(StrEnum):
-    """What to do with SNPs that show a Mendelian error (r997 `-MendelErrors`)."""
-
-    KEEP = "keep"
-    REMOVE_SNPS = "removeSNPs"
-    REMOVE_GPF = "removeGPF"
 
 
 @dataclass(frozen=True)
@@ -78,6 +68,16 @@ class ChromosomeClasses:
     """0 to 21 for chromosomes 1 to 22, 22 for `X`, -1 otherwise."""
     group: np.ndarray
     """As `slot`, but every name ending in X goes to 22 (the `MendelErrors.txt` order)."""
+
+
+@dataclass(frozen=True)
+class QcInputs:
+    """What the sex and Mendel checks read: called genotypes, pedigree and classes."""
+
+    genotypes: Genotypes
+    pedigree: Pedigree
+    samples: SampleMap
+    classes: ChromosomeClasses
 
 
 @dataclass(frozen=True)
@@ -132,24 +132,40 @@ class MendelCheck:
 
 
 def chromosome_classes(markers: Markers) -> ChromosomeClasses:
-    """Classify each marker's chromosome name as r997's checks do."""
-    chrom = markers.frame["chrom"]
-    numbered = chrom.str.contains(r"\d").fill_null(False).to_numpy()
-    x_suffix = chrom.str.ends_with("X").fill_null(False).to_numpy()
-    x = (chrom == "X").fill_null(False).to_numpy()
-    y = (chrom == "Y").fill_null(False).to_numpy()
-    autosome = (
+    """Classify each marker's chromosome name as r997's checks do.
+
+    Each distinct name is classified once, then joined back to the markers.
+    """
+    chrom = pl.col("chrom")
+    names = markers.frame.select(chrom.unique()).with_columns(
+        chrom.str.contains(r"\d").fill_null(False).alias("numbered"),
+        chrom.str.ends_with("X").fill_null(False).alias("x_suffix"),
+        (chrom == "X").fill_null(False).alias("x"),
+        (chrom == "Y").fill_null(False).alias("y"),
         chrom.replace_strict(
             {name: i for i, name in enumerate(AUTOSOMES)},
-            default=-1,
+            default=NO_SLOT,
             return_dtype=pl.Int8,
         )
-        .fill_null(-1)
-        .to_numpy()
+        .fill_null(NO_SLOT)
+        .alias("autosome"),
     )
-    slot = np.where(x, 22, autosome)
-    group = np.where(x_suffix & ~numbered, 22, autosome)
+    classes = markers.frame.select("chrom").join(
+        names, on="chrom", how="left", nulls_equal=True, maintain_order="left"
+    )
+    numbered, x_suffix, x, y, autosome = (
+        classes[c].to_numpy() for c in ("numbered", "x_suffix", "x", "y", "autosome")
+    )
+    slot = np.where(x, X_SLOT, autosome)
+    group = np.where(x_suffix & ~numbered, X_SLOT, autosome)
     return ChromosomeClasses(numbered, x_suffix, x, y, slot, group)
+
+
+def qc_inputs(
+    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
+) -> QcInputs:
+    """Bundle the checks' inputs, classifying the chromosomes once."""
+    return QcInputs(genotypes, pedigree, samples, chromosome_classes(markers))
 
 
 def pedigree_sexes(pedigree: Pedigree) -> np.ndarray:
@@ -169,7 +185,7 @@ def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
     z = 0, as in r997; a mean of 1 is an error, where r997 dies dividing by zero.
     """
     z = np.full(het_rate.shape, np.nan)
-    for code, label in ((MALE, "male"), (FEMALE, "female")):
+    for code in (MALE, FEMALE):
         group = (sex == code) & ~np.isnan(het_rate)
         n = int(group.sum())
         if n == 0:
@@ -180,7 +196,7 @@ def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
             continue
         if mean == 1:
             raise InputError(
-                f"Every genotyped {label} is heterozygous at every X SNP; "
+                f"Every genotyped {SEX_LABELS[code]} is heterozygous at every X SNP; "
                 "the sex check cannot be computed. Please check your data."
             )
         z[group] = (het_rate[group] - mean) / math.sqrt(mean * (1 - mean) / n)
@@ -194,13 +210,11 @@ def per_row(values: np.ndarray, genotyped: np.ndarray, fill: float) -> np.ndarra
     return out
 
 
-def sex_check(
-    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
-) -> SexCheck:
+def sex_check(inputs: QcInputs) -> SexCheck:
     """X heterozygosity, sex-specific z-scores and Y call rate for each individual."""
-    classes = chromosome_classes(markers)
-    sex = pedigree_sexes(pedigree)
-    genotyped = genotyped_mask(samples)
+    genotypes, classes = inputs.genotypes, inputs.classes
+    sex = pedigree_sexes(inputs.pedigree)
+    genotyped = genotyped_mask(inputs.samples)
     x_calls = genotypes.calls[classes.x_suffix]
     x_called = (x_calls != MISSING).sum(axis=0)
     x_hets = (x_calls == 1).sum(axis=0)
@@ -300,7 +314,14 @@ def wipe_male_x_heterozygotes(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Male heterozygous X calls, and the calls with them set to missing."""
     hets = male_x_heterozygotes(calls, classes.x_suffix, male)
-    return hets, np.where(hets, MISSING, calls).astype(calls.dtype)
+    return hets, set_missing(calls, hets)
+
+
+def set_missing(calls: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """A copy of `calls` with the masked calls missing."""
+    out = calls.copy()
+    out[mask] = MISSING
+    return out
 
 
 def sample_error_counts(
@@ -311,7 +332,7 @@ def sample_error_counts(
     The X heterozygotes of every individual not recorded as female are added, so
     individuals of unknown sex count theirs although their calls are kept.
     """
-    x_hets = ((calls == 1) & classes.x_suffix[:, None]).sum(axis=0)
+    x_hets = (calls[classes.x_suffix] == 1).sum(axis=0)
     return trio.sum(axis=0) + np.where(sex != FEMALE, x_hets, 0)
 
 
@@ -320,15 +341,15 @@ def call_counts(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Called genotypes per sample on chromosomes 1 to 22 and X, and on X alone."""
     called = calls != MISSING
-    counted = np.isin(classes.slot, np.arange(23))
-    return called[counted].sum(axis=0), called[classes.x].sum(axis=0)
+    counted = (classes.slot != NO_SLOT)[:, None]
+    return called.sum(axis=0, where=counted), called[classes.x].sum(axis=0)
 
 
 def sample_families(
     pedigree: Pedigree, samples: SampleMap
 ) -> tuple[tuple[str, ...], np.ndarray]:
     """Families with a genotyped member, in pedigree order, and each sample's family."""
-    fids = [pedigree.frame["fid"][i] for i in samples.genotyped()]
+    fids = pedigree.frame["fid"].gather(samples.genotyped()).to_list()
     families = tuple(dict.fromkeys(fids))
     index = {family: i for i, family in enumerate(families)}
     return families, np.array([index[f] for f in fids], dtype=np.int64)
@@ -342,11 +363,10 @@ def flag_families(errors: np.ndarray, member_of: np.ndarray, count: int) -> np.n
     return flagged
 
 
-def mendel_errors(
-    markers: Markers, genotypes: Genotypes, pedigree: Pedigree, samples: SampleMap
-) -> MendelCheck:
+def mendel_errors(inputs: QcInputs) -> MendelCheck:
     """Find Mendelian errors and set heterozygous male X calls to missing."""
-    classes = chromosome_classes(markers)
+    genotypes, classes = inputs.genotypes, inputs.classes
+    pedigree, samples = inputs.pedigree, inputs.samples
     sex = pedigree_sexes(pedigree)
     genotyped = genotyped_mask(samples)
     male = sex[genotyped] == MALE
@@ -391,7 +411,5 @@ def apply_mendel_action(
             return subset_rows(markers, genotypes, check.snp_errors == 0)
         case MendelAction.REMOVE_GPF:
             wipe = check.family_flags[:, check.member_of]
-            calls = np.where(wipe, MISSING, genotypes.calls).astype(
-                genotypes.calls.dtype
-            )
+            calls = set_missing(genotypes.calls, wipe)
             return markers, dataclasses.replace(genotypes, calls=calls)

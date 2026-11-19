@@ -51,7 +51,7 @@ def read_bed(path: Path) -> Intervals:
     if bad:
         raise InputError(f"{path}: {bad} lines are not 'chrom start end' BED intervals")
     intervals: Intervals = {}
-    frame = frame.with_columns(bare_chroms(pl.col("chrom")).alias("chrom"))
+    frame = frame.with_columns(bare_chroms(pl.col("chrom")))
     for (chrom,), part in frame.group_by("chrom", maintain_order=True):
         intervals[str(chrom)] = (part["start"].to_numpy() + 1, part["end"].to_numpy())
     return intervals
@@ -65,7 +65,5 @@ def in_intervals(pos: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.nda
     starts = first[order]
     reach = np.maximum.accumulate(last[order])
     nearest = np.searchsorted(starts, pos, side="right") - 1
-    inside = np.zeros(pos.shape, bool)
-    found = nearest >= 0
-    inside[found] = reach[nearest[found]] >= pos[found]
-    return inside
+    # A position before every interval has nearest -1, which still indexes `reach`.
+    return (nearest >= 0) & (reach[nearest] >= pos)

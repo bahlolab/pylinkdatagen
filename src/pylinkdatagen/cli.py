@@ -6,13 +6,16 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.qc import MendelAction, SexCheckPolicy
+from pylinkdatagen.options import (
+    ABSENT_WINDOW,
+    MIN_SPAN_AF,
+    MendelAction,
+    Program,
+    SexCheckPolicy,
+)
 
 if TYPE_CHECKING:
-    import polars as pl
-
     from pylinkdatagen.io.annotation import Regions
-    from pylinkdatagen.run.output import Program
     from pylinkdatagen.run.pipeline import CallableBeds
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -57,7 +60,7 @@ def annot_build(
     ] = "GRCh38",
     panel: Annotated[
         str, typer.Option(help="Marker panel description for the header.")
-    ] = ("1000G_30x_biallelic_snv_maf0.05"),
+    ] = "1000G_30x_biallelic_snv_maf0.05",
     map_name: Annotated[str, typer.Option(help="Genetic map description.")] = (
         "decode2019_avg_hg38 (interpolated; X is female)"
     ),
@@ -79,17 +82,15 @@ def annot_build(
             min=0.0,
             max=1.0,
         ),
-    ] = 0.01,
+    ] = MIN_SPAN_AF,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
+    import polars as pl
+
+    from pylinkdatagen.annot.output import conflict_lines
+    from pylinkdatagen.annot.pipeline import AnnotConfig, build_pipeline
     from pylinkdatagen.chromosomes import canonical_build
-    from pylinkdatagen.resources.build import (
-        BuildInfo,
-        build_annotation,
-        read_eagle_map,
-        read_sites,
-        write_annotation,
-    )
+    from pylinkdatagen.resources.build import write_annotation
 
     canonical = canonical_build(build)
     if canonical is None:
@@ -97,54 +98,26 @@ def annot_build(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
-    sex_maps = {
-        column: read_eagle_map(path)
-        for column, path in (("cm_male", male_map), ("cm_female", female_map))
-        if path is not None
-    }
-    table = read_sites(sites)
-    exclusions = None
-    panel_filter = None
-    if panel_vcf:
-        exclusions = panel_conflicts(table, panel_vcf, min_span_af)
-        panel_filter = f"conflicts_removed; min_span_af={min_span_af:g}"
-    annotation = build_annotation(
-        table, read_eagle_map(genetic_map), sex_maps, exclusions
-    )
-    info = BuildInfo(
-        canonical,
-        panel,
-        map_name,
-        frequencies,
-        tool_version(),
-        panel_filter=panel_filter,
-    )
-    write_annotation(out, annotation, info)
-    typer.echo(f"Wrote {annotation.height} markers to {out}")
-
-
-def panel_conflicts(
-    sites: "pl.DataFrame", panel_vcf: list[Path], min_span_af: float
-) -> "pl.DataFrame":
-    """Sites that conflict with the full panel, with a count per cause echoed."""
-    import polars as pl
-
-    from pylinkdatagen.resources.panel import (
-        exclusion_counts,
-        panel_exclusions,
-        read_panel_records,
+    config = AnnotConfig(
+        sites=tuple(sites),
+        genetic_map=genetic_map,
+        build=canonical,
+        panel=panel,
+        map_name=map_name,
+        frequencies=frequencies,
+        male_map=male_map,
+        female_map=female_map,
+        panel_vcfs=tuple(panel_vcf or ()),
+        min_span_af=min_span_af,
     )
 
-    # One file at a time keeps memory to one chromosome's panel records.
-    exclusions = pl.concat(
-        panel_exclusions(sites, read_panel_records([path]), min_span_af)
-        for path in panel_vcf
-    ).unique()
-    for cause, count in exclusion_counts(exclusions).items():
-        typer.echo(f"Panel conflicts, {cause}: {count} positions")
-    total = exclusions.select("chrom", "pos").n_unique()
-    typer.echo(f"Panel conflicts, total: {total} positions")
-    return exclusions
+    def echo_conflicts(exclusions: pl.DataFrame) -> None:
+        for line in conflict_lines(exclusions):
+            typer.echo(line)
+
+    result = build_pipeline(config, echo_conflicts)
+    write_annotation(out, result.annotation, result.info)
+    typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
 def show_version(value: bool) -> None:
@@ -169,10 +142,8 @@ def linkdatagen(
     """Prepare family SNP genotypes for linkage analysis."""
 
 
-def parse_programs(spec: str) -> tuple["Program", ...]:
+def parse_programs(spec: str) -> tuple[Program, ...]:
     """The `--prog` list as programs."""
-    from pylinkdatagen.run.output import Program
-
     try:
         return tuple(Program(p.strip()) for p in spec.split(","))
     except ValueError as error:
@@ -286,7 +257,7 @@ def run(
             "within this many bp of a record where its call is usable.",
             min=0,
         ),
-    ] = 10_000,
+    ] = ABSENT_WINDOW,
     sample_names: Annotated[
         Path | None,
         typer.Option(
@@ -309,7 +280,7 @@ def run(
     from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
 
-    if not absent_as_ref and (callable_beds or absent_window != 10_000):
+    if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
         )

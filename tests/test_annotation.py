@@ -67,7 +67,7 @@ def test_annotation_path_rejects_unknown_chip():
 
 def test_read_affy_keeps_every_line_and_nulls_placeholders():
     # Act
-    markers, report = annotation.read_affy(AFFY)
+    markers, report = annotation.read_fixed(AFFY, AnnotationFormat.AFFY)
 
     # Assert
     assert report.total_lines == 7

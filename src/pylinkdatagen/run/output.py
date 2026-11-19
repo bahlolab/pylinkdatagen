@@ -1,13 +1,12 @@
 """Writers for `linkdatagen run`: r997's tables, linkage program inputs, run.json."""
 
 import json
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import asdict
-from enum import StrEnum
 from pathlib import Path
 
 from pylinkdatagen.io.output import write_text
-from pylinkdatagen.qc import MendelAction
+from pylinkdatagen.options import MendelAction, Program
 from pylinkdatagen.qc_tables import (
     write_mendel_errors,
     write_mendel_errors_per_chromosome,
@@ -33,12 +32,11 @@ from pylinkdatagen.writers.common import (
 from pylinkdatagen.writers.merlin import write_merlin
 from pylinkdatagen.writers.plink import write_plink
 
-
-class Program(StrEnum):
-    """Linkage programs `run` writes inputs for."""
-
-    MERLIN = "merlin"
-    PLINK = "plink"
+WRITERS: dict[Program, Callable[[Path, LinkageData], None]] = {
+    Program.MERLIN: write_merlin,
+    Program.PLINK: write_plink,
+}
+"""Each program's writer, in the order r997 writes them."""
 
 
 def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
@@ -76,11 +74,10 @@ def write_selection_tables(out: Path, result: RunResult, pop: str) -> None:
 
 
 def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
-    """Linkage program inputs, each in its own directory."""
-    if Program.MERLIN in programs:
-        write_merlin(out / output_directory(None, Program.MERLIN), data)
-    if Program.PLINK in programs:
-        write_plink(out / output_directory(None, Program.PLINK), data)
+    """Linkage program inputs, each in its own directory, in `WRITERS` order."""
+    for program, write in WRITERS.items():
+        if program in programs:
+            write(out / output_directory(None, program), data)
 
 
 def write_run(

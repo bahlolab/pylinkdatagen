@@ -19,11 +19,12 @@ from oracle_support import (
 )
 
 from pylinkdatagen.model import Genotypes, Markers
+from pylinkdatagen.options import MendelAction
 from pylinkdatagen.qc import (
-    MendelAction,
     MendelCheck,
     apply_mendel_action,
     chromosome_classes,
+    qc_inputs,
     sex_check,
 )
 from pylinkdatagen.qc_tables import (
@@ -66,7 +67,9 @@ def run_qc(
     """Run the sex and Mendel checks and the action; write their tables to `out`."""
     frame = read.pedigree.frame
     regions = scenario_regions(scenario)
-    sexes = sex_check(read.markers, read.genotypes, read.pedigree, read.samples)
+    sexes = sex_check(
+        qc_inputs(read.markers, read.genotypes, read.pedigree, read.samples)
+    )
     write_x_het_rates(out / Table.X_HET_RATES, frame, sexes)
     write_y_call_rates(out / Table.Y_CALL_RATES, frame, sexes)
     check = check_mendel(read)

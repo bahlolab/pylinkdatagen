@@ -14,7 +14,7 @@ def markers(ids: list[str], fmt: AnnotationFormat = AnnotationFormat.AFFY) -> Ma
 def test_subset_rows_keeps_markers_and_genotypes_aligned() -> None:
     # Arrange
     m = markers(["a", "b", "c"])
-    g = Genotypes(np.array(["a", "b", "c"]), (("F", "1"),), np.array([[0], [1], [2]]))
+    g = Genotypes(pl.Series(["a", "b", "c"]), (("F", "1"),), np.array([[0], [1], [2]]))
 
     # Act
     kept_markers, kept = subset_rows(m, g, np.array([True, False, True]))
@@ -22,7 +22,7 @@ def test_subset_rows_keeps_markers_and_genotypes_aligned() -> None:
     # Assert
     assert kept_markers.frame["id"].to_list() == ["a", "c"]
     assert kept_markers.freq_allele == "B"
-    assert kept.marker_ids.tolist() == ["a", "c"]
+    assert kept.marker_ids.to_list() == ["a", "c"]
     np.testing.assert_array_equal(kept.calls, [[0], [2]])
 
 

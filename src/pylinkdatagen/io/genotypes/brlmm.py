@@ -18,16 +18,16 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.compressed import csv_source, open_text
-from pylinkdatagen.model import CallTallies, Genotypes
+from pylinkdatagen.io.compressed import csv_source, open_source, open_text
+from pylinkdatagen.model import MISSING, CallTallies, Genotypes
 
 AFFY_MARKER = "SNP_A"
-CODES = (-1, 0, 1, 2)
+CODES = (MISSING, 0, 1, 2)
 
 
-def separator(path: Path) -> str:
+def separator(source: Path | bytes) -> str:
     """Tab if the first non-blank line has one, else space."""
-    with open_text(path) as handle:
+    with open_source(source) as handle:
         for line in handle:
             if line.strip():
                 return "\t" if "\t" in line else " "
@@ -35,7 +35,7 @@ def separator(path: Path) -> str:
 
 
 def read_call_columns(
-    path: Path, columns: Sequence[int], affy_only: bool
+    source: Path | bytes, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], np.ndarray] | None:
     """Marker IDs and the requested call columns as int16, read by Polars.
 
@@ -46,8 +46,8 @@ def read_call_columns(
     schema = {"column_0": pl.String} | {f"column_{c}": pl.Int16 for c in wanted}
     try:
         frame = pl.read_csv(
-            csv_source(path),
-            separator=separator(path),
+            source,
+            separator=separator(source),
             has_header=False,
             columns=[0, *wanted],
             schema_overrides=schema,
@@ -71,7 +71,7 @@ def read_call_lines(
     path: Path, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], list[list[str]], list[int]]:
     """Marker IDs, the requested call columns (1-based after the ID) as text, and
-    the file line number of each row."""
+    the file line number of each row, streamed from the file."""
     ids = []
     rows = []
     lines = []
@@ -94,16 +94,20 @@ def read_call_lines(
     return ids, rows, lines
 
 
+def valid_codes(calls: np.ndarray) -> bool:
+    """Whether every integer call is in the BRLMM code set."""
+    return bool(np.isin(calls, CODES).all())
+
+
 def to_codes(
-    rows: list[list[str]], lines: list[int], n_samples: int, crlmm: bool, path: Path
+    rows: list[list[str]], lines: list[int], n_samples: int, shift: int, path: Path
 ) -> np.ndarray:
-    """Convert text calls to int8 BRLMM codes."""
-    shift = 1 if crlmm else 0
+    """Convert text calls, less `shift`, to int8 BRLMM codes."""
     try:
         calls = np.array(rows, dtype=np.int16).reshape(len(rows), n_samples) - shift
     except (ValueError, OverflowError):
         calls = None
-    if calls is None or not np.isin(calls, CODES).all():
+    if calls is None or not valid_codes(calls):
         n, call = first_invalid_call(rows, lines, shift)
         allowed = ", ".join(str(code + shift) for code in CODES)
         raise InputError(
@@ -138,14 +142,16 @@ def read_calls(
 ) -> tuple[list[str], np.ndarray]:
     """Marker IDs and int8 BRLMM codes, by Polars where it can and line by line
     otherwise."""
-    fast = read_call_columns(path, columns, affy_only)
+    shift = int(crlmm)
+    # The decompressed bytes are freed before the fallback, which streams the file.
+    fast = read_call_columns(csv_source(path), columns, affy_only)
     if fast is not None:
         ids, calls = fast
-        calls = calls - (1 if crlmm else 0)
-        if np.isin(calls, CODES).all():
+        calls = calls - shift
+        if valid_codes(calls):
             return ids, calls.astype(np.int8)
     ids, rows, lines = read_call_lines(path, columns, affy_only)
-    return ids, to_codes(rows, lines, len(columns), crlmm, path)
+    return ids, to_codes(rows, lines, len(columns), shift, path)
 
 
 def tally(calls: np.ndarray) -> CallTallies:
@@ -153,7 +159,7 @@ def tally(calls: np.ndarray) -> CallTallies:
     return CallTallies(
         hom=((calls == 0) | (calls == 2)).sum(axis=0),
         het=(calls == 1).sum(axis=0),
-        miss=(calls == -1).sum(axis=0),
+        miss=(calls == MISSING).sum(axis=0),
         total=np.full(calls.shape[1], calls.shape[0]),
     )
 
@@ -181,7 +187,7 @@ def read_brlmm(
     ids, calls = read_calls(path, columns, affy_only, crlmm)
     keep = last_occurrences(ids)
     genotypes = Genotypes(
-        marker_ids=np.array(ids, dtype=object)[keep],
+        marker_ids=pl.Series("id", ids, dtype=pl.String).gather(keep),
         sample_ids=sample_ids,
         calls=calls[keep],
     )

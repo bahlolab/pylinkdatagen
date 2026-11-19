@@ -15,7 +15,7 @@ from pylinkdatagen.chromosomes import X_CHROMOSOME
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.selection import Bin, OrderedMarkers, Selection
-from pylinkdatagen.tables import format_field, sex_chromosome_fields
+from pylinkdatagen.tables import sex_chromosome_fields, tab_terminated
 
 ORDERED_FIELDS = 8
 """`orderedSNPs.txt` prints the first eight annotation fields of each marker."""
@@ -32,14 +32,15 @@ def write_total_counts(path: Path, ordered: OrderedMarkers) -> None:
 
 def ordered_lines(ordered: OrderedMarkers, pop: str) -> Iterator[str]:
     """The lines of `orderedSNPs.txt` after its header."""
-    fields = sex_chromosome_fields(ordered.markers, pop)
-    fields = fields.select(fields.columns[:ORDERED_FIELDS]).rows()
+    frame = sex_chromosome_fields(ordered.markers, pop)
+    fields = frame.select(frame.columns[:ORDERED_FIELDS])
     for chrom in ordered.included:
         span = ordered.rows(chrom)
         if not span:
             continue
-        for i in span:
-            yield f"{chrom}\t" + "".join(f"{format_field(v)}\t" for v in fields[i])
+        # Markers are sorted by chromosome, so each span is a contiguous range.
+        for row in fields.slice(span.start, len(span)).iter_rows():
+            yield f"{chrom}\t{tab_terminated(row)}"
         yield from (SEPARATOR, str(len(span)), SEPARATOR)
 
 

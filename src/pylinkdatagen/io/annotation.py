@@ -11,6 +11,7 @@ from `-chip`, which fixes bug 28, and an empty result is an error for every layo
 
 import re
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,10 @@ ILLUMINA_LEGACY_COLUMNS = (
     "snp_type",
     *HAPMAP_POPULATIONS,
 )
+FIXED_COLUMNS = {
+    AnnotationFormat.AFFY: AFFY_COLUMNS,
+    AnnotationFormat.ILLUMINA_LEGACY: ILLUMINA_LEGACY_COLUMNS,
+}
 UNIVERSAL_COLUMNS = {
     "rs_name": "id",
     "Chrom": "chrom",
@@ -89,6 +94,13 @@ MARKER_COLUMNS = (
 NULL_TOKENS = ("---",)
 WHOLE_CHROMOSOME = (0, 999999999)
 REGION = r"(?:chr)?([1-9]|1[0-9]|2[0-2]|[XYM])"
+# Command-line `-regions` items are `chrom:start-end` or `chrom`; `-regionsFile`
+# lines also accept whitespace separators and trailing whitespace.
+OPTION_RANGE = re.compile(rf"{REGION}:(\d+)-(\d+)")
+OPTION_WHOLE = re.compile(REGION)
+FILE_RANGE = re.compile(rf"{REGION}(?:\s+|:)(\d+)(?:\s+|-)(\d+)\s*")
+FILE_WHOLE = re.compile(rf"{REGION}\s*")
+REVISION_LINE = re.compile(r"# Minimum LINKDATAGEN revision: (\d+)")
 
 Regions = dict[str, list[tuple[int, int]]]
 
@@ -124,9 +136,9 @@ def sniff_format(path: Path) -> AnnotationFormat:
                     return AnnotationFormat.AFFY
                 continue
             fields = line.split()
-            if fields[:1] == ["Probe_set_ID"] and "SNP_type" in fields:
-                return AnnotationFormat.ILLUMINA_LEGACY
             if fields[:1] == ["Probe_set_ID"]:
+                if "SNP_type" in fields:
+                    return AnnotationFormat.ILLUMINA_LEGACY
                 return AnnotationFormat.AFFY
             break
     raise InputError(
@@ -137,11 +149,9 @@ def sniff_format(path: Path) -> AnnotationFormat:
 
 def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
     """Read any legacy annotation file, unfiltered, in file order."""
-    match sniff_format(path):
-        case AnnotationFormat.AFFY:
-            return read_affy(path)
-        case AnnotationFormat.ILLUMINA_LEGACY:
-            return read_illumina_legacy(path)
+    match fmt := sniff_format(path):
+        case AnnotationFormat.AFFY | AnnotationFormat.ILLUMINA_LEGACY:
+            return read_fixed(path, fmt)
         case AnnotationFormat.UNIVERSAL:
             return read_universal(path)
         case AnnotationFormat.LINKDATAGEN:
@@ -166,19 +176,18 @@ def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
     Numeric columns are also kept as read, with frequencies as categoricals since
     they take few distinct values.
     """
-    numbers = [pl.col("pos").cast(pl.Int64, strict=False)]
-    numbers += [
-        pl.col(c).cast(pl.Float64, strict=False) for c in ("cm", *HAPMAP_POPULATIONS)
+    numbers = [
+        pl.col("pos").cast(pl.Int64, strict=False),
+        pl.col("cm", *HAPMAP_POPULATIONS).cast(pl.Float64, strict=False),
     ]
     absent = [
         pl.lit(None, pl.String).alias(c)
         for c in MARKER_COLUMNS
         if c not in frame.columns
     ]
-    texts = [pl.col("pos", "cm").name.suffix(TEXT_SUFFIX)]
-    texts += [
-        pl.col(pop).cast(pl.Categorical).name.suffix(TEXT_SUFFIX)
-        for pop in HAPMAP_POPULATIONS
+    texts = [
+        pl.col("pos", "cm").name.suffix(TEXT_SUFFIX),
+        pl.col(HAPMAP_POPULATIONS).cast(pl.Categorical).name.suffix(TEXT_SUFFIX),
     ]
     frame = (
         frame.with_columns(*absent)
@@ -192,18 +201,11 @@ def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
     return Markers(frame=frame, format=fmt)
 
 
-def read_affy(path: Path) -> tuple[Markers, AnnotationReport]:
-    """Read an Affymetrix `annot*.txt` file (r997 `read_in_annot_affy`)."""
-    frame = read_fixed_columns(path, AFFY_COLUMNS)
-    report = AnnotationReport(total_lines=frame.height)
-    return to_markers(frame, AnnotationFormat.AFFY), report
-
-
-def read_illumina_legacy(path: Path) -> tuple[Markers, AnnotationReport]:
-    """Read a legacy Illumina `annot*.txt` file (r997 `read_in_annot_illumina_legacy`)."""
-    frame = read_fixed_columns(path, ILLUMINA_LEGACY_COLUMNS)
-    report = AnnotationReport(total_lines=frame.height)
-    return to_markers(frame, AnnotationFormat.ILLUMINA_LEGACY), report
+def read_fixed(path: Path, fmt: AnnotationFormat) -> tuple[Markers, AnnotationReport]:
+    """Read an Affymetrix or legacy Illumina `annot*.txt` file (r997
+    `read_in_annot_affy` and `read_in_annot_illumina_legacy`)."""
+    frame = read_fixed_columns(path, FIXED_COLUMNS[fmt])
+    return to_markers(frame, fmt), AnnotationReport(total_lines=frame.height)
 
 
 def read_comment_block(path: Path) -> list[str]:
@@ -220,7 +222,7 @@ def read_comment_block(path: Path) -> list[str]:
 def check_revision(comments: list[str]) -> None:
     """Raise if the file needs a newer LINKDATAGEN revision than r997."""
     for line in comments:
-        found = re.fullmatch(r"# Minimum LINKDATAGEN revision: (\d+)", line)
+        found = REVISION_LINE.fullmatch(line)
         if found and int(found[1]) > REVISION:
             raise InputError(
                 "Annotation file is requires newer revision of LINKDATAGEN. "
@@ -306,8 +308,7 @@ def usable(markers: Markers, pop: str) -> Markers:
                     stacklevel=2,
                 )
             keep &= pl.col("strand") != "-"
-    frame = frame.filter(keep)
-    return markers.with_frame(frame)
+    return markers.with_frame(frame.filter(keep))
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
@@ -322,31 +323,36 @@ def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
 
 def parse_regions(spec: str) -> Regions:
     """Parse comma-separated `-regions` such as `1,chr5:100-2000,X`."""
-    regions: Regions = {}
-    for item in spec.split(","):
-        if found := re.fullmatch(rf"{REGION}:(\d+)-(\d+)", item):
-            regions.setdefault(found[1], []).append((int(found[2]), int(found[3])))
-        elif found := re.fullmatch(REGION, item):
-            regions.setdefault(found[1], []).append(WHOLE_CHROMOSOME)
-        else:
-            raise InputError(
-                f'Unrecognised format of region "{item}" from command-line region(s): {spec}'
-            )
-    return regions
+    return collect_regions(
+        spec.split(","),
+        OPTION_RANGE,
+        OPTION_WHOLE,
+        f"from command-line region(s): {spec}",
+    )
 
 
 def read_regions_file(path: Path) -> Regions:
     """Read a `-regionsFile`: one `chrom start end` or `chrom` per line."""
+    return collect_regions(
+        read_text(path).splitlines(),
+        FILE_RANGE,
+        FILE_WHOLE,
+        f"from regionsFile: {path}",
+    )
+
+
+def collect_regions(
+    items: Iterable[str], ranged: re.Pattern[str], whole: re.Pattern[str], source: str
+) -> Regions:
+    """Group region items by chromosome; `source` ends the error for a bad item."""
     regions: Regions = {}
-    for line in read_text(path).splitlines():
-        if found := re.fullmatch(rf"{REGION}(?:\s+|:)(\d+)(?:\s+|-)(\d+)\s*", line):
+    for item in items:
+        if found := ranged.fullmatch(item):
             regions.setdefault(found[1], []).append((int(found[2]), int(found[3])))
-        elif found := re.fullmatch(rf"{REGION}\s*", line):
+        elif found := whole.fullmatch(item):
             regions.setdefault(found[1], []).append(WHOLE_CHROMOSOME)
         else:
-            raise InputError(
-                f'Unrecognised format of region "{line}" from regionsFile: {path}'
-            )
+            raise InputError(f'Unrecognised format of region "{item}" {source}')
     return regions
 
 

@@ -16,10 +16,10 @@ Sites a file has no record at stay missing unless absent calls are filled (see
 the sample was callable: inside its callable BED, or else near its own usable calls.
 """
 
-import dataclasses
 import os
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from contextlib import closing
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from pathlib import Path
 
@@ -195,19 +195,24 @@ def alt_copies(gt: np.ndarray, alt_index: int) -> np.ndarray:
 
     `gt` holds two allele columns per sample (see `allele_columns`).
     """
-    first = gt[:, 0]
-    second = np.where(gt[:, 1] == HAPLOID_PAD, first, gt[:, 1])
-    alleles = np.stack([first, second], axis=1)
+    alleles = diploid(gt)
     usable = ((alleles == 0) | (alleles == alt_index)).all(axis=1)
-    counts = (alleles == alt_index).sum(axis=1).astype(np.int8)
-    return np.where(usable, counts, MISSING).astype(np.int8)
+    return missing_unless(usable, (alleles == alt_index).sum(axis=1))
 
 
 def ref_copies(gt: np.ndarray) -> np.ndarray:
     """Zero ALT copies for homozygous (or hemizygous) reference calls, else missing."""
-    second = np.where(gt[:, 1] == HAPLOID_PAD, gt[:, 0], gt[:, 1])
-    hom_ref = (gt[:, 0] == 0) & (second == 0)
-    return np.where(hom_ref, 0, MISSING).astype(np.int8)
+    return missing_unless((diploid(gt) == 0).all(axis=1), 0)
+
+
+def diploid(gt: np.ndarray) -> np.ndarray:
+    """Allele columns with a haploid call's pad replaced by its one allele."""
+    return np.where(gt == HAPLOID_PAD, gt[:, :1], gt)
+
+
+def missing_unless(keep: np.ndarray, calls: np.ndarray | int) -> np.ndarray:
+    """int8 `calls` where `keep` holds, missing elsewhere."""
+    return np.where(keep, calls, MISSING).astype(np.int8)
 
 
 def passing_calls(
@@ -230,7 +235,7 @@ def format_fields(vcf: VCF) -> set[str]:
 def file_filters(vcf: VCF, filters: VcfFilters) -> VcfFilters:
     """The filters usable on one file: thresholds on undeclared fields are dropped."""
     declared = format_fields(vcf)
-    return dataclasses.replace(
+    return replace(
         filters,
         min_dp=filters.min_dp if "DP" in declared else 0,
         min_gq=filters.min_gq if "GQ" in declared else 0,
@@ -352,17 +357,6 @@ def flag_unusable(
     return int(new.sum())
 
 
-def mark_other_alleles(
-    matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, gt: np.ndarray
-) -> None:
-    """Flag samples carrying a non-reference allele of a record without the site's ALT.
-
-    Such a record (a split multiallelic site, say) says nothing about the site's
-    ALT allele, so it never writes calls; its carriers are set missing at the end.
-    """
-    matrix.report.other_allele_calls += flag_unusable(matrix, rows, out, carriers(gt))
-
-
 def deletion_calls(
     matrix: CallMatrix,
     sites: SiteIndex,
@@ -394,7 +388,7 @@ def ref_block_calls(
     passing: np.ndarray,
 ) -> None:
     """Homozygous reference calls at every annotation site a reference block covers."""
-    calls = np.where(passing, ref_copies(gt), MISSING).astype(np.int8)
+    calls = missing_unless(passing, ref_copies(gt))
     rows = sites.row[span]
     store(matrix, rows, out, np.broadcast_to(calls, (rows.size, calls.size)))
     matrix.report.block_sites += rows.size
@@ -418,11 +412,13 @@ def site_calls(
         mark_seen(matrix, row, out)
         return
     if sites.alt[i] not in alts:
-        mark_other_alleles(matrix, row, out, gt)
+        # A record without the site's ALT (a split multiallelic site, say) says
+        # nothing about that allele: its carriers are set missing at the end.
+        report.other_allele_calls += flag_unusable(matrix, row, out, carriers(gt))
         report.other_allele_records += 1
         return
     alt_index = alts.index(sites.alt[i]) + 1
-    calls = np.where(passing, alt_copies(gt, alt_index), MISSING).astype(np.int8)
+    calls = missing_unless(passing, alt_copies(gt, alt_index))
     report.failed_calls += int((~passing).sum())
     store(matrix, row, out, calls[None, :])
     report.sites_called += 1
@@ -473,7 +469,7 @@ def is_indexed(path: Path) -> bool:
     return any(Path(f"{path}{suffix}").exists() for suffix in INDEX_SUFFIXES)
 
 
-def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator:
+def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
     """The file's records, only on annotation chromosomes when the file is indexed."""
     if not is_indexed(path):
         yield from vcf
@@ -570,18 +566,6 @@ def file_fill(
     )
 
 
-def mark_fillable(
-    matrix: CallMatrix,
-    index: dict[str, SiteIndex],
-    fill: FileFill,
-    found: UsableRecords,
-) -> None:
-    """Mark one chromosome's fillable sites for a file's samples."""
-    sites = index[found.chrom]
-    mark_window_fillable(matrix, sites, found, fill.window_out, fill.window)
-    mark_bed_fillable(matrix, sites, found.chrom, fill.beds, fill.bed_out)
-
-
 @dataclass
 class FillTracker:
     """Marks a file's fillable calls as its records are read, a chromosome at a time.
@@ -607,7 +591,12 @@ class FillTracker:
     def finish(self) -> None:
         """Mark the fillable calls of the chromosome being read."""
         if self.found is not None:
-            mark_fillable(self.matrix, self.index, self.fill, self.found)
+            found, fill = self.found, self.fill
+            sites = self.index[found.chrom]
+            mark_window_fillable(
+                self.matrix, sites, found, fill.window_out, fill.window
+            )
+            mark_bed_fillable(self.matrix, sites, found.chrom, fill.beds, fill.bed_out)
             self.found = None
 
 
@@ -623,9 +612,8 @@ def read_file(
 
     Returns the file's sample names and the annotation chromosomes it has records on.
     """
-    vcf = VCF(str(path), gts012=False, lazy=True, threads=2)
     chroms: set[str] = set()
-    try:
+    with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
         names = set(vcf.samples)
         mapping = sample_columns(vcf.samples, samples)
         if not mapping:
@@ -652,8 +640,6 @@ def read_file(
                 tracker.see(variant, chrom)
         if tracker:
             tracker.finish()
-    finally:
-        vcf.close()
     return names, chroms
 
 
@@ -661,19 +647,15 @@ def vcf_samples(paths: Sequence[Path]) -> set[str]:
     """Every sample name in the files' headers."""
     names: set[str] = set()
     for path in paths:
-        vcf = VCF(str(path))
-        try:
+        with closing(VCF(str(path))) as vcf:
             names.update(vcf.samples)
-        finally:
-            vcf.close()
     return names
 
 
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
     """Convert ALT allele counts to copies of allele B, keeping missing calls."""
     alt_is_b = (markers.frame["alt"] == markers.frame["allele_b"]).to_numpy()[:, None]
-    b = np.where(alt_is_b, alt, 2 - alt)
-    return np.where(alt == MISSING, MISSING, b).astype(np.int8)
+    return missing_unless(alt != MISSING, np.where(alt_is_b, alt, 2 - alt))
 
 
 def read_fill_evidence(absent: AbsentFill, samples: Sequence[str]) -> FillEvidence:
@@ -683,10 +665,7 @@ def read_fill_evidence(absent: AbsentFill, samples: Sequence[str]) -> FillEviden
         raise InputError(
             f"callable BEDs given for unknown samples: {', '.join(unknown)}"
         )
-    read: dict[Path, Intervals] = {}
-    for path in absent.beds.values():
-        if path not in read:
-            read[path] = read_bed(path)
+    read = {path: read_bed(path) for path in dict.fromkeys(absent.beds.values())}
     return FillEvidence(
         window=absent.window,
         callable={sample: read[path] for sample, path in absent.beds.items()},
@@ -751,7 +730,7 @@ def read_vcf(
         fill_absent_as_ref(matrix, samples)
     mask_unusable_calls(matrix)
     genotypes = Genotypes(
-        marker_ids=markers.frame["id"].to_numpy(),
+        marker_ids=markers.frame["id"],
         sample_ids=sample_ids,
         calls=to_allele_b(markers, matrix.alt),
     )

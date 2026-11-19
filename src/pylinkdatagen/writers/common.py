@@ -49,6 +49,10 @@ class LinkageData:
         """Rows of `markers` (and `calls`) on one chromosome slot, in order."""
         return np.flatnonzero(self.markers["slot"].to_numpy() == slot)
 
+    def slot_markers(self, slot: int) -> pl.DataFrame:
+        """`markers` on one chromosome slot, in order."""
+        return self.markers[self.slot_rows(slot)]
+
     def written_rows(self) -> np.ndarray:
         """Rows on every slot in `chromosomes`, slot by slot: the whole-genome order."""
         return np.concatenate(
@@ -125,13 +129,14 @@ def linkage_data(
     `rows` are the selected rows in output order. Markers on slots outside
     `chromosomes` are kept but not written.
     """
-    if genotypes.calls.shape[1] != len(samples.genotyped()):
+    genotyped = tuple(samples.genotyped())
+    if genotypes.calls.shape[1] != len(genotyped):
         raise ValueError("genotypes need one column per genotyped pedigree row.")
     return LinkageData(
-        markers=marker_fields(markers, pop)[rows],
+        markers=marker_fields(markers.with_frame(markers.frame[rows]), pop),
         calls=genotypes.calls[rows],
         pedigree=pedigree,
-        genotyped=tuple(samples.genotyped()),
+        genotyped=genotyped,
         chromosomes=chromosomes,
         stem=stem,
         freq_allele=markers.freq_allele,

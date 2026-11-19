@@ -1,11 +1,12 @@
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation
-from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.match import NO_ALLELE, allele_codes, intersect, recode_illumina
 from pylinkdatagen.model import AlleleCalls, Genotypes
 
 DATA = Path(__file__).parent / "data"
@@ -21,7 +22,7 @@ def test_intersect_keeps_annotation_order_and_counts():
     # Arrange
     markers = markers_from("annot_affy.txt")
     genotypes = Genotypes(
-        marker_ids=np.array(["SNP_A-5", "SNP_A-9", "SNP_A-4"], dtype=object),
+        marker_ids=pl.Series(["SNP_A-5", "SNP_A-9", "SNP_A-4"]),
         sample_ids=IDS,
         calls=np.array([[2], [1], [0]], dtype=np.int8),
     )
@@ -40,7 +41,7 @@ def test_intersect_rejects_duplicate_annotation_ids():
     markers, _ = annotation.read_annotation(DATA / "annot_affy.txt")
     duplicated = annotation.filter_annotation(markers, "CEU")
     genotypes = Genotypes(
-        marker_ids=np.array(["SNP_A-1"], dtype=object),
+        marker_ids=pl.Series(["SNP_A-1"]),
         sample_ids=IDS,
         calls=np.array([[0]], dtype=np.int8),
     )
@@ -54,7 +55,7 @@ def test_recode_legacy_illumina_uses_complemented_snp_type():
     # Arrange: rs10 is T/G, so Top-strand calls are on A/C.
     markers = markers_from("annot_illumina_legacy.txt")
     calls = AlleleCalls(
-        marker_ids=np.array(["rs10", "rs11", "rs15", "rs16"], dtype=object),
+        marker_ids=pl.Series(["rs10", "rs11", "rs15", "rs16"]),
         sample_ids=IDS,
         calls=np.array([["AC"], ["GG"], ["--"], ["AT"]]),
     )
@@ -79,7 +80,7 @@ def test_recode_legacy_illumina_misses_unparsed_snp_type(tmp_path):
     )
     markers, _ = annotation.read_annotation(path)
     calls = AlleleCalls(
-        marker_ids=np.array(["rs10", "rs11"], dtype=object),
+        marker_ids=pl.Series(["rs10", "rs11"]),
         sample_ids=IDS,
         calls=np.array([["AC"], ["AC"]]),
     )
@@ -105,7 +106,7 @@ def test_recode_legacy_illumina_rejects_kept_cg_snps(tmp_path):
     markers, _ = annotation.read_annotation(path)
     filtered = annotation.filter_annotation(markers, "CEU", keep_ambiguous=True)
     calls = AlleleCalls(
-        marker_ids=np.array(["rs11", "rs12"], dtype=object),
+        marker_ids=pl.Series(["rs11", "rs12"]),
         sample_ids=IDS,
         calls=np.array([["CG"], ["AT"]]),
     )
@@ -120,7 +121,7 @@ def test_recode_universal_complements_bottom_strand_and_flips_frequency():
     # Arrange: rs21 is C/T on the B strand, so Top calls are on A/G.
     markers = markers_from("annot_universal.txt")
     calls = AlleleCalls(
-        marker_ids=np.array(["rs20", "rs21"], dtype=object),
+        marker_ids=pl.Series(["rs20", "rs21"]),
         sample_ids=IDS,
         calls=np.array([["AA"], ["AG"]]),
     )
@@ -142,10 +143,36 @@ def test_recode_rejects_identical_alleles(tmp_path):
         (DATA / "annot_universal.txt").read_text().replace("\tA\tG\t0.2", "\tA\tA\t0.2")
     )
     markers, _ = annotation.read_annotation(path)
-    calls = AlleleCalls(np.array(["rs20"], dtype=object), IDS, np.array([["AA"]]))
+    calls = AlleleCalls(pl.Series(["rs20"]), IDS, np.array([["AA"]]))
     filtered = annotation.dedupe_last(annotation.filter_annotation(markers, "CEU"))
     matched, calls, _ = intersect(filtered, calls)
 
     # Act and assert
     with pytest.raises(InputError, match="same allele twice"):
         recode_illumina(matched, calls)
+
+
+def test_allele_codes_give_no_code_to_alleles_longer_than_one_character() -> None:
+    # Arrange
+    alleles = pl.Series(["A", "AT", "?"])
+
+    # Act
+    codes = allele_codes(alleles)
+
+    # Assert
+    assert codes[:, 0].tolist() == [ord("A"), int(NO_ALLELE), ord("?")]
+
+
+def test_recode_with_no_matched_markers_gives_empty_genotypes() -> None:
+    # Arrange
+    markers = markers_from("annot_universal.txt")
+    calls = AlleleCalls(pl.Series(["rs_absent"]), IDS, np.array([["AA"]]))
+    matched, calls, _ = intersect(markers, calls)
+
+    # Act
+    recoded, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert recoded.frame.height == 0
+    assert genotypes.calls.shape == (0, 1)
+    assert unrecoded == 0

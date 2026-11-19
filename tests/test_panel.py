@@ -74,6 +74,21 @@ def test_read_panel_records_gives_one_row_per_record(records: pl.DataFrame) -> N
     }
 
 
+def test_read_panel_records_rejects_a_fractional_end(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "float_end.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n##contig=<ID=1>\n"
+        '##INFO=<ID=END,Number=1,Type=Float,Description="End">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t5\t.\tA\t<DEL>\t.\t.\tEND=10.5\n"
+    )
+
+    # Act and assert
+    with pytest.raises(TypeError):
+        read_panel_records([vcf])
+
+
 def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
     # Act
     values = [allele_frequency((0.1, 0.2), 1), allele_frequency(0.5, 0)]

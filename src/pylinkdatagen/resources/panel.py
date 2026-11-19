@@ -57,24 +57,20 @@ def allele_frequency(value: object, index: int) -> float | None:
 
 def read_panel_file(path: Path) -> pl.DataFrame:
     """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`)."""
-    rows = []
+    columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
     with closing(VCF(str(path), lazy=True, threads=2)) as vcf:
         for variant in vcf:
             info = variant.INFO
             af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
-            rows.extend(
-                (
-                    variant.CHROM,
-                    variant.POS,
-                    variant.REF,
-                    alt,
-                    svtype,
-                    end,
-                    allele_frequency(af, index),
-                )
-                for index, alt in enumerate(variant.ALT)
-            )
-    return pl.DataFrame(rows, schema=RECORD_SCHEMA, orient="row")
+            for index, alt in enumerate(variant.ALT):
+                columns["chrom"].append(variant.CHROM)
+                columns["pos"].append(variant.POS)
+                columns["ref"].append(variant.REF)
+                columns["alt"].append(alt)
+                columns["svtype"].append(svtype)
+                columns["end"].append(end)
+                columns["af"].append(allele_frequency(af, index))
+    return pl.DataFrame(columns, schema=RECORD_SCHEMA)
 
 
 def read_panel_records(paths: Sequence[Path]) -> pl.DataFrame:

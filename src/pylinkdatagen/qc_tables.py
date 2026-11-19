@@ -14,9 +14,8 @@ from pylinkdatagen.chromosomes import included_chromosomes
 from pylinkdatagen.formats import fixed4
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import TEXT_SUFFIX, Markers
-from pylinkdatagen.qc import FEMALE, MALE, X_SLOT, MendelCheck, SexCheck
+from pylinkdatagen.qc import MALE, SEX_LABELS, X_SLOT, MendelCheck, SexCheck
 
-SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
 RULE = "=" * 27
 
 

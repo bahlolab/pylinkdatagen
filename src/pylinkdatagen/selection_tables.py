@@ -123,12 +123,12 @@ def missing_marker_lines(
     if selection.binsize == 0:
         return
     hets = chromosome_hets(ordered, selection)
-    by_chrom: dict[int, list[Bin]] = {c: [] for c in selection.chromosomes}
-    for b in selection.bins:
-        by_chrom[b.chrom].append(b)
-    for chrom, bins in by_chrom.items():
-        for b in bins:
-            yield missing_marker_text(b, selection)
+    bins = iter(selection.bins)
+    pending = next(bins, None)
+    for chrom in selection.chromosomes:
+        while pending is not None and pending.chrom == chrom:
+            yield missing_marker_text(pending, selection)
+            pending = next(bins, None)
         yield (
             f"# of Snps chosen from chromosome {chrom} is {len(hets[chrom])}\n"
             f"Average heterozygosity of chosen snps = {average_het(hets[chrom])}\n\n"

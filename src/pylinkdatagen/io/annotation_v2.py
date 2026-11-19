@@ -25,7 +25,7 @@ COLUMNS = ("chrom", "pos", "id", "rsid", "ref", "alt", "allele_a", "allele_b", "
 SEX_MAP_COLUMNS = ("cm_male", "cm_female")
 """Optional sex-specific genetic positions, after `cm`."""
 MAP_COLUMNS = ("cm", *SEX_MAP_COLUMNS)
-REQUIRED_COLUMNS = tuple(c for c in COLUMNS if c != "rsid")
+REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
 MAP_DECIMALS = 6
 LEGACY_ONLY_COLUMNS = ("snp_type", "strand", "topbot")
 

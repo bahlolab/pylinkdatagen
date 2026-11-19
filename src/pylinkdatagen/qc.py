@@ -40,6 +40,8 @@ SEX_Z_LIMIT = 5.0
 
 MALE = 1
 FEMALE = 2
+SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
+"""Pedigree sex codes as the words used in messages and tables."""
 X_SLOT = 22
 """Chromosome slot of X; 0 to 21 are chromosomes 1 to 22."""
 NO_SLOT = -1
@@ -173,7 +175,7 @@ def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
     z = 0, as in r997; a mean of 1 is an error, where r997 dies dividing by zero.
     """
     z = np.full(het_rate.shape, np.nan)
-    for code, label in ((MALE, "male"), (FEMALE, "female")):
+    for code in (MALE, FEMALE):
         group = (sex == code) & ~np.isnan(het_rate)
         n = int(group.sum())
         if n == 0:
@@ -184,7 +186,7 @@ def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
             continue
         if mean == 1:
             raise InputError(
-                f"Every genotyped {label} is heterozygous at every X SNP; "
+                f"Every genotyped {SEX_LABELS[code]} is heterozygous at every X SNP; "
                 "the sex check cannot be computed. Please check your data."
             )
         z[group] = (het_rate[group] - mean) / math.sqrt(mean * (1 - mean) / n)

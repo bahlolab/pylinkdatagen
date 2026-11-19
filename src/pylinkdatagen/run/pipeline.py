@@ -36,6 +36,7 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
+from pylinkdatagen.options import ABSENT_WINDOW
 from pylinkdatagen.qc import (
     MendelAction,
     MendelCheck,
@@ -84,7 +85,7 @@ class RunConfig:
     sex_check: SexCheckPolicy = SexCheckPolicy.WARN
     filters: VcfFilters = field(default_factory=VcfFilters)
     absent_as_ref: bool = False
-    absent_window: int = 10_000
+    absent_window: int = ABSENT_WINDOW
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None

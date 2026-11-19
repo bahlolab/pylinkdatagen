@@ -95,8 +95,8 @@ def read_call_lines(
 
 
 def valid_codes(calls: np.ndarray) -> bool:
-    """Whether every integer call is in the BRLMM code set, which is contiguous."""
-    return bool(((calls >= CODES[0]) & (calls <= CODES[-1])).all())
+    """Whether every integer call is in the BRLMM code set."""
+    return bool(np.isin(calls, CODES).all())
 
 
 def to_codes(

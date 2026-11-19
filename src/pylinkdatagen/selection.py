@@ -3,9 +3,9 @@
 Follows r997 `split_snps_to_chromos` and `print_ordered_snps` (linkdatagen.pl
 L3887-4033) and `select_per_bin` (L4040-4390), with ties broken as in the
 `r997-tiebreak` oracle: markers at the same position by ID, and markers of equal
-heterozygosity by position. Bug 1 (`minDist 0` selects nothing) is fixed; bug 4 (the
-last marker of a chromosome binned alone) is reproduced when `last_marker_alone` is
-set, as compat mode does. Their tables are written by `selection_tables`.
+heterozygosity by position. Bug 1 (`minDist 0` selects nothing) and bug 4 (the last
+marker of a chromosome binned alone) are fixed. Their tables are written by
+`selection_tables`.
 """
 
 import dataclasses
@@ -137,26 +137,22 @@ def default_min_dist(binsize: float) -> float:
     return min(binsize * 0.5, 0.2)
 
 
-def bin_walk(
-    cm: list[float], binsize: float, last_marker_alone: bool
-) -> Iterator[tuple[float, int, int]]:
+def bin_walk(cm: list[float], binsize: float) -> Iterator[tuple[float, int, int]]:
     """r997's walk over one chromosome's bins, as `(upper, start, stop)` row spans.
 
     Markers are added while their cM is below the running bin end, which grows by
-    `binsize` each time a bin closes, so a gap yields empty bins. With
-    `last_marker_alone` (bug 4) a bin closes on reaching the last marker, which then
-    forms a bin of its own.
+    `binsize` each time a bin closes, so a gap yields empty bins. The last marker is
+    binned like any other (bug 4 fixed).
     """
     if binsize <= 0:
         raise ValueError(f"bin size must be positive, not {binsize}")
     n = len(cm)
-    keep_until = n - 1 if last_marker_alone else n
     upper = binsize
     start = j = 0
     while j < n:
         if cm[j] < upper:
             j += 1
-            if j < keep_until:
+            if j < n:
                 continue
         upper += binsize
         yield upper, start, j
@@ -199,12 +195,11 @@ def select_chromosome(
     binsize: float,
     min_dist: float,
     rng: Uniform | None,
-    last_marker_alone: bool,
 ) -> list[Bin]:
     """Walk one chromosome's bins and choose a marker from each."""
     bins = []
     last_cm = 0.0
-    walk = bin_walk(cm[span.start : span.stop], binsize, last_marker_alone)
+    walk = bin_walk(cm[span.start : span.stop], binsize)
     for upper, start, stop in walk:
         rows = range(span.start + start, span.start + stop)
         chosen = None
@@ -232,7 +227,6 @@ def select_markers(
     binsize: float,
     min_dist: float,
     random: Uniform | None = None,
-    last_marker_alone: bool = False,
 ) -> Selection:
     """Choose one marker per bin of `binsize` cM on each included chromosome.
 
@@ -260,7 +254,6 @@ def select_markers(
             binsize,
             min_dist,
             random,
-            last_marker_alone,
         )
     ]
     rows = np.array([b.chosen for b in bins if b.chosen is not None], dtype=np.int64)

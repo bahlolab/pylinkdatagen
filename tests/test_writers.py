@@ -118,12 +118,10 @@ def test_map_positions_first_marker_not_compared_with_last():
     same_ends = [1.0, 2.0, 1.0]
 
     # Act
-    fixed = map_positions(single), map_positions(same_ends)
-    compat = map_positions(single, compat=True), map_positions(same_ends, compat=True)
+    positions = map_positions(single), map_positions(same_ends)
 
     # Assert
-    assert fixed == (["4.2000"], ["1.0000", "2.0000", "1.0000"])
-    assert compat == (["4.20000001"], ["1.00000001", "2.0000", "1.0000"])
+    assert positions == (["4.2000"], ["1.0000", "2.0000", "1.0000"])
 
 
 def test_allele_frequencies_agree_for_either_allele():

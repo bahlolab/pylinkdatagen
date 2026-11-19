@@ -89,7 +89,7 @@ def test_sort_orders_by_chromosome_position_then_id():
 
 def test_bin_walk_reports_empty_bins():
     # Act
-    bins = [(start, stop) for _, start, stop in bin_walk([0.1, 0.7], 0.3, False)]
+    bins = [(start, stop) for _, start, stop in bin_walk([0.1, 0.7], 0.3)]
 
     # Assert
     assert bins == [(0, 1), (1, 1), (1, 2)]
@@ -97,22 +97,24 @@ def test_bin_walk_reports_empty_bins():
 
 def test_bin_walk_running_end_accumulates_like_perl():
     # Act
-    uppers = [upper for upper, _, _ in bin_walk([0.0, 0.95], 0.3, False)]
+    uppers = [upper for upper, _, _ in bin_walk([0.0, 0.95], 0.3)]
 
     # Assert
     assert uppers == [0.6, 0.8999999999999999, 1.2, 1.5]
 
 
-def test_bin_walk_puts_last_marker_alone_in_compat():
+@pytest.mark.divergence(4)
+def test_bin_walk_keeps_last_marker_in_its_bin():
     # Act
-    bins = [(start, stop) for _, start, stop in bin_walk([0.1, 0.2, 0.25], 0.3, True)]
+    bins = [(start, stop) for _, start, stop in bin_walk([0.1, 0.2, 0.25], 0.3)]
 
     # Assert
-    assert bins == [(0, 2), (2, 3)]
+    assert bins == [(0, 3)]
 
 
 @pytest.mark.divergence(4)
 def test_last_marker_is_binned_with_its_neighbours():
+    # r997 would bin rs3 alone and select it as well as rs2.
     # Arrange
     markers = make_markers(
         [
@@ -123,12 +125,10 @@ def test_last_marker_is_binned_with_its_neighbours():
     )
 
     # Act
-    fixed = selected_ids(markers, binsize=0.3, min_dist=0.05)
-    compat = selected_ids(markers, binsize=0.3, min_dist=0.05, last_marker_alone=True)
+    selected = selected_ids(markers, binsize=0.3, min_dist=0.05)
 
     # Assert
-    assert fixed == ["rs2"]
-    assert compat == ["rs2", "rs3"]
+    assert selected == ["rs2"]
 
 
 def test_selects_most_heterozygous_marker_per_bin():

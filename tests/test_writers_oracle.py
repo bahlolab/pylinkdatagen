@@ -7,6 +7,9 @@ test the writers on their own, the selected markers come from the oracle's
 `orderedSNPs.txt`; `test_selection_oracle.py` checks selection itself.
 """
 
+import shutil
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,7 +26,7 @@ from oracle_support import (
 
 from pylinkdatagen.io import pedigree
 from pylinkdatagen.model import Markers
-from pylinkdatagen.qc import apply_mendel_action
+from pylinkdatagen.qc import MendelAction, apply_mendel_action
 from pylinkdatagen.tables import Table
 from pylinkdatagen.writers.common import (
     LinkageData,
@@ -108,13 +111,13 @@ def writer_run(
         write_merlin(out / "out_merlin", data, compat=True)
     if "plink" in programs:
         write_plink(out / "out_plink", data)
-    return run, out, programs
+    return name, run, out, programs
 
 
 @pytest.mark.parametrize("program", ["merlin", "plink"])
 def test_writer_matches_oracle(writer_run, program):
     # Arrange
-    run, out, programs = writer_run
+    _, run, out, programs = writer_run
     if program not in programs:
         pytest.skip(f"scenario does not write {program}")
     expected_dir, actual_dir = run / f"out_{program}", out / f"out_{program}"
@@ -133,3 +136,35 @@ def test_writer_matches_oracle(writer_run, program):
     assert expected_files
     assert actual_files == expected_files
     assert differing == []
+
+
+PLINK_CHECK = Path(__file__).parents[1] / "scripts" / "plink_check.py"
+
+
+@pytest.mark.skipif(
+    shutil.which("plink") is None or shutil.which("plink2") is None,
+    reason="needs plink (1.9) and plink2 on PATH",
+)
+def test_plink_reads_writer_output(writer_run):
+    # Arrange
+    name, _, out, programs = writer_run
+    if "plink" not in programs:
+        pytest.skip("scenario does not write plink")
+    mendel = (
+        ["--mendel"] if ORACLE_RUNS[name].action is MendelAction.REMOVE_SNPS else []
+    )
+    command = [
+        sys.executable,
+        "-I",
+        str(PLINK_CHECK),
+        "--plink",
+        str(out / "out_plink"),
+    ]
+
+    # Act
+    result = subprocess.run(
+        command + mendel, check=False, capture_output=True, text=True
+    )
+
+    # Assert
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -10,12 +10,14 @@ numbers markers at the same genetic position (bug 5). `r997=True` reproduces it 
 the oracle tests; `linkdatagen run` never sets it.
 """
 
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
 
 from pylinkdatagen.chromosomes import X_CHROMOSOME
 from pylinkdatagen.io.output import write_lines, write_text
+from pylinkdatagen.tables import tab_terminated
 from pylinkdatagen.writers.common import LinkageData, individual_calls
 
 CALL_TEXT = np.array(["0/0\t", "1/1\t", "1/2\t", "2/2\t"])
@@ -126,6 +128,16 @@ def merlin_path(directory: Path, part: int | str, stem: str, ext: str) -> Path:
     return where / f"{merlin_name(part, stem)}.{ext}"
 
 
+def ped_line(fields: Sequence[object], calls: str, affection_last: bool) -> str:
+    """A `.ped` line: the six pedigree fields, each followed by a tab, and the calls.
+
+    With `affection_last` the affection status follows the calls, with no tab.
+    """
+    if affection_last:
+        return tab_terminated(fields[:5]) + calls + f"{fields[5]}"
+    return tab_terminated(fields) + calls
+
+
 def write_pedigrees(directory: Path, data: LinkageData) -> None:
     """`.ped` files: per chromosome with affection last, and the genome-wide file.
 
@@ -133,23 +145,16 @@ def write_pedigrees(directory: Path, data: LinkageData) -> None:
     files, which list the disease before the markers.
     """
     fields = data.pedigree.rows()
-    for chrom in data.chromosomes:
-        calls = individual_calls(data, data.slot_rows(chrom), CALL_TEXT)
+    parts = [(chrom, data.slot_rows(chrom), True) for chrom in data.chromosomes]
+    for part, rows, affection_last in [*parts, ("genome", data.written_rows(), False)]:
+        calls = individual_calls(data, rows, CALL_TEXT)
         write_lines(
-            merlin_path(directory, chrom, data.stem, "ped"),
+            merlin_path(directory, part, data.stem, "ped"),
             (
-                "".join(f"{f}\t" for f in row[:5]) + text + f"{row[5]}"
+                ped_line(row, text, affection_last)
                 for row, text in zip(fields, calls, strict=True)
             ),
         )
-    calls = individual_calls(data, data.written_rows(), CALL_TEXT)
-    write_lines(
-        merlin_path(directory, "genome", data.stem, "ped"),
-        (
-            "".join(f"{f}\t" for f in row) + text
-            for row, text in zip(fields, calls, strict=True)
-        ),
-    )
 
 
 def map_positions(cm: list[float], r997: bool = False) -> list[str]:
@@ -177,7 +182,7 @@ def map_positions(cm: list[float], r997: bool = False) -> list[str]:
 
 def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     """One chromosome's `.map` lines: annotated chromosome, marker, position."""
-    markers = data.markers[data.slot_rows(chrom)]
+    markers = data.slot_markers(chrom)
     positions = map_positions(markers["cm"].to_list(), r997)
     return [
         f"{c}\t{name}\t{position}\n"
@@ -187,20 +192,37 @@ def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     ]
 
 
-def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
-    """`.map` files per chromosome and genome-wide, each with a header."""
-    header = "CHROMOSOME\tMARKER\tPOSITION\n"
+def write_parts(
+    directory: Path,
+    data: LinkageData,
+    ext: str,
+    lines: Callable[[int], list[str]],
+    header: str = "",
+) -> None:
+    """Per-chromosome files of `lines`, then a genome file holding all of them.
+
+    `header` starts every file. The genome file is written even with no chromosomes.
+    """
     genome = [header]
     for chrom in data.chromosomes:
-        lines = map_lines(data, chrom, r997)
+        part = lines(chrom)
         write_lines(
-            merlin_path(directory, chrom, data.stem, "map"),
-            [header, *lines],
+            merlin_path(directory, chrom, data.stem, ext),
+            [header, *part],
             terminator="",
         )
-        genome += lines
-    write_lines(
-        merlin_path(directory, "genome", data.stem, "map"), genome, terminator=""
+        genome += part
+    write_lines(merlin_path(directory, "genome", data.stem, ext), genome, terminator="")
+
+
+def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
+    """`.map` files per chromosome and genome-wide, each with a header."""
+    write_parts(
+        directory,
+        data,
+        "map",
+        lambda chrom: map_lines(data, chrom, r997),
+        header="CHROMOSOME\tMARKER\tPOSITION\n",
     )
 
 
@@ -220,7 +242,7 @@ def allele_frequencies(freq: np.ndarray, freq_allele: str) -> tuple[np.ndarray, 
 
 def frequency_lines(data: LinkageData, chrom: int) -> list[str]:
     """One chromosome's `.freq` lines: an `M` and an `F` line per marker."""
-    markers = data.markers[data.slot_rows(chrom)]
+    markers = data.slot_markers(chrom)
     first, second = allele_frequencies(markers["freq"].to_numpy(), data.freq_allele)
     return [
         f"M {name}\nF {p:.3f} {q:.3f}\n"
@@ -230,16 +252,7 @@ def frequency_lines(data: LinkageData, chrom: int) -> list[str]:
 
 def write_frequencies(directory: Path, data: LinkageData) -> None:
     """`.freq` files per chromosome and genome-wide."""
-    genome = []
-    for chrom in data.chromosomes:
-        lines = frequency_lines(data, chrom)
-        write_lines(
-            merlin_path(directory, chrom, data.stem, "freq"), lines, terminator=""
-        )
-        genome += lines
-    write_lines(
-        merlin_path(directory, "genome", data.stem, "freq"), genome, terminator=""
-    )
+    write_parts(directory, data, "freq", lambda chrom: frequency_lines(data, chrom))
 
 
 def write_data_files(directory: Path, data: LinkageData) -> None:
@@ -251,7 +264,7 @@ def write_data_files(directory: Path, data: LinkageData) -> None:
     autosome = ["A Disease\n"]
     x = ["A Disease\n"]
     for chrom in data.chromosomes:
-        names = data.markers[data.slot_rows(chrom)]["name"].to_list()
+        names = data.slot_markers(chrom)["name"].to_list()
         marked = [f"M {name}\n" for name in names]
         skipped = [f"S2 {name}\n" for name in names]
         write_lines(
@@ -288,11 +301,11 @@ def genome_script(stem: str) -> str:
     """The genome `.in` script: MERLIN on the autosomes and MINX on X."""
     genome = merlin_name("genome", stem)
     shared = f"-f {genome}.freq -m {genome}.map"
-    lines = ["mv param.tbl temp.tbl\n"]
+    checks, analyses = [], []
     for program, part in (("merlin", "autosome"), ("minx", "X")):
         base = merlin_name(part, stem)
         wiped = merlin_name(f"{part}_wiped", stem)
-        lines += [
+        checks += [
             (
                 f"{program} -d {base}.dat -p {genome}.ped {shared} "
                 f"--prefix {base} --error\n"
@@ -301,15 +314,19 @@ def genome_script(stem: str) -> str:
             f"mv wiped.dat {wiped}.dat\n",
             f"mv wiped.ped {wiped}.ped\n",
         ]
-    lines += ["rm wiped.freq\n", "mv temp.tbl param.tbl\n"]
-    for program, part in (("merlin", "autosome"), ("minx", "X")):
-        base = merlin_name(part, stem)
-        wiped = merlin_name(f"{part}_wiped", stem)
-        lines.append(
+        analyses.append(
             f"{program} -d {wiped}.dat -p {wiped}.ped {shared}{ANALYSIS_OPTIONS} "
             f"--prefix {base} > {base}.out\n"
         )
-    return "".join(lines)
+    return "".join(
+        [
+            "mv param.tbl temp.tbl\n",
+            *checks,
+            "rm wiped.freq\n",
+            "mv temp.tbl param.tbl\n",
+            *analyses,
+        ]
+    )
 
 
 def write_run_scripts(directory: Path, chromosomes: tuple[int, ...], stem: str) -> None:

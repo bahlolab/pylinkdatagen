@@ -203,16 +203,14 @@ def write_parts(
 
     `header` starts every file. The genome file is written even with no chromosomes.
     """
-    genome = [header]
+    genome = []
     for chrom in data.chromosomes:
         part = lines(chrom)
-        write_lines(
-            merlin_path(directory, chrom, data.stem, ext),
-            [header, *part],
-            terminator="",
-        )
+        path = merlin_path(directory, chrom, data.stem, ext)
+        write_lines(path, part, header=header, terminator="")
         genome += part
-    write_lines(merlin_path(directory, "genome", data.stem, ext), genome, terminator="")
+    path = merlin_path(directory, "genome", data.stem, ext)
+    write_lines(path, genome, header=header, terminator="")
 
 
 def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:

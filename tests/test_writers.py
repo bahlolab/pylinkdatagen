@@ -235,7 +235,7 @@ def test_merlin_x_script_uses_minx():
     assert x.splitlines()[1].startswith("minx -d merlin_23_fam.dat")
 
 
-def test_merlin_genome_script_checks_both_programs_before_analysing():
+def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
     # Arrange
     shared = "-f merlin_genome_fam.freq -m merlin_genome_fam.map"
 

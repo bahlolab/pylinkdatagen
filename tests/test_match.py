@@ -152,7 +152,7 @@ def test_recode_rejects_identical_alleles(tmp_path):
         recode_illumina(matched, calls)
 
 
-def test_allele_codes_give_no_code_to_alleles_longer_than_one_character():
+def test_allele_codes_give_no_code_to_alleles_longer_than_one_character() -> None:
     # Arrange
     alleles = pl.Series(["A", "AT", "?"])
 
@@ -161,3 +161,18 @@ def test_allele_codes_give_no_code_to_alleles_longer_than_one_character():
 
     # Assert
     assert codes[:, 0].tolist() == [ord("A"), int(NO_ALLELE), ord("?")]
+
+
+def test_recode_with_no_matched_markers_gives_empty_genotypes() -> None:
+    # Arrange
+    markers = markers_from("annot_universal.txt")
+    calls = AlleleCalls(pl.Series(["rs_absent"]), IDS, np.array([["AA"]]))
+    matched, calls, _ = intersect(markers, calls)
+
+    # Act
+    recoded, genotypes, unrecoded = recode_illumina(matched, calls)
+
+    # Assert
+    assert recoded.frame.height == 0
+    assert genotypes.calls.shape == (0, 1)
+    assert unrecoded == 0

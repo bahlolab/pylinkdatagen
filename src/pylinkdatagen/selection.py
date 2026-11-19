@@ -54,8 +54,16 @@ class OrderedMarkers:
         return genotypes.take(self.source_rows)
 
     def rows(self, chrom: int) -> range:
-        """The rows of chromosome 1 to 23, which are contiguous."""
+        """The rows of chromosome 1 to 23, or of `OTHER`, which are contiguous."""
+        if chrom == OTHER:
+            return range(int(self.starts[X_CHROMOSOME]), len(self.chromosome))
+        if not 1 <= chrom <= X_CHROMOSOME:
+            raise ValueError(f"chromosome number must be 1 to 23 or OTHER, not {chrom}")
         return range(int(self.starts[chrom - 1]), int(self.starts[chrom]))
+
+    def present(self) -> set[int]:
+        """The chromosomes from 1 to 23 that have at least one marker."""
+        return {chrom for chrom in range(1, X_CHROMOSOME + 1) if self.rows(chrom)}
 
 
 @dataclass(frozen=True)

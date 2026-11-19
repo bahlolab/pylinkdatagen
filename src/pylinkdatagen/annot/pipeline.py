@@ -3,13 +3,14 @@
 Nothing here writes files or prints; `annot.output` does that.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
 
 from pylinkdatagen import tool_version
+from pylinkdatagen.options import MIN_SPAN_AF
 from pylinkdatagen.resources.build import (
     BuildInfo,
     build_annotation,
@@ -36,7 +37,7 @@ class AnnotConfig:
     male_map: Path | None = None
     female_map: Path | None = None
     panel_vcfs: tuple[Path, ...] = ()
-    min_span_af: float = 0.01
+    min_span_af: float = MIN_SPAN_AF
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,15 @@ def panel_conflicts(
     ).unique()
 
 
-def build_pipeline(config: AnnotConfig) -> AnnotResult:
-    """Read the sites, maps and panel, and build the annotation."""
+def build_pipeline(
+    config: AnnotConfig,
+    on_conflicts: Callable[[pl.DataFrame], None] | None = None,
+) -> AnnotResult:
+    """Read the sites, maps and panel, and build the annotation.
+
+    `on_conflicts`, if given, receives the panel exclusions as soon as they are
+    known, before the slower annotation build that can still fail.
+    """
     sex_maps = {
         column: read_eagle_map(path)
         for column, path in (
@@ -75,6 +83,8 @@ def build_pipeline(config: AnnotConfig) -> AnnotResult:
     if config.panel_vcfs:
         exclusions = panel_conflicts(table, config.panel_vcfs, config.min_span_af)
         panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
+        if on_conflicts is not None:
+            on_conflicts(exclusions)
     annotation = build_annotation(
         table, read_eagle_map(config.genetic_map), sex_maps, exclusions
     )

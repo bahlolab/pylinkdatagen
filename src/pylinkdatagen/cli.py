@@ -6,7 +6,13 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, Program, SexCheckPolicy
+from pylinkdatagen.options import (
+    ABSENT_WINDOW,
+    MIN_SPAN_AF,
+    MendelAction,
+    Program,
+    SexCheckPolicy,
+)
 
 if TYPE_CHECKING:
     from pylinkdatagen.io.annotation import Regions
@@ -76,12 +82,15 @@ def annot_build(
             min=0.0,
             max=1.0,
         ),
-    ] = 0.01,
+    ] = MIN_SPAN_AF,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
-    from pylinkdatagen.annot.output import conflict_lines, write_build
+    import polars as pl
+
+    from pylinkdatagen.annot.output import conflict_lines
     from pylinkdatagen.annot.pipeline import AnnotConfig, build_pipeline
     from pylinkdatagen.chromosomes import canonical_build
+    from pylinkdatagen.resources.build import write_annotation
 
     canonical = canonical_build(build)
     if canonical is None:
@@ -101,10 +110,13 @@ def annot_build(
         panel_vcfs=tuple(panel_vcf or ()),
         min_span_af=min_span_af,
     )
-    result = build_pipeline(config)
-    for line in conflict_lines(result):
-        typer.echo(line)
-    write_build(out, result)
+
+    def echo_conflicts(exclusions: pl.DataFrame) -> None:
+        for line in conflict_lines(exclusions):
+            typer.echo(line)
+
+    result = build_pipeline(config, echo_conflicts)
+    write_annotation(out, result.annotation, result.info)
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 

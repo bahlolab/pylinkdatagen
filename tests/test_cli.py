@@ -27,7 +27,7 @@ def test_help_describes_tool():
     assert "linkage analysis" in result.output
 
 
-def test_cli_imports_without_numpy_or_polars():
+def test_cli_imports_without_numpy_or_polars() -> None:
     # Arrange
     code = (
         "import sys, pylinkdatagen.cli; "

@@ -132,7 +132,8 @@ NO_ALLELE = np.uint32(0xFFFF_FFFF)
 def allele_codes(alleles: pl.Series) -> np.ndarray:
     """Each one-character allele's code point, else `NO_ALLELE`, as a column."""
     text = alleles.to_numpy().astype(str)
-    points = text.view(np.uint32).reshape(len(text), -1)
+    # Each row is `itemsize // 4` code points; an empty column still has one.
+    points = text.view(np.uint32).reshape(len(text), text.dtype.itemsize // 4)
     single = (points[:, 0] != 0) & (points[:, 1:] == 0).all(axis=1)
     return np.where(single, points[:, 0], NO_ALLELE).astype(np.uint32)[:, None]
 
@@ -157,8 +158,9 @@ def recode_illumina(
         for name, pick in (("lo", pl.min_horizontal), ("hi", pl.max_horizontal))
     )
     lo, hi = allele_codes(ordered["lo"]), allele_codes(ordered["hi"])
-    # Each `<U2` call is two code points; a one-character call ends in 0.
-    pairs = np.ascontiguousarray(calls.calls, dtype="<U2")
+    # Each `U2` call is two code points; a one-character call ends in 0. Both views
+    # use the native byte order, as `allele_codes` does.
+    pairs = np.ascontiguousarray(calls.calls, dtype="U2")
     points = pairs.view(np.uint32).reshape(*pairs.shape, 2)
     first, second = points[..., 0], points[..., 1]
     codes = np.full(pairs.shape, MISSING, dtype=np.int8)

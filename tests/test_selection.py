@@ -86,6 +86,8 @@ def test_sort_orders_by_chromosome_position_then_id():
     assert ordered.rows(2) == range(3)
     assert ordered.rows(5) == range(0)
     assert ordered.rows(23) == range(4, 5)
+    assert ordered.rows(OTHER) == range(5, 6)
+    assert ordered.present() == {2, 10, 23}
 
 
 def test_bin_walk_reports_empty_bins():
@@ -376,3 +378,12 @@ def test_write_missing_markers_binsize_zero_is_header_only(tmp_path: Path):
 
     # Assert
     assert (tmp_path / "missing.txt").read_text() == "Chromosome\tInterval\n"
+
+
+def test_rows_rejects_a_chromosome_number_above_x() -> None:
+    # Arrange
+    ordered = sort_markers(make_markers([("rs1", "1", 100, 0.1, 0.5)]))
+
+    # Act and assert
+    with pytest.raises(ValueError, match="1 to 23 or OTHER"):
+        ordered.rows(24)

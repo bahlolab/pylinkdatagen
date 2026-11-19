@@ -224,3 +224,25 @@ def test_annot_build_with_panel_vcf_drops_markers_and_records_the_rule(
         "##panel=1000G_30x_biallelic_snv_maf0.05\n",
         "##panel_filter=conflicts_removed; min_span_af=0.01\n",
     ]
+
+
+def test_annot_build_reports_panel_conflicts_before_a_map_failure(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the map has no chromosome 1, so the build fails after the panel scan.
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n2 0 1 0\n2 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    result = CliRunner().invoke(app, [*args, "--panel-vcf", str(PANEL)])
+
+    # Assert
+    assert result.exit_code != 0
+    assert "Panel conflicts, total:" in result.output
+    assert not out.exists()

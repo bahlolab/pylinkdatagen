@@ -9,6 +9,9 @@ from enum import StrEnum
 ABSENT_WINDOW = 10_000
 """Default of `--absent-window` and `RunConfig.absent_window`, in bp."""
 
+MIN_SPAN_AF = 0.01
+"""Default of `--min-span-af` and `AnnotConfig.min_span_af`."""
+
 
 class SexCheckPolicy(StrEnum):
     """What to do when an individual fails the sex check."""

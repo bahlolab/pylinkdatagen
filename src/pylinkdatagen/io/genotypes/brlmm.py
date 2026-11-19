@@ -18,7 +18,7 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.compressed import csv_source, open_source
+from pylinkdatagen.io.compressed import csv_source, open_source, open_text
 from pylinkdatagen.model import MISSING, CallTallies, Genotypes
 
 AFFY_MARKER = "SNP_A"
@@ -68,14 +68,14 @@ def read_call_columns(
 
 
 def read_call_lines(
-    source: Path | bytes, path: Path, columns: Sequence[int], affy_only: bool
+    path: Path, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], list[list[str]], list[int]]:
     """Marker IDs, the requested call columns (1-based after the ID) as text, and
-    the file line number of each row. `path` names the file in errors."""
+    the file line number of each row, streamed from the file."""
     ids = []
     rows = []
     lines = []
-    with open_source(source) as handle:
+    with open_text(path) as handle:
         for n, line in enumerate(handle, start=1):
             if affy_only and AFFY_MARKER not in line:
                 continue
@@ -143,14 +143,14 @@ def read_calls(
     """Marker IDs and int8 BRLMM codes, by Polars where it can and line by line
     otherwise."""
     shift = int(crlmm)
-    source = csv_source(path)  # a compressed file is decompressed once, here
-    fast = read_call_columns(source, columns, affy_only)
+    # The decompressed bytes are freed before the fallback, which streams the file.
+    fast = read_call_columns(csv_source(path), columns, affy_only)
     if fast is not None:
         ids, calls = fast
         calls = calls - shift
         if valid_codes(calls):
             return ids, calls.astype(np.int8)
-    ids, rows, lines = read_call_lines(source, path, columns, affy_only)
+    ids, rows, lines = read_call_lines(path, columns, affy_only)
     return ids, to_codes(rows, lines, len(columns), shift, path)
 
 

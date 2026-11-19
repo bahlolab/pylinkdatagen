@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, OTHER, pseudoautosomal_regions
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation import Regions, in_regions, region_mask
@@ -290,7 +290,6 @@ def linkage_input(
     config: RunConfig,
 ) -> LinkageData:
     """The writers' input: selected markers and calls in output order."""
-    present = set(ordered.chromosome.tolist()) - {OTHER}
     return linkage_data(
         ordered.markers,
         ordered.genotypes(genotypes),
@@ -298,7 +297,7 @@ def linkage_input(
         inputs.frame,
         inputs.samples,
         config.pop,
-        output_chromosomes(present, config.region_chromosomes),
+        output_chromosomes(ordered.present(), config.region_chromosomes),
         ped_io.output_stem(config.ped),
     )
 

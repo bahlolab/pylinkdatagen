@@ -20,5 +20,6 @@ nav:
       - linkdatagen annot build: cli/annot/build.md
   - Linkage from WGS: wgs.md
   - Testing against the Perl: testing.md
+  - Getting r997 results: r997.md
   - Differences from the Perl: divergences.md
   - Credits and AI use: credits.md

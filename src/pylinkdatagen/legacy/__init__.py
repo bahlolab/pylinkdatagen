@@ -1,1 +1,1 @@
-"""Reproductions of Perl LINKDATAGEN behaviour needed for r997 compatibility."""
+"""Reproductions of Perl LINKDATAGEN behaviour that the oracle tests need."""

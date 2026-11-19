@@ -210,9 +210,13 @@ def sample_ids(frame: pl.DataFrame, samples: SampleMap) -> tuple[tuple[str, str]
     return tuple(pairs[i] for i in samples.genotyped())
 
 
-def output_stem(path: Path, compat: bool = False) -> str:
-    """Name used in output files: the file stem, or r997's text before the first dot."""
-    if compat:
+def output_stem(path: Path, r997: bool = False) -> str:
+    """Name used in output files: the file stem.
+
+    With `r997`, r997's text before the path's first dot (bug 13), for the oracle
+    tests. The two agree for a bare file name with one dot.
+    """
+    if r997:
         return str(path).split(".")[0]
     return path.stem
 

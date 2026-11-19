@@ -103,7 +103,7 @@ def test_bin_walk_running_end_accumulates_like_perl():
     assert uppers == [0.6, 0.8999999999999999, 1.2, 1.5]
 
 
-def test_bin_walk_puts_last_marker_alone_in_compat():
+def test_bin_walk_puts_last_marker_alone_like_r997():
     # Act
     bins = [(start, stop) for _, start, stop in bin_walk([0.1, 0.2, 0.25], 0.3, True)]
 
@@ -124,11 +124,11 @@ def test_last_marker_is_binned_with_its_neighbours():
 
     # Act
     fixed = selected_ids(markers, binsize=0.3, min_dist=0.05)
-    compat = selected_ids(markers, binsize=0.3, min_dist=0.05, last_marker_alone=True)
+    r997 = selected_ids(markers, binsize=0.3, min_dist=0.05, last_marker_alone=True)
 
     # Assert
     assert fixed == ["rs2"]
-    assert compat == ["rs2", "rs3"]
+    assert r997 == ["rs2", "rs3"]
 
 
 def test_selects_most_heterozygous_marker_per_bin():

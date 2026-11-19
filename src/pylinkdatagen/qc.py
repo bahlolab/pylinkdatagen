@@ -18,7 +18,6 @@ import dataclasses
 import math
 import warnings
 from dataclasses import dataclass
-from enum import StrEnum
 
 import numpy as np
 import polars as pl
@@ -33,6 +32,7 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
+from pylinkdatagen.options import MendelAction, SexCheckPolicy
 from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
@@ -48,24 +48,8 @@ NO_SLOT = -1
 """Slot of chromosomes r997 does not count (Y, MT and others)."""
 
 
-class SexCheckPolicy(StrEnum):
-    """What to do when an individual fails the sex check."""
-
-    FAIL = "fail"
-    WARN = "warn"
-    OFF = "off"
-
-
 class SexCheckWarning(UserWarning):
     """An individual's X heterozygosity is unlikely for the recorded sex."""
-
-
-class MendelAction(StrEnum):
-    """What to do with SNPs that show a Mendelian error (r997 `-MendelErrors`)."""
-
-    KEEP = "keep"
-    REMOVE_SNPS = "removeSNPs"
-    REMOVE_GPF = "removeGPF"
 
 
 @dataclass(frozen=True)

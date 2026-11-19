@@ -36,12 +36,10 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
-from pylinkdatagen.options import ABSENT_WINDOW
+from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, SexCheckPolicy
 from pylinkdatagen.qc import (
-    MendelAction,
     MendelCheck,
     SexCheck,
-    SexCheckPolicy,
     apply_mendel_action,
     enforce_sex_check,
     mendel_errors,

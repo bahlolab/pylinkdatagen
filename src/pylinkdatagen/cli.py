@@ -6,14 +6,12 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.options import ABSENT_WINDOW
-from pylinkdatagen.qc import MendelAction, SexCheckPolicy
+from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, Program, SexCheckPolicy
 
 if TYPE_CHECKING:
     import polars as pl
 
     from pylinkdatagen.io.annotation import Regions
-    from pylinkdatagen.run.output import Program
     from pylinkdatagen.run.pipeline import CallableBeds
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -170,10 +168,8 @@ def linkdatagen(
     """Prepare family SNP genotypes for linkage analysis."""
 
 
-def parse_programs(spec: str) -> tuple["Program", ...]:
+def parse_programs(spec: str) -> tuple[Program, ...]:
     """The `--prog` list as programs."""
-    from pylinkdatagen.run.output import Program
-
     try:
         return tuple(Program(p.strip()) for p in spec.split(","))
     except ValueError as error:

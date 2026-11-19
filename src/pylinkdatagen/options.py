@@ -1,7 +1,33 @@
 """Option values shared by the command line and the library.
 
-This module imports nothing heavy, so `cli.py` can use it at startup.
+This module imports nothing heavy, so `cli.py` can use it without loading NumPy or
+Polars.
 """
+
+from enum import StrEnum
 
 ABSENT_WINDOW = 10_000
 """Default of `--absent-window` and `RunConfig.absent_window`, in bp."""
+
+
+class SexCheckPolicy(StrEnum):
+    """What to do when an individual fails the sex check."""
+
+    FAIL = "fail"
+    WARN = "warn"
+    OFF = "off"
+
+
+class MendelAction(StrEnum):
+    """What to do with SNPs that show a Mendelian error (r997 `-MendelErrors`)."""
+
+    KEEP = "keep"
+    REMOVE_SNPS = "removeSNPs"
+    REMOVE_GPF = "removeGPF"
+
+
+class Program(StrEnum):
+    """Linkage programs `run` writes inputs for."""
+
+    MERLIN = "merlin"
+    PLINK = "plink"

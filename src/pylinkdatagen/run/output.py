@@ -3,11 +3,10 @@
 import json
 from collections.abc import Callable, Collection
 from dataclasses import asdict
-from enum import StrEnum
 from pathlib import Path
 
 from pylinkdatagen.io.output import write_text
-from pylinkdatagen.qc import MendelAction
+from pylinkdatagen.options import MendelAction, Program
 from pylinkdatagen.qc_tables import (
     write_mendel_errors,
     write_mendel_errors_per_chromosome,
@@ -32,14 +31,6 @@ from pylinkdatagen.writers.common import (
 )
 from pylinkdatagen.writers.merlin import write_merlin
 from pylinkdatagen.writers.plink import write_plink
-
-
-class Program(StrEnum):
-    """Linkage programs `run` writes inputs for."""
-
-    MERLIN = "merlin"
-    PLINK = "plink"
-
 
 WRITERS: dict[Program, Callable[[Path, LinkageData], None]] = {
     Program.MERLIN: write_merlin,

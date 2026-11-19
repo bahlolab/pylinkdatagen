@@ -19,9 +19,8 @@ from pylinkdatagen.model import (
     Pedigree,
     SampleMap,
 )
+from pylinkdatagen.options import MendelAction, SexCheckPolicy
 from pylinkdatagen.qc import (
-    MendelAction,
-    SexCheckPolicy,
     SexCheckWarning,
     apply_mendel_action,
     chromosome_classes,

@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from importlib.metadata import version
 
 from typer.testing import CliRunner
@@ -23,3 +25,19 @@ def test_help_describes_tool():
     # Assert
     assert result.exit_code == 0, result.output
     assert "linkage analysis" in result.output
+
+
+def test_cli_imports_without_numpy_or_polars():
+    # Arrange
+    code = (
+        "import sys, pylinkdatagen.cli; "
+        "print(sorted({'numpy', 'polars'} & set(sys.modules)))"
+    )
+
+    # Act
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+
+    # Assert
+    assert result.stdout.strip() == "[]"

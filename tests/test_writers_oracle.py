@@ -26,7 +26,8 @@ from oracle_support import (
 
 from pylinkdatagen.io import pedigree
 from pylinkdatagen.model import Markers
-from pylinkdatagen.qc import MendelAction, apply_mendel_action
+from pylinkdatagen.options import MendelAction
+from pylinkdatagen.qc import apply_mendel_action
 from pylinkdatagen.tables import Table
 from pylinkdatagen.writers.common import (
     LinkageData,

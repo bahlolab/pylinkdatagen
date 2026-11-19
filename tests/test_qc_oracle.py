@@ -19,8 +19,8 @@ from oracle_support import (
 )
 
 from pylinkdatagen.model import Genotypes, Markers
+from pylinkdatagen.options import MendelAction
 from pylinkdatagen.qc import (
-    MendelAction,
     MendelCheck,
     apply_mendel_action,
     chromosome_classes,

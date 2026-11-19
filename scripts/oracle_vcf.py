@@ -519,7 +519,7 @@ def main() -> None:
         "inputs", help="Write r997 -data m inputs from the port's calls."
     )
     inputs.add_argument("--ped", type=Path, required=True)
-    inputs.add_argument("--vcf", type=Path, nargs="+", required=True)
+    inputs.add_argument("--vcf", type=Path, nargs="+", action="extend", required=True)
     inputs.add_argument("--annot", type=Path, required=True)
     inputs.add_argument("--pop", default="CEU", help="population in the v2 annotation")
     inputs.add_argument(

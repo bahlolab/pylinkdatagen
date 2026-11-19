@@ -269,7 +269,9 @@ report=$routes/report.md
     printf '\n## Marker counts\n\n'
     fc counts "${runs[@]}" "${times[@]}"
     printf '\n## Concordance with DRAGEN\n\n'
-    for r in "${ORDER[@]}"; do [ "$r" = dragen ] || concord "$r" dragen DRAGEN; done
+    for r in "${ORDER[@]}"; do
+        case $r in dragen | truth) ;; *) concord "$r" dragen DRAGEN ;; esac
+    done
     printf '## Concordance with the truth set (G2 and G3, high-confidence regions)\n\n'
     for r in "${ORDER[@]}"; do [ "$r" = truth ] || concord "$r" truth truth; done
     printf '## Caller time and memory per member\n\n'

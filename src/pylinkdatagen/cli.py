@@ -9,8 +9,6 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, Program, SexCheckPolicy
 
 if TYPE_CHECKING:
-    import polars as pl
-
     from pylinkdatagen.io.annotation import Regions
     from pylinkdatagen.run.pipeline import CallableBeds
 
@@ -81,14 +79,9 @@ def annot_build(
     ] = 0.01,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
+    from pylinkdatagen.annot.output import conflict_lines, write_build
+    from pylinkdatagen.annot.pipeline import AnnotConfig, build_pipeline
     from pylinkdatagen.chromosomes import canonical_build
-    from pylinkdatagen.resources.build import (
-        BuildInfo,
-        build_annotation,
-        read_eagle_map,
-        read_sites,
-        write_annotation,
-    )
 
     canonical = canonical_build(build)
     if canonical is None:
@@ -96,54 +89,23 @@ def annot_build(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
-    sex_maps = {
-        column: read_eagle_map(path)
-        for column, path in (("cm_male", male_map), ("cm_female", female_map))
-        if path is not None
-    }
-    table = read_sites(sites)
-    exclusions = None
-    panel_filter = None
-    if panel_vcf:
-        exclusions = panel_conflicts(table, panel_vcf, min_span_af)
-        panel_filter = f"conflicts_removed; min_span_af={min_span_af:g}"
-    annotation = build_annotation(
-        table, read_eagle_map(genetic_map), sex_maps, exclusions
+    config = AnnotConfig(
+        sites=tuple(sites),
+        genetic_map=genetic_map,
+        build=canonical,
+        panel=panel,
+        map_name=map_name,
+        frequencies=frequencies,
+        male_map=male_map,
+        female_map=female_map,
+        panel_vcfs=tuple(panel_vcf or ()),
+        min_span_af=min_span_af,
     )
-    info = BuildInfo(
-        canonical,
-        panel,
-        map_name,
-        frequencies,
-        tool_version(),
-        panel_filter=panel_filter,
-    )
-    write_annotation(out, annotation, info)
-    typer.echo(f"Wrote {annotation.height} markers to {out}")
-
-
-def panel_conflicts(
-    sites: "pl.DataFrame", panel_vcf: list[Path], min_span_af: float
-) -> "pl.DataFrame":
-    """Sites that conflict with the full panel, with a count per cause echoed."""
-    import polars as pl
-
-    from pylinkdatagen.resources.panel import (
-        exclusion_counts,
-        panel_exclusions,
-        read_panel_records,
-    )
-
-    # One file at a time keeps memory to one chromosome's panel records.
-    exclusions = pl.concat(
-        panel_exclusions(sites, read_panel_records([path]), min_span_af)
-        for path in panel_vcf
-    ).unique()
-    for cause, count in exclusion_counts(exclusions).items():
-        typer.echo(f"Panel conflicts, {cause}: {count} positions")
-    total = exclusions.select("chrom", "pos").n_unique()
-    typer.echo(f"Panel conflicts, total: {total} positions")
-    return exclusions
+    result = build_pipeline(config)
+    for line in conflict_lines(result):
+        typer.echo(line)
+    write_build(out, result)
+    typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
 def show_version(value: bool) -> None:

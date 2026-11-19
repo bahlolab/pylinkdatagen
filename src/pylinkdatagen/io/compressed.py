@@ -17,9 +17,10 @@ GZIP_MAGIC = b"\x1f\x8b"
 BZIP2_MAGIC = b"BZh"
 
 BinaryReader = gzip.GzipFile | bz2.BZ2File | io.BufferedReader
+Compression = Literal["gzip", "bzip2"] | None
 
 
-def compression(path: Path) -> Literal["gzip", "bzip2"] | None:
+def compression(path: Path) -> Compression:
     """The file's compression, from its first bytes."""
     with path.open("rb") as handle:
         magic = handle.read(3)
@@ -32,7 +33,12 @@ def compression(path: Path) -> Literal["gzip", "bzip2"] | None:
 
 def open_binary(path: Path) -> BinaryReader:
     """Open a file for reading as decompressed bytes."""
-    match compression(path):
+    return open_compressed(path, compression(path))
+
+
+def open_compressed(path: Path, kind: Compression) -> BinaryReader:
+    """Open a file whose compression, from `compression`, is already known."""
+    match kind:
         case "gzip":
             return gzip.open(path, "rb")
         case "bzip2":
@@ -55,9 +61,10 @@ def read_text(path: Path) -> str:
 def csv_source(path: Path) -> Path | bytes:
     """What to give `pl.read_csv`: the path of a plain file, so Polars can read it
     directly, or the decompressed bytes of a compressed one."""
-    if compression(path) is None:
+    kind = compression(path)
+    if kind is None:
         return path
-    with open_binary(path) as handle:
+    with open_compressed(path, kind) as handle:
         return handle.read()
 
 

@@ -24,7 +24,8 @@ COLUMNS = ("chrom", "pos", "id", "rsid", "ref", "alt", "allele_a", "allele_b", "
 """Fixed columns, in file order; sex-specific maps and population frequencies follow."""
 SEX_MAP_COLUMNS = ("cm_male", "cm_female")
 """Optional sex-specific genetic positions, after `cm`."""
-REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
+MAP_COLUMNS = ("cm", *SEX_MAP_COLUMNS)
+REQUIRED_COLUMNS = tuple(c for c in COLUMNS if c != "rsid")
 MAP_DECIMALS = 6
 LEGACY_ONLY_COLUMNS = ("snp_type", "strand", "topbot")
 
@@ -80,11 +81,9 @@ def read_annotation_v2(path: Path) -> tuple[Markers, AnnotationHeader]:
         skip_rows=header.lines,
         null_values=["NA", ""],
     )
-    maps = tuple(c for c in ("cm", *SEX_MAP_COLUMNS) if c in header.columns)
+    maps = tuple(c for c in MAP_COLUMNS if c in header.columns)
     numeric = ("pos", *maps, *header.populations)
-    frame = raw.with_columns(
-        pl.col(c).alias(f"{c}{TEXT_SUFFIX}") for c in numeric
-    ).with_columns(
+    frame = raw.with_columns(pl.col(numeric).name.suffix(TEXT_SUFFIX)).with_columns(
         pl.col("pos").cast(pl.Int64),
         pl.col(*maps, *header.populations).cast(pl.Float64),
         *(
@@ -121,7 +120,7 @@ def write_annotation_v2(
     Genetic positions and frequencies are rounded to `MAP_DECIMALS`; nulls are NA.
     """
     pops = annotation_populations(annotation)
-    maps = [c for c in ("cm", *SEX_MAP_COLUMNS) if c in annotation.columns]
+    maps = [c for c in MAP_COLUMNS if c in annotation.columns]
     body = annotation.with_columns(pl.col(*maps, *pops).round(MAP_DECIMALS))
     text = format_header(meta) + body.write_csv(separator="\t", null_value="NA")
     write_text(path, text, compress=True)

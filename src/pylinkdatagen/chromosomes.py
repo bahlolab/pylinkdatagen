@@ -93,11 +93,6 @@ def chromosome_numbers(chrom: pl.Expr) -> pl.Expr:
     )
 
 
-def chromosome_number(chrom: str | None) -> int:
-    """`chromosome_numbers` for one name."""
-    return pl.select(chromosome_numbers(pl.lit(chrom, pl.String))).item()
-
-
 def included_chromosomes(regions: Collection[str] | None) -> tuple[int, ...]:
     """Chromosomes 1 to 23 that r997 outputs given the `-regions` chromosome names."""
     if not regions:

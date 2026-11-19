@@ -18,16 +18,16 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.compressed import csv_source, open_text
+from pylinkdatagen.io.compressed import csv_source, open_source
 from pylinkdatagen.model import MISSING, CallTallies, Genotypes
 
 AFFY_MARKER = "SNP_A"
 CODES = (MISSING, 0, 1, 2)
 
 
-def separator(path: Path) -> str:
+def separator(source: Path | bytes) -> str:
     """Tab if the first non-blank line has one, else space."""
-    with open_text(path) as handle:
+    with open_source(source) as handle:
         for line in handle:
             if line.strip():
                 return "\t" if "\t" in line else " "
@@ -35,7 +35,7 @@ def separator(path: Path) -> str:
 
 
 def read_call_columns(
-    path: Path, columns: Sequence[int], affy_only: bool
+    source: Path | bytes, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], np.ndarray] | None:
     """Marker IDs and the requested call columns as int16, read by Polars.
 
@@ -46,8 +46,8 @@ def read_call_columns(
     schema = {"column_0": pl.String} | {f"column_{c}": pl.Int16 for c in wanted}
     try:
         frame = pl.read_csv(
-            csv_source(path),
-            separator=separator(path),
+            source,
+            separator=separator(source),
             has_header=False,
             columns=[0, *wanted],
             schema_overrides=schema,
@@ -68,14 +68,14 @@ def read_call_columns(
 
 
 def read_call_lines(
-    path: Path, columns: Sequence[int], affy_only: bool
+    source: Path | bytes, path: Path, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], list[list[str]], list[int]]:
     """Marker IDs, the requested call columns (1-based after the ID) as text, and
-    the file line number of each row."""
+    the file line number of each row. `path` names the file in errors."""
     ids = []
     rows = []
     lines = []
-    with open_text(path) as handle:
+    with open_source(source) as handle:
         for n, line in enumerate(handle, start=1):
             if affy_only and AFFY_MARKER not in line:
                 continue
@@ -143,13 +143,14 @@ def read_calls(
     """Marker IDs and int8 BRLMM codes, by Polars where it can and line by line
     otherwise."""
     shift = int(crlmm)
-    fast = read_call_columns(path, columns, affy_only)
+    source = csv_source(path)  # a compressed file is decompressed once, here
+    fast = read_call_columns(source, columns, affy_only)
     if fast is not None:
         ids, calls = fast
         calls = calls - shift
         if valid_codes(calls):
             return ids, calls.astype(np.int8)
-    ids, rows, lines = read_call_lines(path, columns, affy_only)
+    ids, rows, lines = read_call_lines(source, path, columns, affy_only)
     return ids, to_codes(rows, lines, len(columns), shift, path)
 
 

@@ -58,6 +58,13 @@ def read_text(path: Path) -> str:
         return handle.read()
 
 
+def open_source(source: Path | bytes) -> TextIO:
+    """Open what `csv_source` returned as text, splitting lines on any ending."""
+    if isinstance(source, bytes):
+        return io.TextIOWrapper(io.BytesIO(source))
+    return open_text(source)
+
+
 def csv_source(path: Path) -> Path | bytes:
     """What to give `pl.read_csv`: the path of a plain file, so Polars can read it
     directly, or the decompressed bytes of a compressed one."""

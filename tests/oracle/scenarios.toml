@@ -37,6 +37,24 @@ steps = [
   "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,al,mo,pr -MendelErrors removeSNPs -removeWFHBS -outputDir out",
 ]
 
+# The same samples split into two genotyped families (D: 23 and 26; E: 9 and her
+# daughter 56), so union and intersection differ. affy_fams3.ped adds family F with
+# no genotyped member, which r997 counts as WFHBS everywhere; intersection is the
+# only mode where that matches the port (divergence 36).
+[[scenario]]
+name = "affy_wfhbs_union_fams"
+copy = ["/oracle/pedigrees/affy_fams.ped", "/oracle/pedigrees/affy_fams.ws"]
+steps = [
+  "{ldg} -data a -pedfile affy_fams.ped -whichSamplesFile affy_fams.ws -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -MendelErrors removeSNPs -removeWFHBS u -outputDir out",
+]
+
+[[scenario]]
+name = "affy_wfhbs_inter_fams"
+copy = ["/oracle/pedigrees/affy_fams3.ped", "/oracle/pedigrees/affy_fams3.ws"]
+steps = [
+  "{ldg} -data a -pedfile affy_fams3.ped -whichSamplesFile affy_fams3.ws -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -MendelErrors removeSNPs -removeWFHBS i -outputDir out",
+]
+
 [[scenario]]
 name = "affy_freq_pophet"
 copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]

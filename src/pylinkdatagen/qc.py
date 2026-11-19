@@ -17,7 +17,9 @@ With `chr` prefixes stripped these agree; both are kept so the port follows r997
 import dataclasses
 import math
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -32,7 +34,7 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
-from pylinkdatagen.options import MendelAction, SexCheckPolicy
+from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
@@ -355,12 +357,22 @@ def sample_families(
     return families, np.array([index[f] for f in fids], dtype=np.int64)
 
 
+def reduce_families(
+    values: np.ndarray,
+    member_of: np.ndarray,
+    count: int,
+    reduce: Callable[..., Any],
+) -> np.ndarray:
+    """Markers by families: `reduce` (`np.any` or `np.all`) over each family's samples."""
+    out = np.zeros((values.shape[0], count), dtype=bool)
+    for f in range(count):
+        out[:, f] = reduce(values[:, member_of == f], axis=1)
+    return out
+
+
 def flag_families(errors: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
     """Markers by families: whether any member of the family has an error there."""
-    flagged = np.zeros((errors.shape[0], count), dtype=bool)
-    for f in range(count):
-        flagged[:, f] = errors[:, member_of == f].any(axis=1)
-    return flagged
+    return reduce_families(errors, member_of, count, np.any)
 
 
 def mendel_errors(inputs: QcInputs) -> MendelCheck:
@@ -394,22 +406,77 @@ def mendel_errors(inputs: QcInputs) -> MendelCheck:
     )
 
 
+def mendel_action_calls(check: MendelCheck, action: MendelAction) -> Genotypes:
+    """Every marker's calls after r997's `-MendelErrors` action, before any removal.
+
+    Every action starts from the calls with heterozygous male X calls wiped.
+    `removeGPF` also sets to missing every genotyped member of a family with an
+    error at that SNP.
+    """
+    genotypes = check.genotypes
+    if action != MendelAction.REMOVE_GPF:
+        return genotypes
+    wipe = check.family_flags[:, check.member_of]
+    return dataclasses.replace(genotypes, calls=set_missing(genotypes.calls, wipe))
+
+
+def mendel_keep(check: MendelCheck, action: MendelAction) -> np.ndarray:
+    """Markers that r997's `-MendelErrors` action keeps: `removeSNPs` drops errors."""
+    if action == MendelAction.REMOVE_SNPS:
+        return check.snp_errors == 0
+    return np.ones(check.errors.shape[0], dtype=bool)
+
+
 def apply_mendel_action(
     markers: Markers, check: MendelCheck, action: MendelAction
 ) -> tuple[Markers, Genotypes]:
-    """Markers and genotypes after r997's `-MendelErrors` action.
+    """Markers and genotypes after r997's `-MendelErrors` action."""
+    calls = mendel_action_calls(check, action)
+    return subset_rows(markers, calls, mendel_keep(check, action))
 
-    Every action starts from the calls with heterozygous male X calls wiped.
-    `removeSNPs` drops each SNP with an error; `removeGPF` sets to missing every
-    genotyped member of a family with an error at that SNP.
+
+def wfhbs_flags(calls: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
+    """Markers by families: whether the family is homozygous by state there.
+
+    As r997 `removeWFHBS` (L2718-2853), a family is homozygous by state at a marker
+    when its genotyped members' calls are all missing or AA, or all missing or BB.
+    A family whose calls are all missing counts. Only families with a genotyped
+    member are tested (`MendelCheck.families`); r997 also counts families without
+    one as homozygous by state everywhere (divergence 36).
     """
-    genotypes = check.genotypes
-    match action:
-        case MendelAction.KEEP:
-            return markers, genotypes
-        case MendelAction.REMOVE_SNPS:
-            return subset_rows(markers, genotypes, check.snp_errors == 0)
-        case MendelAction.REMOVE_GPF:
-            wipe = check.family_flags[:, check.member_of]
-            calls = set_missing(genotypes.calls, wipe)
-            return markers, dataclasses.replace(genotypes, calls=calls)
+    missing = calls == MISSING
+    no_b = reduce_families(missing | (calls == 0), member_of, count, np.all)
+    no_a = reduce_families(missing | (calls == 2), member_of, count, np.all)
+    return no_b | no_a
+
+
+def wfhbs_markers(flags: np.ndarray, mode: WfhbsMode) -> np.ndarray:
+    """Markers to remove under `mode`, from the markers-by-families flags.
+
+    With no families tested, nothing is removed, as in r997.
+    """
+    if mode == WfhbsMode.OFF or flags.shape[1] == 0:
+        return np.zeros(flags.shape[0], dtype=bool)
+    if mode == WfhbsMode.UNION:
+        return flags.any(axis=1)
+    return flags.all(axis=1)
+
+
+def wfhbs_mask(genotypes: Genotypes, check: MendelCheck, mode: WfhbsMode) -> np.ndarray:
+    """Within-family homozygous-by-state markers to remove under `mode`.
+
+    r997 runs this after the Mendel action, on the calls that action left, so
+    `genotypes` must be the action's calls. The test is per marker, so the calls
+    may still hold markers that `removeSNPs` drops.
+    """
+    if mode == WfhbsMode.OFF:
+        return np.zeros(genotypes.calls.shape[0], dtype=bool)
+    flags = wfhbs_flags(genotypes.calls, check.member_of, len(check.families))
+    return wfhbs_markers(flags, mode)
+
+
+def remove_wfhbs(
+    markers: Markers, genotypes: Genotypes, check: MendelCheck, mode: WfhbsMode
+) -> tuple[Markers, Genotypes]:
+    """Markers and genotypes without the within-family homozygous-by-state markers."""
+    return subset_rows(markers, genotypes, ~wfhbs_mask(genotypes, check, mode))

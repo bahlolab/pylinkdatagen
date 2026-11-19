@@ -34,3 +34,15 @@ class Program(StrEnum):
 
     MERLIN = "merlin"
     PLINK = "plink"
+
+
+class WfhbsMode(StrEnum):
+    """Which within-family homozygous-by-state markers to remove (r997 `-removeWFHBS`).
+
+    `union` removes a marker that is homozygous by state in any family, `intersection`
+    only one that is homozygous by state in every family.
+    """
+
+    OFF = "off"
+    UNION = "union"
+    INTERSECTION = "intersection"

@@ -12,6 +12,7 @@ from pylinkdatagen.options import (
     MendelAction,
     Program,
     SexCheckPolicy,
+    WfhbsMode,
 )
 
 if TYPE_CHECKING:
@@ -221,6 +222,16 @@ def run(
     mendel: Annotated[
         MendelAction, typer.Option(help="What to do with Mendel errors.")
     ] = MendelAction.REMOVE_SNPS,
+    wfhbs: Annotated[
+        WfhbsMode,
+        typer.Option(
+            help="Remove markers where every genotyped member of a family is "
+            "missing or homozygous for the same allele, so a family with no calls "
+            "at a marker counts: in any family (union) or in all (intersection). "
+            "With sparse VCF calls this removes many markers. The markers left are "
+            "more heterozygous than chance."
+        ),
+    ] = WfhbsMode.OFF,
     sex_check: Annotated[
         SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
     ] = SexCheckPolicy.WARN,
@@ -292,6 +303,7 @@ def run(
         binsize=binsize,
         min_dist=min_dist,
         mendel=mendel,
+        wfhbs=wfhbs,
         sex_check=sex_check,
         filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
         absent_as_ref=absent_as_ref,
@@ -317,7 +329,10 @@ def run(
     summary = summarise(result, config)
     write_run(out, result, config, summary, programs)
     counts = summary.markers
+    wfhbs_note = (
+        f", {counts.after_wfhbs} after WFHBS removal" if wfhbs != WfhbsMode.OFF else ""
+    )
     typer.echo(
         f"{counts.called} sites called, {counts.after_mendel} after Mendel "
-        f"checks, {counts.selected} selected. Outputs in {out}"
+        f"checks{wfhbs_note}, {counts.selected} selected. Outputs in {out}"
     )

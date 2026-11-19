@@ -128,6 +128,6 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 - `vcf.cohort_files`: files used with `--absent-as-ref` that have more than 100 samples.
 - `vcf.deletion_records` and `vcf.deleted_calls`: records with an allele that removes an annotation site, and the carrier calls set missing because of them. A call already set missing for carrying another allele at the site (`vcf.other_allele_calls`) is counted only once, under whichever record was read first.
 - `vcf.uncovered_chromosomes`: annotation chromosomes no VCF has records on.
-- `markers.called`, `markers.after_mendel` and `markers.selected`: markers left after reading, after the Mendel checks and after thinning to one marker per bin.
+- `markers.called`, `markers.after_mendel`, `markers.after_wfhbs` and `markers.selected`: markers left after reading, after the Mendel checks, after `--wfhbs` removal and after thinning to one marker per bin. Without `--wfhbs`, `markers.after_wfhbs` equals `markers.after_mendel`.
 
 The sex check and Mendel tables follow the Perl LINKDATAGEN layout. A large number of Mendel errors concentrated in one individual is more often a pedigree or sample swap than poor calling, so check the sample mapping before lowering thresholds. Markers in the X pseudoautosomal regions are dropped (see [Differences from the Perl](divergences.md)).

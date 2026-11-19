@@ -1,9 +1,9 @@
 """Computation for `linkdatagen run`, in r997's stage order.
 
-Pedigree, annotation, genotypes (VCF), sex check, Mendel check and action, sorting,
-marker selection. `read_inputs` reads the pedigree, annotation and VCF headers;
-the genotypes are read once the annotation is filtered; every other stage is a
-pure function. `run_pipeline` chains them and returns everything the writers need.
+Pedigree, annotation, genotypes (VCF), sex check, Mendel check and action, optional
+WFHBS removal, sorting, marker selection. `read_inputs` reads the pedigree,
+annotation and VCF headers; the genotypes are read once the annotation is
+filtered; every other stage is a pure function. `run_pipeline` chains them and returns everything the writers need.
 Nothing here writes files.
 """
 
@@ -36,15 +36,22 @@ from pylinkdatagen.model import (
     SampleMap,
     subset_rows,
 )
-from pylinkdatagen.options import ABSENT_WINDOW, MendelAction, SexCheckPolicy
+from pylinkdatagen.options import (
+    ABSENT_WINDOW,
+    MendelAction,
+    SexCheckPolicy,
+    WfhbsMode,
+)
 from pylinkdatagen.qc import (
     MendelCheck,
     SexCheck,
-    apply_mendel_action,
     enforce_sex_check,
+    mendel_action_calls,
     mendel_errors,
+    mendel_keep,
     qc_inputs,
     sex_check,
+    wfhbs_mask,
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
@@ -81,6 +88,7 @@ class RunConfig:
     binsize: float = 0.3
     min_dist: float | None = None
     mendel: MendelAction = MendelAction.REMOVE_SNPS
+    wfhbs: WfhbsMode = WfhbsMode.OFF
     sex_check: SexCheckPolicy = SexCheckPolicy.WARN
     filters: VcfFilters = field(default_factory=VcfFilters)
     absent_as_ref: bool = False
@@ -145,6 +153,8 @@ class RunResult:
     vcf_report: VcfReport
     sex: SexCheck
     mendel: MendelCheck
+    after_mendel: int
+    """Markers left after the Mendel action, before WFHBS removal."""
     markers: Markers
     genotypes: Genotypes
     ordered: OrderedMarkers
@@ -160,6 +170,7 @@ class MarkerCounts:
     pseudoautosomal_dropped: int
     called: int
     after_mendel: int
+    after_wfhbs: int
     selected: int
 
 
@@ -180,6 +191,7 @@ class RunSummary:
     markers: MarkerCounts
     mendel_action: str
     mendel_errors: int
+    wfhbs: str
     binsize: float
     min_dist: float
 
@@ -327,7 +339,10 @@ def run_pipeline(config: RunConfig) -> RunResult:
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(qc)
-    kept, kept_genotypes = apply_mendel_action(called, mendel, config.mendel)
+    action_calls = mendel_action_calls(mendel, config.mendel)
+    consistent = mendel_keep(mendel, config.mendel)
+    keep = consistent & ~wfhbs_mask(action_calls, mendel, config.wfhbs)
+    kept, kept_genotypes = subset_rows(called, action_calls, keep)
     ordered = sort_markers(kept, config.region_chromosomes)
     selection = select_markers(
         ordered, config.pop, config.binsize, config.resolved_min_dist
@@ -341,6 +356,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
         vcf_report=vcf_report,
         sex=sex,
         mendel=mendel,
+        after_mendel=int(consistent.sum()),
         markers=kept,
         genotypes=kept_genotypes,
         ordered=ordered,
@@ -367,11 +383,13 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         markers=MarkerCounts(
             pseudoautosomal_dropped=result.dropped_par,
             called=result.called.frame.height,
-            after_mendel=result.markers.frame.height,
+            after_mendel=result.after_mendel,
+            after_wfhbs=result.markers.frame.height,
             selected=int(result.selection.rows.size),
         ),
         mendel_action=str(config.mendel),
         mendel_errors=int(result.mendel.errors.sum()),
+        wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
     )

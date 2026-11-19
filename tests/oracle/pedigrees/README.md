@@ -21,3 +21,7 @@ The 30x 1000 Genomes release (Byrska-Bishop et al. 2022) includes three families
 | `kg_chs.ped` | CHS | HG00656 and HG00657 with children HG00658 and HG00702; HG00702 and HG00701 with son HG00703. |
 | `kg_mxl1.ped` | MXL | NA19679 and NA19678 with daughters NA19675 and NA19680; NA19675 and NA19676 with daughter NA19677. |
 | `kg_mxl2.ped` | MXL | NA19661 and NA19660 with children NA19662 and NA19685; NA19685 and NA19684 with daughter NA19686. |
+
+## Affymetrix test family split into families
+
+`affy_fams.ped` and `affy_fams3.ped` regroup the people of the WEHI Affymetrix test pedigree (`ped1.ped`) for the WFHBS oracle scenarios. Family D keeps 23 and 26 with their ungenotyped parents and grandparents. Family E holds 9, her daughter 56 and 56's ungenotyped father 55. In this file 9 is a founder. `affy_fams3.ped` adds family F, one ungenotyped person. The `.ws` files map each row to the same call-file column as `ped1.ped` and `wsf`.

@@ -1,7 +1,7 @@
 """Shared inputs and readers for the tests against the r997-tiebreak oracle.
 
 Each oracle run is named as in `tests/oracle/scenarios.toml`. `ORACLE_RUNS` records,
-per run, which inputs r997 read and the Mendel action and selection settings it
+per run, which inputs r997 read and the Mendel, WFHBS and selection settings it
 used, so the reader, QC, selection and writer tests all start from the same place.
 """
 
@@ -16,8 +16,14 @@ from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
 from pylinkdatagen.match import intersect, recode_illumina
 from pylinkdatagen.model import Genotypes, Markers, Pedigree, SampleMap
-from pylinkdatagen.options import MendelAction
-from pylinkdatagen.qc import MendelCheck, mendel_errors, qc_inputs
+from pylinkdatagen.options import MendelAction, WfhbsMode
+from pylinkdatagen.qc import (
+    MendelCheck,
+    apply_mendel_action,
+    mendel_errors,
+    qc_inputs,
+    remove_wfhbs,
+)
 from pylinkdatagen.tables import (
     Table,
     write_call_rates,
@@ -69,6 +75,12 @@ SCENARIOS = {
     ),
     "affy_freq_pophet": dataclasses.replace(AFFY, pop="YRI", pop_het_test=True, log={}),
     "affy_regions_x": dataclasses.replace(AFFY, regions="2,7,X", log={}),
+    "affy_wfhbs_union_fams": dataclasses.replace(
+        AFFY, ped="affy_fams.ped", samples="affy_fams.ws"
+    ),
+    "affy_wfhbs_inter_fams": dataclasses.replace(
+        AFFY, ped="affy_fams3.ped", samples="affy_fams3.ws"
+    ),
     "mps_famA": Scenario("m", "famA.ped", "famA.ws", HAPMAP2U),
     "mps_famT": Scenario("m", "famT.ped", "famT.ws", HAPMAP2U),
     "mps_famM": Scenario("m", "famM.ped", "famM.ws", HAPMAP2U),
@@ -101,8 +113,8 @@ class OracleRun:
     binsize: float = 0.3
     min_dist: float | None = None
     seed: int | None = None
-    wfhbs: bool = False
-    """`-removeWFHBS`, which is not ported."""
+    wfhbs: WfhbsMode = WfhbsMode.OFF
+    """r997 `-removeWFHBS`, run after the Mendel action."""
 
     @property
     def scenario(self) -> Scenario:
@@ -113,7 +125,11 @@ ORACLE_RUNS = {
     "affy_all": OracleRun("affy_all"),
     "affy_keep_bin0": OracleRun("affy_all", MendelAction.KEEP, binsize=0),
     "affy_gpf_random": OracleRun("affy_all", MendelAction.REMOVE_GPF, seed=12345),
-    "affy_wfhbs": OracleRun("affy_all", wfhbs=True),
+    "affy_wfhbs": OracleRun("affy_all", wfhbs=WfhbsMode.UNION),
+    "affy_wfhbs_union_fams": OracleRun("affy_wfhbs_union_fams", wfhbs=WfhbsMode.UNION),
+    "affy_wfhbs_inter_fams": OracleRun(
+        "affy_wfhbs_inter_fams", wfhbs=WfhbsMode.INTERSECTION
+    ),
     "affy_freq_pophet": OracleRun("affy_freq_pophet"),
     "affy_regions_maf": OracleRun("affy_regions_maf", binsize=0.5, min_dist=0.3),
     "affy_random_seed7_bin05": OracleRun("affy_all", binsize=0.5, min_dist=0.1, seed=7),
@@ -204,3 +220,16 @@ def check_mendel(read: ReaderRun) -> MendelCheck:
     return mendel_errors(
         qc_inputs(read.markers, read.genotypes, read.pedigree, read.samples)
     )
+
+
+def apply_qc_actions(
+    oracle: OracleRun, markers: Markers, check: MendelCheck
+) -> tuple[Markers, Genotypes]:
+    """Markers and genotypes after the run's Mendel action and WFHBS removal."""
+    kept, genotypes = apply_mendel_action(markers, check, oracle.action)
+    return remove_wfhbs(kept, genotypes, check, oracle.wfhbs)
+
+
+def checked_markers(oracle: OracleRun, read: ReaderRun) -> tuple[Markers, Genotypes]:
+    """The Mendel check on what the readers produced, then `apply_qc_actions`."""
+    return apply_qc_actions(oracle, read.markers, check_mendel(read))

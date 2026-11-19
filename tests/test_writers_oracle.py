@@ -1,10 +1,10 @@
 """MERLIN and PLINK writer outputs compared with the r997-tiebreak oracle.
 
-Each run's inputs are read as in `test_readers_oracle.py` and its Mendel action
-applied as in `test_qc_oracle.py`, which also wipes heterozygous male X calls. To
-test the writers on their own, the selected markers come from the oracle's
-`selectedSNPs.txt` and the chromosomes holding markers before selection from its
-`orderedSNPs.txt`; `test_selection_oracle.py` checks selection itself.
+Each run's inputs are read as in `test_readers_oracle.py` and its Mendel action and
+WFHBS removal applied as in `test_qc_oracle.py`, which also wipes heterozygous male
+X calls. To test the writers on their own, the selected markers come from the
+oracle's `selectedSNPs.txt` and the chromosomes holding markers before selection
+from its `orderedSNPs.txt`; `test_selection_oracle.py` checks selection itself.
 """
 
 import shutil
@@ -19,7 +19,7 @@ import pytest
 from oracle_support import (
     ORACLE_RUNS,
     ReaderRun,
-    check_mendel,
+    checked_markers,
     oracle_run_dir,
     scenario_regions,
 )
@@ -27,7 +27,6 @@ from oracle_support import (
 from pylinkdatagen.io import pedigree
 from pylinkdatagen.model import Markers
 from pylinkdatagen.options import MendelAction
-from pylinkdatagen.qc import apply_mendel_action
 from pylinkdatagen.tables import Table
 from pylinkdatagen.writers.common import (
     LinkageData,
@@ -46,6 +45,9 @@ WRITER_PROGRAMS = {
     "affy_all": BOTH,
     "affy_regions_maf": BOTH,
     "affy_random_seed7_bin05": ("merlin",),
+    "affy_wfhbs": ("merlin",),
+    "affy_wfhbs_union_fams": ("merlin",),
+    "affy_wfhbs_inter_fams": ("merlin",),
     "mps_famA": BOTH,
     "mps_famM": BOTH,
     "mps_famM_hapmap3": BOTH,
@@ -76,9 +78,7 @@ def oracle_present_slots(tables: Path) -> set[int]:
 def oracle_linkage_data(name: str, run: Path, read: ReaderRun) -> LinkageData:
     """The writers' input for an oracle run, with the oracle's marker selection."""
     oracle = ORACLE_RUNS[name]
-    markers, genotypes = apply_mendel_action(
-        read.markers, check_mendel(read), oracle.action
-    )
+    markers, genotypes = checked_markers(oracle, read)
     tables = run / "out_tables"
     return linkage_data(
         markers,

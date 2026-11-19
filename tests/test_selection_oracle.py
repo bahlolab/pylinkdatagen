@@ -1,9 +1,8 @@
 """Marker sorting and selection compared with the r997-tiebreak oracle.
 
-Each run's inputs are read as in `test_readers_oracle.py`, then the Mendel check
-and action run as in `test_qc_oracle.py`, so the markers sorted are the package's
-own. WFHBS removal is not ported, so its run takes its marker set from the
-oracle's `orderedSNPs.txt`. Selection reproduces r997's binning, with the last
+Each run's inputs are read as in `test_readers_oracle.py`, then the Mendel check,
+the action and WFHBS removal run as in `test_qc_oracle.py`, so the markers sorted
+are the package's own. Selection reproduces r997's binning, with the last
 marker of each chromosome binned alone (bug 4), and random runs draw from Perl's
 `rand` replayed by `PerlRand`.
 """
@@ -11,20 +10,18 @@ marker of each chromosome binned alone (bug 4), and random runs draw from Perl's
 from collections.abc import Callable
 from pathlib import Path
 
-import polars as pl
 import pytest
 from oracle_support import (
     ORACLE_RUNS,
     OracleRun,
     ReaderRun,
-    check_mendel,
+    checked_markers,
     oracle_run_dir,
     scenario_regions,
 )
 
 from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import Markers
-from pylinkdatagen.qc import apply_mendel_action
 from pylinkdatagen.selection import (
     OrderedMarkers,
     Selection,
@@ -49,24 +46,6 @@ TABLES = (
     Table.MISSING_MARKERS,
     Table.SELECTED_COUNTS,
 )
-
-
-def oracle_marker_ids(tables: Path) -> pl.Series:
-    """IDs r997 listed in `orderedSNPs.txt`, after its Mendel and WFHBS removal."""
-    lines = (tables / Table.ORDERED_SNPS).read_text().splitlines()[1:]
-    return pl.Series([line.split("\t")[1] for line in lines if "\t" in line])
-
-
-def keep_oracle_markers(markers: Markers, tables: Path) -> Markers:
-    """Markers that r997 still held when it sorted them (for unported steps)."""
-    keep = markers.frame["id"].is_in(oracle_marker_ids(tables).implode())
-    return markers.with_frame(markers.frame.filter(keep))
-
-
-def checked_markers(oracle: OracleRun, read: ReaderRun, tables: Path) -> Markers:
-    """The markers r997 sorts: after the Mendel action, and WFHBS from the oracle."""
-    markers, _ = apply_mendel_action(read.markers, check_mendel(read), oracle.action)
-    return keep_oracle_markers(markers, tables) if oracle.wfhbs else markers
 
 
 def run_selection(
@@ -99,7 +78,7 @@ def selection_run(
     run = oracle_run_dir(name)
     oracle = ORACLE_RUNS[name]
     tables = run / "out_tables"
-    markers = checked_markers(oracle, oracle_readers(oracle.inputs, run), tables)
+    markers, _ = checked_markers(oracle, oracle_readers(oracle.inputs, run))
     out = tmp_path_factory.mktemp(name)
     run_selection(oracle, markers, out)
     return tables, out

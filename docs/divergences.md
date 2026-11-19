@@ -29,6 +29,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | --- | --- | --- | --- |
 | 16 | One sample failing the sex check stops the whole run. | Warns by default (`--sex-check warn`). | Done |
 | 17 | Heterozygous male genotypes in the pseudoautosomal regions count as errors. | The pseudoautosomal regions are treated as autosomal. | Planned |
+| 36 | `-removeWFHBS` counts a family with no genotyped member as homozygous by state at every SNP, so the default union removes every SNP. | Only families with a genotyped member are tested. | Done |
 
 ## Reading inputs
 

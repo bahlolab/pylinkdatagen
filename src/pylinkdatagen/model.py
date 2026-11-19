@@ -135,6 +135,11 @@ class SampleMap:
 def subset_rows(
     markers: Markers, genotypes: Genotypes, keep: np.ndarray
 ) -> tuple[Markers, Genotypes]:
-    """Row-aligned markers and genotypes, keeping the rows where `keep` is true."""
+    """Row-aligned markers and genotypes, keeping the rows where `keep` is true.
+
+    When every row is kept, the inputs are returned without a copy.
+    """
+    if keep.all():
+        return markers, genotypes
     frame = markers.frame.filter(pl.Series(keep))
     return markers.with_frame(frame), genotypes.take(np.flatnonzero(keep))

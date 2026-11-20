@@ -61,23 +61,9 @@ if [ "$CASE" = report ]; then
     {
         printf '# Family validation\n\nCode %s, annotation %s.\n\n' \
             "$(git -C "$SRC" rev-parse --short HEAD)" "${ANNOT:-see run.json}"
-        printf '| case | samples | called | after Mendel | Mendel errors | selected |\n'
-        printf '| --- | ---: | ---: | ---: | ---: | ---: |\n'
-        for c in "${CASES[@]}"; do
-            j=families/$c/port/run.json
-            if [ -s "$j" ]; then
-                uv run --project "$SRC" python -I -c '
-import json, sys
-r = json.load(open(sys.argv[1]))
-m = r["markers"]
-counts = [m["called"], m["after_mendel"], r["mendel_errors"], m["selected"]]
-cells = [sys.argv[2], str(len(r["samples"]))] + [format(n, ",") for n in counts]
-print("| " + " | ".join(cells) + " |")
-' "$j" "$c"
-            else
-                printf '| %s | no run.json | | | | |\n' "$c"
-            fi
-        done
+        runs=()
+        for c in "${CASES[@]}"; do runs+=(--run "$c=families/$c/port/run.json"); done
+        fc counts "${runs[@]}"
         printf '\n'
         for c in "${CASES[@]}"; do
             [ -s "families/$c/summary.md" ] && cat "families/$c/summary.md" && printf '\n'

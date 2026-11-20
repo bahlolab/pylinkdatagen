@@ -45,8 +45,10 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
 from pylinkdatagen.io.genotypes.vcf import read_vcf
+from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, TEXT_SUFFIX, Genotypes, Markers
 from pylinkdatagen.run.pipeline import (
     PedigreeInput,
@@ -155,6 +157,9 @@ def write_inputs(args: argparse.Namespace) -> None:
         annotation=args.annot,
         pop=args.pop,
         absent_as_ref=args.absent_as_ref,
+        absent_window=args.absent_window,
+        callable_beds=parse_callable(args.callable),
+        sample_names=read_sample_names(args.sample_names),
         regions=parse_regions(args.regions) if args.regions else None,
     )
     called, calls, inputs = called_markers(config)
@@ -514,7 +519,7 @@ def main() -> None:
         "inputs", help="Write r997 -data m inputs from the port's calls."
     )
     inputs.add_argument("--ped", type=Path, required=True)
-    inputs.add_argument("--vcf", type=Path, nargs="+", required=True)
+    inputs.add_argument("--vcf", type=Path, nargs="+", action="extend", required=True)
     inputs.add_argument("--annot", type=Path, required=True)
     inputs.add_argument("--pop", default="CEU", help="population in the v2 annotation")
     inputs.add_argument(
@@ -525,6 +530,22 @@ def main() -> None:
         "--absent-as-ref",
         action="store_true",
         help="as linkdatagen run --absent-as-ref",
+    )
+    inputs.add_argument(
+        "--absent-window",
+        type=int,
+        default=10_000,
+        help="as linkdatagen run --absent-window",
+    )
+    inputs.add_argument(
+        "--callable",
+        action="append",
+        default=[],
+        metavar="[SAMPLE=]BED",
+        help="as linkdatagen run --callable (repeatable)",
+    )
+    inputs.add_argument(
+        "--sample-names", type=Path, help="as linkdatagen run --sample-names"
     )
     inputs.add_argument("--out", type=Path, required=True)
     cmp = sub.add_parser("compare", help="Compare r997 outputs with the port's.")

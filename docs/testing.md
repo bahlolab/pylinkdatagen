@@ -84,6 +84,37 @@ The Platinum Pedigree also publishes which of the parents' haplotypes each third
 
 On the first full run (November 2026), all seven cases matched `r997-tiebreak` on chromosomes 22 and X apart from divergence 4. In all four Platinum Pedigree cases the maximum LOD was at the planted locus: 1.204 for the dominant trait, with a Jaccard index of 0.95, and 0.977 for the recessive trait, with a Jaccard index of 0.88 to 0.96. The DeepVariant and DRAGEN genotypes disagreed at between 1 and 6 in 10,000 markers called by both.
 
+## Calling routes
+
+The family cases above use joint-called VCFs only. `scripts/annotation/validate_routes.sbatch` tests the other two routes in [Linkage from whole-genome sequencing](wgs.md) on chromosome 22 of the Platinum Pedigree. It reads the public Illumina GRCh38 BAMs of the first three generations and calls them in three ways:
+
+- with the documented `bcftools mpileup | bcftools call` commands,
+- as GATK HaplotypeCaller gVCFs,
+- as DeepVariant gVCFs.
+
+It also writes a mosdepth callable BED for each member.
+
+The script then runs `linkdatagen run` on each route. It also runs it three times on the DRAGEN joint VCF: alone, with `--absent-as-ref`, and with `--absent-as-ref` and the callable BEDs. It compares the genotypes of every route with the DRAGEN calls and with the pedigree's small-variant truth set. The truth set covers the second and third generations (7 members) and is read inside its high-confidence regions with `--absent-as-ref`. DRAGEN is one of the sources of the truth set, so the agreement of the DRAGEN routes with it is not independent.
+
+Only 10 of the 11 open-access members have a BAM. The GRCh38 BAM of NA12890 is missing from the public bucket, although its index and checksum are present. NA12890 therefore stays in the pedigree untyped for the routes made from BAMs.
+
+On the first run (November 2026), the mpileup commands worked as written. The table gives the results on chromosome 22. Discordance is the share of genotypes that differ between two call sets. For the truth set, the table gives its range over the 7 members.
+
+| Route | Samples | Markers called | Mendel errors | Markers selected | Discordance with truth set (per 10,000) |
+|---|---:|---:|---:|---:|---:|
+| DRAGEN joint VCF | 11 | 70,122 | 32 | 228 | 0.5 to 3.1 |
+| DRAGEN, `--absent-as-ref` | 11 | 147,307 | 32 | 229 | 1.8 to 3.1 |
+| DRAGEN, `--absent-as-ref` and BEDs | 11 | 147,412 | 32 | 229 | 1.7 to 3.0 |
+| bcftools mpileup | 10 | 148,287 | 217 | 229 | 10.3 to 13.7 |
+| HaplotypeCaller gVCFs | 10 | 145,209 | 104 | 229 | 5.8 to 8.7 |
+| DeepVariant gVCFs | 10 | 147,228 | 71 | 229 | 2.2 to 3.7 |
+
+At the markers that DRAGEN also called, the discordance with DRAGEN was 0.2 to 1.6 in 10,000 for both gVCF routes. For mpileup it was 5.6 to 10.1 in 10,000. The DeepVariant gVCFs agreed with the truth set about as well as the DRAGEN routes. This was so although their reference blocks carry `MIN_DP` and no `DP`, so the run applied no depth threshold to them. The HaplotypeCaller gVCFs had about three times the discordance of the DeepVariant gVCFs. mpileup had the most discordance and the most Mendel errors. These results support the order of the routes in the WGS guide.
+
+The callable BEDs filled 204 more genotypes than the default 10 kb window, with the same discordance. The default window is therefore sufficient for a 30x family VCF.
+
+`scripts/annotation/time_gvcf.sbatch` times the VCF reader with `scripts/time_read_vcf.py`. It uses Google's public DeepTrio WGS gVCFs for the Genome in a Bottle trio HG002, HG003 and HG004. It reads each case twice, and it also reads the chromosome 22 gVCFs and the DRAGEN VCF from the routes above. One genome-wide gVCF of 90 million records took about 22 minutes and 32 GB to read. After a `bcftools view -T` prefilter, the same file took 10.5 minutes and gave the same calls. The WGS guide gives the prefilter commands. The reader handled 66,000 to 68,000 gVCF records per second, and its memory use was the same for one sample and for three.
+
 ## When the Perl changes
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.

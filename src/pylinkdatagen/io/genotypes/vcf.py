@@ -26,10 +26,11 @@ from pathlib import Path
 import numpy as np
 from cyvcf2 import VCF, Variant
 
-from pylinkdatagen.chromosomes import bare_chrom
+from pylinkdatagen.chromosomes import bare_chrom, canonical_build, contig_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
 from pylinkdatagen.model import MISSING, Genotypes, Markers
+from pylinkdatagen.options import MAX_REF_MISMATCH
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
 """ALT entries that carry no alternative base: gVCF and all-sites placeholders."""
@@ -69,11 +70,16 @@ class FillEvidence:
 
 @dataclass(frozen=True)
 class VcfFilters:
-    """Per-call and per-record quality thresholds."""
+    """Per-call and per-record quality thresholds, and the REF mismatch limit.
+
+    `max_ref_mismatch` is the largest fraction of records at annotation sites whose
+    REF base may differ from the annotation (see `check_ref_mismatch`).
+    """
 
     min_dp: int = 10
     min_gq: int = 20
     pass_only: bool = True
+    max_ref_mismatch: float = MAX_REF_MISMATCH
 
 
 @dataclass
@@ -99,6 +105,8 @@ class VcfReport:
     imputed_ref_per_sample: dict[str, int] = field(default_factory=dict)
     uncovered_chromosomes: list[str] = field(default_factory=list)
     cohort_files: list[str] = field(default_factory=list)
+    unknown_build_files: list[str] = field(default_factory=list)
+    """Files whose build could not be checked: no contig lengths, or no known match."""
 
 
 @dataclass(frozen=True)
@@ -643,6 +651,77 @@ def read_file(
     return names, chroms
 
 
+def contig_lengths(vcf: VCF) -> dict[str, int]:
+    """Declared `##contig` lengths by bare chromosome name; empty when none are."""
+    try:
+        lengths = vcf.seqlens
+    except AttributeError:
+        # cyvcf2 raises when the header declares no contig lengths at all.
+        return {}
+    return {
+        bare_chrom(name): length
+        for name, length in zip(vcf.seqnames, lengths, strict=True)
+        if length > 0
+    }
+
+
+def header_build(path: Path) -> str | None:
+    """The build a file's contig lengths match (see `contig_build`), if any."""
+    with closing(VCF(str(path))) as vcf:
+        return contig_build(contig_lengths(vcf))
+
+
+def require_build(path: Path, found: str | None, expected: str) -> None:
+    """Stop when a file's contig lengths match another build than the annotation's."""
+    if found is not None and found != expected:
+        raise InputError(
+            f"{path}: its contig lengths match {found}, but the annotation is "
+            f"{expected}; use VCFs and an annotation on the same build"
+        )
+
+
+def check_builds(paths: Sequence[Path], build: str) -> list[str]:
+    """Check every file's contig lengths against `build`; return those unchecked.
+
+    Files without contig lengths, or whose lengths match no known build, cannot be
+    checked and are returned.
+    """
+    unknown = []
+    for path in paths:
+        found = header_build(path)
+        require_build(path, found, build)
+        if found is None:
+            unknown.append(str(path))
+    return unknown
+
+
+def ref_mismatch_fraction(report: VcfReport) -> float:
+    """REF mismatches as a fraction of the SNP records compared at annotation sites.
+
+    The records compared are those called at a site and those whose REF differed;
+    the fraction is zero when there are none.
+    """
+    total = report.sites_called + report.ref_mismatch
+    return report.ref_mismatch / total if total else 0.0
+
+
+def check_ref_mismatch(report: VcfReport, max_fraction: float) -> None:
+    """Stop when more than `max_fraction` of the records' REF bases differ.
+
+    Many mismatches mean the VCFs and the annotation are on different builds. gVCF
+    reference blocks carry no REF base to compare, so on the wrong build they would
+    give plausible but wrong homozygous reference calls.
+    """
+    fraction = ref_mismatch_fraction(report)
+    if fraction > max_fraction:
+        raise InputError(
+            f"{report.ref_mismatch} records ({fraction:.1%}) at annotation sites "
+            f"have a REF base differing from the annotation, more than "
+            f"{max_fraction:.1%}; check that the VCFs and the annotation are on the "
+            "same build, or raise --max-ref-mismatch"
+        )
+
+
 def vcf_samples(paths: Sequence[Path]) -> set[str]:
     """Every sample name in the files' headers."""
     names: set[str] = set()
@@ -699,6 +778,7 @@ def read_vcf(
     sample_ids: tuple[tuple[str, str], ...],
     filters: VcfFilters | None = None,
     absent: AbsentFill | None = None,
+    build: str | None = None,
 ) -> tuple[Genotypes, VcfReport]:
     """Genotypes at every annotation site for `samples`, merged across `paths`.
 
@@ -707,12 +787,18 @@ def read_vcf(
     there is evidence the sample was callable (only safe for joint-called VCFs that
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
+
+    When `build` (the annotation's) is a known build, every file's contig lengths
+    are checked against it before any is read (see `check_builds`).
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
+    expected = canonical_build(build) if build else None
+    unknown_build = check_builds(paths, expected) if expected else []
     evidence = read_fill_evidence(absent, samples) if absent else None
     matrix = empty_matrix(markers.frame.height, len(samples))
+    matrix.report.unknown_build_files = unknown_build
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()

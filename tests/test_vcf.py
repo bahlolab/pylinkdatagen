@@ -651,3 +651,96 @@ def test_files_with_over_100_samples_are_flagged_only_when_filling(
 
     # Assert
     assert report.cohort_files == ([str(path)] if flagged else [])
+
+
+GRCH37_CONTIGS = (("chr1", 249_250_621), ("chrX", 155_270_560))
+GRCH38_CONTIGS = (("chr1", 248_956_422), ("chrX", 156_040_895))
+
+
+def write_with_contigs(path: Path, contigs: tuple[tuple[str, int], ...]) -> Path:
+    path.write_text(
+        vcf_header(["S1", "S2", "S3"], contigs, GVCF_LINES) + "\n".join(RECORDS) + "\n"
+    )
+    return path
+
+
+@pytest.mark.parametrize("build", ["GRCh38", "hg38", "GRCh38.p14"])
+def test_vcf_on_another_build_than_the_annotation_is_an_error(
+    tmp_path: Path, build: str
+) -> None:
+    # Arrange
+    path = write_with_contigs(tmp_path / "grch37.vcf", GRCH37_CONTIGS)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"grch37\.vcf.*GRCh37.*GRCh38"):
+        read_vcf([path], markers(), ["S1", "S2", "S3"], ids(), build=build)
+
+
+def test_build_is_checked_before_any_file_is_read(tmp_path: Path) -> None:
+    # Arrange
+    good = write_with_contigs(tmp_path / "grch38.vcf", GRCH38_CONTIGS)
+    bad = write_with_contigs(tmp_path / "grch37.vcf", GRCH37_CONTIGS)
+    bad.write_text(bad.read_text() + "not a record\n")
+
+    # Act / Assert
+    with pytest.raises(InputError, match="GRCh37"):
+        read_vcf([good, bad], markers(), ["S1", "S2", "S3"], ids(), build="GRCh38")
+
+
+@pytest.mark.parametrize(
+    ("contigs", "build", "unknown"),
+    [
+        (GRCH38_CONTIGS, "GRCh38", False),
+        (GRCH37_CONTIGS, "GRCh37", False),
+        ((("chr1", 1000), ("chrX", 1000)), "GRCh38", True),
+        ((), "GRCh38", True),
+        (GRCH37_CONTIGS, None, False),
+        (GRCH37_CONTIGS, "T2T-CHM13", False),
+    ],
+    ids=["grch38", "grch37", "test_lengths", "no_contigs", "no_build", "other_build"],
+)
+def test_files_whose_build_cannot_be_told_are_read_and_noted(
+    tmp_path: Path,
+    contigs: tuple[tuple[str, int], ...],
+    build: str | None,
+    unknown: bool,
+) -> None:
+    # Arrange
+    path = write_with_contigs(tmp_path / "family.vcf", contigs)
+
+    # Act
+    genotypes, report = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), build=build
+    )
+
+    # Assert
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
+    assert report.unknown_build_files == ([str(path)] if unknown else [])
+
+
+@pytest.mark.parametrize(
+    ("called", "mismatched", "fraction"),
+    [(98, 2, 0.02), (100, 0, 0.0), (0, 0, 0.0), (0, 3, 1.0)],
+)
+def test_ref_mismatch_fraction_is_of_records_at_annotation_sites(
+    called: int, mismatched: int, fraction: float
+) -> None:
+    # Arrange
+    report = VcfReport(sites_called=called, ref_mismatch=mismatched)
+
+    # Act
+    found = vcf_io.ref_mismatch_fraction(report)
+
+    # Assert
+    assert found == pytest.approx(fraction)
+
+
+def test_ref_mismatches_above_the_limit_are_an_error() -> None:
+    # Arrange
+    report = VcfReport(sites_called=98, ref_mismatch=2)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"2\.0%.*--max-ref-mismatch"):
+        vcf_io.check_ref_mismatch(report, vcf_io.MAX_REF_MISMATCH)
+    vcf_io.check_ref_mismatch(report, 0.02)
+    vcf_io.check_ref_mismatch(VcfReport(), 0.0)

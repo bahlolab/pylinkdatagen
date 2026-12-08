@@ -332,3 +332,85 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def vcf_lines(path: Path) -> list[str]:
+    return path.read_text().splitlines()
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n")
+
+
+def with_ref_mismatches(path: Path, count: int) -> None:
+    """Change the REF base of the first `count` records from A to C."""
+    lines = vcf_lines(path)
+    first = next(i for i, line in enumerate(lines) if not line.startswith("#"))
+    for i in range(first, first + count):
+        fields = lines[i].split("\t")
+        fields[3] = "C"
+        lines[i] = "\t".join(fields)
+    write_lines(path, lines)
+
+
+def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    grch37 = {"248956422": "249250621", "156040895": "155270560"}
+    lines = vcf_lines(inputs["vcf"])
+    for old, new in grch37.items():
+        lines = [line.replace(f"length={old}>", f"length={new}>") for line in lines]
+    write_lines(inputs["vcf"], lines)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "GRCh37" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> None:
+    # Arrange: 5 of the 251 records at annotation sites (2.0%)
+    with_ref_mismatches(inputs["vcf"], 5)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "REF" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+def test_max_ref_mismatch_raises_the_limit(inputs: dict[str, Path]) -> None:
+    # Arrange
+    with_ref_mismatches(inputs["vcf"], 5)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--max-ref-mismatch", "0.05"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["vcf"]["ref_mismatch"] == 5
+    assert run["filters"]["max_ref_mismatch"] == 0.05
+
+
+def test_vcf_without_contig_lines_or_mismatches_runs_and_is_noted(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    lines = vcf_lines(inputs["vcf"])
+    write_lines(inputs["vcf"], [x for x in lines if not x.startswith("##contig")])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    vcf = json.loads((inputs["out"] / "run.json").read_text())["vcf"]
+    assert vcf["ref_mismatch"] == 0
+    assert vcf["unknown_build_files"] == [str(inputs["vcf"])]

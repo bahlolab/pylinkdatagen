@@ -135,9 +135,15 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 
 ## Checking a run
 
+The run stops if the VCFs and the annotation look to be on different genome builds. This matters most for gVCFs, because a reference block gives a homozygous reference call at every annotation site it covers without any REF base to compare. A gVCF on the wrong build would therefore give calls that look plausible but are wrong. Two checks guard against this:
+
+- Before any genotype is read, the `##contig` lengths of chromosomes 1 to 22 and X in each VCF header are compared with the GRCh37 and GRCh38 lengths. If a file's lengths match a different build from the annotation's `##build`, the run stops and names the file and the build its lengths match. A file with no contig lengths, or with lengths that match neither build, cannot be checked; it is still read and is listed in `vcf.unknown_build_files`. The check is skipped when the annotation's build is not GRCh37 or GRCh38.
+- After reading, the run stops when more than 1% of the SNP records compared at annotation sites have a REF base that differs from the annotation. The fraction is `vcf.ref_mismatch` divided by the sum of `vcf.sites_called` and `vcf.ref_mismatch`. Change the limit with `--max-ref-mismatch`, a fraction from 0 to 1. On VCFs and an annotation on the same build this fraction is normally 0.
+
 `run.json` in the output directory records what happened while reading the VCFs. The fields worth checking first are:
 
-- `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
+- `vcf.ref_mismatch`: records whose REF base differs from the annotation. These calls are not used. A few can come from differences between reference releases, but many mean the VCFs are on a different build from the annotation.
+- `vcf.unknown_build_files`: VCFs whose build could not be checked from their contig lengths. Check by hand that these are on the annotation's build.
 - `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
 - `vcf.imputed_ref` and `vcf.imputed_ref_per_sample`: calls filled in by `--absent-as-ref`, in total and per VCF sample. `callable` and `absent_window` record which samples were filled from a BED and the window used for the rest.
 - `vcf.cohort_files`: files used with `--absent-as-ref` that have more than 100 samples.

@@ -290,6 +290,7 @@ def run(
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
+    from pylinkdatagen.run.samples import matching_warnings
 
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
@@ -314,6 +315,8 @@ def run(
     )
     programs = parse_programs(prog)
     result = run_pipeline(config)
+    for warning in matching_warnings(result.inputs.matching):
+        typer.echo(f"Warning: {warning}", err=True)
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",

@@ -53,6 +53,7 @@ from pylinkdatagen.qc import (
     sex_check,
     wfhbs_mask,
 )
+from pylinkdatagen.run.samples import SampleMatching, check_affection, sample_matching
 from pylinkdatagen.selection import (
     OrderedMarkers,
     Selection,
@@ -134,6 +135,7 @@ class PedigreeInput:
     pedigree: Pedigree
     samples: SampleMap
     vcf_names: tuple[str, ...]
+    matching: SampleMatching
 
     @property
     def sample_ids(self) -> tuple[tuple[str, str], ...]:
@@ -194,6 +196,7 @@ class RunSummary:
     wfhbs: str
     binsize: float
     min_dist: float
+    sample_matching: SampleMatching
 
 
 def read_inputs(config: RunConfig) -> RawInputs:
@@ -241,9 +244,11 @@ def match_pedigree(
     frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
 ) -> PedigreeInput:
     """Check the pedigree and match its individuals to VCF samples."""
+    check_affection(frame)
     built = ped_io.build_pedigree(frame)
     samples, names = map_samples(frame, available, renames)
-    return PedigreeInput(frame, built, samples, names)
+    matching = sample_matching(frame, samples, renames, names, available)
+    return PedigreeInput(frame, built, samples, names, matching)
 
 
 def check_population(header: AnnotationHeader, pop: str) -> None:
@@ -392,4 +397,5 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
+        sample_matching=result.inputs.matching,
     )

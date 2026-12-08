@@ -332,3 +332,64 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def test_run_warns_about_unmatched_individuals_and_records_them(
+    tmp_path: Path,
+) -> None:
+    # Arrange: C2 has no pedigree row; GM and family G have no VCF sample.
+    pedigree = (
+        "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF GM 0 0 2 2\nG S1 0 0 1 2\n"
+    )
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning: 2 pedigree individuals have no VCF sample" in result.stderr
+    assert "Warning: 1 VCF sample is not in the pedigree" in result.stderr
+    assert "Warning: 2 affected individuals are untyped: F GM, G S1" in result.stderr
+    assert "Warning: family G has 0 typed members" in result.stderr
+    assert "Warning: family G has no typed affected member" in result.stderr
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == [
+        {"fid": "F", "iid": "GM", "sample": "GM"},
+        {"fid": "G", "iid": "S1", "sample": "S1"},
+    ]
+    assert matching["unused_vcf_samples"] == ["C2"]
+    assert [i["iid"] for i in matching["untyped_affected"]] == ["GM", "S1"]
+    assert matching["families"] == [
+        {"family": "F", "members": 4, "typed": 3, "affected": 2, "typed_affected": 1},
+        {"family": "G", "members": 1, "typed": 0, "affected": 1, "typed_affected": 0},
+    ]
+
+
+def test_run_without_gaps_prints_no_matching_warnings(inputs: dict[str, Path]) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == []
+    assert matching["unused_vcf_samples"] == []
+    assert matching["families"] == [
+        {"family": "F", "members": 4, "typed": 4, "affected": 2, "typed_affected": 2},
+    ]
+
+
+def test_run_stops_on_plink_missing_affection_code(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F P2 0 0 2 1", "F P2 0 0 2 -9")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "F P2 has affection code -9" in str(result.exception)
+    assert "missing must be written as 0" in str(result.exception)

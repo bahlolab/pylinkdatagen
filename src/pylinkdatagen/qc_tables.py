@@ -14,9 +14,19 @@ from pylinkdatagen.chromosomes import included_chromosomes
 from pylinkdatagen.formats import fixed4
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import TEXT_SUFFIX, Markers
-from pylinkdatagen.qc import MALE, SEX_LABELS, X_SLOT, MendelCheck, SexCheck
+from pylinkdatagen.qc import (
+    INFERRED_LABELS,
+    MALE,
+    SEX_LABELS,
+    X_SLOT,
+    MendelCheck,
+    SexCheck,
+    sex_ratio_flags,
+)
 
 RULE = "=" * 27
+X_HET_RATIOS = "chrX_HetRatioPerSample.txt"
+"""File name of the absolute sex-check table, which r997 does not write."""
 
 
 def fixed4_or_na(value: float) -> str:
@@ -49,6 +59,38 @@ def write_x_het_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
         )
     )
     write_lines(path, rows, header="FID\tIID\tSex\tProHetX\tSex_Specific_z-Stat")
+
+
+def write_x_het_ratios(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
+    """`chrX_HetRatioPerSample.txt`: the absolute sex check, which r997 lacks.
+
+    X and autosomal heterozygosity, their ratio, the sex inferred from it and the
+    reason the individual is flagged, `ok`, or `na` when not genotyped.
+    """
+    flags = sex_ratio_flags(check)
+    flag_cells = [
+        flags.get(row, "ok") if genotyped else "na"
+        for row, genotyped in enumerate(check.genotyped)
+    ]
+    rows = (
+        sex_row(fid, iid, sex, rate, auto, ratio)
+        + f"\t{INFERRED_LABELS[int(inferred)]}\t{flag}"
+        for (fid, iid), sex, rate, auto, ratio, inferred, flag in zip(
+            id_rows(frame),
+            check.sex,
+            check.x_het_rate,
+            check.autosome_het_rate,
+            check.x_het_ratio,
+            check.inferred_sex,
+            flag_cells,
+            strict=True,
+        )
+    )
+    write_lines(
+        path,
+        rows,
+        header="FID\tIID\tSex\tProHetX\tProHetAuto\tHetRatioX\tInferredSex\tFlag",
+    )
 
 
 def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:

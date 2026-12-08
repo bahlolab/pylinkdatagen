@@ -145,4 +145,16 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 - `vcf.uncovered_chromosomes`: annotation chromosomes no VCF has records on.
 - `markers.called`, `markers.after_mendel`, `markers.after_wfhbs` and `markers.selected`: markers left after reading, after the Mendel checks, after `--wfhbs` removal and after thinning to one marker per bin. Without `--wfhbs`, `markers.after_wfhbs` equals `markers.after_mendel`.
 
+- `sex`: the absolute sex check of each genotyped individual, described below.
+
 The sex check and Mendel tables follow the Perl LINKDATAGEN layout. A large number of Mendel errors concentrated in one individual is more often a pedigree or sample swap than poor calling, so check the sample mapping before lowering thresholds. Markers in the X pseudoautosomal regions are dropped (see [Differences from the Perl](divergences.md)).
+
+### Absolute sex check
+
+The Perl sex check in `chrX_HetRatePerSample.txt` compares each individual's X heterozygosity with the mean of the others recorded with the same sex in the run. In a single family the mislabelled individual moves that mean towards itself, so the z-score rarely flags anyone. `run` therefore also checks each individual against fixed limits. For each genotyped individual it divides the proportion of heterozygous calls on X (outside the pseudoautosomal regions) by the proportion on chromosomes 1 to 22. Dividing by the autosomal rate removes most of the effect of the calling route: a VCF with every site called has many homozygous reference calls and low heterozygosity on both, and a variant-only VCF has high heterozygosity on both.
+
+A male has one X, so his ratio is close to 0. A female's ratio is usually between about 0.6 and 1. An individual is inferred male below a ratio of 0.2, female above 0.4, and ambiguous in between. An ambiguous ratio can come from a contaminated or mixed sample, a sex chromosome aneuploidy, or too few X markers.
+
+An individual is flagged when the inferred sex differs from the recorded one, when the ratio is ambiguous, or when the recorded sex is unknown (0) and the run has X markers, because MINX needs a sex for every individual. `--sex-check` decides what a flag does, as it does for the z-score: `fail` stops the run, `warn` reports each flag and carries on, and `off` skips both checks. A flagged individual should be resolved before analysing X: a female recorded as male loses her heterozygous X calls as Mendel errors, and a male recorded as female inflates X homozygosity.
+
+The results are in `chrX_HetRatioPerSample.txt`, which the Perl does not write, and in the `sex` list of `run.json`. The table has one row per pedigree individual with the recorded sex, X heterozygosity (`ProHetX`), autosomal heterozygosity (`ProHetAuto`), their ratio (`HetRatioX`), the inferred sex, and the reason for a flag or `ok`. Individuals without genotypes show `na` in every column after the sex.

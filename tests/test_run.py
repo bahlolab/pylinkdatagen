@@ -332,3 +332,35 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def test_run_records_the_absolute_sex_check(inputs: dict[str, Path]) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    sexes = json.loads((inputs["out"] / "run.json").read_text())["sex"]
+    assert [(s["iid"], s["inferred"], s["flag"]) for s in sexes] == [
+        ("P1", "male", None),
+        ("P2", "female", None),
+        ("C1", "male", None),
+        ("C2", "female", None),
+    ]
+    table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
+    assert len(table) == 5
+    assert table[4].endswith("\tfemale\tok")
+
+
+def test_run_stops_on_a_daughter_recorded_as_male(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F C2 P1 P2 2 2", "F C2 P1 P2 1 2")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Individual F C2" in str(result.exception)
+    assert "suggests female" in str(result.exception)

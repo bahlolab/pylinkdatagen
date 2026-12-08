@@ -7,7 +7,7 @@ filtered; every other stage is a pure function. `run_pipeline` chains them and r
 Nothing here writes files.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,7 +53,12 @@ from pylinkdatagen.qc import (
     sex_check,
     wfhbs_mask,
 )
-from pylinkdatagen.run.samples import SampleMatching, check_affection, sample_matching
+from pylinkdatagen.run.samples import (
+    SampleMatching,
+    check_affection,
+    no_match_message,
+    sample_matching,
+)
 from pylinkdatagen.selection import (
     OrderedMarkers,
     Selection,
@@ -236,7 +241,8 @@ def map_samples(
         owner[name] = (fid, iid)
         columns.append(len(owner))
     if not owner:
-        raise InputError("no pedigree individual matches a VCF sample name")
+        looked_for = [renames.name(*ids) for ids in frame.select("fid", "iid").rows()]
+        raise InputError(no_match_message(looked_for, available))
     return SampleMap(columns=tuple(columns)), tuple(owner)
 
 
@@ -244,8 +250,8 @@ def match_pedigree(
     frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
 ) -> PedigreeInput:
     """Check the pedigree and match its individuals to VCF samples."""
-    check_affection(frame)
     built = ped_io.build_pedigree(frame)
+    check_affection(frame)
     samples, names = map_samples(frame, available, renames)
     matching = sample_matching(frame, samples, renames, names, available)
     return PedigreeInput(frame, built, samples, names, matching)
@@ -319,10 +325,19 @@ def linkage_input(
     )
 
 
-def run_pipeline(config: RunConfig) -> RunResult:
-    """Run every stage and return the results for writing."""
+def run_pipeline(
+    config: RunConfig,
+    on_matching: Callable[[SampleMatching], None] | None = None,
+) -> RunResult:
+    """Run every stage and return the results for writing.
+
+    `on_matching`, if given, receives the sample matching report as soon as the
+    pedigree is matched, before the long stages and whether or not they succeed.
+    """
     raw = read_inputs(config)
     inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+    if on_matching:
+        on_matching(inputs.matching)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     require_markers(usable.frame)

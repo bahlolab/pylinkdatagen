@@ -125,16 +125,17 @@ FAM1 2 DNA-2024-0154
 FAM1 3 DNA-2024-0201
 ```
 
-A line with a family ID applies only to that family, which is needed when several families reuse the same IIDs. The run stops if two pedigree individuals resolve to the same VCF sample, or if no individual matches any sample. Each `--vcf` file must contain at least one of the pedigree's samples.
+A line with a family ID applies only to that family, which is needed when several families reuse the same IIDs. The run stops if two pedigree individuals resolve to the same VCF sample, or if no individual matches any sample; in the second case the message shows a few of the names looked for and a few of the VCF sample names. Each `--vcf` file must contain at least one of the pedigree's samples.
 
-A misspelt IID or a sample-sheet suffix makes an individual untyped, so the run reports every gap in the matching. It prints a warning on standard error for each of the following, and keeps going:
+A misspelt IID or a sample-sheet suffix makes an individual untyped, so the run reports every gap in the matching. As soon as the pedigree is matched, before the VCFs are read, it prints a warning on standard error for each of the following, and keeps going:
 
-- pedigree individuals with no VCF sample, with the sample name that was looked for when `--sample-names` renamed them;
+- unaffected or unknown pedigree individuals with no VCF sample;
 - VCF samples that no pedigree individual uses;
-- affected individuals (affection 2) who are untyped;
-- families with fewer than two typed members, or with no typed affected member.
+- affected individuals (affection 2) with no VCF sample;
+- families with fewer than two typed members;
+- families that have affected members but none of them typed.
 
-An untyped affected individual is often expected, for example a deceased relative with no DNA, but an affected individual lost to a name mismatch costs most of a family's power, so read these warnings before running the linkage analysis. Warnings list at most 10 names; `run.json` lists them all (see below).
+Individuals are listed with the sample name that was looked for when `--sample-names` renamed them. An untyped affected individual is often expected, for example a deceased relative with no DNA, but an affected individual lost to a name mismatch costs most of a family's power, so read these warnings before running the linkage analysis. Warnings list at most 10 names; `run.json` lists them all (see below).
 
 The affection column must be 0 (unknown), 1 (unaffected) or 2 (affected). The run stops on any other value and names the individual. PLINK writes missing affection as -9, which must be changed to 0 for `linkdatagen run`.
 
@@ -150,7 +151,6 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 
 - `sample_matching.unmatched_individuals` and `sample_matching.unused_vcf_samples`: pedigree individuals without a VCF sample (with the sample name looked for), and VCF samples the pedigree does not use. `sample_matching.untyped_affected` lists the affected individuals among the first.
 - `sample_matching.families`: for each family, its number of members, typed members, affected members and typed affected members.
-
 - `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
 - `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
 - `vcf.imputed_ref` and `vcf.imputed_ref_per_sample`: calls filled in by `--absent-as-ref`, in total and per VCF sample. `callable` and `absent_window` record which samples were filled from a BED and the window used for the rest.

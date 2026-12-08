@@ -18,6 +18,8 @@ AFFECTION_CODES = frozenset({"0", "1", "2"})
 AFFECTED = "2"
 SHOWN = 10
 """Names shown in one warning before the rest are left to run.json."""
+NO_MATCH_SHOWN = 5
+"""Names of each kind shown when no individual matches a VCF sample."""
 
 
 @dataclass(frozen=True)
@@ -127,11 +129,20 @@ def sample_matching(
     )
 
 
-def listing(items: Sequence[object]) -> str:
-    """Up to `SHOWN` items, comma-separated, with a count of the rest."""
-    shown = ", ".join(str(item) for item in items[:SHOWN])
-    rest = len(items) - SHOWN
-    return f"{shown} and {rest} more (all listed in run.json)" if rest > 0 else shown
+def listing(items: Sequence[object], limit: int = SHOWN) -> str:
+    """Up to `limit` items, comma-separated, with a count of the rest."""
+    shown = ", ".join(str(item) for item in items[:limit])
+    rest = len(items) - limit
+    return f"{shown} and {rest} more" if rest > 0 else shown
+
+
+def no_match_message(looked_for: Sequence[str], available: Collection[str]) -> str:
+    """The error when no pedigree individual matches a VCF sample, with examples."""
+    return (
+        "no pedigree individual matches a VCF sample name; looked for "
+        f"{listing(looked_for, NO_MATCH_SHOWN)}; the VCFs have "
+        f"{listing(sorted(available), NO_MATCH_SHOWN)}"
+    )
 
 
 def counted(n: int, one: str, many: str) -> str:
@@ -147,23 +158,34 @@ def family_warnings(family: FamilyTyping) -> list[str]:
         warnings.append(
             f"family {family.family} has {members}; linkage needs at least two"
         )
-    if family.typed_affected == 0:
+    if family.affected > 0 and family.typed_affected == 0:
         warnings.append(f"family {family.family} has no typed affected member")
     return warnings
 
 
 def list_warning(items: Sequence[object], one: str, many: str) -> list[str]:
     """A warning naming `items`, or none when there are none."""
-    return [f"{counted(len(items), one, many)}: {listing(items)}"] if items else []
+    if not items:
+        return []
+    note = " (all listed in run.json)" if len(items) > SHOWN else ""
+    return [f"{counted(len(items), one, many)}: {listing(items)}{note}"]
 
 
 def matching_warnings(matching: SampleMatching) -> list[str]:
-    """One line per gap in the matching, for standard error."""
+    """One line per gap in the matching, for standard error.
+
+    Untyped affected individuals get their own warning, so the general one lists
+    only the other unmatched individuals.
+    """
+    affected = set(matching.untyped_affected)
+    others = [i for i in matching.unmatched_individuals if i not in affected]
     return [
         *list_warning(
-            matching.unmatched_individuals,
-            "pedigree individual has no VCF sample and is untyped",
-            "pedigree individuals have no VCF sample and are untyped",
+            others,
+            "unaffected or unknown pedigree individual has no VCF sample and is "
+            "untyped",
+            "unaffected or unknown pedigree individuals have no VCF sample and are "
+            "untyped",
         ),
         *list_warning(
             matching.unused_vcf_samples,
@@ -172,8 +194,8 @@ def matching_warnings(matching: SampleMatching) -> list[str]:
         ),
         *list_warning(
             matching.untyped_affected,
-            "affected individual is untyped",
-            "affected individuals are untyped",
+            "affected individual has no VCF sample and is untyped",
+            "affected individuals have no VCF sample and are untyped",
         ),
         *(w for family in matching.families for w in family_warnings(family)),
     ]

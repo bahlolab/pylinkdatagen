@@ -25,7 +25,7 @@ linkdatagen run \
   --out run_family
 ```
 
-Reference blocks give homozygous reference calls at every annotation site they cover. A block's call is used only if the block passes the depth and quality thresholds below, using the block's own `FORMAT/DP` and `FORMAT/GQ`. DeepVariant's `RefCall` filter value is accepted as a valid reference call.
+Reference blocks give homozygous reference calls at every annotation site they cover. A block's call is used only if the block passes the depth and quality thresholds below, using the block's own `FORMAT/GQ` and depth. The depth is the block's `FORMAT/DP` when it has one. DeepVariant blocks carry `FORMAT/MIN_DP` and no `DP`, so for them the depth is `MIN_DP`, the lowest depth across the block. GATK HaplotypeCaller blocks carry both, and `DP` is used, as for every record that has it; `MIN_DP` is not consulted then, so that `--min-dp` means the same on GATK blocks and variant records. DeepVariant's `RefCall` filter value is accepted as a valid reference call.
 
 Index the files with `bcftools index` or `tabix`. With an index, only the annotation's chromosomes are read; without one, the whole file is scanned.
 
@@ -129,7 +129,7 @@ A line with a family ID applies only to that family, which is needed when severa
 
 ## Call filters
 
-By default, a sample's call is used when its `FORMAT/DP` is at least 10 and its `FORMAT/GQ` at least 20, and the record's FILTER is `PASS` (or `RefCall`). A call that fails is missing for that sample only. Change the thresholds with `--min-dp` and `--min-gq`, or use records that fail FILTER with `--keep-filtered`. A threshold on a field the file's header does not declare is skipped for that file. The defaults suit 30x WGS; lower `--min-dp` for low-coverage data rather than turning the filters off.
+By default, a sample's call is used when its depth is at least 10 and its `FORMAT/GQ` at least 20, and the record's FILTER is `PASS` (or `RefCall`). A call that fails is missing for that sample only. Change the thresholds with `--min-dp` and `--min-gq`, or use records that fail FILTER with `--keep-filtered`. The depth is `FORMAT/DP`, or `FORMAT/MIN_DP` for a gVCF reference block that has no `DP`; a call whose depth is missing (`.`) fails. A record with neither field gets no depth test. A threshold on a field the file's header does not declare is skipped for that file; the depth threshold is kept if the header declares either `DP` or `MIN_DP`. The defaults suit 30x WGS; lower `--min-dp` for low-coverage data rather than turning the filters off.
 
 A sample that carries a deletion spanning an annotation site has at most one copy of the site, so it is set missing there, whatever the site's own record or `--absent-as-ref` would have said. The reader works this out for each ALT allele of a record upstream: a sequence allele removes the REF bases it does not share with REF at either end (so an insertion removes nothing), and a symbolic `<DEL>` or `<CN0>` removes the bases up to `INFO/END`, or up to POS plus `|SVLEN|` when END is absent. Only samples carrying an allele that removes the site are set missing, and only when their call at the deletion record passes `--min-dp` and `--min-gq`. Records that fail FILTER are not used for this unless `--keep-filtered` is given. Copy-number calls given only as `FORMAT/CN` are not read. Non-carriers keep their calls. GATK's `*` allele at the site itself already sets carriers missing; this check covers callers and joint VCFs that do not write it.
 

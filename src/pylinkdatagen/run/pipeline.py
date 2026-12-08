@@ -39,6 +39,7 @@ from pylinkdatagen.model import (
 from pylinkdatagen.options import (
     ABSENT_WINDOW,
     MendelAction,
+    RelatednessCheckPolicy,
     SexCheckPolicy,
     WfhbsMode,
 )
@@ -52,6 +53,13 @@ from pylinkdatagen.qc import (
     qc_inputs,
     sex_check,
     wfhbs_mask,
+)
+from pylinkdatagen.relatedness import (
+    RelatednessCheck,
+    RelatednessSummary,
+    enforce_relatedness_check,
+    relatedness_check,
+    summarise_relatedness,
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
@@ -96,6 +104,7 @@ class RunConfig:
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
+    relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
 
     @property
     def region_chromosomes(self) -> tuple[str, ...] | None:
@@ -161,6 +170,8 @@ class RunResult:
     selection: Selection
     linkage: LinkageData
     dropped_par: int
+    relatedness: RelatednessCheck | None = None
+    """None when the relatedness check is off."""
 
 
 @dataclass(frozen=True)
@@ -194,6 +205,7 @@ class RunSummary:
     wfhbs: str
     binsize: float
     min_dist: float
+    relatedness: RelatednessSummary | None = None
 
 
 def read_inputs(config: RunConfig) -> RawInputs:
@@ -314,6 +326,19 @@ def linkage_input(
     )
 
 
+def check_relatedness(
+    markers: Markers, genotypes: Genotypes, inputs: PedigreeInput, config: RunConfig
+) -> RelatednessCheck | None:
+    """Compare observed relatedness with the pedigree, unless the check is off."""
+    if config.relatedness_check is RelatednessCheckPolicy.OFF:
+        return None
+    check = relatedness_check(
+        markers, genotypes, inputs.pedigree, inputs.samples, config.pop
+    )
+    enforce_relatedness_check(check, config.relatedness_check)
+    return check
+
+
 def run_pipeline(config: RunConfig) -> RunResult:
     """Run every stage and return the results for writing."""
     raw = read_inputs(config)
@@ -338,6 +363,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
+    relatedness = check_relatedness(called, called_genotypes, inputs, config)
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)
@@ -363,6 +389,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
         selection=selection,
         linkage=linkage_input(ordered, selection, kept_genotypes, inputs, config),
         dropped_par=dropped_par,
+        relatedness=relatedness,
     )
 
 
@@ -392,4 +419,5 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
+        relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
     )

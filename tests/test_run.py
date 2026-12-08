@@ -11,11 +11,12 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
 SAMPLES = ("P1", "P2", "C1", "C2")
-AUTOSOMAL = 200
+AUTOSOMAL = 1_000
 X_SITES = 50
 PAR_POS = 100_000
 ERROR_SITE = 10
@@ -54,10 +55,12 @@ def family_genotypes(rng: np.random.Generator) -> tuple[list[str], list[list[str
     chrom, rows = [], []
     for i in range(AUTOSOMAL):
         father, mother = rng.integers(0, 2, 2), rng.integers(0, 2, 2)
-        c1 = (father[0], mother[0])
-        c2 = (father[1], mother[1])
+        # Each child takes a random allele from each parent, as full siblings do.
+        f1, f2, m1, m2 = rng.integers(0, 2, 4)
+        c1 = (father[f1], mother[m1])
+        c2 = (father[f2], mother[m2])
         if i == ERROR_SITE:
-            father, mother, c1 = np.array([0, 0]), np.array([0, 0]), (1, 1)
+            father, mother, c1, c2 = np.array([0, 0]), np.array([0, 0]), (1, 1), (0, 0)
         rows.append([f"{a}/{b}" for a, b in (father, mother, c1, c2)])
         chrom.append("chr1")
     for _ in range(X_SITES + 1):
@@ -332,3 +335,77 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def test_run_writes_the_relatedness_table_and_flags_nothing_on_a_true_pedigree(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    args = run_args(inputs, "--relatedness-check", "fail")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    lines = (inputs["out"] / "relatedness.txt").read_text().splitlines()
+    assert lines[0].startswith("FID1\tIID1\tFID2\tIID2\t")
+    assert len(lines) == 1 + 6
+    summary = json.loads((inputs["out"] / "run.json").read_text())["relatedness"]
+    assert summary["policy"] == "fail"
+    assert summary["pairs"] == 6
+    assert summary["flagged"] == []
+
+
+WRONG_PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 0 0 1 2\nF C2 P1 P2 2 2\n"
+"""C1 entered as an unrelated founder, though P1 and P2 are its parents."""
+
+
+def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    with pytest.warns(RelatednessWarning) as warned:
+        result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert len(warned) == 3
+    assert any("F P1 and F C1" in str(w.message) for w in warned)
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    flagged = summary["relatedness"]["flagged"]
+    observed = {(row["iid1"], row["iid2"]): row["observed"] for row in flagged}
+    assert observed == {
+        ("P1", "C1"): "parent-offspring",
+        ("P2", "C1"): "parent-offspring",
+        ("C1", "C2"): "full siblings",
+    }
+    assert all(row["expected"] == "unrelated" for row in flagged)
+
+
+def test_relatedness_check_fail_stops_naming_the_pair(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--relatedness-check", "fail"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "F P1 and F C1 are unrelated" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+def test_relatedness_check_off_writes_no_table(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--relatedness-check", "off"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert not (inputs["out"] / "relatedness.txt").exists()
+    summary = json.loads((inputs["out"] / "run.json").read_text())["relatedness"]
+    assert summary == {"policy": "off", "markers": 0, "pairs": 0, "flagged": []}

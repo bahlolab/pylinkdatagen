@@ -1,0 +1,389 @@
+"""Relatedness check on small simulated families.
+
+Founders are drawn from known allele frequencies and children by Mendelian
+transmission at unlinked markers, with a fixed seed. Each test simulates the true
+relationships, then records a pedigree that may disagree with them.
+"""
+
+import warnings
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from builders import markers_from
+
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.pedigree import build_pedigree
+from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
+from pylinkdatagen.options import RelatednessCheckPolicy
+from pylinkdatagen.relatedness import (
+    RelatednessCheck,
+    RelatednessWarning,
+    enforce_relatedness_check,
+    king_expectation,
+    kinship_matrix,
+    relatedness_check,
+    write_relatedness,
+)
+
+N_MARKERS = 20_000
+POP = "ALL"
+
+# A three-generation family: grandparents, their two children with spouses, two
+# grandchildren through A (S1 affected) and one through B (K1, cousin of S1).
+FAMILY = [
+    ("F", "GF", "0", "0", "1", "1"),
+    ("F", "GM", "0", "0", "2", "1"),
+    ("F", "A", "GF", "GM", "1", "1"),
+    ("F", "SA", "0", "0", "2", "1"),
+    ("F", "B", "GF", "GM", "2", "1"),
+    ("F", "SB", "0", "0", "1", "1"),
+    ("F", "S1", "A", "SA", "1", "2"),
+    ("F", "S2", "A", "SA", "2", "1"),
+    ("F", "K1", "SB", "B", "1", "1"),
+]
+
+
+class Simulation:
+    """Genotypes of simulated individuals at unlinked markers."""
+
+    def __init__(self, seed: int = 68, n: int = N_MARKERS) -> None:
+        self.rng = np.random.default_rng(seed)
+        self.freq = self.rng.uniform(0.2, 0.8, n)
+        self.haplotypes: dict[str, np.ndarray] = {}
+
+    def founder(self, name: str) -> None:
+        """Two haplotypes drawn from the allele frequencies."""
+        draws = self.rng.random((2, self.freq.size)) < self.freq
+        self.haplotypes[name] = draws.astype(np.int8)
+
+    def child(self, name: str, father: str, mother: str) -> None:
+        """One haplotype from each parent, picked at random at each marker."""
+        self.haplotypes[name] = np.stack([self.transmit(father), self.transmit(mother)])
+
+    def transmit(self, parent: str) -> np.ndarray:
+        """One of the parent's two alleles at each marker."""
+        pick = self.rng.integers(0, 2, self.freq.size)
+        return self.haplotypes[parent][pick, np.arange(self.freq.size)]
+
+    def calls(self, name: str) -> np.ndarray:
+        """Copies of allele B."""
+        return self.haplotypes[name].sum(axis=0).astype(np.int8)
+
+    def markers(self) -> Markers:
+        n = self.freq.size
+        return markers_from({"id": [f"snp{i}" for i in range(n)],
+                             "chrom": ["1"] * n,
+                             "ALL": self.freq.tolist()})  # fmt: skip
+
+
+def simulate(rows: Sequence[tuple[str, ...]], seed: int = 68) -> Simulation:
+    """Founders and children of `rows`, in order (parents come first)."""
+    sim = Simulation(seed)
+    for _, iid, father, mother, *_ in rows:
+        if father == "0":
+            sim.founder(iid)
+        else:
+            sim.child(iid, father, mother)
+    return sim
+
+
+def make_pedigree(rows: Sequence[tuple[str, ...]]) -> Pedigree:
+    frame = pl.DataFrame(
+        rows, schema=["fid", "iid", "pid", "mid", "sex", "affection"], orient="row"
+    )
+    return build_pedigree(frame)
+
+
+def check(
+    rows: Sequence[tuple[str, ...]],
+    sim: Simulation,
+    sources: dict[str, str] | None = None,
+    genotyped: Sequence[str] | None = None,
+    called: dict[str, int] | None = None,
+) -> RelatednessCheck:
+    """The check of pedigree `rows`.
+
+    Each genotyped individual holds the calls of the simulated individual `sources`
+    names (itself by default); `called` keeps only an individual's first calls.
+    """
+    sources, called = sources or {}, called or {}
+    genotyped = genotyped if genotyped is not None else [row[1] for row in rows]
+    pedigree = make_pedigree(rows)
+    columns, sample_ids, calls = [], [], []
+    for fid, iid, *_ in rows:
+        if iid not in genotyped:
+            columns.append(0)
+            continue
+        own = sim.calls(sources.get(iid, iid))
+        own[called.get(iid, own.size) :] = MISSING
+        calls.append(own)
+        sample_ids.append((fid, iid))
+        columns.append(len(sample_ids))
+    markers = sim.markers()
+    genotypes = Genotypes(
+        marker_ids=markers.frame["id"],
+        sample_ids=tuple(sample_ids),
+        calls=np.stack(calls, axis=1),
+    )
+    return relatedness_check(
+        markers, genotypes, pedigree, SampleMap(columns=tuple(columns)), POP
+    )
+
+
+def flagged_pairs(result: RelatednessCheck) -> set[frozenset[str]]:
+    return {
+        frozenset((row["iid1"], row["iid2"]))
+        for row in result.flagged.iter_rows(named=True)
+    }
+
+
+def pair(result: RelatednessCheck, a: str, b: str) -> dict:
+    rows = result.pairs.filter(
+        ((pl.col("iid1") == a) & (pl.col("iid2") == b))
+        | ((pl.col("iid1") == b) & (pl.col("iid2") == a))
+    )
+    return rows.row(0, named=True)
+
+
+def test_kinship_matrix_follows_the_pedigree() -> None:
+    # Arrange
+    pedigree = make_pedigree(FAMILY)
+    index = {row[1]: i for i, row in enumerate(FAMILY)}
+
+    # Act
+    phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
+
+    # Assert
+    def kin(a: str, b: str) -> float:
+        return phi[index[a], index[b]]
+
+    assert kin("GF", "GF") == 0.5
+    assert kin("GF", "GM") == 0.0
+    assert kin("GF", "A") == 0.25
+    assert kin("A", "B") == 0.25
+    assert kin("S1", "S2") == 0.25
+    assert kin("GF", "S1") == 0.125
+    assert kin("B", "S1") == 0.125
+    assert kin("S1", "K1") == 0.0625
+    assert kin("SA", "SB") == 0.0
+
+
+def test_kinship_matrix_handles_a_first_cousin_marriage() -> None:
+    # Arrange
+    rows = [*FAMILY, ("F", "C1", "K1", "S2", "1", "2"), ("F", "C2", "K1", "S2", "2", "1")]  # fmt: skip
+    pedigree = make_pedigree(rows)
+
+    # Act
+    phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
+
+    # Assert
+    c1, c2 = len(rows) - 2, len(rows) - 1
+    assert phi[c1, c1] == pytest.approx(0.5 * (1 + 1 / 16))
+    assert phi[c1, c2] == pytest.approx(0.25 + 1 / 32)
+
+
+def test_king_expectation_matches_kinship_unless_inbred() -> None:
+    # Arrange
+    rows = [*FAMILY, ("F", "C1", "K1", "S2", "1", "2")]
+    pedigree = make_pedigree(rows)
+    phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
+    c1, gf = len(rows) - 1, 0
+
+    # Act
+    king = king_expectation(phi)
+
+    # Assert
+    outbred = np.arange(len(FAMILY))
+    np.testing.assert_allclose(
+        king[np.ix_(outbred, outbred)], phi[np.ix_(outbred, outbred)]
+    )
+    assert king[c1, c1] == pytest.approx(0.5)
+    # Great-grandparent through both parents: kinship 1/8, inbreeding 1/16.
+    assert king[gf, c1] == pytest.approx(0.5 - (2 + 1 / 16 - 0.5) / (4 * 15 / 16))
+
+
+def test_correct_pedigree_flags_no_pair() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim)
+
+    # Assert
+    assert result.flagged.is_empty()
+    assert result.pairs.height == len(FAMILY) * (len(FAMILY) - 1) // 2
+    assert pair(result, "S1", "S2")["observed"] == "full siblings"
+    assert pair(result, "A", "S1")["observed"] == "parent-offspring"
+    assert pair(result, "S1", "K1")["observed"] == "third degree"
+    assert pair(result, "GF", "S1")["observed"] == "second degree"
+    assert pair(result, "SA", "SB")["observed"] == "unrelated"
+
+
+def test_affected_sibling_swapped_with_a_first_cousin_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"S1": "K1", "K1": "S1"})
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("S1", "S2")) in flagged
+    assert frozenset(("S1", "SA")) in flagged
+    assert frozenset(("K1", "SB")) in flagged
+    row = pair(result, "S1", "S2")
+    assert row["expected"] == "first degree"
+    assert row["observed"] == "third degree"
+
+
+def test_duplicate_sample_is_flagged_across_families() -> None:
+    # Arrange
+    rows = [*FAMILY, ("G", "X1", "0", "0", "1", "1"), ("G", "X2", "0", "0", "2", "1")]  # fmt: skip
+    sim = simulate(rows)
+
+    # Act
+    result = check(rows, sim, sources={"X2": "S2"})
+
+    # Assert
+    row = pair(result, "S2", "X2")
+    assert row["flagged"]
+    assert row["expected"] == "unrelated"
+    assert row["observed"] == "duplicate"
+
+
+def test_non_paternity_is_flagged() -> None:
+    # Arrange
+    truth = [*FAMILY[:7], ("F", "NP", "0", "0", "1", "1"), ("F", "S2", "NP", "SA", "2", "1"), FAMILY[8]]  # fmt: skip
+    sim = simulate(truth)
+
+    # Act
+    result = check(FAMILY, sim)
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("A", "S2")) in flagged
+    assert frozenset(("S1", "S2")) in flagged
+    assert pair(result, "A", "S2")["observed"] == "unrelated"
+    assert pair(result, "S1", "S2")["observed"] == "second degree"
+    assert frozenset(("SA", "S2")) not in flagged
+
+
+def test_half_sibling_entered_as_full_sibling_is_flagged() -> None:
+    # Arrange
+    truth = [*FAMILY[:7], ("F", "M2", "0", "0", "2", "1"), ("F", "S2", "A", "M2", "2", "1"), FAMILY[8]]  # fmt: skip
+    sim = simulate(truth)
+
+    # Act
+    result = check(FAMILY, sim, genotyped=["S1", "S2", "K1"])
+
+    # Assert
+    assert flagged_pairs(result) == {frozenset(("S1", "S2"))}
+    row = pair(result, "S1", "S2")
+    assert row["expected"] == "first degree"
+    assert row["observed"] == "second degree"
+
+
+def test_full_siblings_entered_as_parent_and_child_are_flagged_by_ibs0() -> None:
+    # Arrange
+    rows = [("F", "P", "0", "0", "1", "1"), ("F", "Q", "0", "0", "2", "1"),
+            ("F", "C", "P", "Q", "1", "2")]  # fmt: skip
+    truth = [*rows, ("F", "D", "P", "Q", "1", "1")]
+    sim = simulate(truth)
+
+    # Act
+    result = check(rows, sim, sources={"P": "D"}, genotyped=["P", "C"])
+
+    # Assert
+    row = pair(result, "P", "C")
+    assert row["flagged"]
+    assert row["expected"] == "parent-offspring"
+    assert row["observed"] == "full siblings"
+    assert row["ibs0"] > 0.01
+
+
+def test_first_cousin_marriage_is_reported_and_not_flagged() -> None:
+    # Arrange
+    rows = [*FAMILY, ("F", "C1", "K1", "S2", "1", "2"), ("F", "C2", "K1", "S2", "2", "1")]  # fmt: skip
+    sim = simulate(rows)
+
+    # Act
+    result = check(rows, sim)
+
+    # Assert
+    assert result.flagged.is_empty()
+    spouses = pair(result, "S2", "K1")
+    assert spouses["expected_kinship"] == pytest.approx(1 / 16)
+    siblings = pair(result, "C1", "C2")
+    assert siblings["expected_kinship"] == pytest.approx(0.28125)
+    assert siblings["expected_king"] < siblings["expected_kinship"]
+    gap = (pl.col("observed_kinship") - pl.col("expected_king")).abs().max()
+    assert result.pairs.select(gap).item() < 0.03
+
+
+def test_pairs_with_few_shared_calls_are_not_classified() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"S2": "SB"}, called={"S2": 50})
+
+    # Assert
+    row = pair(result, "S1", "S2")
+    assert row["observed"] == "NA"
+    assert not row["flagged"]
+
+
+def flagged_check() -> RelatednessCheck:
+    return check(FAMILY, simulate(FAMILY), sources={"S1": "K1", "K1": "S1"})
+
+
+def test_fail_policy_stops_naming_the_pair() -> None:
+    # Arrange
+    result = flagged_check()
+
+    # Act, Assert
+    with pytest.raises(InputError, match=r"F S1 and F S2 .*first degree.*third degree"):
+        enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+def test_warn_policy_warns_once_per_flagged_pair() -> None:
+    # Arrange
+    result = flagged_check()
+
+    # Act
+    with pytest.warns(RelatednessWarning) as record:
+        enforce_relatedness_check(result, RelatednessCheckPolicy.WARN)
+
+    # Assert
+    assert len(record) == result.flagged.height
+    assert any("F S1 and F S2" in str(w.message) for w in record)
+
+
+def test_off_policy_is_silent() -> None:
+    # Arrange
+    result = flagged_check()
+
+    # Act, Assert
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        enforce_relatedness_check(result, RelatednessCheckPolicy.OFF)
+
+
+def test_relatedness_table_has_a_header_and_every_pair(tmp_path: Path) -> None:
+    # Arrange
+    result = flagged_check()
+    path = tmp_path / "relatedness.txt"
+
+    # Act
+    write_relatedness(path, result)
+
+    # Assert
+    lines = path.read_text().splitlines()
+    assert lines[0].split("\t") == [
+        "FID1", "IID1", "FID2", "IID2", "ExpectedKinship", "ExpectedKING", "Expected",
+        "ObservedKinship", "IBS0", "Markers", "Observed", "Flagged",
+    ]  # fmt: skip
+    assert len(lines) == 1 + result.pairs.height

@@ -11,6 +11,7 @@ from pylinkdatagen.options import (
     MIN_SPAN_AF,
     MendelAction,
     Program,
+    RelatednessCheckPolicy,
     SexCheckPolicy,
     WfhbsMode,
 )
@@ -235,6 +236,13 @@ def run(
     sex_check: Annotated[
         SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
     ] = SexCheckPolicy.WARN,
+    relatedness_check: Annotated[
+        RelatednessCheckPolicy,
+        typer.Option(
+            help="What to do when a pair's genotypes disagree with its pedigree "
+            "relationship (sample swap, duplicate, non-paternity)."
+        ),
+    ] = RelatednessCheckPolicy.WARN,
     min_dp: Annotated[
         int, typer.Option(help="Minimum FORMAT/DP of a call.", min=0)
     ] = 10,
@@ -311,6 +319,7 @@ def run(
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
+        relatedness_check=relatedness_check,
     )
     programs = parse_programs(prog)
     result = run_pipeline(config)

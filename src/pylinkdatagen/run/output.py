@@ -16,6 +16,7 @@ from pylinkdatagen.qc_tables import (
     write_x_het_rates,
     write_y_call_rates,
 )
+from pylinkdatagen.relatedness import RELATEDNESS_TABLE, write_relatedness
 from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
 from pylinkdatagen.selection_tables import (
     write_missing_markers,
@@ -90,6 +91,8 @@ def write_run(
     """Write every output of a run into `out`."""
     out.mkdir(parents=True, exist_ok=True)
     write_qc_tables(out, result, config)
+    if result.relatedness is not None:
+        write_relatedness(out / RELATEDNESS_TABLE, result.relatedness)
     write_selection_tables(out, result, config.pop)
     write_programs(out, result.linkage, programs)
     write_text(out / "run.json", json.dumps(asdict(summary), indent=2) + "\n")

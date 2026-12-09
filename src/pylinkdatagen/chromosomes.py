@@ -87,6 +87,12 @@ def chromosome_numbers(chrom: pl.Expr) -> pl.Expr:
     )
 
 
+def chromosome_rank(chrom: pl.Expr) -> pl.Expr:
+    """Sort key for chromosome names: r997's number, with other chromosomes after X."""
+    number = chromosome_numbers(chrom)
+    return pl.when(number == OTHER).then(X_CHROMOSOME + 1).otherwise(number)
+
+
 def included_chromosomes(regions: Collection[str] | None) -> tuple[int, ...]:
     """Chromosomes 1 to 23 that r997 outputs given the `-regions` chromosome names."""
     if not regions:

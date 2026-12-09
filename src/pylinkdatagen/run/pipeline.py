@@ -27,6 +27,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     read_vcf,
     vcf_samples,
 )
+from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import (
     MISSING,
     CallTallies,
@@ -280,51 +281,6 @@ def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
     return markers.with_frame(kept), frame.height - kept.height
 
 
-def describe_marker(row: dict) -> str:
-    """A marker's ID, location and genetic position, for error messages."""
-    cm = "no" if row["cm"] is None else f"{row['cm']:g}"
-    return f"marker {row['id']} at {row['chrom']}:{row['pos']} ({cm} cM)"
-
-
-def require_map_order(markers: Markers) -> None:
-    """Stop unless every marker has a cM value that does not decrease with position.
-
-    MERLIN orders markers by map position, so a missing cM value (binned at 0) or a
-    decreasing one moves a marker away from its physical neighbours and gives false
-    recombinations. Equal values are allowed. The first offending marker, by
-    chromosome and position, is named.
-    """
-    rank = {chrom: i for i, chrom in enumerate(AUTOSOMES_AND_X)}
-    frame = (
-        markers.frame.select("id", "chrom", "pos", "cm")
-        .sort(pl.col("chrom").replace_strict(rank), "pos", "cm", nulls_last=False)
-        .with_columns(
-            pl.col(c).shift().over("chrom").alias(f"prev_{c}")
-            for c in ("id", "pos", "cm")
-        )
-    )
-    missing = frame.filter(pl.col("cm").is_null())
-    if not missing.is_empty():
-        raise InputError(
-            f"{describe_marker(missing.row(0, named=True))} has no genetic position; "
-            "every annotation marker needs a cM value"
-        )
-    decreasing = frame.filter(pl.col("cm") < pl.col("prev_cm"))
-    if not decreasing.is_empty():
-        row = decreasing.row(0, named=True)
-        previous = {
-            "id": row["prev_id"],
-            "chrom": row["chrom"],
-            "pos": row["prev_pos"],
-            "cm": row["prev_cm"],
-        }
-        raise InputError(
-            f"{describe_marker(row)} has a smaller genetic position than "
-            f"{describe_marker(previous)}; cM values must not decrease along a "
-            "chromosome"
-        )
-
-
 def require_markers(frame: pl.DataFrame) -> None:
     """Stop when filtering left no annotation markers."""
     if frame.is_empty():
@@ -369,7 +325,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     markers, dropped_par = drop_pseudoautosomal(
         usable, raw.header.meta.get("build", "")
     )
-    require_map_order(markers)
+    require_map_order(markers.frame, str(config.annotation))
     genotypes, vcf_report = read_vcf(
         config.vcfs,
         markers,

@@ -19,7 +19,7 @@ from pylinkdatagen import stats
 from pylinkdatagen.chromosomes import (
     OTHER,
     X_CHROMOSOME,
-    chromosome_numbers,
+    chromosome_rank,
     included_chromosomes,
 )
 from pylinkdatagen.errors import InputError
@@ -100,6 +100,20 @@ class Selection:
     random: bool
 
 
+def marker_order(frame: pl.DataFrame) -> pl.DataFrame:
+    """Rows in r997's output order: chromosome number, position, then ID.
+
+    Other chromosomes come after X. A missing position sorts as 0, as Perl compares
+    it, and ties keep their input order.
+    """
+    return frame.sort(
+        chromosome_rank(pl.col("chrom")),
+        pl.col("pos").fill_null(0),
+        "id",
+        maintain_order=True,
+    )
+
+
 def sort_markers(
     markers: Markers, regions: Collection[str] | None = None
 ) -> OrderedMarkers:
@@ -108,21 +122,19 @@ def sort_markers(
     Markers on other chromosomes come last. A missing position sorts as 0, as Perl
     compares it.
     """
+    frame = marker_order(
+        markers.frame.with_columns(
+            pl.int_range(pl.len(), dtype=pl.Int64).alias("_source")
+        )
+    )
     # Other chromosomes sort after X, then are renumbered OTHER.
-    number = chromosome_numbers(pl.col("chrom"))
-    frame = markers.frame.with_columns(
-        pl.when(number == OTHER)
-        .then(X_CHROMOSOME + 1)
-        .otherwise(number)
-        .alias("_chrom"),
-        pl.col("pos").fill_null(0).alias("_pos"),
-        pl.int_range(pl.len(), dtype=pl.Int64).alias("_source"),
-    ).sort("_chrom", "_pos", "id", maintain_order=True)
-    chromosome = frame["_chrom"].to_numpy().copy()
+    chromosome = (
+        frame.select(chromosome_rank(pl.col("chrom"))).to_series().to_numpy().copy()
+    )
     starts = np.searchsorted(chromosome, np.arange(1, X_CHROMOSOME + 2))
     chromosome[chromosome > X_CHROMOSOME] = OTHER
     source_rows = frame["_source"].to_numpy()
-    frame = frame.drop("_chrom", "_pos", "_source")
+    frame = frame.drop("_source")
     return OrderedMarkers(
         markers=markers.with_frame(frame),
         chromosome=chromosome,

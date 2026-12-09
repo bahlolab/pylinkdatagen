@@ -27,6 +27,7 @@ from pylinkdatagen.io.annotation_v2 import (
     write_annotation_v2,
 )
 from pylinkdatagen.io.compressed import read_tsv
+from pylinkdatagen.map_order import require_map_order
 
 SITE_COLUMNS = ("chrom", "pos", "id", "ref", "alt")
 
@@ -52,11 +53,13 @@ def read_eagle_map(path: Path) -> pl.DataFrame:
     expected = {"chr", "position", "Genetic_Map(cM)"}
     if not expected <= set(frame.columns):
         raise InputError(f"{path}: not an Eagle genetic map (columns {frame.columns})")
-    return frame.select(
+    genetic_map = frame.select(
         bare_chroms(pl.col("chr")).alias("chrom"),
         pl.col("position").cast(pl.Int64).alias("pos"),
         pl.col("Genetic_Map(cM)").cast(pl.Float64).alias("cm"),
-    ).sort("chrom", "pos")
+    )
+    require_map_order(genetic_map, str(path))
+    return genetic_map.sort("chrom", "pos")
 
 
 def read_sites(paths: Sequence[Path]) -> pl.DataFrame:
@@ -191,7 +194,9 @@ def build_annotation(
         pl.when(pl.col("id").str.starts_with("rs")).then(pl.col("id")).alias("rsid"),
         pl.format("{}:{}:{}:{}", "chrom", "pos", "ref", "alt").alias("id"),
     )
-    return chromosome_order(keyed.select(*COLUMNS, *sex_columns, *pops))
+    annotation = chromosome_order(keyed.select(*COLUMNS, *sex_columns, *pops))
+    require_map_order(annotation, "built annotation")
+    return annotation
 
 
 def build_date(info: BuildInfo) -> date:

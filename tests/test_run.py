@@ -338,13 +338,10 @@ EDITED_POS = 5_000
 """A chromosome 1 site whose genetic position the map-order tests change."""
 
 
-def write_edited_map(path: Path, cm: pl.Expr) -> None:
-    """Rewrite the test annotation with `cm` replacing its genetic positions."""
+def write_edited_map(path: Path, cm: pl.Expr, pos: int = EDITED_POS) -> None:
+    """Rewrite the test annotation with `cm` as the genetic position at `pos`."""
     annotation = build_annotation(site_table(), genetic_map()).with_columns(
-        pl.when(pl.col("pos") == EDITED_POS)
-        .then(cm)
-        .otherwise(pl.col("cm"))
-        .alias("cm")
+        pl.when(pl.col("pos") == pos).then(cm).otherwise(pl.col("cm")).alias("cm")
     )
     write_annotation(
         path, annotation, BuildInfo("GRCh38", "test", "test", "test", "test")
@@ -386,6 +383,46 @@ def test_equal_genetic_positions_at_neighbouring_markers_run(
 ) -> None:
     # Arrange
     write_edited_map(inputs["annot"], pl.col("cm").shift())
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+def test_markers_at_one_position_are_checked_in_output_order(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    annotation = build_annotation(site_table(), genetic_map())
+    second = annotation.filter(pl.col("pos") == EDITED_POS).with_columns(
+        pl.lit("1:5000:A:C").alias("id"),
+        pl.lit("C").alias("alt"),
+        pl.lit("C").alias("allele_b"),
+        pl.lit(0.06).alias("cm"),
+    )
+    write_annotation(
+        inputs["annot"],
+        pl.concat([annotation, second]),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "1:5000:A:G at 1:5000 (0.05 cM) has a smaller" in message
+    assert "1:5000:A:C at 1:5000 (0.06 cM)" in message
+
+
+def test_a_chromosome_may_start_below_the_previous_one_ending(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    write_edited_map(inputs["annot"], pl.lit(0.5), pos=3_000_000)
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))

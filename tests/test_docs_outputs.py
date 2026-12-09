@@ -32,14 +32,28 @@ def generic_name(name: str) -> str:
     return name
 
 
+def item_keys(items: list[object]) -> set[str]:
+    """Keys of the objects in a run.json list, by name alone.
+
+    The page names them in the row of the list's own field, not as dotted paths.
+    Only lists that the test run fills are checked.
+    """
+    return {key for item in items if isinstance(item, dict) for key in item}
+
+
 def field_paths(record: dict[str, object], prefix: str = "") -> set[str]:
-    """Dotted paths of every field, descending into objects not keyed by sample."""
+    """Dotted paths of every field, descending into objects not keyed by sample.
+
+    Lists of objects add the keys of their objects (see `item_keys`).
+    """
     paths = set()
     for key, value in record.items():
         path = f"{prefix}{key}"
         paths.add(path)
         if isinstance(value, dict) and path not in KEYED_BY_SAMPLE:
             paths |= field_paths(value, f"{path}.")
+        elif isinstance(value, list):
+            paths |= item_keys(value)
     return paths
 
 

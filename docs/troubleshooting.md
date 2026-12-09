@@ -112,7 +112,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **How to tell them apart.**
 
-- `vcf.block_sites` is 0 and `markers.called` is close to `vcf.sites_called`: the VCF is variant-only. The `status` column of `populationFit.txt` then also says `not reliable: low call coverage`.
+- `vcf.block_sites` is 0, and `population_fit.coverage` in `run.json` is low for every fitted individual: the VCFs are variant-only. The `status` column of `populationFit.txt` then says `not reliable: low call coverage`. With a single joint-called VCF, `markers.called` is also close to `vcf.sites_called`. With one VCF per sample this comparison does not work, because `vcf.sites_called` adds up the records of all files.
 - `vcf.failed_calls` is a large share of the calls (`vcf.sites_called` times the number of samples): the filters.
 - `vcf.uncovered_chromosomes` is not empty, and the run printed a warning: missing chromosomes.
 

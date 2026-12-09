@@ -65,7 +65,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 - `FID` and `IID` are the family and individual IDs from the pedigree.
 - Sex is printed as `male`, `female` or `unknown`, from the pedigree's sex column (1, 2, or anything else).
 - Rates and proportions are fractions from 0 to 1, printed with four decimals. `na` means the value cannot be computed, for example for an individual without genotypes.
-- Physical positions (`bp`) are 1-based positions on the annotation's build. Genetic positions (`cM`) are sex-averaged centimorgans from the annotation's `cm` column.
+- Physical positions (`bp`) are 1-based positions on the annotation's build. Genetic positions (`cM`) are centimorgans from the annotation's `cm` column, on the map that `annotation.genetic_map` in `run.json` names. In the default GRCh38 annotation, the autosomes use the sex-averaged map and X uses the female map, because X recombines only in females.
 - Each marker has two alleles, A and B, from the annotation's `allele_a` and `allele_b` columns. In a version-2 annotation the population frequencies are those of allele B. In the MERLIN and PLINK files allele 1 is A and allele 2 is B.
 - A chromosome number of 23 means X. Markers in the X pseudoautosomal regions are dropped before any table is written. [Differences from the Perl](divergences.md), entry 17, describes the plan to treat them as autosomal instead.
 
@@ -184,7 +184,7 @@ Call rates of each genotyped individual, in pedigree order. The denominator is t
 | `Het` | Fraction of called markers at which this individual is heterozygous. |
 | `Miss` | Fraction of called markers at which this individual has no call. `CalRate` is 1 minus `Miss`. |
 
-Male X calls count as homozygous.
+The rates use the calls as read, before heterozygous male X calls are set missing. A haploid call (`GT` of `0` or `1`) counts as homozygous. A male called diploid on X has his heterozygous X calls counted in `Het`, so X calling artefacts raise his `Het`.
 
 ### `chrX_HetRatePerSample.txt`
 
@@ -316,7 +316,7 @@ Marker selection sorts the markers left after the Mendel and `--wfhbs` steps by 
 
 ### `SNP_TotalCountPerChromosome.txt`
 
-Markers available for selection on each chromosome from 1 to 23. Columns `Chr` and `#_SNPs`.
+Markers available for selection on each included chromosome: 1 to 23, or with `--regions` only the chromosomes named. Columns `Chr` and `#_SNPs`.
 
 ### `orderedSNPs.txt`
 

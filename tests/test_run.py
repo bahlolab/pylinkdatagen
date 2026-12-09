@@ -1,6 +1,7 @@
 """End-to-end test of `linkdatagen run` on a synthetic family VCF."""
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -215,6 +216,52 @@ def test_sample_names_can_be_qualified_by_family(tmp_path: Path) -> None:
     table = (inputs["out"] / "pedigree.txt").read_text().splitlines()
     assert "A\tP1\t0\t0\t1\t1\tYes" in table
     assert "B\tP1\t0\t0\t1\t1\tNo" in table
+
+
+def split_vcf(source: Path, path: Path, keep: Sequence[str], extra: str) -> Path:
+    """Copy the `keep` columns of `source` to `path`, adding sample `extra` as 0/1."""
+    meta, body = [], []
+    for line in source.read_text().splitlines():
+        (meta if line.startswith("##") else body).append(line)
+    columns = body[0].split("\t")
+    picked = [*range(9), *(columns.index(name) for name in keep)]
+    rows = [
+        "\t".join([*(fields[i] for i in picked), extra if n == 0 else "0/1:30:99"])
+        for n, fields in enumerate(line.split("\t") for line in body)
+    ]
+    path.write_text("\n".join(meta + rows) + "\n")
+    return path
+
+
+def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    second = split_vcf(vcf, vcf.with_name("p1.vcf"), ["P1"], "OTHER")
+    args = run_args(inputs, "--vcf", str(second))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "P1" in message
+    assert str(vcf) in message
+    assert str(second) in message
+
+
+def test_unrequested_sample_in_two_vcfs_is_allowed(inputs: dict[str, Path]) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    parents = split_vcf(vcf, vcf.with_name("parents.vcf"), ["P1", "P2"], "OTHER")
+    children = split_vcf(vcf, vcf.with_name("children.vcf"), ["C1", "C2"], "OTHER")
+    args = run_args(inputs | {"vcf": parents}, "--vcf", str(children))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
 
 
 def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:

@@ -643,13 +643,39 @@ def read_file(
     return names, chroms
 
 
-def vcf_samples(paths: Sequence[Path]) -> set[str]:
-    """Every sample name in the files' headers."""
-    names: set[str] = set()
+def vcf_samples(paths: Sequence[Path]) -> list[tuple[Path, tuple[str, ...]]]:
+    """Each file with the sample names in its header, opening each file once."""
+    names: list[tuple[Path, tuple[str, ...]]] = []
     for path in paths:
         with closing(VCF(str(path))) as vcf:
-            names.update(vcf.samples)
+            names.append((path, tuple(vcf.samples)))
     return names
+
+
+def require_one_file_per_sample(
+    file_samples: Sequence[tuple[Path, Sequence[str]]], requested: Sequence[str]
+) -> None:
+    """Stop when a requested sample is in more than one file.
+
+    Each file's calls overwrite those of the files before it, so a sample in two
+    files (a joint VCF and its gVCF, say) would get calls that depend on the order
+    of the files. Samples that are not requested may be in any number of files.
+    A file given twice counts twice.
+    """
+    files: dict[str, list[str]] = {name: [] for name in requested}
+    for path, names in file_samples:
+        for name in set(names) & files.keys():
+            files[name].append(str(path))
+    shared = [
+        f"{name} ({', '.join(paths)})"
+        for name, paths in files.items()
+        if len(paths) > 1
+    ]
+    if shared:
+        raise InputError(
+            "each requested sample must be in only one VCF, but these are in "
+            "several: " + "; ".join(shared)
+        )
 
 
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:

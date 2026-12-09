@@ -27,6 +27,8 @@ linkdatagen run \
 
 Reference blocks give homozygous reference calls at every annotation site they cover. A block's call is used only if the block passes the depth and quality thresholds below, using the block's own `FORMAT/DP` and `FORMAT/GQ`. DeepVariant's `RefCall` filter value is accepted as a valid reference call.
 
+Each sample in the pedigree must be in only one of the files. Do not give a sample's gVCF together with a joint-called VCF that also contains the sample: the run stops before reading any records and names the sample and every file it is in. Calls are not merged across files, so a second file would replace the first file's calls, even with missing calls from reference blocks that fail the thresholds. Samples that are not in the pedigree can be in any number of files.
+
 Index the files with `bcftools index` or `tabix`. With an index, only the annotation's chromosomes are read; without one, the whole file is scanned.
 
 The reading time depends on the number of records. On a node with 4 CPUs, a genome-wide DeepVariant gVCF of 90 million records took 22 minutes to read. A full run on a trio of such gVCFs took 65 minutes and needed 46 GB of memory. HaplotypeCaller writes about four times as many records as DeepVariant over the same region, and its gVCFs take about three times as long to read.

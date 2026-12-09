@@ -25,6 +25,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     VcfFilters,
     VcfReport,
     read_vcf,
+    require_one_file_per_sample,
     vcf_samples,
 )
 from pylinkdatagen.model import (
@@ -123,7 +124,13 @@ class RawInputs:
     pedigree: pl.DataFrame
     markers: Markers
     header: AnnotationHeader
-    vcf_samples: set[str]
+    vcf_samples: list[tuple[Path, tuple[str, ...]]]
+    """Each VCF with the sample names in its header."""
+
+    @property
+    def all_vcf_samples(self) -> set[str]:
+        """Every sample name in any VCF."""
+        return {name for _, names in self.vcf_samples for name in names}
 
 
 @dataclass(frozen=True)
@@ -317,7 +324,8 @@ def linkage_input(
 def run_pipeline(config: RunConfig) -> RunResult:
     """Run every stage and return the results for writing."""
     raw = read_inputs(config)
-    inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+    inputs = match_pedigree(raw.pedigree, raw.all_vcf_samples, config.sample_names)
+    require_one_file_per_sample(raw.vcf_samples, inputs.vcf_names)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     require_markers(usable.frame)

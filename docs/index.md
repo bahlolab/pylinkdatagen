@@ -1,10 +1,20 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN, ALLEGRO, MORGAN, PLINK and other linkage programs.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN and PLINK.
 
-It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) (Bahlo and Bromhead, 2009; Smith et al., 2011), extended to the GRCh38 and T2T-CHM13 reference genomes and to PLINK 1 and PLINK 2 data.
+It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) (Bahlo and Bromhead, 2009; Smith et al., 2011), extended to the GRCh38 reference genome and to calls from whole-genome sequencing. Support for T2T-CHM13 and for PLINK 1 and PLINK 2 input is planned but not implemented yet. The only input is VCF, BCF or gVCF, and the only outputs are MERLIN and PLINK files.
 
-!!! warning "Under development"
-    No analysis commands are available yet. Until the first release, use the Perl LINKDATAGEN.
+## What works today
+
+- `linkdatagen run` reads a pedigree and VCF, BCF or gVCF files on GRCh38 or hg19, and a version-2 annotation. It writes the QC tables, the selected markers, and MERLIN and PLINK files, with `.in` scripts that run MERLIN's error check and analysis.
+- `linkdatagen annot build` builds a version-2 annotation from a panel and a genetic map.
+- The pedigree, annotation and call readers, the selection and the checks match the Perl `r997-tiebreak` exactly on public test data, apart from the documented [differences](divergences.md). The GRCh38 route has been checked by comparing LOD scores with hg19 results and on multi-generation families. [Testing against the Perl](testing.md) describes the checks and their results.
+- The tool is not yet released. You install it from the private GitHub repository at a release tag.
+
+## Where to start
+
+- New to the tool: follow the [tutorial](tutorial.md), which goes from install to a MERLIN LOD table on a small simulated family.
+- Whole-genome sequencing data: read [Linkage from whole-genome sequencing](wgs.md).
+- After a run: [Outputs of `linkdatagen run`](outputs.md) names every file, and [Troubleshooting](troubleshooting.md) says what to do when a check fails.
 
 ::: linkdatagen

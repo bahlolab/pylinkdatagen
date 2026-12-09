@@ -181,11 +181,11 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 ## MERLIN runs out of memory or is too slow on a large pedigree
 
-**Symptom.** MERLIN stops with an out-of-memory message, says it is skipping a family because it is too complex, or runs for days.
+**Symptom.** MERLIN stops with an out-of-memory message, prints `SKIPPED: Maximum complexity set at 24 bits` under a family, or runs for days.
 
-**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits, and `--bits:<n>` tells MERLIN not to analyse pedigrees above *n* bits.
+**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits. MERLIN skips families above 24 bits by default, and `--bits:<n>` sets another limit. MINX counts fewer bits for the same pedigree, because a father passes his only X to every daughter.
 
-**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*.
+**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
 
 **What to do.** Try these steps in order.
 
@@ -203,7 +203,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 **Likely causes.**
 
 - **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run's Mendel check also treats him as a female on X. His X calls are homozygous, because he has one X, so many of them conflict with his father's X calls. With the default `--mendel removeSNPs`, the run removes those markers ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
-- **Running MERLIN instead of MINX on X.** MERLIN treats male X calls as diploid homozygotes, which gives wrong results without an error.
+- **Running MERLIN instead of MINX on X.** MERLIN reads a male's X call, written as a homozygote such as `2/2`, as two copies of the allele. A son then needs an allele from his father, so MERLIN skips markers where father and son differ as `[BAD INHERITANCE]` and analyses the others with the wrong model, which gives wrong LOD scores.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 
 **How to tell them apart.** Make sure that every individual in `pedigree.txt` has a sex of 1 or 2, and that the sex check passes (see [An individual fails the sex check](#an-individual-fails-the-sex-check)). The run warns about each individual of unknown sex when it has X markers, genotyped or not. Make sure that the command uses `minx`. Look at chromosome 23 in `MendelErrorsPerChromosome.txt` and compare its rate with the autosomes'. A much higher rate concentrated in one or two individuals points to those individuals.

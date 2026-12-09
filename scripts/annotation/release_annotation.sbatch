@@ -25,10 +25,14 @@ set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 : "${INPUTS:?set INPUTS to the folder with sites/, panel/ and meta/}"
 module load uv
+OUT=$(realpath "$OUT") SRC=$(realpath "$SRC") INPUTS=$(realpath "$INPUTS")
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
+if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
+    echo "$SRC has uncommitted changes; build from a clean checkout of the tag" >&2
+    exit 1
+fi
 SOURCE_DATE_EPOCH=$(git -C "$SRC" log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
-cd "$OUT"
 
 CHROMS="${CHROMS:-1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X}"
 sites=() panel=()
@@ -38,6 +42,12 @@ for c in $CHROMS; do
 done
 name="grch38_1kg30x_decode2019_chr$(echo $CHROMS | tr ' ' '_').tsv.gz"
 annot="annot/$name"
+if [ -n "${PREVIOUS:-}" ]; then
+    PREVIOUS=$(realpath "$PREVIOUS")
+    gzip -t "$PREVIOUS" || { echo "PREVIOUS is not a readable gzip file" >&2; exit 1; }
+    [ "$PREVIOUS" != "$OUT/$annot" ] || { echo "PREVIOUS is the output file" >&2; exit 1; }
+fi
+cd "$OUT"
 mkdir -p annot
 
 uv run --project "$SRC" linkdatagen annot build "${sites[@]}" \
@@ -51,7 +61,7 @@ header() { zcat "$1" | grep '^##' || true; }
 rows() { zcat "$1" | grep -v '^##'; }
 {
     printf 'code %s\nfile %s\nsize %s bytes\n' \
-        "$(git -C "$SRC" describe --tags --always)" "$name" "$(stat -c %s "$annot")"
+        "$(git -C "$SRC" describe --tags --always --dirty)" "$name" "$(stat -c %s "$annot")"
     cat "annot/$name.sha256"
     printf 'data rows %s\n' "$(rows "$annot" | tail -n +2 | wc -l)"
     if [ -n "${PREVIOUS:-}" ]; then

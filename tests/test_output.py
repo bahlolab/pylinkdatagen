@@ -27,3 +27,19 @@ def test_write_text_can_compress(tmp_path: Path) -> None:
 
     # Assert
     assert gzip.decompress(path.read_bytes()) == b"as given"
+
+
+def test_compressed_output_has_no_time_stamp_or_name(tmp_path: Path) -> None:
+    # Arrange
+    first, second = tmp_path / "a.tsv.gz", tmp_path / "b.tsv.gz"
+
+    # Act
+    write_lines(first, ["x", "y"], compress=True)
+    write_lines(second, ["x", "y"], compress=True)
+
+    # Assert
+    data = first.read_bytes()
+    assert data[4:8] == bytes(4)  # MTIME field
+    assert not data[3] & 0x08  # FNAME flag
+    assert data == second.read_bytes()
+    assert gzip.decompress(data) == b"x\ny\n"

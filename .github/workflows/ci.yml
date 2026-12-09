@@ -89,7 +89,7 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
@@ -121,4 +121,25 @@ jobs:
         run: |
           plink --version | grep -F 'v1.9'
           plink2 --version
+      # MERLIN may not be redistributed, so it is built from the University of Michigan
+      # tarball (checked against its SHA-256 in the script) and kept only in the cache.
+      # tests/test_merlin_scripts.py runs the generated MERLIN scripts with it.
+      # The key names the runner image's OS release, so a new release rebuilds it.
+      - name: Name the OS release for the MERLIN cache
+        if: runner.os == 'Linux'
+        id: os-release
+        run: echo "id=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
+      - name: Restore MERLIN
+        if: runner.os == 'Linux'
+        id: merlin-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.local/merlin
+          key: merlin-1.1.2-${{ steps.os-release.outputs.id }}-${{ runner.arch }}-${{ hashFiles('scripts/build_merlin.sh') }}
+      - name: Build MERLIN 1.1.2
+        if: runner.os == 'Linux' && steps.merlin-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build_merlin.sh ~/.local/merlin
+      - name: Put MERLIN on PATH
+        if: runner.os == 'Linux'
+        run: echo "$HOME/.local/merlin" >> "$GITHUB_PATH"
       - run: uv run pytest

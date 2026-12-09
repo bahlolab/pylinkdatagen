@@ -44,11 +44,17 @@ def site_table() -> pl.DataFrame:
 
 
 def genetic_map() -> pl.DataFrame:
+    """10 cM per Mb, then 4 cM per site on the second half of chromosome 1.
+
+    The genotypes are drawn independently at each site, so the sites are unlinked.
+    The fast second half makes the chromosome 1 sites span about 2,000 cM, enough
+    for the relatedness check to classify pairs.
+    """
     return pl.DataFrame(
         {
-            "chrom": ["1", "1", "X", "X"],
-            "pos": [0, 1_000_000, 0, 4_000_000],
-            "cm": [0.0, 10.0, 0.0, 40.0],
+            "chrom": ["1", "1", "1", "X", "X"],
+            "pos": [0, 500_000, 1_000_000, 0, 4_000_000],
+            "cm": [0.0, 5.0, 2_005.0, 0.0, 40.0],
         }
     )
 

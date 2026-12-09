@@ -371,8 +371,9 @@ def cli_inputs(tmp_path: Path) -> dict[str, Path]:
             **{pop: np.round(f, 4) for pop, f in freqs.items()},
         }
     )
+    # 1 cM per site: the calls are drawn independently at each site.
     genetic_map = pl.DataFrame(
-        {"chrom": ["1", "1"], "pos": [0, 3_000_000], "cm": [0.0, 30.0]}
+        {"chrom": ["1", "1"], "pos": [0, 3_000_000], "cm": [0.0, 3_000.0]}
     )
     annot = tmp_path / "annot.tsv.gz"
     write_annotation(

@@ -21,19 +21,24 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
+    MIN_SPAN_CM,
     RelatednessCheck,
     RelatednessWarning,
+    covered_cm,
     enforce_relatedness_check,
     king_expectation,
     kinship_matrix,
     pair_message,
     relatedness_check,
+    span_bins,
     summarise_relatedness,
     write_relatedness,
 )
 
 N_MARKERS = 20_000
 POP = "ALL"
+SPAN_CM = 2_000.0
+"""Genetic length the unlinked simulated markers are spread over."""
 
 # A three-generation family: grandparents, their two children with spouses, two
 # grandchildren through A (S1 affected) and one through B (K1, cousin of S1).
@@ -57,6 +62,7 @@ class Simulation:
         self.rng = np.random.default_rng(seed)
         self.freq = self.rng.uniform(0.2, 0.8, n)
         self.haplotypes: dict[str, np.ndarray] = {}
+        self.span_cm = SPAN_CM
 
     def founder(self, name: str) -> None:
         """Two haplotypes drawn from the allele frequencies."""
@@ -77,9 +83,11 @@ class Simulation:
         return self.haplotypes[name].sum(axis=0).astype(np.int8)
 
     def markers(self) -> Markers:
+        """The markers, evenly spread over `span_cm`."""
         n = self.freq.size
         return markers_from({"id": [f"snp{i}" for i in range(n)],
                              "chrom": ["1"] * n,
+                             "cm": np.linspace(0.0, self.span_cm, n).tolist(),
                              "ALL": self.freq.tolist()})  # fmt: skip
 
 
@@ -396,7 +404,7 @@ def test_relatedness_table_has_a_header_and_every_pair(tmp_path: Path) -> None:
     lines = path.read_text().splitlines()
     assert lines[0].split("\t") == [
         "FID1", "IID1", "FID2", "IID2", "ExpectedKinship", "ExpectedKING", "Expected",
-        "ObservedKinship", "IBS0", "Markers", "Observed", "Flagged",
+        "ObservedKinship", "IBS0", "Markers", "SpanCM", "Observed", "Flagged",
     ]  # fmt: skip
     assert len(lines) == 1 + result.pairs.height
 
@@ -504,6 +512,80 @@ def test_check_without_enough_markers_says_it_did_not_run(
     assert summary.status == result.status
     with pytest.warns(RelatednessWarning, match="not run"):
         enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+NON_PATERNITY = [*FAMILY[:7], ("F", "NP", "0", "0", "1", "1"), ("F", "S2", "NP", "SA", "2", "1"), FAMILY[8]]  # fmt: skip
+"""The truth when S2's recorded father A is not her father, which the check flags."""
+
+
+def test_markers_over_too_short_a_genome_classify_no_pair() -> None:
+    # Arrange: 0 to 119 cM fills 24 bins of 5 cM.
+    sim = simulate(NON_PATERNITY)
+    sim.span_cm = 119.0
+
+    # Act
+    result = check(FAMILY, sim)
+
+    # Assert
+    assert result.status == (
+        f"not run: the markers cover 120 cM of autosomes (at least {MIN_SPAN_CM} cM needed)"
+    )
+    assert result.flagged.is_empty()
+    assert (result.pairs["observed"] == "NA").all()
+    assert result.pairs["observed_kinship"].is_finite().all()
+
+
+def test_too_short_a_genome_is_recorded_and_only_warns() -> None:
+    # Arrange
+    sim = simulate(NON_PATERNITY)
+    sim.span_cm = 119.0
+    result = check(FAMILY, sim)
+
+    # Act
+    summary = summarise_relatedness(result, RelatednessCheckPolicy.FAIL)
+    with pytest.warns(RelatednessWarning, match="not run: the markers cover 120 cM"):
+        enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+    # Assert
+    assert summary.span_cm == 120
+
+
+def test_pair_called_over_a_short_stretch_is_not_classified() -> None:
+    # Arrange: S2 is called only over the first 200 cM, in 2,000 markers.
+    sim = simulate(NON_PATERNITY)
+
+    # Act
+    result = check(FAMILY, sim, called={"S2": 2_000})
+
+    # Assert
+    assert result.status == "run"
+    row = pair(result, "A", "S2")
+    assert row["markers"] == 2_000
+    assert row["span_cm"] == 200
+    assert row["observed"] == "NA"
+    assert not row["flagged"]
+    assert pair(result, "A", "S1")["observed"] == "parent-offspring"
+    assert pair(result, "A", "S1")["span_cm"] == covered_cm(
+        span_bins(sim.markers(), np.arange(N_MARKERS))
+    )
+
+
+def test_coverage_counts_filled_autosomal_bins_only() -> None:
+    # Arrange: chromosome 1 filled from 0 to 99 cM, chromosome 2 only at its
+    # ends, X filled, and one marker without a position.
+    filled = np.arange(100.0)
+    ends = [0.0, 1.0, 2.0, 197.0, 198.0, 199.0]
+    cm = [*filled, *ends, *filled, None]
+    chrom = ["1"] * 100 + ["2"] * len(ends) + ["X"] * 100 + ["1"]
+    markers = markers_from({"id": [f"m{i}" for i in range(len(cm))],
+                            "chrom": chrom, "cm": cm,
+                            "ALL": [0.3] * len(cm)})  # fmt: skip
+
+    # Act
+    span = covered_cm(span_bins(markers, np.arange(len(cm))))
+
+    # Assert
+    assert span == 100 + 2 * 5
 
 
 def test_check_with_enough_markers_has_run() -> None:

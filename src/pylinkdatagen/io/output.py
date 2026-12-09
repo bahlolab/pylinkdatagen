@@ -31,7 +31,7 @@ def open_text(path: Path, *, compress: bool) -> Generator[TextIO]:
     with (
         path.open("wb") as raw,
         gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed,
-        io.TextIOWrapper(packed) as handle,
+        io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as handle,
     ):
         yield handle
 

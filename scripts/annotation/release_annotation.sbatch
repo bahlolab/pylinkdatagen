@@ -25,9 +25,10 @@ set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 : "${INPUTS:?set INPUTS to the folder with sites/, panel/ and meta/}"
 module load uv
+mkdir -p "$OUT"
 OUT=$(realpath "$OUT") SRC=$(realpath "$SRC") INPUTS=$(realpath "$INPUTS")
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
-if [ -n "$(git -C "$SRC" status --porcelain --untracked-files=no)" ]; then
+if [ -n "$(git -C "$SRC" status --porcelain)" ]; then
     echo "$SRC has uncommitted changes; build from a clean checkout of the tag" >&2
     exit 1
 fi
@@ -50,7 +51,7 @@ fi
 cd "$OUT"
 mkdir -p annot
 
-uv run --project "$SRC" linkdatagen annot build "${sites[@]}" \
+uv run --locked --project "$SRC" linkdatagen annot build "${sites[@]}" \
     --map "$INPUTS/meta/decode2019_avg_hg38.txt.gz" \
     --male-map "$INPUTS/meta/decode2019_pat_hg38.txt.gz" \
     --female-map "$INPUTS/meta/decode2019_mat_hg38.txt.gz" \
@@ -72,8 +73,13 @@ rows() { zcat "$1" | grep -v '^##'; }
         if cmp -s <(rows "$PREVIOUS") <(rows "$annot"); then
             printf '\ndata rows and column header identical\n'
         else
-            printf '\ndata rows differ; first differences:\n'
-            diff <(rows "$PREVIOUS") <(rows "$annot") | head -n 20 || true
+            first=$(cmp <(rows "$PREVIOUS") <(rows "$annot") 2>&1 | head -n 1 || true)
+            printf '\ndata rows differ: %s\n' "$first"
+            n=$(echo "$first" | sed -n 's/.*line \([0-9]*\).*/\1/p')
+            if [ -n "$n" ]; then
+                printf 'previous:   %s\n' "$(rows "$PREVIOUS" | sed -n "${n}{p;q}" || true)"
+                printf 'this build: %s\n' "$(rows "$annot" | sed -n "${n}{p;q}" || true)"
+            fi
         fi
     fi
 } > annot/compare.txt

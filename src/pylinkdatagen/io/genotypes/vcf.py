@@ -680,20 +680,31 @@ def open_vcf(path: Path) -> VCF:
     return VCF(str(path), gts012=False, lazy=True, threads=2)
 
 
+def is_stream(path: Path) -> bool:
+    """Whether `path` must be opened only once: not a regular file, or under `/dev/`.
+
+    `/dev/stdin` and `/dev/fd/N` can point at a regular file, but a second open of
+    them shares the first one's offset on some systems, so they count as streams.
+    """
+    spellings = (Path(os.path.abspath(path)), path.resolve())
+    under_dev = any(p.parts[:2] == ("/", "dev") for p in spellings)
+    return under_dev or not path.is_file()
+
+
 def peek_vcfs(
     paths: Sequence[Path], stack: ExitStack
 ) -> tuple[set[str], list[VCF | None]]:
     """Every sample name in the files' headers, and the handles that must be kept.
 
     A regular file is opened to read its header and closed again, so one file at a
-    time is open; its handle is `None` and `read_vcf` reopens it. Anything else (a
-    FIFO, or `/dev/fd/N` from process substitution) can be opened only once, so its
-    handle stays open until `stack` closes.
+    time is open; its handle is `None` and `read_vcf` reopens it. A stream (see
+    `is_stream`) can be opened only once, so its handle stays open until `stack`
+    closes.
     """
     names: set[str] = set()
     handles: list[VCF | None] = []
     for path in paths:
-        if path.is_file():
+        if not is_stream(path):
             with closing(open_vcf(path)) as vcf:
                 names.update(vcf.samples)
             handles.append(None)
@@ -716,8 +727,8 @@ def read_file(
 ) -> tuple[set[str], set[str]]:
     """Read an open VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
-    `vcf` is the file's only open (see `peek_vcfs`), so the file may be a stream; the
-    caller closes it. `path` names the file in messages and locates its index. The
+    `vcf` is the handle the records are read from; a stream is opened only once (see
+    `peek_vcfs`), so the file may be a stream. The caller closes it. `path` names the file in messages and locates its index. The
     header is checked against the annotation's `build` before records are read (see
     `check_build`), and reading stops once its REF mismatches pass the limit (see
     `RefGuard`). Returns the file's sample names and the annotation chromosomes it has
@@ -994,7 +1005,8 @@ def read_vcf(
 
     When `build` (the annotation's) is a known build, each file's contig lengths are
     checked against it just before the file's records are read (see `check_build`).
-    Each file is opened once. `handles` come from `peek_vcfs`: one per path, in
+    A stream is opened once and a regular file twice (header, then records).
+    `handles` come from `peek_vcfs`: one per path, in
     order, either a stream already open or `None` for a file opened here. A handle
     is consumed by the read, so do not pass the same handles to `read_vcf` twice.
     Files opened here are closed as soon as they are read. A file stops the read
@@ -1015,7 +1027,11 @@ def read_vcf(
         matrix.file = number
         try:
             with ExitStack() as stack:
-                vcf = handle or stack.enter_context(closing(open_vcf(path)))
+                vcf = (
+                    handle
+                    if handle is not None
+                    else stack.enter_context(closing(open_vcf(path)))
+                )
                 names, seen_chroms = read_file(
                     path, vcf, index, samples, filters, matrix, evidence, expected
                 )

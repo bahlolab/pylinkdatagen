@@ -1079,6 +1079,46 @@ def test_regular_files_are_not_all_open_at_the_same_time(
     assert counter.live == 0
 
 
+CHILD = "from pylinkdatagen.cli import app; app()"
+
+# Runs the CLI with `VCF` wrapped to log each open and to fail on a second open of
+# the stream, the second argument.
+COUNTING_CHILD = """
+import sys
+from pylinkdatagen.cli import app
+from pylinkdatagen.io.genotypes import vcf as vcf_io
+
+log, stream, *args = sys.argv[1:]
+real = vcf_io.VCF
+
+
+def counting(path, *a, **k):
+    with open(log, "a") as handle:
+        handle.write(path + "\\n")
+    if path == stream and open(log).read().splitlines().count(stream) > 1:
+        raise RuntimeError("stream reopened")
+    return real(path, *a, **k)
+
+
+vcf_io.VCF = counting
+app(args)
+"""
+
+
+def run_cli(
+    args: Sequence[str], *, pass_fds: Sequence[int] = ()
+) -> subprocess.CompletedProcess[str]:
+    """Run the CLI in a child with a timeout, so a blocked open fails the test."""
+    return subprocess.run(
+        [sys.executable, "-c", CHILD, *args],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        pass_fds=pass_fds,
+    )
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes (POSIX)")
 def test_vcf_read_from_a_pipe_gives_the_outputs_of_the_file(
     inputs: dict[str, Path], tmp_path: Path
@@ -1088,58 +1128,68 @@ def test_vcf_read_from_a_pipe_gives_the_outputs_of_the_file(
     expected = outputs(run_with(inputs, "file", [vcf]))
     fifo = tmp_path / "stream.vcf"
     os.mkfifo(fifo)
-
     out = tmp_path / "pipe"
     args = run_args(inputs | {"vcf": fifo, "out": out})
-    code = "from pylinkdatagen.cli import app; app()"
 
-    # A child process feeds the pipe, as a shell's process substitution would. The
-    # run is a child too, with a timeout, so a reopen of the pipe fails the test
-    # instead of hanging it.
+    # A child process feeds the pipe, as a shell's process substitution would.
     writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
     try:
         # Act
-        result = subprocess.run(
-            [sys.executable, "-c", code, *args],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        result = run_cli(args)
+        assert result.returncode == 0, result.stderr
         writer_status = writer.wait(timeout=30)
     finally:
         writer.kill()
 
     # Assert
-    assert result.returncode == 0, result.stderr
     assert writer_status == 0
+    assert outputs(out) == expected
+
+
+@pytest.mark.skipif(not os.path.isdir("/dev/fd"), reason="needs /dev/fd")
+def test_dev_fd_of_a_regular_file_is_read_as_a_stream(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: a second open of /dev/fd/N can share the first one's offset
+    expected = outputs(run_with(inputs, "file", [inputs["vcf"]]))
+    out = tmp_path / "fd"
+    with inputs["vcf"].open("rb") as handle:
+        fd = handle.fileno()
+        args = run_args(inputs | {"vcf": Path(f"/dev/fd/{fd}"), "out": out})
+
+        # Act
+        result = run_cli(args, pass_fds=[fd])
+
+    # Assert
+    assert result.returncode == 0, result.stderr
     assert outputs(out) == expected
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes (POSIX)")
 def test_a_stream_is_opened_exactly_once(
-    inputs: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    inputs: dict[str, Path], tmp_path: Path
 ) -> None:
     # Arrange
     vcf = inputs["vcf"]
     fifo = tmp_path / "stream.vcf"
     os.mkfifo(fifo)
-    counter = OpenCounter()
-
-    def refuse_reopen(path: str, *args: object, **kwargs: object) -> object:
-        # A second open of a pipe would block forever, so fail instead.
-        assert path != str(fifo) or str(fifo) not in counter.paths, "pipe reopened"
-        return counter(path, *args, **kwargs)
-
-    monkeypatch.setattr(vcf_io, "VCF", refuse_reopen)
+    log = tmp_path / "opens.log"
+    args = run_args(inputs | {"vcf": fifo, "out": tmp_path / "once"})
     writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
 
     try:
-        # Act
-        run_with(inputs, "pipe_once", [fifo])
+        # Act: a reopen by any route fails the child or hits the timeout
+        result = subprocess.run(
+            [sys.executable, "-c", COUNTING_CHILD, str(log), str(fifo), *args],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
         writer.wait(timeout=30)
     finally:
         writer.kill()
 
     # Assert
-    assert counter.paths == [str(fifo)]
+    assert result.returncode == 0, result.stderr
+    assert log.read_text().splitlines() == [str(fifo)]

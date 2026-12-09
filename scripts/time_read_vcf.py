@@ -12,8 +12,9 @@
       --out results.jsonl
   uv run scripts/time_read_vcf.py report results.jsonl [--same LABEL_A,LABEL_B ...]
 
-Runs the steps of `linkdatagen run` up to and including `read_vcf`, in three phases:
-`annotation` (reading the pedigree, the annotation and the VCF sample names),
+Runs the steps of `linkdatagen run` up to and including `read_vcf`, in four phases:
+`open` (reading the VCF headers), `annotation` (reading the pedigree and the
+annotation),
 `markers` (matching the pedigree and choosing the annotation sites to read) and
 `read_vcf`. For each phase it records wall and CPU seconds and the peak resident memory
 so far, then appends one JSON line to `--out` with the VCF reader's counts, the input
@@ -218,6 +219,7 @@ def report_row(record: dict) -> list[str]:
         f"{size / 1024**2:,.0f}",
         f"{records:,}",
         f"{record['sites_called']:,} / {record['sites']:,}",
+        f"{phases['open']['wall_s']:.1f}",
         f"{phases['annotation']['wall_s']:.1f}",
         f"{read['wall_s']:.1f}",
         f"{read['cpu_s']:.1f}",
@@ -254,6 +256,7 @@ def report_command(args: argparse.Namespace) -> None:
         "MB",
         "records",
         "sites called",
+        "open s",
         "annotation s",
         "read_vcf s",
         "read_vcf CPU s",

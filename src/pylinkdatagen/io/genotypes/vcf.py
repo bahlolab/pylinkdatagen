@@ -1,6 +1,7 @@
 """Read genotypes at annotation sites from VCF, BCF and gVCF files.
 
-Any number of files are merged by sample. Calls are looked up by chromosome and
+Any number of files are merged by sample, as long as no two have records for one
+sample at one site. Calls are looked up by chromosome and
 position (a `chr` prefix is ignored) and must match the site's REF base; the count
 of the site's ALT allele is taken from each sample's GT, and samples carrying any
 other allele are missing. gVCF reference blocks (`INFO/END`) give homozygous
@@ -17,6 +18,7 @@ the sample was callable: inside its callable BED, or else near its own usable ca
 """
 
 import os
+import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
@@ -26,10 +28,11 @@ from pathlib import Path
 import numpy as np
 from cyvcf2 import VCF, Variant
 
-from pylinkdatagen.chromosomes import bare_chrom
+from pylinkdatagen.chromosomes import bare_chrom, canonical_build, contig_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
 from pylinkdatagen.model import MISSING, Genotypes, Markers
+from pylinkdatagen.options import MAX_REF_MISMATCH
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
 """ALT entries that carry no alternative base: gVCF and all-sites placeholders."""
@@ -37,6 +40,8 @@ SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
 """Prefixes of symbolic ALT alleles that remove the reference bases they span."""
 PASSING_FILTERS = frozenset({"RefCall"})
 """Non-PASS FILTER values that still mean a valid call (DeepVariant hom-ref)."""
+DEPTH_FIELDS = ("DP", "MIN_DP")
+"""FORMAT fields `--min-dp` tests, in order of preference within a record."""
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
 INDEX_SUFFIXES = (".tbi", ".csi")
@@ -44,6 +49,8 @@ UNKNOWN_GT = 2
 """cyvcf2's `gt_types` code for a missing genotype (with `gts012=False`)."""
 COHORT_SAMPLES = 100
 """Above this many samples, a file's absent sites are mostly coverage gaps."""
+MIN_REF_COMPARED = 1_000
+"""SNP records compared at annotation sites before the REF mismatch limit applies."""
 
 
 @dataclass(frozen=True)
@@ -69,11 +76,16 @@ class FillEvidence:
 
 @dataclass(frozen=True)
 class VcfFilters:
-    """Per-call and per-record quality thresholds."""
+    """Per-call and per-record quality thresholds, and the REF mismatch limit.
+
+    `max_ref_mismatch` is the largest fraction of records at annotation sites whose
+    REF base may differ from the annotation (see `check_ref_mismatch`).
+    """
 
     min_dp: int = 10
     min_gq: int = 20
     pass_only: bool = True
+    max_ref_mismatch: float = MAX_REF_MISMATCH
 
 
 @dataclass
@@ -99,6 +111,8 @@ class VcfReport:
     imputed_ref_per_sample: dict[str, int] = field(default_factory=dict)
     uncovered_chromosomes: list[str] = field(default_factory=list)
     cohort_files: list[str] = field(default_factory=list)
+    unknown_build_files: list[str] = field(default_factory=list)
+    """Files whose build could not be checked: no contig lengths, or no known match."""
 
 
 @dataclass(frozen=True)
@@ -120,14 +134,28 @@ class CallMatrix:
     another record at the same position), or an allele from upstream that removes
     the site; these end up missing. `fillable` marks calls where there is evidence
     the sample was callable (see `AbsentFill`), the only places absent calls may be
-    filled in.
+    filled in. `source` holds the index of the file whose records spoke for each call
+    (-1 for none yet), and `file` the index of the file being read.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     unusable: np.ndarray
     fillable: np.ndarray
+    source: np.ndarray
+    file: int = 0
     report: VcfReport = field(default_factory=VcfReport)
+
+
+class SourceClash(Exception):
+    """A file has a record for a call that an earlier file already spoke for."""
+
+    def __init__(self, row: int, column: int, first: int, second: int) -> None:
+        super().__init__(row, column, first, second)
+        self.row = row
+        self.column = column
+        self.first = first
+        self.second = second
 
 
 class RecordKind(Enum):
@@ -155,14 +183,17 @@ def site_index(markers: Markers) -> dict[str, SiteIndex]:
     return index
 
 
-def empty_matrix(sites: int, samples: int) -> CallMatrix:
-    """A call matrix with every call missing and nothing observed."""
+def empty_matrix(sites: int, samples: int, files: int = 1) -> CallMatrix:
+    """A call matrix for reading `files` files, every call missing, nothing observed."""
     shape = (sites, samples)
     return CallMatrix(
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
         fillable=np.zeros(shape, bool),
+        source=np.full(
+            shape, -1, np.int8 if files <= np.iinfo(np.int8).max else np.int32
+        ),
     )
 
 
@@ -220,11 +251,32 @@ def passing_calls(
 ) -> np.ndarray:
     """Whether each selected sample's call meets the depth and quality thresholds."""
     keep = np.ones(columns.size, dtype=bool)
-    if filters.min_dp > 0 and (depth := variant.format("DP")) is not None:
+    if filters.min_dp > 0 and (depth := call_depth(variant)) is not None:
+        # A missing depth reads as a large negative number, so it fails.
         keep &= depth[columns, 0] >= filters.min_dp
     if filters.min_gq > 0 and (quality := variant.format("GQ")) is not None:
         keep &= quality[columns, 0] >= filters.min_gq
     return keep
+
+
+def call_depth(variant: Variant) -> np.ndarray | None:
+    """Per-sample depth: each sample's DP, else its gVCF block MIN_DP.
+
+    A merged gVCF record can hold DP for one sample and only MIN_DP for another,
+    so the fallback is per sample. A sample with neither keeps a missing value.
+    """
+    depth, min_depth = (declared_format(variant, name) for name in DEPTH_FIELDS)
+    if depth is None or min_depth is None:
+        return depth if depth is not None else min_depth
+    return np.where(depth < 0, min_depth, depth)
+
+
+def declared_format(variant: Variant, name: str) -> np.ndarray | None:
+    """A FORMAT field's values, or None when the record or header lacks it."""
+    try:
+        return variant.format(name)
+    except KeyError:  # not declared in the header
+        return None
 
 
 def format_fields(vcf: VCF) -> set[str]:
@@ -237,7 +289,7 @@ def file_filters(vcf: VCF, filters: VcfFilters) -> VcfFilters:
     declared = format_fields(vcf)
     return replace(
         filters,
-        min_dp=filters.min_dp if "DP" in declared else 0,
+        min_dp=filters.min_dp if declared & set(DEPTH_FIELDS) else 0,
         min_gq=filters.min_gq if "GQ" in declared else 0,
     )
 
@@ -336,7 +388,26 @@ def store(
 
 def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
     """Record that these calls were observed, so they are never treated as absent."""
-    matrix.seen[np.ix_(rows, out)] = True
+    cells = np.ix_(rows, out)
+    claim_calls(matrix, cells)
+    matrix.seen[cells] = True
+
+
+def claim_calls(matrix: CallMatrix, cells: tuple[np.ndarray, ...]) -> None:
+    """Record the file being read as the source of these calls.
+
+    Raises `SourceClash` if an earlier file already spoke for one of them: a later
+    file's call would replace the earlier one, so the calls would depend on the
+    order of the files.
+    """
+    source = matrix.source[cells]
+    clash = (source >= 0) & (source != matrix.file)
+    if clash.any():
+        i, j = np.argwhere(clash)[0]
+        raise SourceClash(
+            int(cells[0][i, 0]), int(cells[1][0, j]), int(source[i, j]), matrix.file
+        )
+    matrix.source[cells] = matrix.file
 
 
 def carriers(gt: np.ndarray, allele: int | None = None) -> np.ndarray:
@@ -404,13 +475,17 @@ def site_calls(
     gt: np.ndarray,
     passing: np.ndarray,
 ) -> None:
-    """Calls at annotation site `i` from a record at its position."""
+    """Calls at annotation site `i` from a record at its position.
+
+    Bases are compared upper-cased, as soft-masked references give lowercase ones.
+    """
     report = matrix.report
     row = sites.row[i : i + 1]
-    if ref != sites.ref[i]:
+    if ref.upper() != sites.ref[i]:
         report.ref_mismatch += 1
         mark_seen(matrix, row, out)
         return
+    alts = [alt.upper() for alt in alts]
     if sites.alt[i] not in alts:
         # A record without the site's ALT (a split multiallelic site, say) says
         # nothing about that allele: its carriers are set missing at the end.
@@ -607,13 +682,19 @@ def read_file(
     filters: VcfFilters,
     matrix: CallMatrix,
     evidence: FillEvidence | None = None,
+    build: str | None = None,
 ) -> tuple[set[str], set[str]]:
     """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
+    The file is opened once, so it may be a stream. Its header is checked against
+    the annotation's `build` before its records are read (see `check_build`), and
+    reading stops once its REF mismatches pass the limit (see `RefGuard`).
     Returns the file's sample names and the annotation chromosomes it has records on.
     """
     chroms: set[str] = set()
     with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
+        check_build(vcf, path, build, matrix.report)
+        guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
         names = set(vcf.samples)
         mapping = sample_columns(vcf.samples, samples)
         if not mapping:
@@ -636,11 +717,173 @@ def read_file(
                 continue
             chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
+            guard.see()
             if tracker:
                 tracker.see(variant, chrom)
+        guard.check()
         if tracker:
             tracker.finish()
     return names, chroms
+
+
+def unique_files(
+    paths: Sequence[Path],
+) -> tuple[list[Path], list[tuple[Path, Path]]]:
+    """`paths` split into the first mention of each file and the repeats.
+
+    Files are compared by resolved path, so a symlink or a `..` path to a file
+    already given is a repeat. Each repeat comes with the path it repeats; paths
+    are returned as given.
+    """
+    first: dict[Path, Path] = {}
+    repeats: list[tuple[Path, Path]] = []
+    for path in paths:
+        key = path.resolve()
+        if key in first:
+            repeats.append((path, first[key]))
+        else:
+            first[key] = path
+    return list(first.values()), repeats
+
+
+def contig_lengths(vcf: VCF) -> dict[str, int]:
+    """Declared `##contig` lengths by bare chromosome name; empty when none are."""
+    try:
+        lengths = vcf.seqlens
+    except AttributeError:
+        # cyvcf2 raises when the header declares no contig lengths at all.
+        return {}
+    return {
+        bare_chrom(name): length
+        for name, length in zip(vcf.seqnames, lengths, strict=True)
+        if length > 0
+    }
+
+
+def require_build(path: Path, found: str | None, expected: str) -> None:
+    """Stop when a file's contig lengths match another build than the annotation's."""
+    if found is not None and found != expected:
+        raise InputError(
+            f"{path}: its contig lengths match {found}, but the annotation is "
+            f"{expected}; use VCFs and an annotation on the same build"
+        )
+
+
+def check_build(vcf: VCF, path: Path, build: str | None, report: VcfReport) -> None:
+    """Check an open file's contig lengths against the annotation's known `build`.
+
+    A file whose lengths match another build stops the run. One without contig
+    lengths, or whose lengths match no known build, cannot be checked and is noted in
+    `report.unknown_build_files`. Nothing is checked when `build` is None.
+    """
+    if build is None:
+        return
+    found = contig_build(contig_lengths(vcf))
+    require_build(path, found, build)
+    if found is None:
+        report.unknown_build_files.append(str(path))
+
+
+class RefMismatchWarning(UserWarning):
+    """Many REF mismatches, but over too few records to stop the run."""
+
+
+@dataclass(frozen=True)
+class RefCounts:
+    """SNP records at annotation sites whose REF was compared, and how many differed.
+
+    The records compared are those called at a site, those carrying another ALT
+    (their REF matched) and those whose REF differed.
+    """
+
+    compared: int
+    mismatched: int
+
+    @property
+    def fraction(self) -> float:
+        """Mismatches as a fraction of the records compared; zero when none were."""
+        return self.mismatched / self.compared if self.compared else 0.0
+
+    def since(self, start: "RefCounts") -> "RefCounts":
+        """The counts added after `start` was taken."""
+        return RefCounts(
+            self.compared - start.compared, self.mismatched - start.mismatched
+        )
+
+
+def ref_counts(report: VcfReport) -> RefCounts:
+    """The REF comparisons counted in a report so far."""
+    compared = report.sites_called + report.other_allele_records + report.ref_mismatch
+    return RefCounts(compared, report.ref_mismatch)
+
+
+def ref_mismatch_message(counts: RefCounts, max_fraction: float, source: str) -> str:
+    """What to tell the user when too many REF bases differ in `source`."""
+    return (
+        f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
+        f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
+        f"the annotation, more than {max_fraction:.1%}; check that the VCFs and the "
+        "annotation are on the same build, or raise --max-ref-mismatch"
+    )
+
+
+def require_ref_match(counts: RefCounts, max_fraction: float, source: str) -> None:
+    """Stop when, over at least `MIN_REF_COMPARED` records, too many REF bases differ.
+
+    Many mismatches mean the VCFs and the annotation are on different builds. gVCF
+    reference blocks carry no REF base to compare, so on the wrong build they would
+    give plausible but wrong homozygous reference calls.
+    """
+    if counts.compared >= MIN_REF_COMPARED and counts.fraction > max_fraction:
+        raise InputError(ref_mismatch_message(counts, max_fraction, source))
+
+
+def check_ref_mismatch(report: VcfReport, max_fraction: float) -> None:
+    """The REF mismatch check over all files once they are read.
+
+    Below `MIN_REF_COMPARED` records the limit is not enforced; a fraction above it
+    only warns.
+    """
+    counts = ref_counts(report)
+    require_ref_match(counts, max_fraction, "the VCFs")
+    if counts.fraction > max_fraction:
+        message = ref_mismatch_message(counts, max_fraction, "the VCFs")
+        warnings.warn(
+            f"{message} (not enforced below {MIN_REF_COMPARED} records)",
+            RefMismatchWarning,
+            stacklevel=2,
+        )
+
+
+@dataclass
+class RefGuard:
+    """Stops reading a file as soon as its own REF mismatches pass the limit.
+
+    The fraction only rises when a mismatch is counted, so it is checked then, which
+    keeps the cost per record to one comparison.
+    """
+
+    path: Path
+    report: VcfReport
+    max_fraction: float
+    start: RefCounts
+    seen: int
+
+    @classmethod
+    def start_at(cls, path: Path, report: VcfReport, max_fraction: float) -> "RefGuard":
+        """A guard over the comparisons `report` gains from now on."""
+        return cls(path, report, max_fraction, ref_counts(report), report.ref_mismatch)
+
+    def see(self) -> None:
+        """Check the file's counts if a mismatch was counted since the last call."""
+        if self.report.ref_mismatch != self.seen:
+            self.seen = self.report.ref_mismatch
+            self.check()
+
+    def check(self) -> None:
+        """Stop when the file's counts so far pass the limit."""
+        counts = ref_counts(self.report).since(self.start)
+        require_ref_match(counts, self.max_fraction, str(self.path))
 
 
 def vcf_samples(paths: Sequence[Path]) -> set[str]:
@@ -692,6 +935,19 @@ def mask_unusable_calls(matrix: CallMatrix) -> None:
     matrix.alt[matrix.unusable] = MISSING
 
 
+def clash_error(
+    clash: SourceClash, markers: Markers, samples: Sequence[str], paths: Sequence[Path]
+) -> InputError:
+    """The error for a call two files have records for."""
+    chrom = markers.frame["chrom"][clash.row]
+    pos = markers.frame["pos"][clash.row]
+    return InputError(
+        f"sample {samples[clash.column]} has records at {chrom}:{pos} in both "
+        f"{paths[clash.first]} and {paths[clash.second]}; give each sample's calls "
+        "at a site in one VCF"
+    )
+
+
 def read_vcf(
     paths: Sequence[Path],
     markers: Markers,
@@ -699,6 +955,7 @@ def read_vcf(
     sample_ids: tuple[tuple[str, str], ...],
     filters: VcfFilters | None = None,
     absent: AbsentFill | None = None,
+    build: str | None = None,
 ) -> tuple[Genotypes, VcfReport]:
     """Genotypes at every annotation site for `samples`, merged across `paths`.
 
@@ -707,17 +964,35 @@ def read_vcf(
     there is evidence the sample was callable (only safe for joint-called VCFs that
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
+
+    Each requested sample's calls at a site must come from one file: files holding
+    different chromosomes or different blocks of a chromosome are merged, but a
+    file with a record at a site (a call or a reference block over it) for a sample
+    another file already had a record for there is an error, raised at that record.
+    Give each file once (see `unique_files`).
+
+    When `build` (the annotation's) is a known build, each file's contig lengths are
+    checked against it just before the file's records are read (see `check_build`).
+    Each file is opened once. A file stops the read once enough of its SNP records
+    are compared and too many REF bases differ (see `RefGuard`).
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
+    expected = canonical_build(build) if build else None
     evidence = read_fill_evidence(absent, samples) if absent else None
-    matrix = empty_matrix(markers.frame.height, len(samples))
+    matrix = empty_matrix(markers.frame.height, len(samples), len(paths))
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
-    for path in paths:
-        names, seen_chroms = read_file(path, index, samples, filters, matrix, evidence)
+    for number, path in enumerate(paths):
+        matrix.file = number
+        try:
+            names, seen_chroms = read_file(
+                path, index, samples, filters, matrix, evidence, expected
+            )
+        except SourceClash as clash:
+            raise clash_error(clash, markers, samples, paths) from None
         found |= names
         chroms |= seen_chroms
         if evidence and len(names) > COHORT_SAMPLES:

@@ -109,7 +109,7 @@ On the first run (November 2026), the mpileup commands worked as written. The ta
 | HaplotypeCaller gVCFs | 10 | 145,209 | 104 | 229 | 5.8 to 8.7 |
 | DeepVariant gVCFs | 10 | 147,228 | 71 | 229 | 2.2 to 3.7 |
 
-At the markers that DRAGEN also called, the discordance with DRAGEN was 0.2 to 1.6 in 10,000 for both gVCF routes. For mpileup it was 5.6 to 10.1 in 10,000. The DeepVariant gVCFs agreed with the truth set about as well as the DRAGEN routes. This was so although their reference blocks carry `MIN_DP` and no `DP`, so the run applied no depth threshold to them. The HaplotypeCaller gVCFs had about three times the discordance of the DeepVariant gVCFs. mpileup had the most discordance and the most Mendel errors. These results support the order of the routes in the WGS guide.
+At the markers that DRAGEN also called, the discordance with DRAGEN was 0.2 to 1.6 in 10,000 for both gVCF routes. For mpileup it was 5.6 to 10.1 in 10,000. The DeepVariant gVCFs agreed with the truth set about as well as the DRAGEN routes. This was so although their reference blocks carry `MIN_DP` and no `DP`, so the run applied no depth threshold to them. Since then `--min-dp` applies to `MIN_DP` on such blocks, so these DeepVariant gVCF results predate the current code; issue #88 tracks the rerun. The HaplotypeCaller gVCFs had about three times the discordance of the DeepVariant gVCFs. mpileup had the most discordance and the most Mendel errors. These results support the order of the routes in the WGS guide.
 
 The callable BEDs filled 204 more genotypes than the default 10 kb window, with the same discordance. The default window is therefore sufficient for a 30x family VCF.
 

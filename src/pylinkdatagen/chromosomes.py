@@ -8,7 +8,7 @@ L2963-3762) match names with their own patterns (`eq "X"`, `=~ /X\z/`), kept in
 """
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 import polars as pl
 
@@ -28,6 +28,29 @@ PSEUDOAUTOSOMAL = {
     "GRCh38": ((10_001, 2_781_479), (155_701_383, 156_030_895)),
 }
 """X pseudoautosomal regions (1-based, inclusive) by build."""
+
+# Sequence lengths of the assembled chromosomes, as given in the NCBI assembly
+# reports for GRCh37.p13 (GCF_000001405.25) and GRCh38.p14 (GCF_000001405.40).
+# Patch releases do not change them. No chromosome has the same length in both.
+CHROMOSOME_LENGTHS = {
+    "GRCh37": {
+        "1": 249_250_621, "2": 243_199_373, "3": 198_022_430, "4": 191_154_276,
+        "5": 180_915_260, "6": 171_115_067, "7": 159_138_663, "8": 146_364_022,
+        "9": 141_213_431, "10": 135_534_747, "11": 135_006_516, "12": 133_851_895,
+        "13": 115_169_878, "14": 107_349_540, "15": 102_531_392, "16": 90_354_753,
+        "17": 81_195_210, "18": 78_077_248, "19": 59_128_983, "20": 63_025_520,
+        "21": 48_129_895, "22": 51_304_566, "X": 155_270_560,
+    },
+    "GRCh38": {
+        "1": 248_956_422, "2": 242_193_529, "3": 198_295_559, "4": 190_214_555,
+        "5": 181_538_259, "6": 170_805_979, "7": 159_345_973, "8": 145_138_636,
+        "9": 138_394_717, "10": 133_797_422, "11": 135_086_622, "12": 133_275_309,
+        "13": 114_364_328, "14": 107_043_718, "15": 101_991_189, "16": 90_338_345,
+        "17": 83_257_441, "18": 80_373_285, "19": 58_617_616, "20": 64_444_167,
+        "21": 46_709_983, "22": 50_818_468, "X": 156_040_895,
+    },
+}  # fmt: skip
+"""Lengths in bp of chromosomes 1 to 22 and X by build."""
 
 BUILD_ALIASES = {
     "grch37": "GRCh37",
@@ -56,6 +79,21 @@ def pseudoautosomal_regions(build: str) -> tuple[tuple[int, int], ...]:
             f"the annotation's ##build must be one of {known} (or an alias)"
         )
     return PSEUDOAUTOSOMAL[canonical]
+
+
+def contig_build(lengths: Mapping[str, int]) -> str | None:
+    """The known build matching every declared length of chromosomes 1 to 22 and X.
+
+    `lengths` is keyed by bare chromosome name; other contigs are ignored. None when
+    no such chromosome is declared or the lengths match no single known build.
+    """
+    declared = {c: n for c, n in lengths.items() if c in AUTOSOMES_AND_X}
+    if not declared:
+        return None
+    for build, known in CHROMOSOME_LENGTHS.items():
+        if all(known[c] == n for c, n in declared.items()):
+            return build
+    return None
 
 
 def bare_chrom(chrom: str) -> str:

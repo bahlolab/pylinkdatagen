@@ -1,6 +1,8 @@
 """End-to-end test of `linkdatagen run` on a synthetic family VCF."""
 
 import json
+import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -11,11 +13,13 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes import vcf as vcf_io
+from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
 SAMPLES = ("P1", "P2", "C1", "C2")
-AUTOSOMAL = 200
+AUTOSOMAL = 1_000
 X_SITES = 50
 PAR_POS = 100_000
 ERROR_SITE = 10
@@ -54,10 +58,12 @@ def family_genotypes(rng: np.random.Generator) -> tuple[list[str], list[list[str
     chrom, rows = [], []
     for i in range(AUTOSOMAL):
         father, mother = rng.integers(0, 2, 2), rng.integers(0, 2, 2)
-        c1 = (father[0], mother[0])
-        c2 = (father[1], mother[1])
+        # Each child takes a random allele from each parent, as full siblings do.
+        f1, f2, m1, m2 = rng.integers(0, 2, 4)
+        c1 = (father[f1], mother[m1])
+        c2 = (father[f2], mother[m2])
         if i == ERROR_SITE:
-            father, mother, c1 = np.array([0, 0]), np.array([0, 0]), (1, 1)
+            father, mother, c1, c2 = np.array([0, 0]), np.array([0, 0]), (1, 1), (0, 0)
         rows.append([f"{a}/{b}" for a, b in (father, mother, c1, c2)])
         chrom.append("chr1")
     for _ in range(X_SITES + 1):
@@ -217,6 +223,133 @@ def test_sample_names_can_be_qualified_by_family(tmp_path: Path) -> None:
     assert "B\tP1\t0\t0\t1\t1\tNo" in table
 
 
+def split_vcf(source: Path, path: Path, keep: Sequence[str], extra: str) -> Path:
+    """Copy the `keep` columns of `source` to `path`, adding sample `extra` as 0/1."""
+    meta, body = [], []
+    for line in source.read_text().splitlines():
+        (meta if line.startswith("##") else body).append(line)
+    columns = body[0].split("\t")
+    picked = [*range(9), *(columns.index(name) for name in keep)]
+    rows = [
+        "\t".join([*(fields[i] for i in picked), extra if n == 0 else "0/1:30:99"])
+        for n, fields in enumerate(line.split("\t") for line in body)
+    ]
+    path.write_text("\n".join(meta + rows) + "\n")
+    return path
+
+
+def records_vcf(source: Path, path: Path, keep: Callable[[str, int], bool]) -> Path:
+    """Copy the header of `source` and the records whose (CHROM, POS) `keep` passes."""
+    kept = []
+    for line in source.read_text().splitlines():
+        fields = line.split("\t", 2)
+        if line.startswith("#") or keep(fields[0], int(fields[1])):
+            kept.append(line)
+    path.write_text("\n".join(kept) + "\n")
+    return path
+
+
+def run_with(inputs: dict[str, Path], name: str, vcfs: Sequence[Path]) -> Path:
+    """Run on `vcfs` into the folder `name`, returning the folder."""
+    out = inputs["out"].with_name(name)
+    vcf_args = [arg for vcf in vcfs[1:] for arg in ("--vcf", str(vcf))]
+    args = run_args(inputs | {"vcf": vcfs[0], "out": out}, *vcf_args)
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def outputs(out: Path) -> dict[str, bytes]:
+    """Every output file's bytes, except run.json, which records the VCF paths."""
+    return {
+        str(path.relative_to(out)): path.read_bytes()
+        for path in sorted(out.rglob("*"))
+        if path.is_file() and path.name != "run.json"
+    }
+
+
+def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    second = split_vcf(vcf, vcf.with_name("p1.vcf"), ["P1"], "OTHER")
+    args = run_args(inputs, "--vcf", str(second))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert f"sample P1 has records at 1:1000 in both {vcf} and {second}" in message
+
+
+def test_unrequested_sample_in_two_vcfs_gives_the_outputs_of_one_vcf(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    parents = split_vcf(vcf, vcf.with_name("parents.vcf"), ["P1", "P2"], "OTHER")
+    children = split_vcf(vcf, vcf.with_name("children.vcf"), ["C1", "C2"], "OTHER")
+    expected = outputs(run_with(inputs, "one", [vcf]))
+
+    # Act
+    out = run_with(inputs, "two", [parents, children])
+
+    # Assert
+    assert outputs(out) == expected
+
+
+@pytest.mark.parametrize(
+    "first_part",
+    [
+        pytest.param(lambda chrom, pos: chrom == "chr1", id="by-chromosome"),
+        pytest.param(
+            lambda chrom, pos: chrom == "chr1" and pos <= 100_000, id="blocks-of-chr1"
+        ),
+    ],
+)
+def test_vcfs_with_disjoint_records_give_the_outputs_of_one_vcf(
+    inputs: dict[str, Path], first_part: Callable[[str, int], bool]
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    split = [
+        records_vcf(vcf, vcf.with_name("part1.vcf"), first_part),
+        records_vcf(vcf, vcf.with_name("part2.vcf"), lambda c, p: not first_part(c, p)),
+    ]
+
+    # Act
+    out = run_with(inputs, "split", split)
+
+    # Assert
+    assert outputs(out) == expected
+
+
+def test_same_vcf_given_twice_is_read_once_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    link = vcf.with_name("link.vcf")
+    link.symlink_to(vcf)
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    args = run_args(inputs, "--vcf", str(link))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert f"Warning: {link} is the same file as {vcf}; reading it once" in (
+        result.output
+    )
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["vcfs"] == [str(vcf)]
+    assert summary["duplicate_vcfs"] == [str(link)]
+    assert outputs(inputs["out"]) == expected
+
+
 def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
     # Arrange
     args = run_args(inputs, "--regions", "chr1:1-100000", "--binsize", "0")
@@ -332,6 +465,329 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def vcf_lines(path: Path) -> list[str]:
+    return path.read_text().splitlines()
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n")
+
+
+def with_ref_mismatches(path: Path, count: int) -> None:
+    """Give the records at the first `count` annotation sites another REF base."""
+    sites = site_table().head(count)
+    targets = set(zip(sites["chrom"].to_list(), sites["pos"].to_list(), strict=True))
+    lines = vcf_lines(path)
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split("\t")
+        if line.startswith("#") or (fields[0], int(fields[1])) not in targets:
+            continue
+        fields[3] = "C" if fields[3] != "C" else "T"
+        lines[i] = "\t".join(fields)
+        changed += 1
+    assert changed == count
+    write_lines(path, lines)
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on this test's 1,051 records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
+
+
+def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    grch37 = {"248956422": "249250621", "156040895": "155270560"}
+    lines = vcf_lines(inputs["vcf"])
+    for old, new in grch37.items():
+        lines = [line.replace(f"length={old}>", f"length={new}>") for line in lines]
+    write_lines(inputs["vcf"], lines)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "GRCh37" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> None:
+    # Arrange: 21 of the 1,050 records at annotation sites outside the PAR (2.0%)
+    with_ref_mismatches(inputs["vcf"], 21)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"{inputs['vcf']}: 21 of 1050 " in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_max_ref_mismatch_raises_the_limit(inputs: dict[str, Path]) -> None:
+    # Arrange
+    with_ref_mismatches(inputs["vcf"], 21)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--max-ref-mismatch", "0.05"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["vcf"]["ref_mismatch"] == 21
+    assert run["filters"]["max_ref_mismatch"] == 0.05
+
+
+def test_vcf_without_contig_lines_or_mismatches_runs_and_is_noted(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    lines = vcf_lines(inputs["vcf"])
+    write_lines(inputs["vcf"], [x for x in lines if not x.startswith("##contig")])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    vcf = json.loads((inputs["out"] / "run.json").read_text())["vcf"]
+    assert vcf["ref_mismatch"] == 0
+    assert vcf["unknown_build_files"] == [str(inputs["vcf"])]
+
+
+@pytest.fixture
+def enough_sites(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enough autosomal and X sites for the absolute sex check to infer sex."""
+    monkeypatch.setattr(sys.modules[__name__], "AUTOSOMAL", 1_000)
+    monkeypatch.setattr(sys.modules[__name__], "X_SITES", 600)
+
+
+@pytest.mark.usefixtures("enough_sites")
+def test_run_records_the_absolute_sex_check(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    sexes = json.loads((inputs["out"] / "run.json").read_text())["sex"]
+    assert [(s["iid"], s["inferred"], s["flag"]) for s in sexes] == [
+        ("P1", "male", None),
+        ("P2", "female", None),
+        ("C1", "male", None),
+        ("C2", "female", None),
+    ]
+    table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
+    assert len(table) == 5
+    assert table[4].endswith("\tfemale\tok")
+
+
+@pytest.mark.usefixtures("enough_sites")
+def test_run_stops_on_a_daughter_recorded_as_male(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F C2 P1 P2 2 2", "F C2 P1 P2 1 2")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Individual F C2" in str(result.exception)
+    assert "suggests female" in str(result.exception)
+
+
+def test_run_leaves_too_few_x_calls_unchecked(inputs: dict[str, Path]) -> None:
+    # Arrange: the default inputs have 50 X sites, fewer than the check needs
+    args = run_args(inputs, "--sex-check", "fail")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    sexes = json.loads((inputs["out"] / "run.json").read_text())["sex"]
+    assert {(s["inferred"], s["flag"]) for s in sexes} == {("na", None)}
+    table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
+    assert table[4].endswith("\tna\tnot checked: fewer than 500 X calls")
+
+
+GAPS_PEDIGREE = (
+    "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF GM 0 0 2 2\nF UN 0 0 1 1\n"
+    "G S1 0 0 1 2\n"
+)
+"""C2 has no pedigree row; GM, UN and family G have no VCF sample."""
+
+
+def test_run_prints_matching_warnings(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning: 1 unaffected or unknown pedigree individual" in result.stderr
+    assert "Warning: 1 VCF sample is not in the pedigree" in result.stderr
+    assert "Warning: 2 affected individuals have no VCF sample" in result.stderr
+    assert "Warning: family G has 0 typed members" in result.stderr
+    assert "Warning: family G has no typed affected member" in result.stderr
+
+
+def test_run_json_records_sample_matching(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == [
+        {"fid": "F", "iid": "GM", "sample": "GM"},
+        {"fid": "F", "iid": "UN", "sample": "UN"},
+        {"fid": "G", "iid": "S1", "sample": "S1"},
+    ]
+    assert matching["unused_vcf_samples"] == ["C2"]
+    assert [i["iid"] for i in matching["untyped_affected"]] == ["GM", "S1"]
+    assert matching["families"] == [
+        {"family": "F", "members": 5, "typed": 3, "affected": 2, "typed_affected": 1},
+        {"family": "G", "members": 1, "typed": 0, "affected": 1, "typed_affected": 0},
+    ]
+
+
+def test_matching_warnings_print_before_a_later_stage_fails(tmp_path: Path) -> None:
+    # Arrange: an unknown build stops the run at the X pseudoautosomal stage.
+    inputs = make_inputs(tmp_path, build="T2T-CHM13", pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Warning: 2 affected individuals have no VCF sample" in result.stderr
+
+
+def test_run_without_gaps_prints_no_matching_warnings(inputs: dict[str, Path]) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == []
+    assert matching["unused_vcf_samples"] == []
+    assert matching["families"] == [
+        {"family": "F", "members": 4, "typed": 4, "affected": 2, "typed_affected": 2},
+    ]
+
+
+def test_run_stops_on_plink_missing_affection_code(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F P2 0 0 2 1", "F P2 0 0 2 -9")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "F P2 has affection code -9" in str(result.exception)
+    assert "missing must be written as 0" in str(result.exception)
+
+
+def test_run_writes_the_relatedness_table_and_flags_nothing_on_a_true_pedigree(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    args = run_args(inputs, "--relatedness-check", "fail")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    lines = (inputs["out"] / "relatedness.txt").read_text().splitlines()
+    assert lines[0].startswith("FID1\tIID1\tFID2\tIID2\t")
+    assert len(lines) == 1 + 6
+    summary = json.loads((inputs["out"] / "run.json").read_text())["relatedness"]
+    assert summary["policy"] == "fail"
+    assert summary["pairs"] == 6
+    assert summary["flagged"] == []
+
+
+WRONG_PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 0 0 1 2\nF C2 P1 P2 2 2\n"
+"""C1 entered as an unrelated founder, though P1 and P2 are its parents."""
+
+
+def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    with pytest.warns(RelatednessWarning) as warned:
+        result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert len(warned) == 3
+    assert any("F P1 and F C1" in str(w.message) for w in warned)
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    flagged = summary["relatedness"]["flagged"]
+    observed = {(row["iid1"], row["iid2"]): row["observed"] for row in flagged}
+    assert observed == {
+        ("P1", "C1"): "parent-offspring",
+        ("P2", "C1"): "parent-offspring",
+        ("C1", "C2"): "full siblings",
+    }
+    assert all(row["expected"] == "unrelated" for row in flagged)
+
+
+def test_relatedness_check_fail_stops_naming_every_pair_after_the_table(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--relatedness-check", "fail"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    for pair in ("F P1 and F C1", "F P2 and F C1", "F C1 and F C2"):
+        assert pair in message
+    assert not (inputs["out"] / "run.json").exists()
+    table = (inputs["out"] / "relatedness.txt").read_text().splitlines()
+    assert len(table) == 1 + 6
+
+
+def test_relatedness_check_off_writes_no_table(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--relatedness-check", "off"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert not (inputs["out"] / "relatedness.txt").exists()
+    summary = json.loads((inputs["out"] / "run.json").read_text())["relatedness"]
+    assert summary["policy"] == summary["status"] == "off"
+    assert summary["flagged"] == []
 
 
 EDITED_POS = 5_000

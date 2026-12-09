@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pysam
 import pytest
 from builders import vcf_header
 from typer.testing import CliRunner
@@ -13,6 +14,7 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.run import pipeline
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
 SAMPLES = ("P1", "P2", "C1", "C2")
@@ -233,6 +235,45 @@ def split_vcf(source: Path, path: Path, keep: Sequence[str], extra: str) -> Path
     return path
 
 
+def chromosome_vcf(source: Path, path: Path, chrom: str) -> Path:
+    """Copy the header of `source` and its records on `chrom` to `path`."""
+    lines = source.read_text().splitlines()
+    kept = [line for line in lines if line.startswith(("#", f"{chrom}\t"))]
+    path.write_text("\n".join(kept) + "\n")
+    return path
+
+
+def index_vcf(path: Path) -> Path:
+    """Sort `path`, compress it with bgzip and index it, returning the new file."""
+    lines = path.read_text().splitlines()
+    header = [line for line in lines if line.startswith("#")]
+    records = sorted(
+        (line for line in lines if not line.startswith("#")),
+        key=lambda line: (line.split("\t")[0], int(line.split("\t")[1])),
+    )
+    path.write_text("\n".join(header + records) + "\n")
+    return Path(pysam.tabix_index(str(path), preset="vcf"))
+
+
+def run_with(inputs: dict[str, Path], name: str, vcfs: Sequence[Path]) -> Path:
+    """Run on `vcfs` into the folder `name`, returning the folder."""
+    out = inputs["out"].with_name(name)
+    vcf_args = [arg for vcf in vcfs[1:] for arg in ("--vcf", str(vcf))]
+    args = run_args(inputs | {"vcf": vcfs[0], "out": out}, *vcf_args)
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def outputs(out: Path) -> dict[str, bytes]:
+    """Every output file's bytes, except run.json, which records the VCF paths."""
+    return {
+        str(path.relative_to(out)): path.read_bytes()
+        for path in sorted(out.rglob("*"))
+        if path.is_file() and path.name != "run.json"
+    }
+
+
 def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> None:
     # Arrange
     vcf = inputs["vcf"]
@@ -245,23 +286,68 @@ def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> No
     # Assert
     assert isinstance(result.exception, InputError)
     message = str(result.exception)
-    assert "P1" in message
+    assert "sample P1 has records on chromosome 1 " in message
     assert str(vcf) in message
     assert str(second) in message
 
 
-def test_unrequested_sample_in_two_vcfs_is_allowed(inputs: dict[str, Path]) -> None:
+def test_indexed_vcfs_sharing_a_sample_stop_before_reading_records(
+    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Arrange
     vcf = inputs["vcf"]
-    parents = split_vcf(vcf, vcf.with_name("parents.vcf"), ["P1", "P2"], "OTHER")
-    children = split_vcf(vcf, vcf.with_name("children.vcf"), ["C1", "C2"], "OTHER")
-    args = run_args(inputs | {"vcf": parents}, "--vcf", str(children))
+    second = index_vcf(split_vcf(vcf, vcf.with_name("p1.vcf"), ["P1"], "OTHER"))
+    first = index_vcf(vcf)
+
+    def no_reading(*args: object, **kwargs: object) -> None:
+        raise AssertionError("records were read")
+
+    monkeypatch.setattr(pipeline, "read_vcf", no_reading)
+    args = run_args(inputs | {"vcf": first}, "--vcf", str(second))
 
     # Act
     result = CliRunner().invoke(app, args)
 
     # Assert
-    assert result.exit_code == 0, result.output
+    assert isinstance(result.exception, InputError)
+    assert f"chromosome 1 in both {first} and {second}" in str(result.exception)
+
+
+def test_unrequested_sample_in_two_vcfs_gives_the_outputs_of_one_vcf(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    parents = split_vcf(vcf, vcf.with_name("parents.vcf"), ["P1", "P2"], "OTHER")
+    children = split_vcf(vcf, vcf.with_name("children.vcf"), ["C1", "C2"], "OTHER")
+    expected = outputs(run_with(inputs, "one", [vcf]))
+
+    # Act
+    out = run_with(inputs, "two", [parents, children])
+
+    # Assert
+    assert outputs(out) == expected
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_vcfs_split_by_chromosome_give_the_outputs_of_one_vcf(
+    inputs: dict[str, Path], indexed: bool
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    split = [
+        chromosome_vcf(vcf, vcf.with_name(f"{chrom}.vcf"), chrom)
+        for chrom in ("chr1", "chrX")
+    ]
+    if indexed:
+        split = [index_vcf(path) for path in split]
+
+    # Act
+    out = run_with(inputs, "split", split)
+
+    # Assert
+    assert outputs(out) == expected
 
 
 def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:

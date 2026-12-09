@@ -17,7 +17,8 @@ the sample was callable: inside its callable BED, or else near its own usable ca
 """
 
 import os
-from collections.abc import Iterator, Sequence
+import warnings
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
@@ -128,6 +129,25 @@ class CallMatrix:
     unusable: np.ndarray
     fillable: np.ndarray
     report: VcfReport = field(default_factory=VcfReport)
+
+
+class DuplicateVcfWarning(UserWarning):
+    """The same VCF was given more than once."""
+
+
+@dataclass(frozen=True)
+class VcfHeader:
+    """A VCF's samples and, when it is indexed, the chromosomes it has records on."""
+
+    path: Path
+    samples: tuple[str, ...]
+    chroms: frozenset[str] | None
+    """Bare names of the chromosomes asked about that have records; None if the
+    file has no index, so its chromosomes are only known once it is read."""
+
+
+Sources = dict[tuple[str, str], Path]
+"""The file that gave each (sample, chromosome) its records."""
 
 
 class RecordKind(Enum):
@@ -606,11 +626,14 @@ def read_file(
     samples: Sequence[str],
     filters: VcfFilters,
     matrix: CallMatrix,
+    sources: Sources,
     evidence: FillEvidence | None = None,
 ) -> tuple[set[str], set[str]]:
     """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
     Returns the file's sample names and the annotation chromosomes it has records on.
+    Stops at the first record on a chromosome another file in `sources` gave records
+    on for one of the same requested samples.
     """
     chroms: set[str] = set()
     with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
@@ -620,6 +643,7 @@ def read_file(
             raise InputError(f"{path}: none of the requested samples are in this file")
         columns = np.fromiter(mapping.keys(), dtype=np.int64)
         out = np.fromiter(mapping.values(), dtype=np.int64)
+        requested = [samples[i] for i in out.tolist()]
         usable = file_filters(vcf, filters)
         tracker = (
             FillTracker(
@@ -634,7 +658,9 @@ def read_file(
             sites = index.get(chrom)
             if sites is None:
                 continue
-            chroms.add(chrom)
+            if chrom not in chroms:
+                claim_chromosome(sources, path, chrom, requested)
+                chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
             if tracker:
                 tracker.see(variant, chrom)
@@ -643,39 +669,89 @@ def read_file(
     return names, chroms
 
 
-def vcf_samples(paths: Sequence[Path]) -> list[tuple[Path, tuple[str, ...]]]:
-    """Each file with the sample names in its header, opening each file once."""
-    names: list[tuple[Path, tuple[str, ...]]] = []
+def unique_files(paths: Sequence[Path]) -> list[Path]:
+    """`paths` without repeats of a file, warning about each repeat.
+
+    Files are compared by resolved path; the path as first given is kept and opened.
+    """
+    kept: dict[Path, Path] = {}
+    for path in paths:
+        key = path.resolve()
+        if key in kept:
+            warnings.warn(
+                f"{path} is the same file as {kept[key]}; reading it once",
+                DuplicateVcfWarning,
+                stacklevel=2,
+            )
+            continue
+        kept[key] = path
+    return list(kept.values())
+
+
+def indexed_chroms(vcf: VCF, chroms: set[str]) -> frozenset[str]:
+    """Bare names of `chroms` the file's index has records on.
+
+    cyvcf2's `seqnames` lists the header's contigs whether or not they have records,
+    so each contig is queried through the index, which costs one seek.
+    """
+    found: set[str] = set()
+    with warnings.catch_warnings():
+        # cyvcf2 warns about every region with no records.
+        warnings.simplefilter("ignore", UserWarning)
+        for name in vcf.seqnames:
+            bare = bare_chrom(name)
+            if bare in chroms and bare not in found and any(True for _ in vcf(name)):
+                found.add(bare)
+    return frozenset(found)
+
+
+def vcf_headers(paths: Sequence[Path], chroms: set[str]) -> list[VcfHeader]:
+    """Each file's samples and, if indexed, which of `chroms` it has records on.
+
+    Each file is opened once.
+    """
+    headers: list[VcfHeader] = []
     for path in paths:
         with closing(VCF(str(path))) as vcf:
-            names.append((path, tuple(vcf.samples)))
-    return names
+            found = indexed_chroms(vcf, chroms) if is_indexed(path) else None
+            headers.append(VcfHeader(path, tuple(vcf.samples), found))
+    return headers
 
 
-def require_one_file_per_sample(
-    file_samples: Sequence[tuple[Path, Sequence[str]]], requested: Sequence[str]
+def claim_chromosome(
+    sources: Sources, path: Path, chrom: str, samples: Iterable[str]
 ) -> None:
-    """Stop when a requested sample is in more than one file.
+    """Record `path` as the source of `samples`' calls on `chrom`.
 
-    Each file's calls overwrite those of the files before it, so a sample in two
-    files (a joint VCF and its gVCF, say) would get calls that depend on the order
-    of the files. Samples that are not requested may be in any number of files.
-    A file given twice counts twice.
+    Stops if another file already gave one of them records there: each file's
+    calls overwrite the earlier files' at the sites it has records at, so the
+    calls would depend on the order of the files.
     """
-    files: dict[str, list[str]] = {name: [] for name in requested}
-    for path, names in file_samples:
-        for name in set(names) & files.keys():
-            files[name].append(str(path))
-    shared = [
-        f"{name} ({', '.join(paths)})"
-        for name, paths in files.items()
-        if len(paths) > 1
-    ]
-    if shared:
-        raise InputError(
-            "each requested sample must be in only one VCF, but these are in "
-            "several: " + "; ".join(shared)
-        )
+    for sample in samples:
+        first = sources.setdefault((sample, chrom), path)
+        if first != path:
+            raise InputError(
+                f"sample {sample} has records on chromosome {chrom} in both {first} "
+                f"and {path}; give each sample's calls on a chromosome in one VCF"
+            )
+
+
+def require_single_sources(
+    headers: Sequence[VcfHeader], samples: Sequence[str], chroms: set[str]
+) -> None:
+    """Stop when two indexed files have records for one of `samples` on one of
+    `chroms`, before any records are read.
+
+    Unindexed files are checked as they are read (see `read_vcf`).
+    """
+    sources: Sources = {}
+    wanted = set(samples)
+    for header in headers:
+        if header.chroms is None:
+            continue
+        requested = [name for name in header.samples if name in wanted]
+        for chrom in sorted(header.chroms & chroms):
+            claim_chromosome(sources, header.path, chrom, requested)
 
 
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
@@ -733,8 +809,16 @@ def read_vcf(
     there is evidence the sample was callable (only safe for joint-called VCFs that
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
+
+    A file given more than once is read once, with a warning. Each requested sample's
+    records on a chromosome must come from one file: files split by chromosome are
+    fine, but a sample with records on the same chromosome in two files (a joint VCF
+    and its gVCF, say) is an error, raised as soon as the second file's first record
+    there is read. `require_single_sources` makes the same check on indexed files
+    before any records are read.
     """
     filters = filters or VcfFilters()
+    paths = unique_files(paths)
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     evidence = read_fill_evidence(absent, samples) if absent else None
@@ -742,8 +826,11 @@ def read_vcf(
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
+    sources: Sources = {}
     for path in paths:
-        names, seen_chroms = read_file(path, index, samples, filters, matrix, evidence)
+        names, seen_chroms = read_file(
+            path, index, samples, filters, matrix, sources, evidence
+        )
         found |= names
         chroms |= seen_chroms
         if evidence and len(names) > COHORT_SAMPLES:

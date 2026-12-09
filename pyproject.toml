@@ -27,6 +27,7 @@ dev = [
     "commitizen>=4.19.0",
     "hypothesis>=6.170.14",
     "pre-commit>=4.6.2",
+    "pysam>=0.24.1",
     "pytest>=9.1.1",
     "ruff>=0.16.9",
     "ty>=0.0.96",

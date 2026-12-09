@@ -1,9 +1,11 @@
 """Tests for reading genotypes at annotation sites from VCF and gVCF files."""
 
 import gzip
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+import pysam
 import pytest
 from builders import markers_from, vcf_header
 
@@ -651,3 +653,144 @@ def test_files_with_over_100_samples_are_flagged_only_when_filling(
 
     # Assert
     assert report.cohort_files == ([str(path)] if flagged else [])
+
+
+def write_records(path: Path, records: Sequence[str]) -> Path:
+    path.write_text(HEADER + "\n".join(records) + "\n")
+    return path
+
+
+def index_vcf(path: Path, csi: bool) -> Path:
+    """Compress `path` with bgzip and index it, returning the compressed file."""
+    return Path(pysam.tabix_index(str(path), preset="vcf", csi=csi))
+
+
+def chromosome_files(tmp_path: Path) -> list[Path]:
+    """RECORDS split into a chr1 file and a chrX file."""
+    return [
+        write_records(tmp_path / "chr1.vcf", RECORDS[:3]),
+        write_records(tmp_path / "chrX.vcf", RECORDS[3:]),
+    ]
+
+
+def test_files_split_by_chromosome_give_the_calls_of_one_file(
+    tmp_path: Path, vcf_path: Path
+) -> None:
+    # Arrange
+    split = chromosome_files(tmp_path)
+    combined, _ = read_vcf([vcf_path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Act
+    genotypes, _ = read_vcf(split, markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls, combined.calls)
+
+
+def test_sample_with_records_on_a_chromosome_in_two_files_is_an_error(
+    tmp_path: Path, vcf_path: Path
+) -> None:
+    # Arrange
+    second = write_records(tmp_path / "second.vcf", RECORDS[:1])
+
+    # Act
+    with pytest.raises(InputError) as error:
+        read_vcf([vcf_path, second], markers(), ["S2"], (("F", "S2"),))
+
+    # Assert
+    message = str(error.value)
+    assert "sample S2 has records on chromosome 1 " in message
+    assert str(vcf_path) in message
+    assert str(second) in message
+
+
+@pytest.mark.parametrize("csi", [False, True])
+def test_indexed_files_list_the_chromosomes_they_have_records_on(
+    tmp_path: Path, csi: bool
+) -> None:
+    # Arrange
+    paths = [index_vcf(path, csi) for path in chromosome_files(tmp_path)]
+
+    # Act
+    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+
+    # Assert
+    assert [header.chroms for header in headers] == [{"1"}, {"X"}]
+    assert all(header.samples == ("S1", "S2", "S3") for header in headers)
+
+
+def test_unindexed_files_list_no_chromosomes(vcf_path: Path) -> None:
+    # Act
+    headers = vcf_io.vcf_headers([vcf_path], {"1", "X"})
+
+    # Assert
+    assert headers[0].chroms is None
+
+
+@pytest.mark.parametrize("csi", [False, True])
+def test_indexed_files_sharing_a_sample_on_a_chromosome_fail_the_header_check(
+    tmp_path: Path, vcf_path: Path, csi: bool
+) -> None:
+    # Arrange
+    second = write_records(tmp_path / "second.vcf", RECORDS[3:])
+    paths = [index_vcf(vcf_path, csi), index_vcf(second, csi)]
+    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+
+    # Act / Assert
+    with pytest.raises(InputError, match="sample S3 has records on chromosome X"):
+        vcf_io.require_single_sources(headers, ["S3"], {"1", "X"})
+
+
+@pytest.mark.parametrize("csi", [False, True])
+def test_indexed_files_split_by_chromosome_pass_the_header_check(
+    tmp_path: Path, csi: bool
+) -> None:
+    # Arrange
+    paths = [index_vcf(path, csi) for path in chromosome_files(tmp_path)]
+    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+
+    # Act
+    vcf_io.require_single_sources(headers, ["S1", "S2", "S3"], {"1", "X"})
+
+    # Assert: nothing was raised
+
+
+def test_header_check_ignores_samples_not_requested(
+    tmp_path: Path, vcf_path: Path
+) -> None:
+    # Arrange
+    second = write_records(tmp_path / "second.vcf", RECORDS)
+    paths = [index_vcf(vcf_path, False), index_vcf(second, False)]
+    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+
+    # Act
+    vcf_io.require_single_sources(headers, [], {"1", "X"})
+
+    # Assert: nothing was raised
+
+
+def test_header_check_only_counts_annotation_chromosomes(
+    tmp_path: Path, vcf_path: Path
+) -> None:
+    # Arrange
+    second = write_records(tmp_path / "second.vcf", RECORDS[3:])
+    paths = [index_vcf(vcf_path, False), index_vcf(second, False)]
+    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+
+    # Act
+    vcf_io.require_single_sources(headers, ["S1"], {"1"})
+
+    # Assert: nothing was raised
+
+
+def test_same_file_given_twice_is_read_once_with_a_warning(vcf_path: Path) -> None:
+    # Arrange
+    once, _ = read_vcf([vcf_path], markers(), ["S1", "S2", "S3"], ids())
+    again = vcf_path.parent / "." / vcf_path.name
+
+    # Act
+    with pytest.warns(vcf_io.DuplicateVcfWarning, match="same file"):
+        twice, _ = read_vcf([vcf_path, again], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(twice.calls, once.calls)

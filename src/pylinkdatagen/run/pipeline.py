@@ -23,10 +23,12 @@ from pylinkdatagen.io.genotypes.brlmm import tally
 from pylinkdatagen.io.genotypes.vcf import (
     AbsentFill,
     VcfFilters,
+    VcfHeader,
     VcfReport,
     read_vcf,
-    require_one_file_per_sample,
-    vcf_samples,
+    require_single_sources,
+    unique_files,
+    vcf_headers,
 )
 from pylinkdatagen.model import (
     MISSING,
@@ -124,13 +126,13 @@ class RawInputs:
     pedigree: pl.DataFrame
     markers: Markers
     header: AnnotationHeader
-    vcf_samples: list[tuple[Path, tuple[str, ...]]]
-    """Each VCF with the sample names in its header."""
+    vcf_headers: list[VcfHeader]
+    """Each VCF's samples and, if it is indexed, its chromosomes with records."""
 
     @property
     def all_vcf_samples(self) -> set[str]:
         """Every sample name in any VCF."""
-        return {name for _, names in self.vcf_samples for name in names}
+        return {name for header in self.vcf_headers for name in header.samples}
 
 
 @dataclass(frozen=True)
@@ -210,7 +212,9 @@ def read_inputs(config: RunConfig) -> RawInputs:
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
-        vcf_samples=vcf_samples(config.vcfs),
+        vcf_headers=vcf_headers(
+            unique_files(config.vcfs), set(markers.frame["chrom"].unique())
+        ),
     )
 
 
@@ -251,6 +255,15 @@ def match_pedigree(
     built = ped_io.build_pedigree(frame)
     samples, names = map_samples(frame, available, renames)
     return PedigreeInput(frame, built, samples, names)
+
+
+def require_vcf_sources(
+    raw: RawInputs, inputs: PedigreeInput, markers: Markers
+) -> None:
+    """Stop before reading records if two indexed VCFs give a genotyped sample
+    records on one of the markers' chromosomes. `read_vcf` checks unindexed files."""
+    chroms = set(markers.frame["chrom"].unique())
+    require_single_sources(raw.vcf_headers, inputs.vcf_names, chroms)
 
 
 def check_population(header: AnnotationHeader, pop: str) -> None:
@@ -325,13 +338,13 @@ def run_pipeline(config: RunConfig) -> RunResult:
     """Run every stage and return the results for writing."""
     raw = read_inputs(config)
     inputs = match_pedigree(raw.pedigree, raw.all_vcf_samples, config.sample_names)
-    require_one_file_per_sample(raw.vcf_samples, inputs.vcf_names)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     require_markers(usable.frame)
     markers, dropped_par = drop_pseudoautosomal(
         usable, raw.header.meta.get("build", "")
     )
+    require_vcf_sources(raw, inputs, markers)
     genotypes, vcf_report = read_vcf(
         config.vcfs,
         markers,

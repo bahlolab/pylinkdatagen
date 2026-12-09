@@ -57,6 +57,7 @@ from pylinkdatagen.run.pipeline import (
     filter_chromosomes,
     match_pedigree,
     read_inputs,
+    require_vcf_sources,
 )
 
 REPO = Path(__file__).resolve().parent.parent
@@ -149,10 +150,11 @@ def time_read(config: RunConfig) -> dict:
     raw = timed(phases, "annotation", lambda: read_inputs(config))
 
     def choose_sites() -> tuple[PedigreeInput, Markers]:
-        inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+        inputs = match_pedigree(raw.pedigree, raw.all_vcf_samples, config.sample_names)
         check_population(raw.header, config.pop)
         usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         markers, _ = drop_pseudoautosomal(usable, raw.header.meta.get("build", ""))
+        require_vcf_sources(raw, inputs, markers)
         return inputs, markers
 
     inputs, markers = timed(phases, "markers", choose_sites)

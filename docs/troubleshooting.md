@@ -83,6 +83,26 @@ The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals 
 
 **What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. `off` turns off both checks.
 
+## An individual of unknown sex is in the run
+
+**Symptom.** A warning such as `Individual FAM1 14 fails the sex check: recorded sex is unknown; X heterozygosity suggests male (X heterozygosity 0.000 times autosomal). Please check your data.` Under `--sex-check fail` the run stops with the same message. In `run.json`, `x_masked` lists the individual.
+
+**Likely causes.** The pedigree has sex 0 for a genotyped individual, and the run has X markers.
+
+**How to tell them apart.** The message gives the sex that the X heterozygosity suggests, if it can tell. A ratio near 0 suggests a male, and a ratio above 0.4 a female. The row in `chrX_HetRatioPerSample.txt` has the numbers behind it.
+
+**What to do.** Set the sex in the pedigree and rerun. Under `warn`, the run sets that individual's X calls to missing before the Mendel check and in every output, so that a male is not checked as a female and no X marker is removed because of him. His X data are then not used. Under `off`, the individual is checked as a female. A female of unknown sex is treated the same way under `warn`. The run does not set the sex from the ratio.
+
+## The sex check cannot be computed
+
+**Symptom.** Under `--sex-check warn`, a warning that `The X heterozygosity z-score check cannot be computed: Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed.` Under `--sex-check fail`, the run stops with `Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` The message can say `male` instead of `female`.
+
+**Likely causes.** Every genotyped individual of that sex is heterozygous at every X marker the run uses. This happens with a very small number of X markers, or with a female-only call set that has only variant sites. It can also point to X calls that are wrong for the whole sex, such as males called as diploid.
+
+**How to tell them apart.** Read `chrX_HetRatePerSample.txt` and look at `ProHetX` for that sex. If it is 1 for everyone, read `XCalls` in `chrX_HetRatioPerSample.txt` to see how many X calls each individual has.
+
+**What to do.** Check the X calls and the sex codes. To carry on with the check skipped, use `--sex-check warn`, which only warns, or `--sex-check off`, which does not compute the z-scores at all. The absolute sex check does not depend on the z-scores and still runs under `warn`.
+
 ## The VCFs and the annotation are on different builds
 
 **Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%; check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
@@ -202,7 +222,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Likely causes.**
 
-- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run's Mendel check also treats him as a female on X. His X calls are homozygous, because he has one X, so many of them conflict with his father's X calls. With the default `--mendel removeSNPs`, the run removes those markers ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
+- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run does not check his X calls as a female: under the default `--sex-check warn` it sets them to missing and warns (see [An individual of unknown sex is in the run](#an-individual-of-unknown-sex-is-in-the-run)); under `--sex-check off` the Mendel check treats him as a female and removes markers because of him.
 - **Running MERLIN instead of MINX on X.** MERLIN treats male X calls as diploid homozygotes, which gives wrong results without an error.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 

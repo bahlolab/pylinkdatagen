@@ -116,33 +116,12 @@ def drawn_sites(draw: st.DrawFn) -> list[Site]:
         for i in range(n)
     ]
     assume(any(has_call(s) for s in sites))
-    assume(sex_check_defined(sites))
     return sorted(sites, key=lambda s: (s.slot, s.pos))
 
 
 def has_call(site: Site) -> bool:
     """Whether any sample has a called genotype at the site."""
     return any(GENOTYPES[gt] is not None for gt in site.genotypes)
-
-
-def sex_check_defined(sites: list[Site]) -> bool:
-    """Whether the sex check can be computed, which `run` needs even when off (#97).
-
-    It cannot when, in either sex, every sample with an X call is heterozygous at
-    all of its X calls.
-    """
-    for group in (MALES, set(SAMPLES) - MALES):
-        all_het = []
-        for i, sample in enumerate(SAMPLES):
-            if sample not in group:
-                continue
-            calls = [GENOTYPES[s.genotypes[i]] for s in sites if s.chrom == "X"]
-            called = [c for c in calls if c is not None]
-            if called:
-                all_het.append(all(c == 1 for c in called))
-        if all_het and all(all_het):
-            return False
-    return True
 
 
 def site_table(sites: list[Site]) -> pl.DataFrame:

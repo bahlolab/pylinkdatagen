@@ -496,3 +496,53 @@ def test_sex_tables(tmp_path):
         "F\tkid\tfemale\tna\tna",
     ]
     assert (tmp_path / "y.txt").read_text() == ""
+
+
+def all_het_females_inputs():
+    """Two males and two females; the only X site has every female called 0/1."""
+    pedigree = make_pedigree(
+        [
+            ("F", "m1", "0", "0", "1", "1"),
+            ("F", "m2", "0", "0", "1", "1"),
+            ("F", "f1", "0", "0", "2", "1"),
+            ("F", "f2", "0", "0", "2", "1"),
+        ]
+    )
+    markers = make_markers(["X"])
+    genotypes = make_genotypes(markers, [[0, 2, 1, 1]])
+    return qc_inputs(markers, genotypes, pedigree, everyone(pedigree))
+
+
+def test_sex_check_off_does_not_compute_the_z_scores():
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check = sex_check(inputs, SexCheckPolicy.OFF)
+
+    # Assert
+    assert np.isnan(check.z).all()
+
+
+def test_sex_check_warn_warns_that_the_z_scores_cannot_be_computed():
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="z-score check cannot be computed"):
+        check = sex_check(inputs, SexCheckPolicy.WARN)
+
+    # Assert
+    assert np.isnan(check.z).all()
+    assert check.x_het_rate.tolist() == [0.0, 0.0, 1.0, 1.0]
+
+
+def test_sex_check_fail_stops_when_the_z_scores_cannot_be_computed():
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act / Assert
+    with pytest.raises(InputError, match="heterozygous at every X SNP"):
+        sex_check(inputs, SexCheckPolicy.FAIL)

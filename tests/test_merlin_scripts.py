@@ -12,6 +12,7 @@ The tests skip unless `merlin`, `minx` and `pedwipe` (MERLIN 1.1.2) are on PATH;
 docs/testing.md says how to build them.
 """
 
+import json
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -21,9 +22,11 @@ import numpy as np
 import polars as pl
 import pytest
 from builders import vcf_header
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 from pylinkdatagen.cli import app
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.qc import SexCheckWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 needs_merlin = pytest.mark.skipif(
@@ -671,3 +674,123 @@ def test_pedwipe_removes_the_errors_merlin_flags(
     assert planted
     assert {(ERROR_CHILD.iid, marker) for marker in planted} <= flagged
     assert {calls[marker] for marker in planted} == {"0/0"}
+
+
+UNKNOWN_MALE = "14"
+UNKNOWN_FEMALE = "12"
+
+
+@pytest.fixture(scope="module")
+def simulation(tmp_path_factory: pytest.TempPathFactory) -> Simulation:
+    return simulate(tmp_path_factory.mktemp("unknown_sex"))
+
+
+def x_recessive_pedigree(sim: Simulation, sexes: dict[str, int]) -> str:
+    """The X-linked recessive pedigree, with the sex of some members replaced."""
+    status = sim.status["x_recessive"]
+    return "".join(
+        f"{FAMILY} {m.iid} {m.father or 0} {m.mother or 0} "
+        f"{sexes.get(m.iid, m.sex)} {status[m.iid]}\n"
+        for m in MEMBERS
+    )
+
+
+def run_family(
+    directory: Path,
+    sim: Simulation,
+    pedigree: str,
+    policy: str,
+    vcf: Path | None = None,
+) -> tuple[Result, Path]:
+    """`linkdatagen run` on the simulation with a pedigree text and sex check policy."""
+    directory.mkdir()
+    ped = directory / "family.ped"
+    ped.write_text(pedigree)
+    out = directory / "out"
+    args = [
+        "run",
+        "--ped", str(ped),
+        "--vcf", str(vcf or sim.vcf),
+        "--annot", str(sim.annot),
+        "--pop", "ALL",
+        "--sex-check", policy,
+        "--out", str(out),
+    ]  # fmt: skip
+    return CliRunner().invoke(app, args), out
+
+
+def without_x_calls(vcf: Path, iid: str, path: Path) -> Path:
+    """A copy of `vcf` with one sample's chromosome X calls missing."""
+    lines = vcf.read_text().splitlines()
+    header = next(line for line in lines if line.startswith("#CHROM"))
+    column = header.split("\t").index(iid)
+    rows = []
+    for line in lines:
+        fields = line.split("\t")
+        if not line.startswith("#") and fields[0] == "chrX":
+            fields[column] = ".:30:99"
+        rows.append("\t".join(fields))
+    path.write_text("\n".join(rows) + "\n")
+    return path
+
+
+def summary(out: Path) -> dict:
+    return json.loads((out / "run.json").read_text())
+
+
+def test_warn_matches_a_run_without_the_x_calls_of_a_male_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    unknown = x_recessive_pedigree(simulation, {UNKNOWN_MALE: 0})
+    known = x_recessive_pedigree(simulation, {})
+    absent_vcf = without_x_calls(simulation.vcf, UNKNOWN_MALE, tmp_path / "absent.vcf")
+
+    # Act
+    with pytest.warns(SexCheckWarning, match=f"Individual {FAMILY} {UNKNOWN_MALE} "):
+        warned, warned_out = run_family(tmp_path / "warn", simulation, unknown, "warn")
+    absent, absent_out = run_family(
+        tmp_path / "absent", simulation, known, "warn", absent_vcf
+    )
+    off, off_out = run_family(tmp_path / "off", simulation, unknown, "off")
+
+    # Assert
+    assert warned.exit_code == 0, warned.output
+    assert absent.exit_code == 0, absent.output
+    assert off.exit_code == 0, off.output
+    after_warn = summary(warned_out)["markers"]["after_mendel"]
+    assert after_warn == summary(absent_out)["markers"]["after_mendel"]
+    assert summary(off_out)["markers"]["after_mendel"] < after_warn
+    assert summary(warned_out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_MALE}]
+    assert summary(off_out)["x_masked"] == []
+
+
+def test_fail_stops_on_a_male_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_MALE: 0})
+
+    # Act
+    result, _ = run_family(tmp_path / "fail", simulation, pedigree, "fail")
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"Individual {FAMILY} {UNKNOWN_MALE} " in str(result.exception)
+    assert "suggests male" in str(result.exception)
+
+
+def test_warn_reports_a_female_of_unknown_sex_the_same_way(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_FEMALE: 0})
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="suggests female") as warned:
+        result, out = run_family(tmp_path / "warn", simulation, pedigree, "warn")
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert f"Individual {FAMILY} {UNKNOWN_FEMALE} " in str(warned[0].message)
+    assert summary(out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_FEMALE}]

@@ -28,6 +28,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     read_vcf,
     vcf_samples,
 )
+from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import (
     MISSING,
     CallTallies,
@@ -393,6 +394,7 @@ def run_pipeline(
     markers, dropped_par = drop_pseudoautosomal(
         usable, raw.header.meta.get("build", "")
     )
+    require_map_order(markers.frame, str(config.annotation))
     genotypes, vcf_report = read_vcf(
         config.vcfs,
         markers,

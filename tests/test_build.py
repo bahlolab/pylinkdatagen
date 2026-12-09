@@ -125,6 +125,30 @@ def test_read_eagle_map_renames_chromosome_23(tmp_path: Path) -> None:
     assert genetic_map.rows() == [("1", 10, 0.0), ("X", 20, 0.5)]
 
 
+def test_read_eagle_map_rejects_decreasing_genetic_positions(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "map.txt"
+    path.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n"
+        "1 10 0.1 0.0\n1 20 0.1 0.5\n1 30 0.1 0.2\n"
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"point at 1:30 \(0\.2 cM\)"):
+        read_eagle_map(path)
+
+
+def test_build_annotation_rejects_decreasing_genetic_positions() -> None:
+    # Arrange
+    genetic_map = map_frame().with_columns(
+        pl.when(pl.col("pos") == 250).then(0.2).otherwise(pl.col("cm")).alias("cm")
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"marker 1:300:C:T at 1:300"):
+        build_annotation(sites_frame(), genetic_map)
+
+
 def test_write_annotation_has_header_then_column_line(tmp_path: Path) -> None:
     # Arrange
     annotation = build_annotation(sites_frame(), map_frame())

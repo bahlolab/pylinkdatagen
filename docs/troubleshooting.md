@@ -202,7 +202,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Likely causes.**
 
-- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information, and the run's X Mendel check also removes many X markers because of his heterozygous X calls ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
+- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run's Mendel check also treats him as a female on X. His X calls are homozygous, because he has one X, so many of them conflict with his father's X calls. With the default `--mendel removeSNPs`, the run removes those markers ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
 - **Running MERLIN instead of MINX on X.** MERLIN treats male X calls as diploid homozygotes, which gives wrong results without an error.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 

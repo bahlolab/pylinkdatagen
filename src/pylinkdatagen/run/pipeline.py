@@ -45,7 +45,7 @@ from pylinkdatagen.options import (
     SexCheckPolicy,
     WfhbsMode,
 )
-from pylinkdatagen.population_fit import PopulationFit, population_fit, warn_poor_fit
+from pylinkdatagen.population_fit import PopulationFit, population_fit
 from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
@@ -418,18 +418,17 @@ def run_pipeline(
     relatedness = check_relatedness(
         called, called_genotypes, inputs, config, relatedness_report
     )
+    mendel = mendel_errors(qc)
+    action_calls = mendel_action_calls(mendel, config.mendel)
+    consistent = mendel_keep(mendel, config.mendel)
     fit = population_fit(
-        called,
-        called_genotypes,
+        *subset_rows(called, action_calls, consistent),
         inputs.pedigree,
         inputs.samples,
         raw.header.populations,
         config.pop,
+        usable_sites=markers.frame.height,
     )
-    warn_poor_fit(fit)
-    mendel = mendel_errors(qc)
-    action_calls = mendel_action_calls(mendel, config.mendel)
-    consistent = mendel_keep(mendel, config.mendel)
     keep = consistent & ~wfhbs_mask(action_calls, mendel, config.wfhbs)
     kept, kept_genotypes = subset_rows(called, action_calls, keep)
     ordered = sort_markers(kept, config.region_chromosomes)

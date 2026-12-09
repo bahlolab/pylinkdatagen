@@ -89,25 +89,25 @@ def fit_value(value: float | None) -> str:
 
 def write_population_fit(path: Path, fit: PopulationFit) -> None:
     """Each population's fit to the family, best first, marking the chosen one."""
-    best = fit.scores[0].mean_log_likelihood if fit.scores else None
     rows = (
         "\t".join(
             (
                 str(rank),
                 score.population,
                 fit_value(score.mean_log_likelihood),
-                fit_value(
-                    None
-                    if best is None or score.mean_log_likelihood is None
-                    else best - score.mean_log_likelihood
-                ),
+                fit_value(score.gap),
+                fit_value(score.gap_se),
                 fit_value(score.correlation),
                 "yes" if score.population == fit.chosen else "no",
+                score.note or fit.status,
             )
         )
         for rank, score in enumerate(fit.scores, start=1)
     )
-    header = "rank\tpopulation\tmean_log_likelihood\tgap\tcorrelation\tchosen"
+    header = (
+        "rank\tpopulation\tmean_log_likelihood\tgap\tgap_se\tcorrelation\tchosen\t"
+        "status"
+    )
     write_lines(path, rows, header=header)
 
 

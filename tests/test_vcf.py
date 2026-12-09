@@ -744,6 +744,8 @@ def test_merged_block_uses_min_dp_for_samples_without_dp(tmp_path: Path) -> None
 
     # Assert
     np.testing.assert_array_equal(calls, [0, 0, MISSING])
+
+
 GRCH37_CONTIGS = (("chr1", 249_250_621), ("chrX", 155_270_560))
 GRCH38_CONTIGS = (("chr1", 248_956_422), ("chrX", 156_040_895))
 

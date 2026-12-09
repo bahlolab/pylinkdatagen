@@ -124,14 +124,14 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 ## `--absent-as-ref` is used with a gVCF
 
-**Symptom.** The run stops with `<file>: this is a gVCF, so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference.`
+**Symptom.** The run stops with `<file>: this is a gVCF (a record has a <NON_REF> or <*> ALT), so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference.`
 
 **Likely causes.**
 
 - A per-sample gVCF, such as GATK `-ERC GVCF`, DeepVariant `--output_gvcf` or DRAGEN output, was given with `--vcf` while `--absent-as-ref` was on.
-- A joint-called VCF was made from gVCFs and still carries `<NON_REF>` alleles.
+- Several gVCFs were merged (GATK `CombineGVCFs` or `bcftools merge -g`) but not genotyped, so the merged file still has reference blocks.
 
-**How to tell them apart.** The run recognises a gVCF from a `##GVCFBlock` or `##ALT=<ID=NON_REF` header line, or from a record with a `<NON_REF>` or `<*>` ALT allele. Check with `bcftools view -h file.g.vcf.gz | rg 'GVCFBlock|NON_REF'`.
+**How to tell them apart.** The run recognises a gVCF from its records only: a record with a `<NON_REF>` or `<*>` ALT allele. Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not count, because joint-genotyped VCFs and `bcftools call` output keep them. Find the first such record with `bcftools view -H file.vcf.gz | rg -m1 '<NON_REF>|<\*>'`.
 
 **What to do.** Rerun without `--absent-as-ref`. A gVCF has reference blocks over the covered regions, so a site without a record is left missing because it was not covered, which is the correct result. Use `--absent-as-ref` only for a variant-only VCF joint-called for the family.
 

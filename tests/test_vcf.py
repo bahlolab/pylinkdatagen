@@ -1005,22 +1005,23 @@ def gvcf_header(declaration: str) -> str:
     [
         '##ALT=<ID=NON_REF,Description="Any non-reference allele">',
         "##GVCFBlock0-1=minGQ=0(inclusive),maxGQ=1(exclusive)",
+        '##ALT=<ID=*,Description="Represents allele(s) other than observed.">',
     ],
 )
-def test_absent_as_ref_stops_on_a_gvcf_declared_in_its_header(
+def test_absent_as_ref_runs_on_a_joint_vcf_with_gvcf_header_lines(
     tmp_path: Path, declaration: str
 ) -> None:
-    # Arrange: the only record is a variant, so only the header gives it away
-    path = tmp_path / "S1.g.vcf"
+    # Arrange: GATK joint calls and `bcftools call` keep these lines with no blocks
+    path = tmp_path / "S1.vcf"
     path.write_text(gvcf_header(declaration) + GVCF_VARIANT + "\n")
 
     # Act
-    with pytest.raises(InputError) as stop:
-        read_vcf([path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill())
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
 
     # Assert
-    assert str(path) in str(stop.value)
-    assert "gap between gVCF records means no coverage" in str(stop.value)
+    assert genotypes.calls[0, 0] == 1
 
 
 def test_absent_as_ref_stops_on_a_gvcf_found_from_its_records(tmp_path: Path) -> None:
@@ -1050,6 +1051,25 @@ def test_a_gvcf_reads_without_absent_as_ref(tmp_path: Path) -> None:
     # Assert
     assert genotypes.calls[1, 0] == 0
     assert report.block_sites == 1
+
+
+def test_absent_as_ref_runs_on_bcftools_all_sites_records(tmp_path: Path) -> None:
+    # Arrange: `bcftools call -m` writes a homozygous reference site with ALT `.`
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        gvcf_header(
+            '##ALT=<ID=*,Description="Represents allele(s) other than observed.">'
+        )
+        + "chr1\t100\t.\tG\t.\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
 
 
 def test_absent_as_ref_still_runs_on_a_variant_only_vcf_with_a_star_allele(

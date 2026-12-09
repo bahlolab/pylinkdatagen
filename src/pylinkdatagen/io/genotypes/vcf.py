@@ -35,10 +35,13 @@ from pylinkdatagen.model import MISSING, Genotypes, Markers
 from pylinkdatagen.options import MAX_REF_MISMATCH
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
-GVCF_ALTS = frozenset({"<NON_REF>", "<*>"})
-"""Reference-only ALTs that only a gVCF writes (a lone `*` can be in any VCF)."""
-GVCF_HEADER_PREFIXES = ("##GVCFBlock", "##ALT=<ID=NON_REF", "##ALT=<ID=*")
 """ALT entries that carry no alternative base: gVCF and all-sites placeholders."""
+GVCF_ALTS = frozenset({"<NON_REF>", "<*>"})
+"""Reference-only ALTs that only a gVCF writes (a lone `*` can be in any VCF).
+
+Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not mark a gVCF:
+joint-called variant-only VCFs from GATK and every `bcftools call` file keep them.
+"""
 SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
 """Prefixes of symbolic ALT alleles that remove the reference bases they span."""
 PASSING_FILTERS = frozenset({"RefCall"})
@@ -547,17 +550,11 @@ def is_indexed(path: Path) -> bool:
     return any(Path(f"{path}{suffix}").exists() for suffix in INDEX_SUFFIXES)
 
 
-def header_is_gvcf(vcf: VCF) -> bool:
-    """Whether the header declares a gVCF (block lines or a reference-only ALT)."""
-    return any(
-        line.startswith(GVCF_HEADER_PREFIXES) for line in vcf.raw_header.splitlines()
-    )
-
-
 def gvcf_error(path: Path) -> InputError:
     """The error for a gVCF read with `--absent-as-ref`."""
     return InputError(
-        f"{path}: this is a gVCF, so --absent-as-ref cannot be used with it. A gap "
+        f"{path}: this is a gVCF (a record has a <NON_REF> or <*> ALT), so "
+        "--absent-as-ref cannot be used with it. A gap "
         "between gVCF records means no coverage, so it cannot be filled as "
         "reference. Run without --absent-as-ref, which reads the reference blocks"
     )
@@ -714,8 +711,6 @@ def read_file(
     with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
         check_build(vcf, path, build, matrix.report)
         guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
-        if evidence and header_is_gvcf(vcf):
-            raise gvcf_error(path)
         names = set(vcf.samples)
         mapping = sample_columns(vcf.samples, samples)
         if not mapping:

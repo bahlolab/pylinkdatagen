@@ -302,7 +302,7 @@ def member_calls(
     }
 
 
-ERROR_CHILD = Member("8", "3", "4", 1)
+ERROR_CHILD = next(m for m in MEMBERS if m.iid == "8")
 ERROR_CHROM = "2"
 
 

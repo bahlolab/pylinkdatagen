@@ -35,7 +35,8 @@ echo "$SHA256  $work/merlin-1.1.2.tar.gz" | "${check[@]}"
 tar -xzf "$work/merlin-1.1.2.tar.gz" -C "$work"
 
 cxx="${CXX:-c++} -Wno-narrowing"
-make -C "$work/merlin-1.1.2" CXX="$cxx" all >"$work/build.log" 2>&1 || {
+jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+make -C "$work/merlin-1.1.2" -j"$jobs" CXX="$cxx" all >"$work/build.log" 2>&1 || {
     tail -50 "$work/build.log" >&2
     exit 1
 }

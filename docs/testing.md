@@ -65,6 +65,31 @@ uv run scripts/plink_check.py --plink run/plink --mendel
 
 Each PLINK reads the text files, converts them to its binary format and exports them back to text. If PLINK reports an error or a warning, the check fails. If the export changes any pedigree field, marker or call, the check also fails. A heterozygous call on a male X chromosome is one fault that it catches. Give `--mendel` for a run that removed Mendel-error SNPs. If PLINK 1.9 `--mendel` then finds an error in a trio, the check fails. `tests/test_writers_oracle.py` runs the check on the port's PLINK files for each oracle scenario, and `tests/test_plink_check.py` runs it on small synthetic trios. Both skip unless `plink` (version 1.9) and `plink2` are on `PATH`. The Oracle workflow and the Ubuntu legs of the CI test job install the Ubuntu `plink1.9` and `plink2` packages. They link `plink1.9` as `plink`, so these tests run there. On macOS they still skip.
 
+## Running the generated MERLIN scripts
+
+`linkdatagen run` writes `.in` scripts and a README for MERLIN, and a new user follows them as written. `tests/test_merlin_scripts.py` checks that this works. It simulates a three-generation family of 14 (two untyped founders) over chromosomes 1, 2 and X with a fixed seed. It plants a fully penetrant dominant trait on chromosome 1 and an X-linked recessive trait on X, and gives each its own output folder, as the README advises. A few genotype errors that obey Mendel's laws but imply double recombinants are also planted in one child on chromosome 2. The test copies `param.tbl` from the README's example line, runs every per-chromosome script and the genome script with bash, and checks that:
+
+- every script exits 0;
+- a parametric LOD table exists for chromosomes 1, 2 and X, from both the per-chromosome and the genome scripts;
+- the highest LOD lies inside the planted segment on the planted chromosome, and every other chromosome scores at least 0.5 lower;
+- MERLIN's `--error` step flags the planted errors, and pedwipe sets them to missing in the files the analysis reads.
+
+The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. GCC builds it as it is, and on macOS the script lowers one Apple clang error to a warning:
+
+```sh
+bash scripts/build_merlin.sh ~/.local/merlin
+PATH=~/.local/merlin:$PATH uv run pytest tests/test_merlin_scripts.py
+```
+
+The Ubuntu legs of the CI test job run the same script and keep the binaries in the Actions cache.
+
+Things MERLIN does that the scripts depend on:
+
+- Names in `param.tbl` match the affection status case-insensitively. So the README's `Disease` matches the `A disease` line in the per-chromosome `.dat` files.
+- pedwipe writes `wiped.dat`, `wiped.ped` and `wiped.freq` in the working directory. It moves the affection status after the markers in both files, which MERLIN reads correctly.
+- MINX labels X as chromosome 999 in its tables, and warns that `--extended` is undefined. The warning does no harm.
+- MINX analyses a person of unknown sex as a female. Its tables still come out, but a male of unknown sex loses information.
+
 ## LOD scores across builds
 
 Matching files show that the port reproduces r997, but not that a new build gives the same linkage results. `scripts/lod_check.py` checks that on the Smith et al. (2011) families. r997 runs on hg19 with the HapMap II annotation. Its calls are then lifted to GRCh38 and kept where the position and alleles match the GRCh38 annotation, and `linkdatagen run` prepares them with that annotation. Both sides therefore share their genotypes, and only the build, marker panel and genetic map differ. MERLIN scores each autosome under a fully penetrant model: recessive for families A and T, dominant for family M. The script then compares the maximum LOD and the intervals within 0.1 of it.

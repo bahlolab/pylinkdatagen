@@ -67,7 +67,7 @@ Each PLINK reads the text files, converts them to its binary format and exports 
 
 ## Running the generated MERLIN scripts
 
-`linkdatagen run` writes `.in` scripts and a README for MERLIN, and a new user follows them as written. `tests/test_merlin_scripts.py` checks that this works. It simulates a three-generation family of 14 (two untyped founders) over chromosomes 1, 2 and X with a fixed seed. It plants a fully penetrant dominant trait on chromosome 1 and an X-linked recessive trait on X, and gives each its own output folder, as the README advises. A few genotype errors that obey Mendel's laws but imply double recombinants are also planted in one child on chromosome 2. The test copies `param.tbl` from the README's example line, runs every per-chromosome script and the genome script with `bash -e`, and makes these checks:
+`linkdatagen run` writes `.in` scripts and a README for MERLIN, and a new user follows them as written. `tests/test_merlin_scripts.py` checks that this works. It simulates (with `scripts/simulate_family.py`, which the [tutorial](tutorial.md) also uses) a three-generation family of 14 (two untyped founders) over chromosomes 1, 2 and X with a fixed seed. It plants a fully penetrant dominant trait on chromosome 1 and an X-linked recessive trait on X, and gives each its own output folder, as the README advises. A few genotype errors that obey Mendel's laws but imply double recombinants are also planted in one child on chromosome 2. The test copies `param.tbl` from the README's example line, runs every per-chromosome script and the genome script with `bash -e`, and makes these checks:
 
 - Every script exits 0, and `-e` makes a failure in the middle of a script count.
 - A parametric LOD table exists for chromosomes 1, 2 and X, from both the per-chromosome and the genome scripts.
@@ -82,6 +82,8 @@ PATH=~/.local/merlin:$PATH uv run pytest tests/test_merlin_scripts.py
 ```
 
 The Ubuntu legs of the CI test job run the same script and keep the binaries in the Actions cache.
+
+`tests/test_tutorial.py` runs the shell blocks of the [tutorial](tutorial.md) as written, in a temporary directory, with the local checkout in place of the remote install and the clone. Blocks that need the network, credentials, somalier or Slurm carry a marker comment on the page and are skipped, and the Slurm scripts are only checked to parse. It needs MERLIN on `PATH` and skips without it, so the same CI step covers it.
 
 Things MERLIN does that the scripts depend on:
 

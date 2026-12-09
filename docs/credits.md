@@ -25,12 +25,18 @@ Correctness is not taken on trust from the assistant. Each part of the port is c
 
 ## Validation status
 
-As of 4 November 2026, the code that reads pedigrees, annotations and genotype calls produces the same pedigree, sex-chromosome SNP and call-rate tables as `r997-tiebreak` on eight scenarios: three Affymetrix 6.0, three exome sequencing and two Illumina FinalReport. The counts r997 reports while reading also match.
+The port is checked against `r997-tiebreak`, the Perl with deterministic tie-breaking, run in a container on public data. The pedigree, sex-chromosome SNP, call-rate, Mendel, selection and MERLIN and PLINK tables match it exactly on the scenarios in [Testing against the Perl](testing.md), apart from the documented [differences](divergences.md). The generated MERLIN scripts are run on a simulated family in the tests, and the PLINK files are loaded into PLINK 1.9 and plink2.
 
-Known limits of that validation:
+Some things have no Perl equivalent, so they are checked another way:
 
-- Only hg19 annotations and three data sources (one Affymetrix 6.0 family and the Smith et al. families A, T and M) have been tested.
-- Marker selection, the Mendelian and sex checks, and every linkage-program output are not yet ported, so are not validated.
-- GRCh38, T2T-CHM13, PLINK input and VCF output have no Perl equivalent to compare with. They will be validated separately, by comparing linkage results, and this page will say how when they exist.
+- GRCh38 was checked by comparing LOD scores with the hg19 results on the Smith et al. families. The maximum LOD agreed to 0.001, and the peak intervals overlapped well but not perfectly.
+- Whole-genome VCFs and gVCFs were checked on public multi-generation families, with planted traits and several calling routes.
+- The relatedness check, the absolute sex check and the population-fit check are new. They are checked with simulations and on the same families, not against the Perl.
 
-This section will be kept up to date as work lands.
+Known limits:
+
+- The hg19 checks use three data sources (one Affymetrix 6.0 family and the Smith et al. families A, T and M), and the pedigrees of the Smith families are reconstructions.
+- The public families are small. A family with more meioses would test the linkage results more strongly.
+- Support for T2T-CHM13 and for PLINK 1 and PLINK 2 input is not validated yet.
+
+[Testing against the Perl](testing.md) gives the results, and this section is updated as work lands.

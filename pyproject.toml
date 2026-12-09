@@ -45,6 +45,8 @@ major_version_zero = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# scripts/simulate_family.py is shared by the tests and the tutorial.
+pythonpath = ["scripts"]
 markers = [
     "oracle: needs downloaded test data and golden outputs (see tests/oracle/README.md)",
     "divergence(n): checks entry n of docs/divergences.md (kept in step by tests/test_divergences.py)",
@@ -53,3 +55,6 @@ markers = [
 [tool.ty.src]
 # scripts/ are standalone uv scripts with their own inline dependencies.
 include = ["src", "tests", "hooks"]
+
+[tool.ty.environment]
+extra-paths = ["scripts"]

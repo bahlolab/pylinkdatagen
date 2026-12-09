@@ -4,6 +4,7 @@ docs_dir: docs
 exclude_docs: |
   design*.md
   tasks.md
+  readiness.md
 theme:
   name: material
 plugins:
@@ -14,6 +15,7 @@ hooks:
   - hooks/cli_docs.py
 nav:
   - pylinkdatagen: index.md
+  - Tutorial: tutorial.md
   - Commands:
       - linkdatagen run: cli/run.md
       - linkdatagen annot: cli/annot.md

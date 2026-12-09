@@ -74,7 +74,7 @@ Each PLINK reads the text files, converts them to its binary format and exports 
 - the highest LOD lies inside the planted segment on the planted chromosome, and every other chromosome scores at least 0.5 lower;
 - MERLIN's `--error` step flags the planted errors, and pedwipe sets them to missing in the files the analysis reads.
 
-The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. GCC builds it as it is, and on macOS the script lowers one Apple clang error to a warning:
+The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. Where `char` is signed (x86-64, and Apple clang on any machine), modern compilers reject one constant in pedstats' PDF writer, so the script builds with `-Wno-narrowing`. That works with both GCC and clang:
 
 ```sh
 bash scripts/build_merlin.sh ~/.local/merlin

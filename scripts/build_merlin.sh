@@ -7,8 +7,9 @@
 #
 # MERLIN may not be redistributed in source or compiled form, so neither the tarball
 # nor the binaries are committed or published; CI keeps them only in its Actions cache.
-# The tarball is checked against its SHA-256 before it is built. GCC builds it as it
-# is; Apple clang needs narrowing in a constant initialiser downgraded to a warning.
+# The tarball is checked against its SHA-256 before it is built. Where char is signed
+# (x86-64, and Apple clang on any machine), pedstats' PDF writer narrows a constant
+# initialiser, which C++11 compilers reject; -Wno-narrowing lets GCC and clang build it.
 set -euo pipefail
 
 if [ $# -ne 1 ]; then
@@ -33,10 +34,7 @@ fi
 echo "$SHA256  $work/merlin-1.1.2.tar.gz" | "${check[@]}"
 tar -xzf "$work/merlin-1.1.2.tar.gz" -C "$work"
 
-cxx=${CXX:-g++}
-if [ "$(uname -s)" = Darwin ]; then
-    cxx="${CXX:-c++} -Wno-c++11-narrowing"
-fi
+cxx="${CXX:-c++} -Wno-narrowing"
 make -C "$work/merlin-1.1.2" CXX="$cxx" all >"$work/build.log" 2>&1 || {
     tail -50 "$work/build.log" >&2
     exit 1

@@ -728,3 +728,18 @@ def test_shallow_deepvariant_block_gives_no_absent_fill_evidence(
 
     # Assert
     np.testing.assert_array_equal(genotypes.calls[0], [MISSING, 0, 0])
+
+
+def test_merged_block_uses_min_dp_for_samples_without_dp(tmp_path: Path) -> None:
+    # Arrange: as from `bcftools merge -g`, S1 has DP, S2 only MIN_DP, S3 neither
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = (
+        "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ:MIN_DP"
+        "\t0/0:20:30:.\t0/0:.:30:20\t0/0:.:30:."
+    )
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert
+    np.testing.assert_array_equal(calls, [0, 0, MISSING])

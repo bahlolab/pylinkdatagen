@@ -236,7 +236,14 @@ def run(
         SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
     ] = SexCheckPolicy.WARN,
     min_dp: Annotated[
-        int, typer.Option(help="Minimum FORMAT/DP of a call.", min=0)
+        int,
+        typer.Option(
+            help=(
+                "Minimum FORMAT/DP of a call, or FORMAT/MIN_DP for a sample "
+                "without DP (gVCF reference blocks)."
+            ),
+            min=0,
+        ),
     ] = 10,
     min_gq: Annotated[
         int, typer.Option(help="Minimum FORMAT/GQ of a call.", min=0)

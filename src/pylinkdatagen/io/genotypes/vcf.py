@@ -231,15 +231,23 @@ def passing_calls(
 
 
 def call_depth(variant: Variant) -> np.ndarray | None:
-    """Per-sample depth: DP where the record has it, else a gVCF block's MIN_DP."""
-    for name in DEPTH_FIELDS:
-        try:
-            depth = variant.format(name)
-        except KeyError:  # not declared in the header
-            continue
-        if depth is not None:
-            return depth
-    return None
+    """Per-sample depth: each sample's DP, else its gVCF block MIN_DP.
+
+    A merged gVCF record can hold DP for one sample and only MIN_DP for another,
+    so the fallback is per sample. A sample with neither keeps a missing value.
+    """
+    depth, min_depth = (declared_format(variant, name) for name in DEPTH_FIELDS)
+    if depth is None or min_depth is None:
+        return depth if depth is not None else min_depth
+    return np.where(depth < 0, min_depth, depth)
+
+
+def declared_format(variant: Variant, name: str) -> np.ndarray | None:
+    """A FORMAT field's values, or None when the record or header lacks it."""
+    try:
+        return variant.format(name)
+    except KeyError:  # not declared in the header
+        return None
 
 
 def format_fields(vcf: VCF) -> set[str]:

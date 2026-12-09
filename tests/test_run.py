@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
@@ -333,6 +334,102 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def vcf_lines(path: Path) -> list[str]:
+    return path.read_text().splitlines()
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n")
+
+
+def with_ref_mismatches(path: Path, count: int) -> None:
+    """Give the records at the first `count` annotation sites another REF base."""
+    sites = site_table().head(count)
+    targets = set(zip(sites["chrom"].to_list(), sites["pos"].to_list(), strict=True))
+    lines = vcf_lines(path)
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split("\t")
+        if line.startswith("#") or (fields[0], int(fields[1])) not in targets:
+            continue
+        fields[3] = "C" if fields[3] != "C" else "T"
+        lines[i] = "\t".join(fields)
+        changed += 1
+    assert changed == count
+    write_lines(path, lines)
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on this test's 251 records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
+
+
+def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    grch37 = {"248956422": "249250621", "156040895": "155270560"}
+    lines = vcf_lines(inputs["vcf"])
+    for old, new in grch37.items():
+        lines = [line.replace(f"length={old}>", f"length={new}>") for line in lines]
+    write_lines(inputs["vcf"], lines)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "GRCh37" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> None:
+    # Arrange: 5 of the 250 records at annotation sites outside the PAR (2.0%)
+    with_ref_mismatches(inputs["vcf"], 5)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"{inputs['vcf']}: 5 of 250 " in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_max_ref_mismatch_raises_the_limit(inputs: dict[str, Path]) -> None:
+    # Arrange
+    with_ref_mismatches(inputs["vcf"], 5)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--max-ref-mismatch", "0.05"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["vcf"]["ref_mismatch"] == 5
+    assert run["filters"]["max_ref_mismatch"] == 0.05
+
+
+def test_vcf_without_contig_lines_or_mismatches_runs_and_is_noted(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    lines = vcf_lines(inputs["vcf"])
+    write_lines(inputs["vcf"], [x for x in lines if not x.startswith("##contig")])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    vcf = json.loads((inputs["out"] / "run.json").read_text())["vcf"]
+    assert vcf["ref_mismatch"] == 0
+    assert vcf["unknown_build_files"] == [str(inputs["vcf"])]
 
 
 @pytest.fixture

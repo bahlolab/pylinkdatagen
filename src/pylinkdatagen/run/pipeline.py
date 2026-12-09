@@ -24,6 +24,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     AbsentFill,
     VcfFilters,
     VcfReport,
+    check_ref_mismatch,
     read_vcf,
     vcf_samples,
 )
@@ -356,7 +357,9 @@ def run_pipeline(
         inputs.sample_ids,
         config.filters,
         config.absent_fill(inputs.vcf_names),
+        build=raw.header.meta.get("build"),
     )
+    check_ref_mismatch(vcf_report, config.filters.max_ref_mismatch)
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)

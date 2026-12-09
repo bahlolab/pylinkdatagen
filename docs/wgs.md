@@ -147,11 +147,17 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 
 ## Checking a run
 
+The run stops if the VCFs and the annotation look to be on different genome builds. This matters most for gVCFs, because a reference block gives a homozygous reference call at every annotation site it covers without any REF base to compare. A gVCF on the wrong build would therefore give calls that look plausible but are wrong. Two checks guard against this:
+
+- Before a VCF's records are read, the `##contig` lengths of chromosomes 1 to 22 and X in its header are compared with the GRCh37 and GRCh38 lengths. If the lengths match a different build from the annotation's `##build`, the run stops and names the file and the build its lengths match. A file with no contig lengths, or with lengths that match neither build, cannot be checked; it is still read and is listed in `vcf.unknown_build_files`. The check is skipped when the annotation's build is not GRCh37 or GRCh38. Each VCF is opened only once, so a stream such as `<(bcftools view ...)` gets the same check.
+- While a VCF is read, the run stops as soon as at least 1,000 of its SNP records at annotation sites have been compared and more than 1% of them have a REF base that differs from the annotation. Bases are compared without regard to case, so the lowercase bases of a soft-masked reference match. The records compared are those called at a site, those with another ALT allele (their REF matched) and those whose REF differed, which in `run.json` is `vcf.sites_called` plus `vcf.other_allele_records` plus `vcf.ref_mismatch`. The error message gives the file and both counts. The same limit is applied to all files together after reading. With fewer than 1,000 records compared, a fraction above the limit only prints a warning. Change the limit with `--max-ref-mismatch`, a fraction from 0 to 1. On VCFs and an annotation on the same build the fraction is normally 0.
+
 `run.json` in the output directory records what happened while reading the VCFs. The fields worth checking first are:
 
 - `sample_matching.unmatched_individuals` and `sample_matching.unused_vcf_samples`: pedigree individuals without a VCF sample (with the sample name looked for), and VCF samples the pedigree does not use. `sample_matching.untyped_affected` lists the affected individuals among the first.
 - `sample_matching.families`: for each family, its number of members, typed members, affected members and typed affected members.
-- `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
+- `vcf.ref_mismatch`: records whose REF base differs from the annotation. These calls are not used. A few can come from differences between reference releases, but many mean the VCFs are on a different build from the annotation.
+- `vcf.unknown_build_files`: VCFs whose build could not be checked from their contig lengths. Check by hand that these are on the annotation's build.
 - `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
 - `vcf.imputed_ref` and `vcf.imputed_ref_per_sample`: calls filled in by `--absent-as-ref`, in total and per VCF sample. `callable` and `absent_window` record which samples were filled from a BED and the window used for the rest.
 - `vcf.cohort_files`: files used with `--absent-as-ref` that have more than 100 samples.

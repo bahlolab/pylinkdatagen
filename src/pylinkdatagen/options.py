@@ -9,6 +9,9 @@ from enum import StrEnum
 ABSENT_WINDOW = 10_000
 """Default of `--absent-window` and `RunConfig.absent_window`, in bp."""
 
+MAX_REF_MISMATCH = 0.01
+"""Default of `--max-ref-mismatch` and `VcfFilters.max_ref_mismatch`, a fraction."""
+
 MIN_SPAN_AF = 0.01
 """Default of `--min-span-af` and `AnnotConfig.min_span_af`."""
 

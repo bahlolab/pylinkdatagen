@@ -8,6 +8,7 @@ import typer
 from pylinkdatagen import tool_version
 from pylinkdatagen.options import (
     ABSENT_WINDOW,
+    MAX_REF_MISMATCH,
     MIN_SPAN_AF,
     MendelAction,
     Program,
@@ -244,6 +245,16 @@ def run(
     keep_filtered: Annotated[
         bool, typer.Option(help="Use records that fail FILTER.")
     ] = False,
+    max_ref_mismatch: Annotated[
+        float,
+        typer.Option(
+            help="Stop when more than this fraction of VCF records at annotation "
+            "sites have a REF base differing from the annotation, a sign of a "
+            "genome build mismatch. Applies once 1,000 records are compared.",
+            min=0,
+            max=1,
+        ),
+    ] = MAX_REF_MISMATCH,
     absent_as_ref: Annotated[
         bool,
         typer.Option(
@@ -306,7 +317,12 @@ def run(
         mendel=mendel,
         wfhbs=wfhbs,
         sex_check=sex_check,
-        filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
+        filters=VcfFilters(
+            min_dp=min_dp,
+            min_gq=min_gq,
+            pass_only=not keep_filtered,
+            max_ref_mismatch=max_ref_mismatch,
+        ),
         absent_as_ref=absent_as_ref,
         absent_window=absent_window,
         callable_beds=parse_callable(callable_beds or []),

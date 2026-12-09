@@ -122,6 +122,19 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
+## `--absent-as-ref` is used with a gVCF
+
+**Symptom.** The run stops with `<file>: this is a gVCF, so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference.`
+
+**Likely causes.**
+
+- A per-sample gVCF, such as GATK `-ERC GVCF`, DeepVariant `--output_gvcf` or DRAGEN output, was given with `--vcf` while `--absent-as-ref` was on.
+- A joint-called VCF was made from gVCFs and still carries `<NON_REF>` alleles.
+
+**How to tell them apart.** The run recognises a gVCF from a `##GVCFBlock` or `##ALT=<ID=NON_REF` header line, or from a record with a `<NON_REF>` or `<*>` ALT allele. Check with `bcftools view -h file.g.vcf.gz | rg 'GVCFBlock|NON_REF'`.
+
+**What to do.** Rerun without `--absent-as-ref`. A gVCF has reference blocks over the covered regions, so a site without a record is left missing because it was not covered, which is the correct result. Use `--absent-as-ref` only for a variant-only VCF joint-called for the family.
+
 ## Few markers called with a variant-only VCF
 
 **Symptom.** `markers.called` is far below the number of annotation sites on the chromosomes analysed. In `genotypeCallRateHomHetMiss.txt`, `Miss` is high and `Het` is higher than expected for every sample.

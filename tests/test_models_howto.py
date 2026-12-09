@@ -143,6 +143,19 @@ def test_expected_output_files_appear(
     assert missing == []
 
 
+def block_output(run: subprocess.CompletedProcess[str], needle: str) -> list[str]:
+    """The stdout lines printed by the one page block whose code contains `needle`."""
+    outputs = run.stdout.split(f"{BLOCK_DONE}\n")
+    matches = [out for code, out in zip(page_blocks(), outputs) if needle in code]
+    assert len(matches) == 1, needle
+    return matches[0].splitlines()
+
+
+def table_rows(path: Path) -> list[list[str]]:
+    """Tab-separated rows of a MERLIN table."""
+    return [line.split("\t") for line in path.read_text().splitlines()]
+
+
 @needs_merlin
 def test_every_model_file_was_recognised(
     page_run: subprocess.CompletedProcess[str],
@@ -158,7 +171,26 @@ def test_every_model_file_was_recognised(
 
 
 @needs_merlin
-def test_error_check_ran_once_and_nonparametric_folder_has_no_parametric_table(
+def test_no_option_is_undefined_and_no_error_is_reported(
+    page_run: subprocess.CompletedProcess[str], merlin_folder: Path
+) -> None:
+    # Arrange
+    merlin = merlin_folder / "merlin"
+    outputs = list(merlin.rglob("*.out"))
+    texts = [page_run.stdout, page_run.stderr]
+    texts += [p.read_text() for p in outputs]
+
+    # Act
+    bad = [t for t in texts if "is undefined" in t or "Error:" in t]
+
+    # Assert
+    assert page_run.returncode == 0, page_run.stderr[-3000:]
+    assert merlin / "nonparametric" / "np.out" in outputs
+    assert bad == []
+
+
+@needs_merlin
+def test_error_check_ran_once(
     page_run: subprocess.CompletedProcess[str], merlin_folder: Path
 ) -> None:
     # Arrange
@@ -166,9 +198,124 @@ def test_error_check_ran_once_and_nonparametric_folder_has_no_parametric_table(
 
     # Act
     error_files = sorted(p.name for p in merlin.glob("*.err"))
-    parametric = list((merlin / "nonparametric").glob("*-parametric.tbl"))
 
     # Assert
     assert page_run.returncode == 0, page_run.stderr[-3000:]
     assert error_files == ["merlin_1_dominant.err"]
+
+
+@needs_merlin
+def test_nonparametric_folder_has_no_parametric_table(
+    page_run: subprocess.CompletedProcess[str], merlin_folder: Path
+) -> None:
+    # Arrange
+    folder = merlin_folder / "merlin" / "nonparametric"
+
+    # Act
+    parametric = list(folder.glob("*-parametric.tbl"))
+
+    # Assert
+    assert page_run.returncode == 0, page_run.stderr[-3000:]
     assert parametric == []
+
+
+@needs_merlin
+def test_nonparametric_table_has_exponential_columns_and_both_analyses(
+    page_run: subprocess.CompletedProcess[str], merlin_folder: Path
+) -> None:
+    # Arrange
+    table = merlin_folder / "merlin" / "nonparametric" / "np-nonparametric.tbl"
+    rows = table_rows(table)
+
+    # Act
+    header, body = rows[0], rows[1:]
+    analyses = {row[header.index("ANALYSIS")].split()[-1] for row in body}
+
+    # Assert
+    assert page_run.returncode == 0, page_run.stderr[-3000:]
+    assert "ExLOD" in header
+    assert "ExDELTA" in header
+    assert header.count("PVALUE") == 2
+    assert {"[ALL]", "[Pairs]"} <= analyses
+    assert [row[:2] for row in body[:2]] == [["na", "na"]] * 2
+
+
+@needs_merlin
+def test_parametric_table_header_matches_the_page(
+    page_run: subprocess.CompletedProcess[str],
+) -> None:
+    # Arrange
+    printed = block_output(page_run, "--prefix model1 ")
+
+    # Act
+    header = printed[1].split("\t")
+
+    # Assert
+    assert printed[0].endswith("1 models recognized")
+    assert len(printed) == 4
+    assert header == ["CHR", "POS", "LABEL", "MODEL", "LOD", "ALPHA", "HLOD"]
+
+
+@needs_merlin
+def test_several_models_block_lists_every_label(
+    page_run: subprocess.CompletedProcess[str],
+) -> None:
+    # Arrange
+    printed = block_output(page_run, "cut -f4 models-parametric.tbl")
+
+    # Act
+    labels = printed[1:]
+
+    # Assert
+    assert printed[0].endswith("3 models recognized")
+    assert labels == ["MODEL", "model1", "model2", "model3"]
+
+
+@needs_merlin
+def test_affected_only_ped_has_no_affection_value_one(
+    page_run: subprocess.CompletedProcess[str], merlin_folder: Path
+) -> None:
+    # Arrange
+    merlin = merlin_folder / "merlin"
+    printed = block_output(page_run, "uniq -c")
+    ped = (merlin / "affected_only.ped").read_text().splitlines()
+    original = (merlin / "merlin_1_dominant.ped").read_text().splitlines()
+
+    # Act
+    counted = {line.split()[1]: int(line.split()[0]) for line in printed[:-1]}
+    values = {line.split()[-1] for line in ped}
+
+    # Assert
+    assert "1" not in counted
+    assert "1" not in values
+    assert "2" in counted
+    assert sum(counted.values()) == len(ped) == len(original)
+    assert printed[-1].endswith("1 models recognized")
+
+
+@needs_merlin
+def test_simulation_block_lists_five_replicates_of_equal_length(
+    page_run: subprocess.CompletedProcess[str],
+) -> None:
+    # Arrange
+    printed = block_output(page_run, "--simulate")
+
+    # Act
+    listed = printed[:5]
+    sizes = {line.split()[-1] for line in printed[5:]}
+
+    # Assert
+    assert len(printed) == 5 + 6
+    assert listed == [f"merlin-00000077-{i:05d}-parametric.tbl" for i in range(1, 6)]
+    assert len(sizes) == 1
+
+
+def test_page_says_the_blocks_are_bash_and_misspelt_options_are_ignored() -> None:
+    # Arrange
+    text = PAGE.read_text()
+
+    # Act
+    mentions = ("bash arrays", "is undefined")
+
+    # Assert
+    assert all(phrase in text for phrase in mentions)

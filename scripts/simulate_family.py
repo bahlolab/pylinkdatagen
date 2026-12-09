@@ -394,11 +394,16 @@ def simulate(directory: Path) -> Simulation:
     )
 
 
-def vcf_header(samples: Sequence[str], contigs: Sequence[tuple[str, int]]) -> str:
+def vcf_header(
+    samples: Sequence[str],
+    contigs: Sequence[tuple[str, int]] = (("chr1", 1000), ("chrX", 1000)),
+    extra: Sequence[str] = (),
+) -> str:
     """A VCF 4.2 header declaring GT, DP and GQ, ending with the column line."""
     lines = [
         "##fileformat=VCFv4.2",
         *(f"##contig=<ID={name},length={length}>" for name, length in contigs),
+        *extra,
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
         '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">',
         '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Quality">',

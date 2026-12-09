@@ -83,7 +83,7 @@ PATH=~/.local/merlin:$PATH uv run pytest tests/test_merlin_scripts.py
 
 The Ubuntu legs of the CI test job run the same script and keep the binaries in the Actions cache.
 
-`tests/test_tutorial.py` runs the shell blocks of the [tutorial](tutorial.md) as written, in a temporary directory, with the local checkout in place of the remote install and the clone. Blocks that need the network, credentials, somalier or Slurm carry a marker comment on the page and are skipped, and the Slurm scripts are only checked to parse. It needs MERLIN on `PATH` and skips without it, so the same CI step covers it.
+`tests/test_tutorial.py` runs the shell blocks of the [tutorial](tutorial.md) as written, in a temporary directory, with the local checkout in place of the remote install and the clone. Blocks that need the network, credentials, somalier or Slurm carry a marker comment on the page and are skipped, and the Slurm scripts are only checked to parse. The install is rebuilt on every run (`--reinstall`, because uv otherwise reuses a cached build of a local folder) and uses the versions pinned in `uv.lock`, exported as constraints. The run needs MERLIN on `PATH` and the network, because uv fetches the tool's dependencies and the scripts' inline dependencies from PyPI. The two end-to-end tests skip without MERLIN, without uv, or when a connection to PyPI cannot be opened, so the same CI step covers them.
 
 Things MERLIN does that the scripts depend on:
 

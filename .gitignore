@@ -47,7 +47,6 @@ site/
 # Private planning material (not for the public repo)
 docs/design*.md
 docs/tasks.md
-docs/readiness.md
 papers/
 
 # Claude Code (project settings and hooks in .claude/ are shared)

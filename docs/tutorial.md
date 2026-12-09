@@ -28,9 +28,6 @@ linkdatagen --version
 
 The command prints `linkdatagen` and its version number. If the shell cannot find the command, add the folder that `uv tool dir --bin` prints to your `PATH`.
 
-!!! note "Container image"
-    A container image is not available yet. This is a placeholder for its address and run command.
-
 ### MERLIN
 
 `linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. MERLIN may not be redistributed, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`. The repository has a script that downloads the source from the University of Michigan, checks its SHA-256 and builds it into a folder that you choose. Clone the repository at your tag, which also gives you the example scripts used below, and build into a folder such as `~/merlin`:
@@ -146,7 +143,7 @@ Read the warnings. The first two are expected, because the first-generation foun
 
 ### Read the QC outputs
 
-Everything is in `run/`. [Outputs of `linkdatagen run`](outputs.md) names every file and field. Read them in the order that page gives, starting with `run.json`. These are the first things to look at here.
+Everything is in `run/`. [Outputs of `linkdatagen run`](outputs.md) names every file and field. That page gives an order for reading them, which starts with the messages on the terminal and then `run.json`. Here, look at `run.json` and the QC tables below.
 
 <!-- tutorial: run -->
 ```sh
@@ -195,7 +192,8 @@ The parametric LOD table for each chromosome is `merlin_<chr>_dominant-parametri
 
 <!-- tutorial: run -->
 ```sh
-for table in merlin_*_dominant-parametric.tbl; do
+for chrom in 1 2 23; do
+  table=merlin_${chrom}_dominant-parametric.tbl
   awk -F'\t' -v name="$table" '
     NR > 1 && $5 != "na" && $5 !~ /INF/ && (best == "" || $5 + 0 > best) {
       best = $5 + 0; cm = $2 * 100
@@ -204,12 +202,12 @@ for table in merlin_*_dominant-parametric.tbl; do
 done
 ```
 
-The output has one line per chromosome, as the table name, the highest LOD and its position in cM:
+The output has one line per chromosome, in the order 1, 2 and X, as the table name, the highest LOD and its position in cM:
 
 ```text
 merlin_1_dominant-parametric.tbl 2.4081 28.1
-merlin_23_dominant-parametric.tbl -2.2077 37.2
 merlin_2_dominant-parametric.tbl -4.487 61
+merlin_23_dominant-parametric.tbl -2.2077 37.2
 ```
 
 Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM and the LOD is highest from 23.3 to 32.8 cM, so the peak lies inside the planted segment. Chromosomes 2 and X have no positive LOD. The curve is flat at the top, within the planted segment, because there the trait segregates exactly with the disease haplotype and this small family has few meioses to tell positions apart. The `-parametric.tbl` files from the genome scripts in `genome/` are read in the same way. For real data, a peak is a place to look closer, not a result. Look at how many families and meioses support it, whether the markers in the region are called in the whole family, and whether another model fits as well. [Troubleshooting](troubleshooting.md) covers what to do if all LODs are near 0 or MERLIN reports many unlikely genotypes.
@@ -228,9 +226,10 @@ This script runs `linkdatagen run`. Replace the paths, the population and the mo
 #SBATCH --mem=64G
 #SBATCH --time=08:00:00
 #SBATCH --output=linkdatagen_%j.log
+
+module load uv   # only if your cluster provides uv as a module; remove it otherwise
 set -euo pipefail
 
-module load uv   # only if your cluster provides uv as a module
 export PATH="$HOME/.local/bin:$PATH"   # where `uv tool install` puts linkdatagen
 
 linkdatagen run \

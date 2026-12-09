@@ -11,8 +11,12 @@ from pylinkdatagen.cli import app
 
 OUTPUTS_PAGE = Path(__file__).parents[1] / "docs" / "outputs.md"
 
-KEYED_BY_SAMPLE = {"callable", "vcf.imputed_ref_per_sample"}
-"""run.json objects whose keys are VCF sample names, documented as a whole."""
+KEYED_BY_SAMPLE = {
+    "callable",
+    "vcf.imputed_ref_per_sample",
+    "population_fit.coverage",
+}
+"""run.json objects keyed by VCF sample or by individual, documented as a whole."""
 
 GENERIC_NAMES = [
     (re.compile(r"^merlin_\d+_fam\."), "merlin_<chr>_<stem>."),

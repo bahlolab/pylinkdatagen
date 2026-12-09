@@ -169,6 +169,7 @@ The run stops if the VCFs and the annotation look to be on different genome buil
 - `markers.called`, `markers.after_mendel`, `markers.after_wfhbs` and `markers.selected`: markers left after reading, after the Mendel checks, after `--wfhbs` removal and after thinning to one marker per bin. Without `--wfhbs`, `markers.after_wfhbs` equals `markers.after_mendel`.
 - `relatedness.status`: `run`, `off`, or the reason the relatedness check could not classify any pair, such as too few markers (see below).
 - `relatedness.flagged`: pairs of individuals whose genotypes disagree with their relationship in the pedigree. `relatedness.cross_family` lists pairs in different families that look related, and `relatedness.no_heterozygous` lists individuals with no heterozygous call at the markers used. `relatedness.markers` and `relatedness.pairs` give the markers the check used and the pairs it compared, and `relatedness.span_cm` gives the autosomal genetic length in cM that those markers cover (see below).
+- `sex`: the absolute sex check of each genotyped individual, described below.
 
 ### Relatedness check
 
@@ -192,7 +193,7 @@ The run measures coverage in 5 cM bins along each chromosome's genetic map. A bi
 
 The table `relatedness.txt` has one tab-separated line for every pair of genotyped individuals, after a header line. Its columns are the two family and individual IDs, the pedigree kinship (`ExpectedKinship`), the value KING-robust should show for it (`ExpectedKING`), the relationship in the pedigree (parent-offspring, full siblings, or the degree of the pedigree kinship), the observed KING-robust kinship, the IBS0 rate, the number of markers called in both individuals, the autosomal cM those markers cover (`SpanCM`), the observed relationship, and whether the pair is flagged (`Yes` or `No`). Values that cannot be estimated are `NA`.
 
-- `sex`: the absolute sex check of each genotyped individual, described below.
+### Population fit
 
 `populationFit.txt` shows how well each population in the annotation fits the family's genotypes, best first. It is computed from the typed founders; a family with no typed founder contributes its first typed individual in pedigree order instead, and `run.json` lists these under `population_fit.stand_ins`. It uses the autosomal markers left after the Mendel checks, at most 100,000 of them, evenly spaced. A population with frequencies at fewer than 95% of those markers is left out of the comparison, and its `status` says so; the others are compared on the markers where all of them have a frequency. The columns are:
 

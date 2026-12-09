@@ -2,11 +2,9 @@
 
 This page is organised by symptom. Each entry lists the likely causes, a check that tells them apart, and what to do. The files and fields it mentions are described in [Outputs of `linkdatagen run`](outputs.md).
 
-Several checks are being added to `linkdatagen run`. Where one of them will change an entry, a note names the issue. Until that issue is closed, the entry describes the current behaviour.
-
 ## No pedigree individual matches a VCF sample
 
-**Symptom.** The run stops with `no pedigree individual matches a VCF sample name`, or with `<file>: none of the requested samples are in this file`. A milder form: the run finishes, but `pedigree.txt` shows `No` in the `Genotyped?` column for someone who was sequenced.
+**Symptom.** The run stops with `no pedigree individual matches a VCF sample name`, or with `<file>: none of the requested samples are in this file`. A milder form: the run finishes with warnings such as `2 affected individuals have no VCF sample and are untyped` or `1 VCF sample is not in the pedigree and is not used`, and `pedigree.txt` shows `No` in the `Genotyped?` column for someone who was sequenced.
 
 **Likely causes.**
 
@@ -15,12 +13,25 @@ Several checks are being added to `linkdatagen run`. Where one of them will chan
 - The pedigree columns are not what the run expects. The file must have six columns in the order FID, IID, father, mother, sex, affection.
 - One of the `--vcf` files belongs to another family.
 
-**How to tell them apart.** List the sample names of each file with `bcftools query -l file.vcf.gz`. List the IIDs with `cut -f2 family.ped` (or `awk '{print $2}' family.ped` if the file is space-separated). Put the two lists side by side. If no name in a file appears in the pedigree, that file is the problem. If the names are related but differ, a rename is needed.
+**How to tell them apart.** Read `sample_matching` in `run.json`. `sample_matching.unmatched_individuals` gives each pedigree individual without a VCF sample, with the sample name that the run looked for. `sample_matching.unused_vcf_samples` gives the VCF samples that no individual uses. Put the two lists side by side. If the names are related but differ, a rename is needed. If the run stopped before it wrote `run.json`, list the sample names of each file with `bcftools query -l file.vcf.gz`, and list the IIDs with `awk '{print $2}' family.ped`. If no name in a file appears in the pedigree, that file is the problem.
 
-**What to do.** Write a `--sample-names` file with one line per individual, as `IID name` or `FID IID name`. Use the form with the family ID when two families reuse the same IIDs. See [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples). After the run, check that `pedigree.txt` says `Yes` for everyone you sequenced and that `samples` in `run.json` lists the right VCF samples.
+**What to do.** Write a `--sample-names` file with one line per individual, as `IID name` or `FID IID name`. Use the form with the family ID when two families reuse the same IIDs. See [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples). After the run, make sure that `sample_matching.unmatched_individuals` holds only the individuals who were not sequenced. Also make sure that `sample_matching.families` shows at least two typed members and one typed affected member in each family. The run warns about a family that has fewer.
 
-!!! note "Changes coming"
-    Issue #70 adds warnings for unmatched individuals and unused VCF samples, a `sample_matching` record in `run.json`, and a check of the affection codes. Issue #72 stops the run when a sample is in more than one VCF; today the files are merged silently. Update this entry when those issues close.
+## The run stops on a pedigree or VCF input
+
+**Symptom.** The run stops before it reads the genotypes, or while it reads them, with one of these messages:
+
+- `pedigree individual <FID> <IID> has affection code <code>; codes must be 0 (unknown), 1 (unaffected) or 2 (affected), and missing must be written as 0 (not -9)`
+- `sample <name> has records at <chr>:<pos> in both <file 1> and <file 2>; give each sample's calls at a site in one VCF`
+- `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
+
+**Likely causes.**
+
+- The pedigree uses PLINK's `-9` for a missing affection status, or another code.
+- The same sample is in two VCFs that cover the same sites. This happens, for example, when a family VCF and a single-sample gVCF of one member are both given. A file given twice with `--vcf` does not cause this error: the run reads it once, prints a warning, and lists the repeat in `duplicate_vcfs`.
+- A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
+
+**What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
 
 ## One individual has many Mendel errors
 
@@ -35,26 +46,23 @@ Several checks are being added to `linkdatagen run`. Where one of them will chan
 
 **How to tell them apart.**
 
-1. Look at `Checks_Conducted`. If it says `chromosome X only`, every counted error is a heterozygous X call, which points to the recorded sex. Check `chrX_HetRatePerSample.txt` (see the next entry).
-2. Look at the individual's row in `genotypeCallRateHomHetMiss.txt`. A low `CalRate` or a `Het` far from its relatives' points to sample quality. A swapped sample usually has normal call rates.
-3. Errors are counted in the child, not the parent. If every child of one father has a raised rate and the mother's other children do not, suspect the father.
-4. Find out which relationship is wrong. Rerun with `--mendel keep`, so that no marker is removed, and load the PLINK files into PLINK 1.9:
+1. Look at `Checks_Conducted`. If it says `chromosome X only`, every counted error is a heterozygous X call, which points to the recorded sex. Read `chrX_HetRatioPerSample.txt` (see the next entry).
+2. Look at the individual's pairs in `relatedness.txt`, and at the relatedness warnings on the terminal. A pair with `Flagged` set to `Yes` names the relationship that is wrong. For example, a recorded parent and child with an `IBS0` well above 0.005 are not parent and child. An individual whose `Observed` value is `duplicate` with someone else is a sample in the wrong tube.
+3. Look at the individual's row in `genotypeCallRateHomHetMiss.txt`. A low `CalRate` or a `Het` far from its relatives' points to sample quality. A swapped sample usually has normal call rates.
+4. Errors are counted in the child, not the parent. If every child of one father has a raised rate and the mother's other children do not, suspect the father.
+5. If `relatedness.txt` gives `NA` for the pairs that matter, for example because the run used `--regions`, count errors per family with PLINK 1.9. Rerun with `--mendel keep`, so that no marker is removed, then run:
 
     ```sh
-    plink --file run_keep/plink/plink --mendel --out mendel
-    plink --file run_keep/plink/plink --genome full --out ibd
+    plink --file run_keep/plink/plink --mendel --mendel-duos --out mendel
     ```
 
-    `mendel.imendel` gives errors per individual and `mendel.fmendel` per nuclear family. In `ibd.genome`, a parent and child should have `Z1` near 1 and `PI_HAT` near 0.5; full siblings `PI_HAT` near 0.5 with `Z0` near 0.25; unrelated pairs `PI_HAT` near 0. The PLINK files hold only the selected markers, which are enough for these estimates. With a single family PLINK estimates the allele frequencies from the family itself, so treat the IBD values as rough.
+    `mendel.imendel` gives errors per individual and `mendel.fmendel` per nuclear family. Without `--mendel-duos`, PLINK checks only children with both parents genotyped. `plink.ped` leaves out individuals without genotypes, so PLINK treats a parent who was not sequenced as absent.
 
-**What to do.** Fix the pedigree or the sample mapping and rerun. Do not lower `--min-dp` or `--min-gq`, and do not switch to `--mendel removeGPF`, to make the errors go away: a swapped or misplaced individual gives false recombinations in every region and can hide true linkage.
-
-!!! note "Changes coming"
-    Issue #68 adds a relatedness check that compares the observed kinship of every pair with the pedigree and writes `relatedness.txt`. Update this entry when it closes.
+**What to do.** Fix the pedigree or the sample mapping and rerun. Do not lower `--min-dp` or `--min-gq`, and do not switch to `--mendel removeGPF`, to make the errors go away. A swapped or misplaced individual gives false recombinations in every region and can hide true linkage. To stop the run on a flagged pair instead of warning, use `--relatedness-check fail`.
 
 ## An individual fails the sex check
 
-**Symptom.** A warning such as `Individual FAM1 3 seems unlikely to have the recorded sex (X heterozygosity z-score -6.10)`, or the run stops with this message under `--sex-check fail`.
+**Symptom.** A warning from the absolute check, such as `Individual FAM1 3 fails the sex check: recorded as male but X heterozygosity suggests female (X heterozygosity 0.812 times autosomal). Please check your data.` Or a warning from the Perl-compatible check, such as `Individual FAM1 3 seems unlikely to have the recorded sex (X heterozygosity z-score -6.10). Please check your data.` Under `--sex-check fail` the run stops with the message.
 
 **Likely causes.**
 
@@ -63,48 +71,34 @@ Several checks are being added to `linkdatagen run`. Where one of them will chan
 - A sex chromosome aneuploidy or mosaicism, such as XXY or 45,X.
 - The caller did not know the sex. A male called as diploid on X has scattered heterozygous calls at artefacts; a female called as haploid has no heterozygous X calls at all.
 
-**How to tell them apart.** Read `ProHetX` in `chrX_HetRatePerSample.txt`. Haploid calls count as homozygous, so a male should be at or very near 0. A female should be clearly above 0. The female value depends on the calling route: it is lower when every panel site is called (gVCFs, or calling at the panel sites), because most sites are then homozygous reference, and higher with a variant-only VCF.
+**How to tell them apart.** Read the individual's row in `chrX_HetRatioPerSample.txt`. `HetRatioX` is X heterozygosity divided by autosomal heterozygosity, so it depends little on the calling route. A male is near 0, and a female is usually between about 0.6 and 1.
 
-- A recorded male with a `ProHetX` like the females': probably a female, or XXY. Check the coverage of chrY in the alignment, for example with `samtools idxstats`. A female has far fewer reads on chrY than a male.
-- A recorded female with `ProHetX` of 0: probably a male, or the caller treated her as haploid. Check the X genotypes in her VCF record: haploid `GT` values (`0` or `1` rather than `0/1`) mean the caller was given the wrong sex.
-- A male with a small but non-zero `ProHetX`: check whether his calls on X are diploid. If so, they are calling artefacts, and the heterozygous ones are set missing and counted as Mendel errors.
+- A recorded male with `InferredSex` `female`: probably a female, or XXY. Look at the coverage of chrY in the alignment, for example with `samtools idxstats`. A female has far fewer reads on chrY than a male.
+- A recorded female with `InferredSex` `male`: probably a male, or the caller treated her as haploid. Look at the X genotypes in her VCF record. Haploid `GT` values (`0` or `1` instead of `0/1`) mean that the caller was given the wrong sex.
+- `InferredSex` `ambiguous`, between 0.2 and 0.4: a contaminated or mixed sample, a sex chromosome aneuploidy or mosaic, or a male whose X calls are diploid. Look at the individual's call rate and Mendel errors as well.
+- `Flag` starts with `recorded sex is unknown`: the pedigree has sex 0 for this individual. The message gives the inferred sex, if there is one.
+- `Flag` starts with `not checked`: the individual has fewer than 500 X calls or fewer than 1,000 autosomal calls, for example because `--regions` kept only part of X.
 
-The z-score is relative to the other individuals of the same recorded sex in the run, so it has little power in a small family. With a single genotyped male his z-score is always 0, and a mislabelled individual pulls the mean of its group towards itself. Read `ProHetX` even when no warning is printed.
+The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals of the same recorded sex in the run, so it has little power in a small family. With a single genotyped male, his z-score is always 0. A mislabelled individual also pulls the mean of their group towards themself. The absolute check does not depend on the rest of the family.
 
-**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops rather than warns, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy.
+**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. `off` turns off both checks.
 
-!!! note "Changes coming"
-    Issue #69 adds an absolute sex check from the ratio of X to autosomal heterozygosity, a table `chrX_HetRatioPerSample.txt` and a `sex` record in `run.json`. It catches the mislabelled individual that the z-score misses. Update this entry when it closes.
+## The VCFs and the annotation are on different builds
 
-## Many REF mismatches
-
-**Symptom.** `vcf.ref_mismatch` in `run.json` is more than a handful.
+**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%; check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
 
 **Likely causes.**
 
-- **The VCFs are on another build** from the annotation, for example GRCh37 VCFs with a GRCh38 annotation.
-- **Lowercase REF bases.** Some pipelines keep the soft-masked (lowercase) bases of the reference. The run currently compares REF case-sensitively, so a lowercase base counts as a mismatch.
-- **A different reference sequence on the same build**, which gives only a few mismatches.
+- The VCFs are on another build from the annotation, for example GRCh37 VCFs with a GRCh38 annotation.
+- The VCFs use a different reference sequence on the same build. This gives only a few mismatches, well below the 1% limit.
 
-**How to tell them apart.**
+**How to tell them apart.** The contig-length error is certain: the VCF header gives the lengths of another build. For the REF error, the message gives the fraction. A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal. The run compares bases without regard to case, so the lowercase bases of a soft-masked reference do not count as mismatches.
 
-1. Work out the fraction: `vcf.ref_mismatch` divided by (`vcf.ref_mismatch` + `vcf.sites_called` + `vcf.other_allele_records`). A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal.
-2. Read the contig lengths in the VCF header: `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 is 248,956,422 bp in GRCh38 and 249,250,621 bp in GRCh37. Compare with `annotation.build` in `run.json`.
-3. Count lowercase REF bases: `bcftools view -H file.vcf.gz | cut -f4 | grep -c '[acgtn]'`.
+Files listed in `vcf.unknown_build_files` have no contig lengths, or lengths that match neither GRCh37 nor GRCh38, so the run cannot test their build from the header. Read their contig lines with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 is 248,956,422 bp in GRCh38 and 249,250,621 bp in GRCh37.
 
-A wrong build is more serious than the count suggests for gVCFs. A reference block gives homozygous reference calls at every site it covers without comparing a REF base, so a gVCF on the wrong build still gives many plausible but wrong calls.
+A wrong build is more serious for gVCFs than the mismatch count suggests. A reference block gives homozygous reference calls at every site it covers without a REF base to compare, so a gVCF on the wrong build gives many plausible but wrong calls. This is why the run stops instead of warning.
 
-**What to do.** For a wrong build, use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Avoid lifting VCF calls over to another build, because gVCF reference blocks do not convert reliably. For lowercase bases, convert REF and ALT to uppercase:
-
-```sh
-bcftools view file.vcf.gz \
-  | awk 'BEGIN {OFS = "\t"} /^#/ {print; next} {$4 = toupper($4); $5 = toupper($5); print}' \
-  | bgzip > file.upper.vcf.gz
-bcftools index -t file.upper.vcf.gz
-```
-
-!!! note "Changes coming"
-    Issue #71 stops the run when a VCF's contig lengths belong to another build, records files of unknown build in `vcf.unknown_build_files`, stops when more than 1% of compared records have a REF mismatch (`--max-ref-mismatch`), and compares bases regardless of case. Update this entry when it closes.
+**What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
 ## Few markers called with a variant-only VCF
 
@@ -118,7 +112,7 @@ bcftools index -t file.upper.vcf.gz
 
 **How to tell them apart.**
 
-- `vcf.block_sites` is 0 and `markers.called` is close to `vcf.sites_called`: the VCF is variant-only.
+- `vcf.block_sites` is 0 and `markers.called` is close to `vcf.sites_called`: the VCF is variant-only. The `status` column of `populationFit.txt` then also says `not reliable: low call coverage`.
 - `vcf.failed_calls` is a large share of the calls (`vcf.sites_called` times the number of samples): the filters.
 - `vcf.uncovered_chromosomes` is not empty, and the run printed a warning: missing chromosomes.
 
@@ -138,6 +132,19 @@ bcftools index -t file.upper.vcf.gz
 
 **What to do.** Do not use `--absent-as-ref` on cohort VCFs; re-genotype the family at the panel sites instead. For a family VCF, give `--callable` BEDs (for example from `mosdepth`) so that sites are filled only where the sample had coverage, or lower `--absent-window`. See [`--absent-as-ref`, when re-genotyping is not possible](wgs.md#-absent-as-ref-when-re-genotyping-is-not-possible).
 
+## The chosen population fits the family poorly
+
+**Symptom.** A warning such as `--pop CEU fits the founders worse than TSI: its mean log-likelihood per genotype is 0.031 lower (standard error 0.002; warning above 0.02). The run still uses CEU's frequencies; see populationFit.txt.`
+
+**Likely causes.**
+
+- The family's ancestry differs from the `--pop` population, for example a Middle Eastern family with European frequencies.
+- The family has mixed ancestry, so no single population fits well.
+
+**How to tell them apart.** Read `populationFit.txt`. If one population has a `gap` near 0 and a high `correlation`, it matches the family. If every population has a large `gap`, none of them matches. The warning appears only when the fit's `status` is `ok`. A variant-only VCF or a small `--regions` selection gives another status and no warning, so read the table in those runs too.
+
+**What to do.** Rerun with the best population. If no population fits, use frequencies from a reference panel that matches the family's ancestry. Wrong frequencies for untyped founders can inflate LOD scores. See [Population fit](wgs.md#population-fit).
+
 ## Gaps in `missingMarkers.txt`
 
 **Symptom.** `missingMarkers.txt` shows empty bins (a chromosome number run into the next line, such as `1chr1 bin ...`) or bins with the note `There is no marker in this bin with distance from previous SNP greater than or equal to ...`. `SNP_SelectedCountPerChromosome.txt` shows fewer markers than the chromosome length in cM divided by `--binsize`.
@@ -148,14 +155,10 @@ bcftools index -t file.upper.vcf.gz
 - **Recombination hotspots.** A 0.3 cM bin across a hotspot can span only a few kilobases and hold no marker.
 - **Markers removed by the run**: no call in any sample, a Mendel error under `--mendel removeSNPs`, or `--wfhbs` removal. `--wfhbs` removes many markers when calls are sparse.
 - **A note about distance, not an empty bin.** The bin has candidates, but all of them are closer than `min_dist` to the marker selected in the previous bin.
-- **Missing or decreasing genetic positions in a hand-made annotation.** A marker without a cM value is treated as being at 0 cM.
 
 **How to tell them apart.** Remember that each bin label is one bin width ahead of the interval its candidates come from. Find the interval in `orderedSNPs.txt`, which lists every marker available for selection with its cM and bp. If the annotation has no sites there either, the gap is in the panel. If the annotation has sites but `orderedSNPs.txt` does not, the run removed them: compare `markers.called`, `markers.after_mendel` and `markers.after_wfhbs` in `run.json`, and look the region up in `MendelErrors.txt`. A cluster of Mendel errors in one region often marks a structural variant or a segmental duplication rather than a pedigree problem.
 
 **What to do.** Gaps in the panel cannot be filled from these data. MERLIN treats the positions of the markers on either side as given, so a gap of a few cM costs some information but does not bias the result. If many bins are lost to the distance note, a smaller `--min-dist` lets the walk recover. If `--wfhbs` removed many markers, consider running without it.
-
-!!! note "Changes coming"
-    Issue #73 stops the run when a marker has no genetic position, or when positions decrease along a chromosome. Update this entry when it closes.
 
 ## MERLIN reports unlikely genotypes
 
@@ -163,9 +166,9 @@ bcftools index -t file.upper.vcf.gz
 
 **Likely causes.**
 
-- **Genotyping errors that are consistent with Mendelian inheritance**, which the Mendel check cannot see. A common one is a heterozygote called homozygous because one allele was missed at low depth, or a low-depth reference block called homozygous reference.
-- **A wrong map**: markers out of order, or a genetic position that is wrong for its physical position. Both create apparent double recombinants.
-- **A wrong individual**, such as a sample swap between siblings, which the Mendel check does not detect when parents are not genotyped.
+- **Genotyping errors that are consistent with Mendelian inheritance**, which the Mendel check cannot see. A common one is a heterozygote called homozygous because one allele was missed at low depth.
+- **A wrong map**: a genetic position that is wrong for its physical position, for example from a map on another build. This creates apparent double recombinants. The run stops on cM values that are missing or decrease along a chromosome, but it cannot detect positions that are in order and wrong.
+- **A wrong individual that the relatedness check did not classify**, for example a pair with `NA` in `relatedness.txt` because they share too few markers.
 - **A structural variant or segmental duplication** that gives wrong calls at a few neighbouring markers in every carrier.
 
 **How to tell them apart.** Count the unlikely genotypes per individual and per marker in the `.err` file.
@@ -174,10 +177,7 @@ bcftools index -t file.upper.vcf.gz
 - Many in one individual, spread across chromosomes: that individual's calls or identity. Check its depth and call rate, and the relatedness checks in [One individual has many Mendel errors](#one-individual-has-many-mendel-errors).
 - Many at neighbouring markers in several individuals: a local problem with the region or the map. Look the markers up in `orderedSNPs.txt` and check their cM and bp order.
 
-**What to do.** Keep the error check and `pedwipe` step in the scripts. For an individual with many unlikely genotypes, find the cause before analysing the family. Raising `--min-gq` removes more uncertain calls. If the calls come from DeepVariant gVCFs, see the note below.
-
-!!! note "Changes coming"
-    Issue #55 applies `--min-dp` to gVCF reference blocks that carry `FORMAT/MIN_DP` but no `FORMAT/DP`, as DeepVariant writes them. Today such blocks are not filtered on depth, so low-depth reference calls can reach MERLIN. Issue #73 stops the run on missing or decreasing genetic positions. Update this entry when those issues close.
+**What to do.** Keep the error check and `pedwipe` step in the scripts. For an individual with many unlikely genotypes, find the cause before analysing the family. Raising `--min-gq` or `--min-dp` removes more uncertain calls. `--min-dp` also applies to gVCF reference blocks, through `FORMAT/MIN_DP` when a block has no `FORMAT/DP`.
 
 ## MERLIN runs out of memory or is too slow on a large pedigree
 
@@ -202,18 +202,15 @@ bcftools index -t file.upper.vcf.gz
 
 **Likely causes.**
 
-- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual. An individual with sex 0, or a wrong sex, breaks the model.
+- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information, and the run's X Mendel check also removes many X markers because of his heterozygous X calls ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
 - **Running MERLIN instead of MINX on X.** MERLIN treats male X calls as diploid homozygotes, which gives wrong results without an error.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 
-**How to tell them apart.** Check that every individual in `pedigree.txt` has a sex of 1 or 2, and that the sex check passes (see [An individual fails the sex check](#an-individual-fails-the-sex-check)). Check that the command uses `minx`. Look at chromosome 23 in `MendelErrorsPerChromosome.txt` and compare its rate with the autosomes'. A much higher rate concentrated in one or two individuals points to those individuals.
+**How to tell them apart.** Make sure that every individual in `pedigree.txt` has a sex of 1 or 2, and that the sex check passes (see [An individual fails the sex check](#an-individual-fails-the-sex-check)). The run warns about each individual of unknown sex when it has X markers, genotyped or not. Make sure that the command uses `minx`. Look at chromosome 23 in `MendelErrorsPerChromosome.txt` and compare its rate with the autosomes'. A much higher rate concentrated in one or two individuals points to those individuals.
 
 The run already sets heterozygous male X calls to missing and drops the pseudoautosomal regions, so neither should reach MINX. If MINX still reports heterozygous males, the pedigree it reads is not the one the run used.
 
 **What to do.** Fix the sex codes and rerun `linkdatagen run`, so that the sex check and the male X wiping use the corrected sexes. Use the `.in` scripts, which call `minx` for X. Note that the X genetic positions in the default GRCh38 annotation come from the female map, because X recombines only in females.
-
-!!! note "Changes coming"
-    Issue #69 adds an absolute sex check and warns about ungenotyped individuals of unknown sex when the run has X markers. Update this entry when it closes.
 
 ## All LOD scores are near 0
 
@@ -221,9 +218,9 @@ The run already sets heterozygous male X calls to missing and drops the pseudoau
 
 **Likely causes.**
 
-- **MERLIN did not find the trait.** The first field of `param.tbl` must match the trait name in the `.dat` file: `disease` in the per-chromosome files and `Disease` in the genome files.
-- **Affection status is missing or miscoded.** MERLIN reads 1 as unaffected, 2 as affected, and 0 as unknown. Codes such as -9, or affection given only in another column, can leave everyone unknown.
-- **The affected individuals are not genotyped**, so they contribute nothing.
+- **MERLIN did not find the trait.** The first field of `param.tbl` must be the trait name in the `.dat` file. MERLIN ignores case, so `Disease` matches both the per-chromosome files (`disease`) and the genome files (`Disease`). Another name, such as `trait`, matches neither.
+- **Affection status is missing.** MERLIN reads 1 as unaffected, 2 as affected, and 0 as unknown. The run stops on any other code, but a pedigree with 0 for everyone, or with affection given only in another file, leaves everyone unknown.
+- **The affected individuals are not genotyped**, so they contribute nothing. The run warns about each affected individual without a VCF sample, and about each family with no typed affected member.
 - **The pedigree has little power.** A small family has a low ceiling on the LOD score, often below 1, whatever the markers. A score near 0 can be all the family can give.
 - **The model does not fit**, for example a recessive model for a dominant trait. Under a wrong model, LOD scores tend towards 0 or below in every region.
 
@@ -234,7 +231,4 @@ The run already sets heterozygous male X calls to missing and drops the pseudoau
 3. Compare the first field of each line of `param.tbl` with the `A` line of the `.dat` file.
 4. Estimate the maximum LOD the pedigree can reach, for example by simulating markers linked to the trait with a program such as SLINK and analysing them with the same model.
 
-**What to do.** Fix the trait name or affection codes and rerun the script in a fresh copy of the output directory, because the scripts replace the `.ped` and `.dat` files with wiped versions. If the pedigree simply has little power, a LOD near 0 is a true result: it neither supports nor excludes linkage. Try both a dominant and a recessive model by putting both on separate lines of `param.tbl`.
-
-!!! note "Changes coming"
-    Issue #70 checks the affection codes (0, 1 or 2 only) and warns about families whose affected members are all ungenotyped. Update this entry when it closes.
+**What to do.** If you fix the trait name, rerun the genome script as it is. Rerun a per-chromosome script only in a fresh copy of the output directory, because it replaced its `.ped` and `.dat` files with wiped versions. If you fix the affection codes, rerun `linkdatagen run`. If the pedigree simply has little power, a LOD near 0 is a true result: it neither supports nor excludes linkage. Try both a dominant and a recessive model by putting both on separate lines of `param.tbl`.

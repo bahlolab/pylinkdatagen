@@ -12,7 +12,10 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
   pedigree.txt
   genotypeCallRateHomHetMiss.txt
   chrX_HetRatePerSample.txt
+  chrX_HetRatioPerSample.txt
   chrY_CallRatePerSample.txt
+  relatedness.txt                                  (not with --relatedness-check off)
+  populationFit.txt
   MendelErrors.txt
   MendelErrorsPerSample.txt
   MendelErrorsPerSNP.txt
@@ -23,7 +26,7 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
   selectedSNPs.txt
   SNP_SelectedCountPerChromosome.txt
   missingMarkers.txt
-  merlin/                                          (with --prog merlin, the default)
+  merlin/                                          (when --prog includes merlin)
     README.txt
     merlin_<chr>_<stem>.{ped,dat,map,freq,in}
     genome/
@@ -31,22 +34,28 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
       merlin_genome_<stem>.{ped,map,freq,in}
       merlin_autosome_<stem>.dat
       merlin_X_<stem>.dat
-  plink/                                           (with --prog plink, the default)
+  plink/                                           (when --prog includes plink)
     plink.map
     plink.ped
 ```
+
+`--prog` takes a comma-separated list. The default is `merlin,plink`, which writes both directories. `--prog plink` writes only `plink/`, and `--prog merlin` writes only `merlin/`.
+
+If `--relatedness-check fail` stops the run, `relatedness.txt` is the only file written.
 
 ## What to read first
 
 Read the outputs in this order after every run. Each step tells you whether the next one is worth reading.
 
-1. **The messages on the terminal.** The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error: chromosomes that no VCF covers, files used with `--absent-as-ref` that hold more than 100 samples, and individuals who fail the sex check.
-2. **`run.json`.** Compare `markers.called` with the number of annotation sites on the chromosomes you asked for. Check `vcf.ref_mismatch`, `vcf.failed_calls` and, with `--absent-as-ref`, `vcf.imputed_ref_per_sample`.
-3. **`genotypeCallRateHomHetMiss.txt`.** Look for a sample whose call rate or heterozygosity differs from its relatives.
-4. **`chrX_HetRatePerSample.txt`.** Males should have an X heterozygosity near 0 and females clearly above 0.
-5. **`MendelErrorsPerSample.txt`.** Look for one individual with many more errors than the others.
-6. **`SNP_SelectedCountPerChromosome.txt`.** Check that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
-7. **The MERLIN or PLINK files.** Run the linkage analysis.
+1. The messages on the terminal. The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error. They name pedigree individuals without a VCF sample, unused VCF samples, families with too few typed members, chromosomes that no VCF covers, and files used with `--absent-as-ref` that hold more than 100 samples. They also name individuals who fail a sex check, pairs who fail the relatedness check, and a `--pop` population that fits the family worse than another.
+2. `run.json`. Read `sample_matching` to make sure that every sequenced individual is typed. Compare `markers.called` with the number of annotation sites on the chromosomes you asked for. Look at `vcf.ref_mismatch`, `vcf.unknown_build_files`, `vcf.failed_calls` and, with `--absent-as-ref`, `vcf.imputed_ref_per_sample`.
+3. `genotypeCallRateHomHetMiss.txt`. Look for a sample whose call rate or heterozygosity differs from its relatives.
+4. `chrX_HetRatioPerSample.txt`. The last column is `ok` for an individual whose X heterozygosity agrees with the recorded sex.
+5. `relatedness.txt`. A `Yes` in the `Flagged` column marks a pair whose genotypes disagree with the pedigree.
+6. `MendelErrorsPerSample.txt`. Look for one individual with many more errors than the others.
+7. `populationFit.txt`. The `--pop` population is marked `yes` in the `chosen` column. If another population is far above it, its frequencies fit the family better.
+8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
+9. The MERLIN or PLINK files. Run the linkage analysis.
 
 The [troubleshooting page](troubleshooting.md) explains what to do when one of these checks looks wrong.
 
@@ -58,7 +67,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 - Rates and proportions are fractions from 0 to 1, printed with four decimals. `na` means the value cannot be computed, for example for an individual without genotypes.
 - Physical positions (`bp`) are 1-based positions on the annotation's build. Genetic positions (`cM`) are sex-averaged centimorgans from the annotation's `cm` column.
 - Each marker has two alleles, A and B, from the annotation's `allele_a` and `allele_b` columns. In a version-2 annotation the population frequencies are those of allele B. In the MERLIN and PLINK files allele 1 is A and allele 2 is B.
-- A chromosome number of 23 means X. Markers in the X pseudoautosomal regions are dropped before any table is written (see [Differences from the Perl](divergences.md), entry 17).
+- A chromosome number of 23 means X. Markers in the X pseudoautosomal regions are dropped before any table is written. [Differences from the Perl](divergences.md), entry 17, describes the plan to treat them as autosomal instead.
 
 ## run.json
 
@@ -78,12 +87,14 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.populations` | text | Comma-separated populations with frequencies in the annotation. |
 | `annotation.created` | text | Build date and the tool that built the annotation. |
 | `population` | text | The `--pop` population used for allele frequencies and marker selection. |
-| `vcfs` | list of text | The `--vcf` files, in the order given. |
+| `vcfs` | list of text | The `--vcf` files, in the order given. A file given twice is listed once. |
+| `duplicate_vcfs` | list of text | `--vcf` paths that name a file already given, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `samples` | list of text | VCF sample names of the genotyped pedigree individuals, in pedigree order. |
 | `filters` | object | The call filters. |
 | `filters.min_dp` | integer | `--min-dp`: lowest `FORMAT/DP` of a usable call. |
 | `filters.min_gq` | integer | `--min-gq`: lowest `FORMAT/GQ` of a usable call. |
 | `filters.pass_only` | true or false | True unless `--keep-filtered` was given. When true, only records with FILTER `PASS`, `.` or `RefCall` are used. |
+| `filters.max_ref_mismatch` | number | `--max-ref-mismatch`: the largest fraction of compared records whose REF base can differ from the annotation before the run stops. The default is 0.01. |
 | `absent_as_ref` | true or false | Whether `--absent-as-ref` was given. |
 | `absent_window` | integer, bp | `--absent-window`. Used only with `--absent-as-ref` and only for samples without a callable BED. |
 | `callable` | object | With `--absent-as-ref`, the callable BED used for each VCF sample, keyed by sample name. Empty otherwise. |
@@ -95,7 +106,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf.other_allele_records` | integer | Records at an annotation site whose ALT alleles do not include the site's ALT allele. |
 | `vcf.other_allele_calls` | integer | Calls set missing because the sample carries an allele that is neither the site's REF nor its ALT. |
 | `vcf.deletion_records` | integer | Records with an allele that removes at least one annotation site downstream of the record's position. |
-| `vcf.deleted_calls` | integer | Calls set missing because the sample carries such a deletion. A call already counted in `vcf.other_allele_calls` is not counted again. |
+| `vcf.deleted_calls` | integer | Calls set missing because the sample carries such a deletion. A call that is also set missing for another allele is counted once, in this field or in `vcf.other_allele_calls`, under the record that the run read first. |
 | `vcf.sites_called` | integer | Records at an annotation site that gave calls (one count per record, not per sample). |
 | `vcf.block_sites` | integer | Annotation sites covered by gVCF reference blocks or all-sites reference records, summed over records. |
 | `vcf.failed_calls` | integer | Calls at variant records set missing by `--min-dp` or `--min-gq`. |
@@ -103,6 +114,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf.imputed_ref_per_sample` | object | `vcf.imputed_ref` for each VCF sample, keyed by sample name. Empty without `--absent-as-ref`. |
 | `vcf.uncovered_chromosomes` | list of text | Annotation chromosomes on which no VCF has a record. |
 | `vcf.cohort_files` | list of text | Files used with `--absent-as-ref` that hold more than 100 samples. |
+| `vcf.unknown_build_files` | list of text | Files whose `##contig` lengths match neither GRCh37 nor GRCh38, or that have no contig lengths. The run reads them, but it cannot make sure that they are on the annotation's build. |
 | `markers` | object | Markers left at each stage. |
 | `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
 | `markers.called` | integer | Annotation markers with a call in at least one sample. Markers no one was called at are dropped here. |
@@ -114,10 +126,37 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `wfhbs` | text | The `--wfhbs` mode: `off`, `union` or `intersection`. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
+| `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
+| `sample_matching` | object | How pedigree individuals matched VCF samples. |
+| `sample_matching.unmatched_individuals` | list of objects | Pedigree individuals without a VCF sample, in pedigree order. Each object has `fid`, `iid` and `sample`, the VCF sample name that the run looked for. |
+| `sample_matching.unused_vcf_samples` | list of text | VCF samples that no pedigree individual uses. |
+| `sample_matching.untyped_affected` | list of objects | The affected individuals among `sample_matching.unmatched_individuals`. |
+| `sample_matching.families` | list of objects | One object for each family, in file order, with `family`, `members`, `typed`, `affected` and `typed_affected` (counts of individuals). |
+| `population_fit` | object | How well each annotation population fits the family, as in [`populationFit.txt`](#populationfittxt). |
+| `population_fit.chosen` | text | The `--pop` population. |
+| `population_fit.best` | text | The population that fits best. `null` when the chosen population is left out of the comparison. |
+| `population_fit.gap` | number | The best population's mean log-likelihood per genotype minus the chosen population's. 0 when the chosen population is the best. |
+| `population_fit.gap_se` | number | Standard error of `population_fit.gap`. |
+| `population_fit.status` | text | `ok`, or the reason that the fit cannot be trusted. |
+| `population_fit.individuals` | list of text | The fitted individuals, as `FID IID`, in pedigree order. |
+| `population_fit.stand_ins` | list of text | Fitted individuals who are not founders. A family without a typed founder contributes its first typed individual. |
+| `population_fit.coverage` | object | For each fitted individual, keyed by `FID IID`, the fraction of usable autosomal annotation sites with a call. |
+| `population_fit.markers` | integer | Markers scored. |
+| `population_fit.genotypes` | integer | Called genotypes scored. |
+| `population_fit.scores` | list of objects | One object for each population, best first, with `population`, `mean_log_likelihood`, `gap`, `gap_se`, `correlation` and `note`. `note` gives the reason for a population that is left out, otherwise it is `null`. |
+| `relatedness` | object | The relatedness check, as in [`relatedness.txt`](#relatednesstxt). |
+| `relatedness.policy` | text | `--relatedness-check`: `warn`, `fail` or `off`. |
+| `relatedness.status` | text | `run`, `off`, or `not run:` and the reason that no pair could be classified. |
+| `relatedness.markers` | integer | Markers used by the check. |
+| `relatedness.span_cm` | integer, cM | Autosomal genetic length covered by those markers, counted in 5 cM bins. |
+| `relatedness.pairs` | integer | Pairs of genotyped individuals compared. |
+| `relatedness.flagged` | list of objects | The flagged pairs. Each object has the columns of `relatedness.txt` except `Flagged`, with lowercase keys: `fid1`, `iid1`, `fid2`, `iid2`, `expected_kinship`, `expected_king`, `expected`, `observed_kinship`, `ibs0`, `markers`, `span_cm` and `observed`. |
+| `relatedness.cross_family` | list of objects | Pairs in different families who look related but are not flagged, with the same keys as `relatedness.flagged`. |
+| `relatedness.no_heterozygous` | list of text | Individuals, as `FID IID`, with no heterozygous call at the markers used. The check cannot estimate their relatedness. |
 
 ## QC tables
 
-These tables describe the individuals and the genotype calls. All of them except `familySpecificMendelianErrorGenotypesWiped.txt` are always written.
+These tables describe the individuals and the genotype calls. `familySpecificMendelianErrorGenotypesWiped.txt` is written only with `--mendel removeGPF`, and `relatedness.txt` is not written with `--relatedness-check off`. The run writes the other tables every time.
 
 ### `pedigree.txt`
 
@@ -158,7 +197,61 @@ The sex check, one row per pedigree individual.
 | `ProHetX` | Fraction of this individual's called X markers that are heterozygous. `na` without genotypes or X calls. |
 | `Sex_Specific_z-Stat` | (`ProHetX` − *m*) / √(*m*(1 − *m*)/*n*), where *m* is the mean `ProHetX` of the *n* genotyped individuals of the same recorded sex in the run. 0 when *m* is 0. `na` for unknown sex. |
 
-An individual whose z-score is beyond ±5 fails the sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` skips the check. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. Read `ProHetX` directly as well.
+An individual whose z-score is beyond ±5 fails this sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` skips the check. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. The absolute check in `chrX_HetRatioPerSample.txt` does not have this limit.
+
+### `chrX_HetRatioPerSample.txt`
+
+The absolute sex check, one row per pedigree individual. The Perl does not write this table. The check divides each individual's X heterozygosity by their autosomal heterozygosity, which removes most of the effect of the calling route. [Absolute sex check](wgs.md#absolute-sex-check) explains the limits.
+
+| Column | Meaning |
+| --- | --- |
+| `FID`, `IID` | Individual. |
+| `Sex` | Recorded sex. |
+| `XCalls` | Called genotypes on X, outside the pseudoautosomal regions. |
+| `AutoCalls` | Called genotypes on chromosomes 1 to 22. |
+| `ProHetX` | Fraction of the X calls that are heterozygous. |
+| `ProHetAuto` | Fraction of the autosomal calls that are heterozygous. |
+| `HetRatioX` | `ProHetX` divided by `ProHetAuto`. |
+| `InferredSex` | `male` below a ratio of 0.2, `female` above 0.4, `ambiguous` between the two. `na` when the individual has fewer than 500 X calls or fewer than 1,000 autosomal calls. |
+| `Flag` | `ok`, the reason that the individual fails the check, or `not checked:` and the reason. `na` for an individual without genotypes. |
+
+A genotyped individual fails when the inferred sex differs from the recorded sex, when the ratio is ambiguous, or when the recorded sex is unknown and the run has X markers. `--sex-check` applies to this check as it does to the z-score. Individuals without genotypes show `na` in every column after `Sex`. If such an individual has an unknown sex and the run has X markers, the `Flag` column says so and the run prints a warning.
+
+### `relatedness.txt`
+
+The relatedness check, one row for every pair of genotyped individuals, in the same family or in different families. The check compares the KING-robust kinship of each pair with the kinship that the pedigree gives. It uses at most 100,000 autosomal markers with a minor allele frequency of at least 0.05 in `--pop`, and it reads the calls before the Mendel action. [Relatedness check](wgs.md#relatedness-check) explains the method and the limits.
+
+| Column | Meaning |
+| --- | --- |
+| `FID1`, `IID1`, `FID2`, `IID2` | The two individuals. |
+| `ExpectedKinship` | Kinship coefficient from the pedigree. 0 for individuals in different families. |
+| `ExpectedKING` | The value that KING-robust gives for that kinship. It is lower than `ExpectedKinship` for an inbred individual. |
+| `Expected` | The relationship in the pedigree: `parent-offspring`, `full siblings`, or the degree of `ExpectedKinship` (`duplicate`, `first degree`, `second degree`, `third degree` or `unrelated`). |
+| `ObservedKinship` | KING-robust kinship from the genotypes. |
+| `IBS0` | Fraction of shared markers at which the two individuals are homozygous for different alleles. Near 0 for a parent and child. |
+| `Markers` | Markers called in both individuals. |
+| `SpanCM` | Autosomal cM covered by those markers, counted in 5 cM bins. |
+| `Observed` | The relationship from the genotypes, with the same labels as `Expected`. `NA` when the pair shares fewer than 1,000 markers or covers less than 1,750 cM. |
+| `Flagged` | `Yes` when the genotypes disagree with the pedigree, otherwise `No`. Across families, only a duplicate is flagged. |
+
+Values that cannot be estimated are `NA`. `--relatedness-check` decides what a flagged pair does: `warn` (the default) prints a warning and carries on, and `fail` writes this table and then stops the run.
+
+### `populationFit.txt`
+
+How well the allele frequencies of each annotation population fit the family, best first. The fit uses the typed founders. A family without a typed founder contributes its first typed individual. The fit uses at most 100,000 autosomal markers left after the Mendel checks. It never changes the frequencies that the run uses. [Population fit](wgs.md#population-fit) explains how to read the fit.
+
+| Column | Meaning |
+| --- | --- |
+| `rank` | 1 for the best fit. |
+| `population` | Population name from the annotation. |
+| `mean_log_likelihood` | Mean log-likelihood per called genotype under Hardy-Weinberg proportions. A value closer to 0 is a better fit. |
+| `gap` | The best population's `mean_log_likelihood` minus this population's. It is about twice the F<sub>ST</sub> between the family's ancestry and the population. |
+| `gap_se` | Jackknife standard error of `gap`, over 100 blocks of markers. |
+| `correlation` | Correlation between the fitted individuals' allele frequencies and the population's, over markers. |
+| `chosen` | `yes` for the `--pop` population, otherwise `no`. |
+| `status` | `ok`, or the reason that the fit cannot be trusted. For a population with frequencies at fewer than 95% of the markers, the reason that it is left out. |
+
+Numbers have six decimals, and `NA` means that the value cannot be computed. When the status is `ok`, the run warns if the chosen population's `gap` is more than 0.02 and more than twice its `gap_se`.
 
 ### `chrY_CallRatePerSample.txt`
 
@@ -251,7 +344,7 @@ Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygo
 
 ### `missingMarkers.txt`
 
-A log of the bin walk. It is not a regular table. After the header `Chromosome Interval`, the file has these kinds of lines for each chromosome:
+A log of the bin walk. It is not a regular table. The header line is `Chromosome` and `Interval`, separated by a tab. After it, the file has these kinds of lines for each chromosome:
 
 - `chr<N> bin (<a>,<b>)` for each bin that holds at least one marker. The label is shifted by one bin: the candidates come from the interval one bin width before the one printed, so `(0.3,0.6)` is the bin from 0 to 0.3 cM.
 - After such a line, `There is no marker in this bin with distance from previous SNP greater than or equal to <d> cM.` when no candidate is far enough from the previous selected marker. No marker is selected from that bin.
@@ -262,7 +355,7 @@ With `--binsize 0` the file holds only the header. See [gaps in `missingMarkers.
 
 ## MERLIN files
 
-With `--prog merlin` (the default) the run writes a `merlin/` directory with one set of files per chromosome and a `genome/` directory with one set for the whole genome. Chromosome X is analysed with MINX, the X-chromosome version of MERLIN.
+When `--prog` includes `merlin`, as it does by default, the run writes a `merlin/` directory with one set of files per chromosome and a `genome/` directory with one set for the whole genome. Chromosome X is analysed with MINX, the X-chromosome version of MERLIN.
 
 In every file, a missing call is written as `0/0`. Allele 1 is A and allele 2 is B, so a call `1/2` is heterozygous.
 
@@ -287,7 +380,7 @@ One set for each chromosome that has markers. With `--regions`, only the chromos
 | `merlin_genome_<stem>.freq` | The frequencies of every marker. |
 | `merlin_autosome_<stem>.dat` | `A Disease`, then the autosomal markers as `M` and the X markers as `S2` (skipped), for MERLIN. |
 | `merlin_X_<stem>.dat` | `A Disease`, then the X markers as `M` and the autosomal markers as `S2`, for MINX. |
-| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. It writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
+| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. The wiped files go to `merlin_autosome_wiped_<stem>.{ped,dat}` and `merlin_X_wiped_<stem>.{ped,dat}`, and the analyses read them. The script writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
 
 ### The run scripts and `param.tbl`
 
@@ -298,9 +391,16 @@ Disease	0.001	0.0001,1.0,1.0	Rare_dominant
 Disease	0.001	0.0001,0.0001,1.0	Rare_recessive
 ```
 
-The fields are the trait name, the disease allele frequency, the penetrances for 0, 1 and 2 copies of the disease allele, and a label. The scripts move `param.tbl` aside while the error check runs and put it back for the analysis. They also replace the `.ped` and `.dat` files with the wiped versions, so run each script only once per directory. To try several models, put them on separate lines of one `param.tbl` rather than running the script again.
+The fields are the trait name, the disease allele frequency, the penetrances for 0, 1 and 2 copies of the disease allele, and a label. The trait is called `disease` in the per-chromosome `.dat` files and `Disease` in the genome files. MERLIN matches trait names without regard to case, so one `param.tbl` with `Disease` works for both.
 
-The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --pairs --ibd --extended --best --exp --model param.tbl --pdf --tabulate`. Edit the script to change them. The trait is called `disease` in the per-chromosome `.dat` files and `Disease` in the genome files, so the first field of `param.tbl` must match the files you run.
+The scripts move `param.tbl` aside while the error check runs and put it back for the analysis. The two kinds of script treat the wiped genotypes differently:
+
+- A per-chromosome script replaces its `.ped` and `.dat` files with the wiped versions. Run it only once per directory. If you run it again, it does the error check on genotypes that are already wiped.
+- The genome script writes the wiped genotypes to new `merlin_autosome_wiped_<stem>` and `merlin_X_wiped_<stem>` files. `merlin_genome_<stem>.ped` keeps the calls as the run wrote them.
+
+pedwipe moves the affection status after the markers, and it drops the `S2` (skipped) markers from the genome `.dat` files. MERLIN reads both changes correctly. To try several models, put them on separate lines of one `param.tbl`, instead of running a script again.
+
+The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --pairs --ibd --extended --best --exp --model param.tbl --pdf --tabulate`. Edit the script to change them.
 
 ### `README.txt`
 
@@ -308,7 +408,7 @@ The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --p
 
 ## PLINK files
 
-With `--prog plink` (the default) the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written; use `plink --file plink/plink` to load them.
+When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written; use `plink --file plink/plink` to load them.
 
 | File | Contents |
 | --- | --- |

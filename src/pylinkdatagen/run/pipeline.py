@@ -45,6 +45,7 @@ from pylinkdatagen.options import (
     SexCheckPolicy,
     WfhbsMode,
 )
+from pylinkdatagen.population_fit import PopulationFit, population_fit, warn_poor_fit
 from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
@@ -184,6 +185,7 @@ class RunResult:
     selection: Selection
     linkage: LinkageData
     dropped_par: int
+    population_fit: PopulationFit
     relatedness: RelatednessCheck | None = None
     """None when the relatedness check is off."""
 
@@ -223,6 +225,7 @@ class RunSummary:
     sex: list[SexCall]
     """The absolute sex check of each genotyped individual."""
     sample_matching: SampleMatching
+    population_fit: PopulationFit
     relatedness: RelatednessSummary | None = None
 
 
@@ -415,6 +418,15 @@ def run_pipeline(
     relatedness = check_relatedness(
         called, called_genotypes, inputs, config, relatedness_report
     )
+    fit = population_fit(
+        called,
+        called_genotypes,
+        inputs.pedigree,
+        inputs.samples,
+        raw.header.populations,
+        config.pop,
+    )
+    warn_poor_fit(fit)
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)
@@ -440,6 +452,7 @@ def run_pipeline(
         selection=selection,
         linkage=linkage_input(ordered, selection, kept_genotypes, inputs, config),
         dropped_par=dropped_par,
+        population_fit=fit,
         relatedness=relatedness,
     )
 
@@ -473,5 +486,6 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         min_dist=result.selection.min_dist,
         sex=sex_calls(result.sex, result.inputs.frame),
         sample_matching=result.inputs.matching,
+        population_fit=result.population_fit,
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
     )

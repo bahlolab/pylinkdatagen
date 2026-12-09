@@ -1,6 +1,7 @@
 """Read genotypes at annotation sites from VCF, BCF and gVCF files.
 
-Any number of files are merged by sample. Calls are looked up by chromosome and
+Any number of files are merged by sample, as long as no two have records for one
+sample at one site. Calls are looked up by chromosome and
 position (a `chr` prefix is ignored) and must match the site's REF base; the count
 of the site's ALT allele is taken from each sample's GT, and samples carrying any
 other allele are missing. gVCF reference blocks (`INFO/END`) give homozygous
@@ -17,8 +18,7 @@ the sample was callable: inside its callable BED, or else near its own usable ca
 """
 
 import os
-import warnings
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
@@ -121,33 +121,28 @@ class CallMatrix:
     another record at the same position), or an allele from upstream that removes
     the site; these end up missing. `fillable` marks calls where there is evidence
     the sample was callable (see `AbsentFill`), the only places absent calls may be
-    filled in.
+    filled in. `source` holds the index of the file whose records spoke for each call
+    (-1 for none yet), and `file` the index of the file being read.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     unusable: np.ndarray
     fillable: np.ndarray
+    source: np.ndarray
+    file: int = 0
     report: VcfReport = field(default_factory=VcfReport)
 
 
-class DuplicateVcfWarning(UserWarning):
-    """The same VCF was given more than once."""
+class SourceClash(Exception):
+    """A file has a record for a call that an earlier file already spoke for."""
 
-
-@dataclass(frozen=True)
-class VcfHeader:
-    """A VCF's samples and, when it is indexed, the chromosomes it has records on."""
-
-    path: Path
-    samples: tuple[str, ...]
-    chroms: frozenset[str] | None
-    """Bare names of the chromosomes asked about that have records; None if the
-    file has no index, so its chromosomes are only known once it is read."""
-
-
-Sources = dict[tuple[str, str], Path]
-"""The file that gave each (sample, chromosome) its records."""
+    def __init__(self, row: int, column: int, first: int, second: int) -> None:
+        super().__init__(row, column, first, second)
+        self.row = row
+        self.column = column
+        self.first = first
+        self.second = second
 
 
 class RecordKind(Enum):
@@ -175,14 +170,17 @@ def site_index(markers: Markers) -> dict[str, SiteIndex]:
     return index
 
 
-def empty_matrix(sites: int, samples: int) -> CallMatrix:
-    """A call matrix with every call missing and nothing observed."""
+def empty_matrix(sites: int, samples: int, files: int = 1) -> CallMatrix:
+    """A call matrix for reading `files` files, every call missing, nothing observed."""
     shape = (sites, samples)
     return CallMatrix(
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
         fillable=np.zeros(shape, bool),
+        source=np.full(
+            shape, -1, np.int8 if files <= np.iinfo(np.int8).max else np.int32
+        ),
     )
 
 
@@ -356,7 +354,26 @@ def store(
 
 def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
     """Record that these calls were observed, so they are never treated as absent."""
-    matrix.seen[np.ix_(rows, out)] = True
+    cells = np.ix_(rows, out)
+    claim_calls(matrix, cells)
+    matrix.seen[cells] = True
+
+
+def claim_calls(matrix: CallMatrix, cells: tuple[np.ndarray, ...]) -> None:
+    """Record the file being read as the source of these calls.
+
+    Raises `SourceClash` if an earlier file already spoke for one of them: a later
+    file's call would replace the earlier one, so the calls would depend on the
+    order of the files.
+    """
+    source = matrix.source[cells]
+    clash = (source >= 0) & (source != matrix.file)
+    if clash.any():
+        i, j = np.argwhere(clash)[0]
+        raise SourceClash(
+            int(cells[0][i, 0]), int(cells[1][0, j]), int(source[i, j]), matrix.file
+        )
+    matrix.source[cells] = matrix.file
 
 
 def carriers(gt: np.ndarray, allele: int | None = None) -> np.ndarray:
@@ -626,14 +643,11 @@ def read_file(
     samples: Sequence[str],
     filters: VcfFilters,
     matrix: CallMatrix,
-    sources: Sources,
     evidence: FillEvidence | None = None,
 ) -> tuple[set[str], set[str]]:
     """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
     Returns the file's sample names and the annotation chromosomes it has records on.
-    Stops at the first record on a chromosome another file in `sources` gave records
-    on for one of the same requested samples.
     """
     chroms: set[str] = set()
     with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
@@ -643,7 +657,6 @@ def read_file(
             raise InputError(f"{path}: none of the requested samples are in this file")
         columns = np.fromiter(mapping.keys(), dtype=np.int64)
         out = np.fromiter(mapping.values(), dtype=np.int64)
-        requested = [samples[i] for i in out.tolist()]
         usable = file_filters(vcf, filters)
         tracker = (
             FillTracker(
@@ -658,9 +671,7 @@ def read_file(
             sites = index.get(chrom)
             if sites is None:
                 continue
-            if chrom not in chroms:
-                claim_chromosome(sources, path, chrom, requested)
-                chroms.add(chrom)
+            chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
             if tracker:
                 tracker.see(variant, chrom)
@@ -669,89 +680,33 @@ def read_file(
     return names, chroms
 
 
-def unique_files(paths: Sequence[Path]) -> list[Path]:
-    """`paths` without repeats of a file, warning about each repeat.
+def unique_files(
+    paths: Sequence[Path],
+) -> tuple[list[Path], list[tuple[Path, Path]]]:
+    """`paths` split into the first mention of each file and the repeats.
 
-    Files are compared by resolved path; the path as first given is kept and opened.
+    Files are compared by resolved path, so a symlink or a `..` path to a file
+    already given is a repeat. Each repeat comes with the path it repeats; paths
+    are returned as given.
     """
-    kept: dict[Path, Path] = {}
+    first: dict[Path, Path] = {}
+    repeats: list[tuple[Path, Path]] = []
     for path in paths:
         key = path.resolve()
-        if key in kept:
-            warnings.warn(
-                f"{path} is the same file as {kept[key]}; reading it once",
-                DuplicateVcfWarning,
-                stacklevel=2,
-            )
-            continue
-        kept[key] = path
-    return list(kept.values())
+        if key in first:
+            repeats.append((path, first[key]))
+        else:
+            first[key] = path
+    return list(first.values()), repeats
 
 
-def indexed_chroms(vcf: VCF, chroms: set[str]) -> frozenset[str]:
-    """Bare names of `chroms` the file's index has records on.
-
-    cyvcf2's `seqnames` lists the header's contigs whether or not they have records,
-    so each contig is queried through the index, which costs one seek.
-    """
-    found: set[str] = set()
-    with warnings.catch_warnings():
-        # cyvcf2 warns about every region with no records.
-        warnings.simplefilter("ignore", UserWarning)
-        for name in vcf.seqnames:
-            bare = bare_chrom(name)
-            if bare in chroms and bare not in found and any(True for _ in vcf(name)):
-                found.add(bare)
-    return frozenset(found)
-
-
-def vcf_headers(paths: Sequence[Path], chroms: set[str]) -> list[VcfHeader]:
-    """Each file's samples and, if indexed, which of `chroms` it has records on.
-
-    Each file is opened once.
-    """
-    headers: list[VcfHeader] = []
+def vcf_samples(paths: Sequence[Path]) -> set[str]:
+    """Every sample name in the files' headers."""
+    names: set[str] = set()
     for path in paths:
         with closing(VCF(str(path))) as vcf:
-            found = indexed_chroms(vcf, chroms) if is_indexed(path) else None
-            headers.append(VcfHeader(path, tuple(vcf.samples), found))
-    return headers
-
-
-def claim_chromosome(
-    sources: Sources, path: Path, chrom: str, samples: Iterable[str]
-) -> None:
-    """Record `path` as the source of `samples`' calls on `chrom`.
-
-    Stops if another file already gave one of them records there: each file's
-    calls overwrite the earlier files' at the sites it has records at, so the
-    calls would depend on the order of the files.
-    """
-    for sample in samples:
-        first = sources.setdefault((sample, chrom), path)
-        if first != path:
-            raise InputError(
-                f"sample {sample} has records on chromosome {chrom} in both {first} "
-                f"and {path}; give each sample's calls on a chromosome in one VCF"
-            )
-
-
-def require_single_sources(
-    headers: Sequence[VcfHeader], samples: Sequence[str], chroms: set[str]
-) -> None:
-    """Stop when two indexed files have records for one of `samples` on one of
-    `chroms`, before any records are read.
-
-    Unindexed files are checked as they are read (see `read_vcf`).
-    """
-    sources: Sources = {}
-    wanted = set(samples)
-    for header in headers:
-        if header.chroms is None:
-            continue
-        requested = [name for name in header.samples if name in wanted]
-        for chrom in sorted(header.chroms & chroms):
-            claim_chromosome(sources, header.path, chrom, requested)
+            names.update(vcf.samples)
+    return names
 
 
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
@@ -794,6 +749,19 @@ def mask_unusable_calls(matrix: CallMatrix) -> None:
     matrix.alt[matrix.unusable] = MISSING
 
 
+def clash_error(
+    clash: SourceClash, markers: Markers, samples: Sequence[str], paths: Sequence[Path]
+) -> InputError:
+    """The error for a call two files have records for."""
+    chrom = markers.frame["chrom"][clash.row]
+    pos = markers.frame["pos"][clash.row]
+    return InputError(
+        f"sample {samples[clash.column]} has records at {chrom}:{pos} in both "
+        f"{paths[clash.first]} and {paths[clash.second]}; give each sample's calls "
+        "at a site in one VCF"
+    )
+
+
 def read_vcf(
     paths: Sequence[Path],
     markers: Markers,
@@ -810,27 +778,28 @@ def read_vcf(
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
 
-    A file given more than once is read once, with a warning. Each requested sample's
-    records on a chromosome must come from one file: files split by chromosome are
-    fine, but a sample with records on the same chromosome in two files (a joint VCF
-    and its gVCF, say) is an error, raised as soon as the second file's first record
-    there is read. `require_single_sources` makes the same check on indexed files
-    before any records are read.
+    Each requested sample's calls at a site must come from one file: files holding
+    different chromosomes or different blocks of a chromosome are merged, but a
+    file with a record at a site (a call or a reference block over it) for a sample
+    another file already had a record for there is an error, raised at that record.
+    Give each file once (see `unique_files`).
     """
     filters = filters or VcfFilters()
-    paths = unique_files(paths)
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     evidence = read_fill_evidence(absent, samples) if absent else None
-    matrix = empty_matrix(markers.frame.height, len(samples))
+    matrix = empty_matrix(markers.frame.height, len(samples), len(paths))
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
-    sources: Sources = {}
-    for path in paths:
-        names, seen_chroms = read_file(
-            path, index, samples, filters, matrix, sources, evidence
-        )
+    for number, path in enumerate(paths):
+        matrix.file = number
+        try:
+            names, seen_chroms = read_file(
+                path, index, samples, filters, matrix, evidence
+            )
+        except SourceClash as clash:
+            raise clash_error(clash, markers, samples, paths) from None
         found |= names
         chroms |= seen_chroms
         if evidence and len(names) > COHORT_SAMPLES:

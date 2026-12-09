@@ -59,7 +59,6 @@ from pylinkdatagen.run.pipeline import (
     keep_called,
     match_pedigree,
     read_inputs,
-    require_vcf_sources,
 )
 
 ANNOTATION_HEADER = (
@@ -81,10 +80,9 @@ def called_markers(config: RunConfig) -> tuple[Markers, Genotypes, PedigreeInput
     """The port's called markers and genotypes, as `linkdatagen run` has them before QC."""
     raw = read_inputs(config)
     check_population(raw.header, config.pop)
-    inputs = match_pedigree(raw.pedigree, raw.all_vcf_samples, config.sample_names)
+    inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     markers, _ = drop_pseudoautosomal(usable, raw.header.meta.get("build", ""))
-    require_vcf_sources(raw, inputs, markers)
     genotypes, _ = read_vcf(
         config.vcfs,
         markers,

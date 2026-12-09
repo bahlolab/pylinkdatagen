@@ -23,12 +23,9 @@ from pylinkdatagen.io.genotypes.brlmm import tally
 from pylinkdatagen.io.genotypes.vcf import (
     AbsentFill,
     VcfFilters,
-    VcfHeader,
     VcfReport,
     read_vcf,
-    require_single_sources,
-    unique_files,
-    vcf_headers,
+    vcf_samples,
 )
 from pylinkdatagen.model import (
     MISSING,
@@ -99,6 +96,8 @@ class RunConfig:
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
+    duplicate_vcfs: tuple[Path, ...] = ()
+    """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
 
     @property
     def region_chromosomes(self) -> tuple[str, ...] | None:
@@ -126,13 +125,7 @@ class RawInputs:
     pedigree: pl.DataFrame
     markers: Markers
     header: AnnotationHeader
-    vcf_headers: list[VcfHeader]
-    """Each VCF's samples and, if it is indexed, its chromosomes with records."""
-
-    @property
-    def all_vcf_samples(self) -> set[str]:
-        """Every sample name in any VCF."""
-        return {name for header in self.vcf_headers for name in header.samples}
+    vcf_samples: set[str]
 
 
 @dataclass(frozen=True)
@@ -191,6 +184,7 @@ class RunSummary:
     annotation: dict[str, str]
     population: str
     vcfs: list[str]
+    duplicate_vcfs: list[str]
     samples: list[str]
     filters: VcfFilters
     absent_as_ref: bool
@@ -212,9 +206,7 @@ def read_inputs(config: RunConfig) -> RawInputs:
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
-        vcf_headers=vcf_headers(
-            unique_files(config.vcfs), set(markers.frame["chrom"].unique())
-        ),
+        vcf_samples=vcf_samples(config.vcfs),
     )
 
 
@@ -255,15 +247,6 @@ def match_pedigree(
     built = ped_io.build_pedigree(frame)
     samples, names = map_samples(frame, available, renames)
     return PedigreeInput(frame, built, samples, names)
-
-
-def require_vcf_sources(
-    raw: RawInputs, inputs: PedigreeInput, markers: Markers
-) -> None:
-    """Stop before reading records if two indexed VCFs give a genotyped sample
-    records on one of the markers' chromosomes. `read_vcf` checks unindexed files."""
-    chroms = set(markers.frame["chrom"].unique())
-    require_single_sources(raw.vcf_headers, inputs.vcf_names, chroms)
 
 
 def check_population(header: AnnotationHeader, pop: str) -> None:
@@ -337,14 +320,13 @@ def linkage_input(
 def run_pipeline(config: RunConfig) -> RunResult:
     """Run every stage and return the results for writing."""
     raw = read_inputs(config)
-    inputs = match_pedigree(raw.pedigree, raw.all_vcf_samples, config.sample_names)
+    inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     require_markers(usable.frame)
     markers, dropped_par = drop_pseudoautosomal(
         usable, raw.header.meta.get("build", "")
     )
-    require_vcf_sources(raw, inputs, markers)
     genotypes, vcf_report = read_vcf(
         config.vcfs,
         markers,
@@ -395,6 +377,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         annotation={"path": str(config.annotation), **result.header.meta},
         population=config.pop,
         vcfs=[str(p) for p in config.vcfs],
+        duplicate_vcfs=[str(p) for p in config.duplicate_vcfs],
         samples=list(result.inputs.vcf_names),
         filters=config.filters,
         absent_as_ref=config.absent_as_ref,

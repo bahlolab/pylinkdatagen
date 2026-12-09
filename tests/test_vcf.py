@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-import pysam
 import pytest
 from builders import markers_from, vcf_header
 
@@ -660,24 +659,25 @@ def write_records(path: Path, records: Sequence[str]) -> Path:
     return path
 
 
-def index_vcf(path: Path, csi: bool) -> Path:
-    """Compress `path` with bgzip and index it, returning the compressed file."""
-    return Path(pysam.tabix_index(str(path), preset="vcf", csi=csi))
+SITE_300_CALL = (
+    "chr1\t300\t.\tC\tT\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t0/1:30:99\t0/1:30:99"
+)
 
 
-def chromosome_files(tmp_path: Path) -> list[Path]:
-    """RECORDS split into a chr1 file and a chrX file."""
-    return [
-        write_records(tmp_path / "chr1.vcf", RECORDS[:3]),
-        write_records(tmp_path / "chrX.vcf", RECORDS[3:]),
-    ]
-
-
-def test_files_split_by_chromosome_give_the_calls_of_one_file(
-    tmp_path: Path, vcf_path: Path
+@pytest.mark.parametrize(
+    "parts",
+    [
+        pytest.param((RECORDS[:3], RECORDS[3:]), id="by-chromosome"),
+        pytest.param((RECORDS[:2], RECORDS[2:]), id="blocks-of-chr1"),
+    ],
+)
+def test_files_with_disjoint_records_give_the_calls_of_one_file(
+    tmp_path: Path, vcf_path: Path, parts: tuple[list[str], list[str]]
 ) -> None:
     # Arrange
-    split = chromosome_files(tmp_path)
+    split = [
+        write_records(tmp_path / f"part{i}.vcf", part) for i, part in enumerate(parts)
+    ]
     combined, _ = read_vcf([vcf_path], markers(), ["S1", "S2", "S3"], ids())
 
     # Act
@@ -687,7 +687,7 @@ def test_files_split_by_chromosome_give_the_calls_of_one_file(
     np.testing.assert_array_equal(genotypes.calls, combined.calls)
 
 
-def test_sample_with_records_on_a_chromosome_in_two_files_is_an_error(
+def test_sample_with_records_at_a_site_in_two_files_is_an_error(
     tmp_path: Path, vcf_path: Path
 ) -> None:
     # Arrange
@@ -699,98 +699,56 @@ def test_sample_with_records_on_a_chromosome_in_two_files_is_an_error(
 
     # Assert
     message = str(error.value)
-    assert "sample S2 has records on chromosome 1 " in message
-    assert str(vcf_path) in message
-    assert str(second) in message
+    assert f"sample S2 has records at 1:100 in both {vcf_path} and {second}" in message
 
 
-@pytest.mark.parametrize("csi", [False, True])
-def test_indexed_files_list_the_chromosomes_they_have_records_on(
-    tmp_path: Path, csi: bool
+def test_reference_block_over_a_site_another_file_called_is_an_error(
+    tmp_path: Path,
 ) -> None:
     # Arrange
-    paths = [index_vcf(path, csi) for path in chromosome_files(tmp_path)]
+    calls = write_records(tmp_path / "calls.vcf", [SITE_300_CALL])
+    block = write_records(tmp_path / "block.vcf", RECORDS[1:2])
 
     # Act
-    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+    with pytest.raises(InputError) as error:
+        read_vcf([calls, block], markers(), ["S1", "S2", "S3"], ids())
 
     # Assert
-    assert [header.chroms for header in headers] == [{"1"}, {"X"}]
-    assert all(header.samples == ("S1", "S2", "S3") for header in headers)
+    assert f"sample S1 has records at 1:300 in both {calls} and {block}" in str(
+        error.value
+    )
 
 
-def test_unindexed_files_list_no_chromosomes(vcf_path: Path) -> None:
+def test_unrequested_sample_at_a_site_in_two_files_is_allowed(tmp_path: Path) -> None:
+    # Arrange
+    record = "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\n"
+    paths = []
+    for sample in ("S1", "S2"):
+        path = tmp_path / f"{sample}.vcf"
+        path.write_text(vcf_header([sample, "S9"]) + record)
+        paths.append(path)
+
     # Act
-    headers = vcf_io.vcf_headers([vcf_path], {"1", "X"})
+    genotypes, _ = read_vcf(paths, markers(), ["S1", "S2"], (("F", "S1"), ("F", "S2")))
 
     # Assert
-    assert headers[0].chroms is None
+    assert genotypes.calls[0].tolist() == [1, 1]
 
 
-@pytest.mark.parametrize("csi", [False, True])
-def test_indexed_files_sharing_a_sample_on_a_chromosome_fail_the_header_check(
-    tmp_path: Path, vcf_path: Path, csi: bool
-) -> None:
+def test_unique_files_drop_repeats_of_one_file(tmp_path: Path) -> None:
     # Arrange
-    second = write_records(tmp_path / "second.vcf", RECORDS[3:])
-    paths = [index_vcf(vcf_path, csi), index_vcf(second, csi)]
-    headers = vcf_io.vcf_headers(paths, {"1", "X"})
-
-    # Act / Assert
-    with pytest.raises(InputError, match="sample S3 has records on chromosome X"):
-        vcf_io.require_single_sources(headers, ["S3"], {"1", "X"})
-
-
-@pytest.mark.parametrize("csi", [False, True])
-def test_indexed_files_split_by_chromosome_pass_the_header_check(
-    tmp_path: Path, csi: bool
-) -> None:
-    # Arrange
-    paths = [index_vcf(path, csi) for path in chromosome_files(tmp_path)]
-    headers = vcf_io.vcf_headers(paths, {"1", "X"})
+    real = tmp_path / "family.vcf"
+    real.write_text("")
+    (tmp_path / "sub").mkdir()
+    link = tmp_path / "link.vcf"
+    link.symlink_to(real)
+    dotted = tmp_path / "sub" / ".." / "family.vcf"
+    other = tmp_path / "other.vcf"
+    other.write_text("")
 
     # Act
-    vcf_io.require_single_sources(headers, ["S1", "S2", "S3"], {"1", "X"})
-
-    # Assert: nothing was raised
-
-
-def test_header_check_ignores_samples_not_requested(
-    tmp_path: Path, vcf_path: Path
-) -> None:
-    # Arrange
-    second = write_records(tmp_path / "second.vcf", RECORDS)
-    paths = [index_vcf(vcf_path, False), index_vcf(second, False)]
-    headers = vcf_io.vcf_headers(paths, {"1", "X"})
-
-    # Act
-    vcf_io.require_single_sources(headers, [], {"1", "X"})
-
-    # Assert: nothing was raised
-
-
-def test_header_check_only_counts_annotation_chromosomes(
-    tmp_path: Path, vcf_path: Path
-) -> None:
-    # Arrange
-    second = write_records(tmp_path / "second.vcf", RECORDS[3:])
-    paths = [index_vcf(vcf_path, False), index_vcf(second, False)]
-    headers = vcf_io.vcf_headers(paths, {"1", "X"})
-
-    # Act
-    vcf_io.require_single_sources(headers, ["S1"], {"1"})
-
-    # Assert: nothing was raised
-
-
-def test_same_file_given_twice_is_read_once_with_a_warning(vcf_path: Path) -> None:
-    # Arrange
-    once, _ = read_vcf([vcf_path], markers(), ["S1", "S2", "S3"], ids())
-    again = vcf_path.parent / "." / vcf_path.name
-
-    # Act
-    with pytest.warns(vcf_io.DuplicateVcfWarning, match="same file"):
-        twice, _ = read_vcf([vcf_path, again], markers(), ["S1", "S2", "S3"], ids())
+    kept, repeats = vcf_io.unique_files([real, link, other, dotted])
 
     # Assert
-    np.testing.assert_array_equal(twice.calls, once.calls)
+    assert kept == [real, other]
+    assert repeats == [(link, real), (dotted, real)]

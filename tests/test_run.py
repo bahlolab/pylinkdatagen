@@ -1,12 +1,11 @@
 """End-to-end test of `linkdatagen run` on a synthetic family VCF."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
 import polars as pl
-import pysam
 import pytest
 from builders import vcf_header
 from typer.testing import CliRunner
@@ -14,7 +13,6 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
-from pylinkdatagen.run import pipeline
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
 SAMPLES = ("P1", "P2", "C1", "C2")
@@ -235,24 +233,15 @@ def split_vcf(source: Path, path: Path, keep: Sequence[str], extra: str) -> Path
     return path
 
 
-def chromosome_vcf(source: Path, path: Path, chrom: str) -> Path:
-    """Copy the header of `source` and its records on `chrom` to `path`."""
-    lines = source.read_text().splitlines()
-    kept = [line for line in lines if line.startswith(("#", f"{chrom}\t"))]
+def records_vcf(source: Path, path: Path, keep: Callable[[str, int], bool]) -> Path:
+    """Copy the header of `source` and the records whose (CHROM, POS) `keep` passes."""
+    kept = []
+    for line in source.read_text().splitlines():
+        fields = line.split("\t", 2)
+        if line.startswith("#") or keep(fields[0], int(fields[1])):
+            kept.append(line)
     path.write_text("\n".join(kept) + "\n")
     return path
-
-
-def index_vcf(path: Path) -> Path:
-    """Sort `path`, compress it with bgzip and index it, returning the new file."""
-    lines = path.read_text().splitlines()
-    header = [line for line in lines if line.startswith("#")]
-    records = sorted(
-        (line for line in lines if not line.startswith("#")),
-        key=lambda line: (line.split("\t")[0], int(line.split("\t")[1])),
-    )
-    path.write_text("\n".join(header + records) + "\n")
-    return Path(pysam.tabix_index(str(path), preset="vcf"))
 
 
 def run_with(inputs: dict[str, Path], name: str, vcfs: Sequence[Path]) -> Path:
@@ -286,31 +275,7 @@ def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> No
     # Assert
     assert isinstance(result.exception, InputError)
     message = str(result.exception)
-    assert "sample P1 has records on chromosome 1 " in message
-    assert str(vcf) in message
-    assert str(second) in message
-
-
-def test_indexed_vcfs_sharing_a_sample_stop_before_reading_records(
-    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    vcf = inputs["vcf"]
-    second = index_vcf(split_vcf(vcf, vcf.with_name("p1.vcf"), ["P1"], "OTHER"))
-    first = index_vcf(vcf)
-
-    def no_reading(*args: object, **kwargs: object) -> None:
-        raise AssertionError("records were read")
-
-    monkeypatch.setattr(pipeline, "read_vcf", no_reading)
-    args = run_args(inputs | {"vcf": first}, "--vcf", str(second))
-
-    # Act
-    result = CliRunner().invoke(app, args)
-
-    # Assert
-    assert isinstance(result.exception, InputError)
-    assert f"chromosome 1 in both {first} and {second}" in str(result.exception)
+    assert f"sample P1 has records at 1:1000 in both {vcf} and {second}" in message
 
 
 def test_unrequested_sample_in_two_vcfs_gives_the_outputs_of_one_vcf(
@@ -329,25 +294,55 @@ def test_unrequested_sample_in_two_vcfs_gives_the_outputs_of_one_vcf(
     assert outputs(out) == expected
 
 
-@pytest.mark.parametrize("indexed", [False, True])
-def test_vcfs_split_by_chromosome_give_the_outputs_of_one_vcf(
-    inputs: dict[str, Path], indexed: bool
+@pytest.mark.parametrize(
+    "first_part",
+    [
+        pytest.param(lambda chrom, pos: chrom == "chr1", id="by-chromosome"),
+        pytest.param(
+            lambda chrom, pos: chrom == "chr1" and pos <= 100_000, id="blocks-of-chr1"
+        ),
+    ],
+)
+def test_vcfs_with_disjoint_records_give_the_outputs_of_one_vcf(
+    inputs: dict[str, Path], first_part: Callable[[str, int], bool]
 ) -> None:
     # Arrange
     vcf = inputs["vcf"]
     expected = outputs(run_with(inputs, "one", [vcf]))
     split = [
-        chromosome_vcf(vcf, vcf.with_name(f"{chrom}.vcf"), chrom)
-        for chrom in ("chr1", "chrX")
+        records_vcf(vcf, vcf.with_name("part1.vcf"), first_part),
+        records_vcf(vcf, vcf.with_name("part2.vcf"), lambda c, p: not first_part(c, p)),
     ]
-    if indexed:
-        split = [index_vcf(path) for path in split]
 
     # Act
     out = run_with(inputs, "split", split)
 
     # Assert
     assert outputs(out) == expected
+
+
+def test_same_vcf_given_twice_is_read_once_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    link = vcf.with_name("link.vcf")
+    link.symlink_to(vcf)
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    args = run_args(inputs, "--vcf", str(link))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert f"Warning: {link} is the same file as {vcf}; reading it once" in (
+        result.output
+    )
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["vcfs"] == [str(vcf)]
+    assert summary["duplicate_vcfs"] == [str(link)]
+    assert outputs(inputs["out"]) == expected
 
 
 def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:

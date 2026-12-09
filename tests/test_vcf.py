@@ -1038,6 +1038,22 @@ def test_absent_as_ref_stops_on_a_gvcf_found_from_its_records(tmp_path: Path) ->
     assert "cannot be filled as reference" in str(stop.value)
 
 
+def test_absent_as_ref_stops_on_a_reference_block_with_alt_dot(
+    tmp_path: Path,
+) -> None:
+    # Arrange: Strelka2 and `bcftools view -a` write blocks as ALT `.` with END
+    path = tmp_path / "S1.genome.vcf"
+    block = "chr1\t150\t.\tA\t.\t.\tPASS\tEND=350\tGT:DP:GQ\t0/0:30:99"
+    path.write_text(gvcf_header("##source=strelka2") + block + "\n")
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill())
+
+    # Assert
+    assert "reference block with INFO/END" in str(stop.value)
+
+
 def test_a_gvcf_reads_without_absent_as_ref(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "S1.g.vcf"

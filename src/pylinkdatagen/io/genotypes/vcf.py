@@ -550,13 +550,28 @@ def is_indexed(path: Path) -> bool:
     return any(Path(f"{path}{suffix}").exists() for suffix in INDEX_SUFFIXES)
 
 
+def is_gvcf_record(variant: Variant) -> bool:
+    """Whether a record only a gVCF writes: a `<NON_REF>` or `<*>` ALT, or a block.
+
+    A block is a reference-only record whose `INFO/END` passes its position, as in
+    Strelka2 genome VCFs and gVCFs trimmed with `bcftools view -a` (ALT `.`).
+    """
+    if not GVCF_ALTS.isdisjoint(variant.ALT):
+        return True
+    return (
+        classify_record(variant.REF, variant.ALT) is RecordKind.BLOCK
+        and variant.INFO.get("END") is not None
+        and variant.end > variant.POS
+    )
+
+
 def gvcf_error(path: Path) -> InputError:
     """The error for a gVCF read with `--absent-as-ref`."""
     return InputError(
-        f"{path}: this is a gVCF (a record has a <NON_REF> or <*> ALT), so "
-        "--absent-as-ref cannot be used with it. A gap "
-        "between gVCF records means no coverage, so it cannot be filled as "
-        "reference. Run without --absent-as-ref, which reads the reference blocks"
+        f"{path}: this is a gVCF (a record has a <NON_REF> or <*> ALT, or is a "
+        "reference block with INFO/END), so --absent-as-ref cannot be used with it. "
+        "A gap between gVCF records means no coverage, so it cannot be filled as "
+        "reference. Run without --absent-as-ref, which reads the reference blocks."
     )
 
 
@@ -727,7 +742,7 @@ def read_file(
         )
         for variant in records(vcf, path, set(index)):
             matrix.report.records += 1
-            if evidence and not GVCF_ALTS.isdisjoint(variant.ALT):
+            if evidence and is_gvcf_record(variant):
                 raise gvcf_error(path)
             chrom = bare_chrom(variant.CHROM)
             sites = index.get(chrom)

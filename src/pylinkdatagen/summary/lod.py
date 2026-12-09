@@ -5,7 +5,9 @@ Its POS is in Morgans. `merlin-nonparametric.tbl` has CHR, POS, LABEL, ANALYSIS,
 ZSCORE, DELTA, LOD, PVALUE, ExDELTA, ExLOD and PVALUE again. Its POS is in cM.
 Both put the minimum and maximum possible scores on rows where CHR is `na`.
 MERLIN writes the LABEL as a marker name at a marker, which can hold anything the
-user put in the map, so it is never copied.
+user put in the map, so it is never copied. MODEL and ANALYSIS names can hold
+anything too, so they become `model1`, `model2` and so on, by order of first
+appearance. ExLOD is missing from a table made without `--exp` and then reads `NA`.
 """
 
 import csv
@@ -21,10 +23,12 @@ SPECIAL = {"-INFINITY": "-inf", "INFINITY": "inf", "na": "NA"}
 CHROMOSOME = re.compile(r"^(\d{1,2}|X)$")
 X_CODES = {"23", "999"}
 """MERLIN labels X 23, and MINX labels it 999."""
-SAFE_NAME = re.compile(r"^[A-Za-z0-9_.+\- \[\]]{1,40}$")
 
 PARAMETRIC = ("CHR", "POS", "MODEL", "LOD")
-NONPARAMETRIC = ("CHR", "POS", "ANALYSIS", "ZSCORE", "LOD", "ExLOD")
+NONPARAMETRIC = ("CHR", "POS", "ANALYSIS", "ZSCORE", "LOD")
+OPTIONAL = {"nonparametric": ("ExLOD",), "parametric": ()}
+"""Columns that MERLIN leaves out in some runs: ExLOD needs `--exp`."""
+ModelNames = dict[tuple[str, str], str]
 
 
 @dataclass(frozen=True)
@@ -67,15 +71,27 @@ def table_kind(header: list[str]) -> str:
     )
 
 
-def model_name(name: str, names: dict[str, str]) -> str:
-    """A model's name if it is plain text, else `model<n>` by order of first use."""
-    name = name.strip()
-    if SAFE_NAME.match(name):
-        return name
-    return names.setdefault(name, f"model{len(names) + 1}")
+def model_name(kind: str, name: str, names: ModelNames) -> str:
+    """`model<n>` for a model or analysis, numbered by order of first appearance.
+
+    The name itself is never copied, because the user can put anything in it.
+    """
+    return names.setdefault((kind, name.strip()), f"model{len(names) + 1}")
 
 
-def read_lod_table(path: Path, names: dict[str, str]) -> list[LodRow]:
+def model_order(name: str) -> int:
+    """The number in `model<n>`, so that `model2` sorts before `model10`."""
+    return int(name.removeprefix("model"))
+
+
+def column_index(header: list[str], name: str) -> int:
+    """The first column called `name` (the nonparametric table repeats PVALUE)."""
+    if name not in header:
+        raise InputError(f"A --lod file has no {name} column")
+    return header.index(name)
+
+
+def read_lod_table(path: Path, names: ModelNames) -> list[LodRow]:
     """The rows of one MERLIN table that sit at a position on a chromosome."""
     with path.open(newline="") as handle:
         reader = csv.reader(handle, delimiter="\t")
@@ -84,21 +100,27 @@ def read_lod_table(path: Path, names: dict[str, str]) -> list[LodRow]:
             raise InputError("A --lod file is empty")
         kind = table_kind(header)
         wanted = PARAMETRIC if kind == "parametric" else NONPARAMETRIC
-        # The nonparametric table repeats PVALUE, so find each wanted column by
-        # its first occurrence.
-        columns = [header.index(name) for name in wanted]
+        columns = [column_index(header, name) for name in wanted]
+        optional = [
+            header.index(name) if name in header else None for name in OPTIONAL[kind]
+        ]
+        reach = max(columns)
         rows = []
         for cells in reader:
-            if len(cells) <= max(columns):
+            if len(cells) <= reach:
                 continue
             chrom = chromosome_text(cells[columns[0]])
             if chrom is None:
                 continue
-            rows.append(lod_row(kind, chrom, [cells[i] for i in columns[1:]], names))
+            picked = [cells[i] for i in columns[1:]]
+            picked += [
+                cells[i] if i is not None and i < len(cells) else "NA" for i in optional
+            ]
+            rows.append(lod_row(kind, chrom, picked, names))
     return rows
 
 
-def lod_row(kind: str, chrom: str, cells: list[str], names: dict[str, str]) -> LodRow:
+def lod_row(kind: str, chrom: str, cells: list[str], names: ModelNames) -> LodRow:
     """A row from the cells after CHR: position, model, then the scores."""
     position, model, *scores = cells
     try:
@@ -110,7 +132,7 @@ def lod_row(kind: str, chrom: str, cells: list[str], names: dict[str, str]) -> L
         kind=kind,
         chrom=chrom,
         cm=round(cm, 4),
-        model=model_name(model, names),
+        model=model_name(kind, model, names),
         values=tuple(number_text(score) for score in scores),
     )
 
@@ -122,12 +144,12 @@ def chromosome_order(chrom: str) -> int:
 
 def read_lod_tables(paths: list[Path]) -> list[LodRow]:
     """The rows of every table, without exact repeats, by chromosome and position."""
-    names: dict[str, str] = {}
+    names: ModelNames = {}
     rows = [row for path in paths for row in read_lod_table(path, names)]
     unique = dict.fromkeys(rows)
     return sorted(
         unique,
-        key=lambda r: (r.kind, r.model, chromosome_order(r.chrom), r.cm),
+        key=lambda r: (r.kind, model_order(r.model), chromosome_order(r.chrom), r.cm),
     )
 
 

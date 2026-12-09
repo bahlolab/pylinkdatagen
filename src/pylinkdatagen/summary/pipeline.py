@@ -1,20 +1,30 @@
 """The redacted summary of a finished `linkdatagen run` folder, as sections of text.
 
-Everything here is built from counts, numbers and a few fixed words. No text from a
-run folder is copied unless it passes a check for plain words (`plain_word`), and
-individuals appear only as the labels of `summary.labels`. Family IDs, individual
-IDs, VCF sample names, marker names and paths are read only to join tables and to
-test the result (`summary.guard`); they are never written.
+Everything here is built from counts, numbers and a fixed set of words. Text from a
+run folder is mapped to one of those words (`choice`), with one exception: the
+population names are copied if they are plain words (`copied`) and are then checked
+by `summary.guard`. Individuals appear only as the labels of `summary.labels`, and
+model names from MERLIN as `model<n>`. Family IDs, individual IDs, VCF sample names,
+marker names and paths are read only to join tables and to test the result; they are
+never written.
 """
 
 import csv
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
+from pylinkdatagen.relatedness import (
+    DEGREE_LABELS,
+    FULL_SIBLINGS,
+    NOT_CLASSIFIED,
+    PARENT_OFFSPRING,
+    UNRELATED,
+)
 from pylinkdatagen.summary import guard, lod
 from pylinkdatagen.summary.labels import Individual, PedigreeRow, label_individuals
 
@@ -25,6 +35,20 @@ PLAIN_WORD = re.compile(r"^[A-Za-z0-9_.+\-]{1,40}$")
 TOOL = re.compile(r"^linkdatagen [0-9][A-Za-z0-9_.+\-]*$")
 NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
 CHROMOSOMES = {*(str(n) for n in range(1, 24)), "X"}
+
+BUILDS = ("GRCh37", "GRCh38", "hg19", "hg38", "T2T-CHM13", "CHM13")
+POLICIES = tuple(SexCheckPolicy)
+MENDEL_ACTIONS = tuple(MendelAction)
+WFHBS_MODES = tuple(WfhbsMode)
+SEX_WORDS = ("male", "female", "unknown", "na", "ambiguous")
+RELATIONSHIPS = (
+    *DEGREE_LABELS,
+    UNRELATED,
+    PARENT_OFFSPRING,
+    FULL_SIBLINGS,
+    NOT_CLASSIFIED,
+)
+"""The words of the relatedness table, from `pylinkdatagen.relatedness`."""
 
 MENDEL_CHECKS = (
     ("autosome and chromosome X", "autosome and X"),
@@ -58,6 +82,26 @@ MARKER_COUNTS = (
     "selected",
 )
 FILTER_SETTINGS = ("min_dp", "min_gq", "pass_only", "max_ref_mismatch")
+UNKNOWN_NOT_GENOTYPED = "recorded sex is unknown (not genotyped)"
+"""The flag text of an individual with unknown sex who was not genotyped."""
+
+MENDEL_COLUMNS = ("FID", "IID", "ME_Freq", "ME_Rate", "Checks_Conducted")
+CALL_COLUMNS = ("FID", "IID", "CalRate", "Hom", "Het", "Miss")
+SEX_COLUMNS = (
+    "FID", "IID", "Sex", "InferredSex", "HetRatioX", "XCalls", "AutoCalls", "Flag",
+)  # fmt: skip
+RELATEDNESS_COLUMNS = (
+    "FID1", "IID1", "FID2", "IID2", "Flagged", "Expected", "Observed",
+    "ExpectedKinship", "ObservedKinship", "IBS0", "Markers",
+)  # fmt: skip
+POPULATION_COLUMNS = (
+    "rank", "population", "mean_log_likelihood", "gap", "gap_se", "correlation",
+    "chosen", "status",
+)  # fmt: skip
+COUNT_COLUMNS = ("Chr", "#_SNPs")
+ERROR_COLUMNS = ("Chr", "ME_Freq")
+SELECTED_COLUMNS = ("Chr", "#_SNPs", "Average_Heterozygosity")
+"""The columns of each run table that the summary reads."""
 
 
 @dataclass(frozen=True)
@@ -77,10 +121,18 @@ class RedactedSummary:
     sections: list[Section]
 
 
-def plain_word(value: object, fallback: str = "redacted") -> str:
-    """`value` if it is short plain text of letters, digits and `_.+-`, else a marker."""
+def copied(value: object, fallback: str = "redacted") -> str:
+    """`value` as a cell the guard checks, if it is a plain word; else a marker."""
+    if value is None:
+        return "NA"
     text = str(value)
-    return text if PLAIN_WORD.match(text) else fallback
+    return guard.Copied(text) if PLAIN_WORD.match(text) else fallback
+
+
+def choice(value: object, allowed: Collection[str], fallback: str = "other") -> str:
+    """`value` if it is one of the fixed words in `allowed`, else `fallback`."""
+    text = str(value)
+    return text if text in allowed else fallback
 
 
 def number(value: object) -> str:
@@ -100,8 +152,12 @@ def cell_number(text: str) -> str:
     return text if NUMBER.match(text) else "NA"
 
 
-def read_table(path: Path) -> list[dict[str, str]]:
-    """The rows of a tab-separated run table, keyed by its header names."""
+def read_table(path: Path, required: Sequence[str] = ()) -> list[dict[str, str]]:
+    """The rows of a tab-separated run table, keyed by its header names.
+
+    An error if the file is missing or its header lacks a `required` column, which
+    happens with a table from an older version.
+    """
     if not path.is_file():
         raise InputError(f"{path.name} is not in the run folder; was the run finished?")
     with path.open(newline="") as handle:
@@ -109,29 +165,31 @@ def read_table(path: Path) -> list[dict[str, str]]:
     if not rows:
         return []
     header = rows[0]
+    for name in required:
+        if name not in header:
+            raise InputError(
+                f"{path.name} has no column {name}; was it written by an older "
+                "version of this tool?"
+            )
     return [dict(zip(header, cells, strict=False)) for cells in rows[1:] if cells]
 
 
 def read_pedigree_rows(run_dir: Path) -> list[PedigreeRow]:
     """The individuals of `pedigree.txt`, in file order."""
-    rows = []
-    for row in read_table(run_dir / "pedigree.txt"):
-        try:
-            rows.append(
-                PedigreeRow(
-                    fid=row["FID"],
-                    iid=row["IID"],
-                    pid=row["PID"],
-                    mid=row["MID"],
-                    sex=row["Sex"],
-                    affected=row["AffStat"],
-                    genotyped=row["Genotyped?"] == "Yes",
-                )
-            )
-        except KeyError as error:
-            raise InputError(
-                f"pedigree.txt has no column {error.args[0]}; is it from this tool?"
-            ) from error
+    columns = ("FID", "IID", "PID", "MID", "Sex", "AffStat", "Genotyped?")
+    rows = [
+        PedigreeRow(
+            fid=row["FID"],
+            iid=row["IID"],
+            pid=row["PID"],
+            mid=row["MID"],
+            sex=row["Sex"],
+            affected=row["AffStat"],
+            genotyped=row["Genotyped?"] == "Yes",
+        )
+        for row in read_table(run_dir / "pedigree.txt", columns)
+        if all(name in row for name in columns)
+    ]
     if not rows:
         raise InputError("pedigree.txt has no individuals")
     return rows
@@ -142,7 +200,13 @@ def read_run_json(run_dir: Path) -> dict:
     path = run_dir / "run.json"
     if not path.is_file():
         raise InputError("run.json is not in the run folder; was the run finished?")
-    return json.loads(path.read_text())
+    try:
+        record = json.loads(path.read_text())
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise InputError("run.json is damaged: it is not valid JSON") from None
+    if not isinstance(record, dict):
+        raise InputError("run.json is damaged: it does not hold an object")
+    return record
 
 
 def lookup(record: object, dotted: str) -> object:
@@ -173,17 +237,19 @@ def settings_section(run_json: dict) -> Section:
     tool = str(run_json.get("tool", ""))
     pairs = [
         ("tool", tool if TOOL.match(tool) else "unknown"),
-        ("build", plain_word(lookup(run_json, "annotation.build"))),
-        ("population", plain_word(run_json.get("population"))),
+        ("build", choice(lookup(run_json, "annotation.build"), BUILDS)),
+        ("population", copied(run_json.get("population"))),
         ("binsize_cm", number(run_json.get("binsize"))),
         ("min_dist_cm", number(run_json.get("min_dist"))),
-        ("mendel_action", plain_word(run_json.get("mendel_action"))),
-        ("wfhbs", plain_word(run_json.get("wfhbs"))),
+        ("mendel_action", choice(run_json.get("mendel_action"), MENDEL_ACTIONS)),
+        ("wfhbs", choice(run_json.get("wfhbs"), WFHBS_MODES)),
         ("absent_as_ref", number(run_json.get("absent_as_ref"))),
         ("absent_window_bp", number(run_json.get("absent_window"))),
     ]
-    filters = run_json.get("filters", {})
-    pairs += [(f"filter_{name}", number(filters.get(name))) for name in FILTER_SETTINGS]
+    pairs += [
+        (f"filter_{name}", number(lookup(run_json, f"filters.{name}")))
+        for name in FILTER_SETTINGS
+    ]
     return Section("settings", ("setting", "value"), [tuple(p) for p in pairs])
 
 
@@ -199,7 +265,7 @@ def counts_section(run_json: dict, people: dict[Key, Individual]) -> Section:
             "affected_genotyped",
             str(sum(p.affected == "yes" and p.genotyped for p in individuals)),
         ),
-        ("vcf_files", str(len(run_json.get("vcfs", [])))),
+        ("vcf_files", str(len(lookup_list(run_json, "vcfs")))),
         (
             "vcf_samples_unused",
             str(len(lookup_list(run_json, "sample_matching.unused_vcf_samples"))),
@@ -258,7 +324,7 @@ def mendel_section(run_dir: Path, people: dict[Key, Individual]) -> Section:
             cell_number(r["ME_Rate"]),
             mendel_check_word(r["Checks_Conducted"]),
         )
-        for r in read_table(run_dir / "MendelErrorsPerSample.txt")
+        for r in read_table(run_dir / "MendelErrorsPerSample.txt", MENDEL_COLUMNS)
     ]
     return Section(
         "mendel_errors",
@@ -278,33 +344,45 @@ def call_rate_section(run_dir: Path, people: dict[Key, Individual]) -> Section:
             cell_number(r["Het"]),
             cell_number(r["Miss"]),
         )
-        for r in read_table(run_dir / "genotypeCallRateHomHetMiss.txt")
+        for r in read_table(run_dir / "genotypeCallRateHomHetMiss.txt", CALL_COLUMNS)
     ]
     return Section("call_rates", ("label", "call_rate", "hom", "het", "miss"), rows)
 
 
 def sex_flag_word(text: str) -> str:
-    """`ok`, `na`, `not checked` or `flagged`; the reason text is not copied."""
+    """`ok`, `na`, `not checked`, `unknown` or `flagged`; the reason is not copied.
+
+    `unknown` is an individual of unknown recorded sex who was not genotyped.
+    """
     if text in {"ok", "na"}:
         return text
-    return "not checked" if text.startswith("not checked") else "flagged"
+    if text.startswith("not checked"):
+        return "not checked"
+    return "unknown" if text == UNKNOWN_NOT_GENOTYPED else "flagged"
+
+
+def masked_individuals(run_json: dict) -> set[Key]:
+    """The (FID, IID) of the individuals whose X calls were set missing."""
+    return {
+        (str(item.get("fid")), str(item.get("iid")))
+        for item in lookup_list(run_json, "x_masked")
+        if isinstance(item, dict)
+    }
 
 
 def sex_section(
     run_dir: Path, people: dict[Key, Individual], run_json: dict
 ) -> Section:
     """The absolute sex check of each individual."""
-    masked = {
-        (item["fid"], item["iid"]) for item in run_json.get("x_masked", []) if item
-    }
+    masked = masked_individuals(run_json)
     rows = []
-    for r in read_table(run_dir / "chrX_HetRatioPerSample.txt"):
+    for r in read_table(run_dir / "chrX_HetRatioPerSample.txt", SEX_COLUMNS):
         key = (r["FID"], r["IID"])
         rows.append(
             (
                 person(people, r, "FID", "IID"),
-                plain_word(r["Sex"]),
-                plain_word(r["InferredSex"]),
+                choice(r["Sex"], SEX_WORDS),
+                choice(r["InferredSex"], SEX_WORDS),
                 cell_number(r["HetRatioX"]),
                 cell_number(r["XCalls"]),
                 cell_number(r["AutoCalls"]),
@@ -323,32 +401,33 @@ def relatedness_section(
     run_dir: Path, people: dict[Key, Individual], run_json: dict
 ) -> list[Section]:
     """The relatedness check's outcome and its flagged pairs."""
-    check = run_json.get("relatedness") or {}
+    check = lookup(run_json, "relatedness")
+    check = check if isinstance(check, dict) else {}
     status = str(check.get("status", "off"))
     state = status if status in {"run", "off"} else "not run"
     summary = Section(
         "relatedness",
         ("setting", "value"),
         [
-            ("policy", plain_word(check.get("policy", "off"))),
+            ("policy", choice(check.get("policy", "off"), POLICIES)),
             ("state", "checked" if state == "run" else state),
             ("markers", number(check.get("markers"))),
             ("span_cm", number(check.get("span_cm"))),
             ("pairs", number(check.get("pairs"))),
-            ("flagged", str(len(check.get("flagged", [])))),
+            ("flagged", str(len(lookup_list(check, "flagged")))),
         ],
     )
     path = run_dir / "relatedness.txt"
     rows = []
-    for r in read_table(path) if path.is_file() else []:
+    for r in read_table(path, RELATEDNESS_COLUMNS) if path.is_file() else []:
         if r["Flagged"] != "Yes":
             continue
         rows.append(
             (
                 person(people, r, "FID1", "IID1"),
                 person(people, r, "FID2", "IID2"),
-                plain_word(r["Expected"], "other"),
-                plain_word(r["Observed"], "other"),
+                choice(r["Expected"], RELATIONSHIPS),
+                choice(r["Observed"], RELATIONSHIPS),
                 cell_number(r["ExpectedKinship"]),
                 cell_number(r["ObservedKinship"]),
                 cell_number(r["IBS0"]),
@@ -366,8 +445,8 @@ def population_section(run_dir: Path) -> Section:
     """Each population's fit to the family, best first, and which one was chosen."""
     rows = [
         (
-            r["rank"],
-            plain_word(r["population"]),
+            cell_number(r["rank"]),
+            copied(r["population"]),
             cell_number(r["mean_log_likelihood"]),
             cell_number(r["gap"]),
             cell_number(r["gap_se"]),
@@ -375,7 +454,7 @@ def population_section(run_dir: Path) -> Section:
             "yes" if r["chosen"] == "yes" else "no",
             "ok" if r["status"] == "ok" else "not ok",
         )
-        for r in read_table(run_dir / "populationFit.txt")
+        for r in read_table(run_dir / "populationFit.txt", POPULATION_COLUMNS)
     ]
     header = (
         "rank", "population", "mean_log_likelihood", "gap", "gap_se", "correlation",
@@ -387,13 +466,17 @@ def population_section(run_dir: Path) -> Section:
 def chromosome_section(run_dir: Path) -> Section:
     """Markers available, selected and with Mendel errors, per chromosome."""
     totals = {
-        r["Chr"]: r for r in read_table(run_dir / "SNP_TotalCountPerChromosome.txt")
+        r["Chr"]: r
+        for r in read_table(run_dir / "SNP_TotalCountPerChromosome.txt", COUNT_COLUMNS)
     }
     errors = {
-        r["Chr"]: r for r in read_table(run_dir / "MendelErrorsPerChromosome.txt")
+        r["Chr"]: r
+        for r in read_table(run_dir / "MendelErrorsPerChromosome.txt", ERROR_COLUMNS)
     }
     rows = []
-    for r in read_table(run_dir / "SNP_SelectedCountPerChromosome.txt"):
+    for r in read_table(
+        run_dir / "SNP_SelectedCountPerChromosome.txt", SELECTED_COLUMNS
+    ):
         chrom = "X" if r["Chr"] == "23" else r["Chr"]
         if chrom not in CHROMOSOMES:
             continue
@@ -488,4 +571,4 @@ def forbidden_texts(run_dir: Path, lod_tables: list[Path]) -> set[str]:
     pedigree = read_pedigree_rows(run_dir)
     names = {part for row in pedigree for part in (row.fid, row.iid, row.pid, row.mid)}
     names.discard("0")
-    return guard.identifiers(names, read_run_json(run_dir), [run_dir, *lod_tables])
+    return guard.identifiers(names, read_run_json(run_dir), lod_tables)

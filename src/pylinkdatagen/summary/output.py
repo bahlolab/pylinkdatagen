@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.output import write_text
-from pylinkdatagen.summary.guard import check_redacted
+from pylinkdatagen.summary.guard import Copied, check_redacted
 from pylinkdatagen.summary.pipeline import RedactedSummary
 
 TITLE = "# linkdatagen redacted summary"
@@ -34,13 +34,24 @@ def render(summary: RedactedSummary) -> str:
     return "\n".join(lines) + "\n"
 
 
+def copied_cells(summary: RedactedSummary) -> list[str]:
+    """The cells whose text was copied from the run folder."""
+    return [
+        cell
+        for section in summary.sections
+        for row in section.rows
+        for cell in row
+        if isinstance(cell, Copied)
+    ]
+
+
 def write_summary(path: Path, summary: RedactedSummary, forbidden: set[str]) -> None:
     """Write the summary to `path`, but only if it holds none of `forbidden`.
 
     Nothing is written, and an existing file is left as it is, when the check fails.
     """
     text = render(summary)
-    check_redacted(text, forbidden)
+    check_redacted(copied_cells(summary), forbidden)
     if path.is_dir():
         raise InputError("--out is a folder; give a file name")
     write_text(path, text)

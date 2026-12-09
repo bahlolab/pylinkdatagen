@@ -1,47 +1,54 @@
-"""A last check that a summary holds nothing that identifies a person or a place.
+"""A last check that a summary holds no sample name or family ID.
 
-The summary is built only from numbers and a few fixed words (see `pipeline`), so
-this check is a second line of defence. It collects every identifier the run folder
-knows (family IDs, individual IDs, VCF sample names, file and folder names) and
-refuses to write a summary that contains one.
+The summary is built from numbers and a fixed set of words (see `pipeline`), and
+almost no text is copied from the run folder. The few cells that are copied (the
+population names) are marked with `Copied`. This check is a second line of defence
+for those cells only: it collects the family IDs, individual IDs, VCF sample names
+and file names of the run and refuses to write a summary where a copied cell holds
+one of them.
 
-An identifier of four or more characters is found anywhere in the text. A shorter
-one that has a letter in it is found as a whole word. A shorter one made only of
-digits, such as the IID `3`, cannot be told from a count, so only the way the
-summary is built keeps it out.
+Only copied cells are checked. The labels, headers, numbers and fixed words are the
+tool's own text, so a family ID such as `F1`, an individual ID such as `father`, or
+a folder called `data` cannot collide with them. Matching ignores case. A name of
+four or more characters is found anywhere in a cell, and a shorter name only when it
+is the whole cell.
 """
 
-import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from pylinkdatagen.errors import InputError
 
 MIN_SUBSTRING = 4
-"""Identifiers at least this long are searched for anywhere in the text."""
+"""Names at least this long are searched for anywhere in a copied cell."""
 
-IDENTIFYING_PATHS = (
-    "annotation.path",
-    "vcfs",
-    "duplicate_vcfs",
+NAME_PATHS = (
     "samples",
     "callable",
     "vcf.imputed_ref_per_sample",
-    "vcf.unknown_build_files",
-    "vcf.cohort_files",
     "x_masked",
     "sample_matching",
     "population_fit.individuals",
     "population_fit.stand_ins",
     "relatedness.no_heterozygous",
 )
-"""run.json fields that hold sample names, individuals or paths, with their contents."""
+"""run.json fields that hold sample names or individuals, with their contents."""
+
+FILE_PATHS = (
+    "annotation.path",
+    "vcfs",
+    "duplicate_vcfs",
+    "vcf.unknown_build_files",
+    "vcf.cohort_files",
+)
+"""run.json fields that hold file paths."""
 
 KEYED_BY_SAMPLE = {"callable", "vcf.imputed_ref_per_sample"}
 """Of those, the objects whose keys are VCF sample names."""
 
-PATH_SPLIT = re.compile(r"[\\/]")
-WORD_EDGE = r"(?<![A-Za-z0-9_]){}(?![A-Za-z0-9_])"
+
+class Copied(str):
+    """A table cell whose text was taken from the run folder, so it is checked."""
 
 
 def under(path: str, roots: Iterable[str]) -> bool:
@@ -50,11 +57,7 @@ def under(path: str, roots: Iterable[str]) -> bool:
 
 
 def run_json_strings(value: object, path: str = "") -> Iterator[str]:
-    """The texts of run.json that can identify someone or somewhere.
-
-    These are the texts inside `IDENTIFYING_PATHS`, the keys of the objects keyed by
-    sample name, and any other text that looks like a path.
-    """
+    """The texts of run.json inside `NAME_PATHS` and `FILE_PATHS`, and sample keys."""
     if isinstance(value, dict):
         for key, item in value.items():
             if path in KEYED_BY_SAMPLE:
@@ -63,61 +66,48 @@ def run_json_strings(value: object, path: str = "") -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from run_json_strings(item, path)
-    elif isinstance(value, str) and (
-        under(path, IDENTIFYING_PATHS) or PATH_SPLIT.search(value)
-    ):
+    elif isinstance(value, str) and under(path, (*NAME_PATHS, *FILE_PATHS)):
         yield value
 
 
-def path_parts(text: str) -> Iterator[str]:
-    """A path-like text and its folder and file names.
-
-    Parts under four characters (`run`, `out`, `tmp`) are left out, because they are
-    ordinary words that a folder can share with the summary's own wording. File name
-    stems are left out too, since `pedigree.ped` would otherwise rule out the word
-    `pedigree`. The summary's wording keeps clear of file name stems by itself.
-    """
-    is_path = PATH_SPLIT.search(text) is not None
-    if is_path or len(text) >= MIN_SUBSTRING:
-        yield text
-    if is_path:
-        for part in PATH_SPLIT.split(text):
-            if len(part) >= MIN_SUBSTRING:
-                yield part
+def file_name(text: str) -> str:
+    """The last part of a path-like text, split at either kind of slash."""
+    return text.replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def identifiers(
-    names: Iterable[str], run_json: object, paths: Iterable[Path]
+    names: Iterable[str], run_json: object, files: Iterable[Path]
 ) -> set[str]:
-    """The texts that must not appear in the summary."""
+    """The texts that a copied cell must not hold.
+
+    These are the pedigree's names, the sample names of run.json, and the file
+    names (not the folder names) of the run's inputs and of `files`.
+    """
     found = set(names)
     for text in run_json_strings(run_json):
         found.add(text)
-        found.update(path_parts(text))
-    for path in paths:
-        found.update(path_parts(str(path)))
-        found.update(path_parts(str(path.resolve())))
-    return {item for item in found if len(item) > 1 and not item.isdigit()}
+        found.add(file_name(text))
+    found.update(path.name for path in files)
+    return {item.lower() for item in found if item}
 
 
-def leaks(text: str, forbidden: set[str]) -> list[int]:
-    """The lengths of the identifiers found in `text`, never the identifiers."""
+def leaks(cells: Iterable[str], forbidden: set[str]) -> list[int]:
+    """The lengths of the identifiers found in `cells`, never the identifiers."""
     found = []
     for item in sorted(forbidden):
-        if len(item) >= MIN_SUBSTRING:
-            hit = item in text
-        else:
-            hit = re.search(WORD_EDGE.format(re.escape(item)), text) is not None
-        if hit:
-            found.append(len(item))
+        for cell in cells:
+            text = cell.lower()
+            if text == item or (len(item) >= MIN_SUBSTRING and item in text):
+                found.append(len(item))
+                break
     return found
 
 
-def check_redacted(text: str, forbidden: set[str]) -> None:
-    """Raise `InputError` when `text` holds an identifier; the message omits it."""
-    if found := leaks(text, forbidden):
+def check_redacted(cells: Iterable[str], forbidden: set[str]) -> None:
+    """Raise `InputError` when a copied cell holds an identifier; omit the identifier."""
+    if found := leaks(list(cells), forbidden):
         raise InputError(
-            f"Not writing the summary: it would contain {len(found)} name(s) or path "
-            "part(s) from the run folder. Nothing was written. Rename the run "
-            "folder or the individual, or report this as a bug."
+            f"Not writing the summary: {len(found)} text(s) copied from the run "
+            "folder match a name from the run. Nothing was written. Rename the "
+            "individual or the population, or report this as a bug."
         )

@@ -1,7 +1,9 @@
 """`linkdatagen summary`: a run summary with no names, family IDs or paths."""
 
+import json
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +16,12 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.summary import guard, lod
 from pylinkdatagen.summary.labels import PedigreeRow, label_individuals
+from pylinkdatagen.summary.pipeline import (
+    RELATIONSHIPS,
+    choice,
+    population_section,
+    sex_flag_word,
+)
 
 needs_merlin = pytest.mark.skipif(
     any(shutil.which(tool) is None for tool in ("merlin", "minx", "pedwipe")),
@@ -153,7 +161,7 @@ def test_parametric_rows_are_converted_to_cm_and_drop_marker_labels(
 
     # Assert
     first = next(r for r in rows if r.chrom == "1" and r.cm == 1.1)
-    assert (first.model, first.values) == ("Rare_dominant", ("-4.4096",))
+    assert (first.model, first.values) == ("model1", ("-4.4096",))
     assert "PATIENT" not in repr(rows)
     assert {r.cm for r in rows if r.chrom == "1"} == {1.1, 2.8}
 
@@ -171,16 +179,45 @@ def test_chromosome_x_codes_and_odd_scores_are_normalised(tmp_path: Path) -> Non
     assert on_x == {3.72: ("-inf",), 4.0: ("NA",)}
 
 
-def test_a_model_name_that_is_not_plain_is_replaced(tmp_path: Path) -> None:
+def test_every_model_name_is_replaced_in_order_of_first_appearance(
+    tmp_path: Path,
+) -> None:
     # Arrange
     table = tmp_path / "t-parametric.tbl"
-    table.write_text(PARAMETRIC.replace("John's model", "John's\tmodel;"))
+    table.write_text(PARAMETRIC.replace("Rare_dominant", "rs429358_dom"))
 
     # Act
     rows = lod.read_lod_tables([table])
 
     # Assert
-    assert {r.model for r in rows} == {"Rare_dominant", "model1"}
+    assert {r.model for r in rows} == {"model1", "model2"}
+    assert "rs429358" not in repr(rows)
+    assert next(r for r in rows if r.chrom == "2").model == "model2"
+
+
+def test_a_nonparametric_table_without_exlod_gives_na(tmp_path: Path) -> None:
+    # Arrange: MERLIN writes the exact columns only with --exp.
+    table = tmp_path / "t-nonparametric.tbl"
+    table.write_text(
+        "CHR\tPOS\tLABEL\tANALYSIS\tZSCORE\tDELTA\tLOD\tPVALUE\n"
+        "1\t1.100\t1.100\tdisease [Pairs]\t-0.563\t-0.352\t-0.079\t0.7262\n"
+    )
+
+    # Act
+    rows = lod.read_lod_tables([table])
+
+    # Assert
+    assert rows[0].values == ("-0.563", "-0.079", "NA")
+
+
+def test_a_table_without_a_required_column_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    table = tmp_path / "t-parametric.tbl"
+    table.write_text("CHR\tLABEL\tMODEL\tLOD\n1\tx\tm\t0\n")
+
+    # Act and Assert
+    with pytest.raises(InputError, match="no POS column"):
+        lod.read_lod_tables([table])
 
 
 def test_nonparametric_rows_skip_the_bounds_and_keep_cm(tmp_path: Path) -> None:
@@ -209,26 +246,38 @@ def test_a_file_that_is_not_a_merlin_table_is_an_error(tmp_path: Path) -> None:
 # The guard
 
 
-def test_guard_finds_long_names_anywhere_and_short_names_as_words() -> None:
+def test_guard_finds_long_names_in_a_cell_and_short_names_as_the_whole_cell() -> None:
     # Arrange
-    forbidden = {"NA12878", "ab"}
+    forbidden = {"na12878", "ab", "1"}
 
     # Act
     found = [
-        guard.leaks("x NA12878y", forbidden),
-        guard.leaks("a ab b", forbidden),
-        guard.leaks("tab", forbidden),
+        guard.leaks(["xNA12878y"], forbidden),
+        guard.leaks(["AB"], forbidden),
+        guard.leaks(["tab", "abc", "10"], forbidden),
+        guard.leaks(["1"], forbidden),
     ]
 
     # Assert
-    assert found == [[7], [2], []]
+    assert found == [[7], [2], [], [1]]
 
 
 def test_guard_error_does_not_repeat_the_name() -> None:
     # Act and Assert
     with pytest.raises(InputError) as error:
-        guard.check_redacted("has SecretName in it", {"SecretName"})
+        guard.check_redacted(["SecretName"], {"secretname"})
     assert "SecretName" not in str(error.value)
+
+
+def test_guard_identifiers_hold_names_and_file_names_but_not_folders() -> None:
+    # Arrange
+    run_json = {"samples": ["Ab"], "vcfs": ["/data/GRCh38/NA1.vcf.gz"]}
+
+    # Act
+    found = guard.identifiers({"F1"}, run_json, [Path("/data/lod/t.tbl")])
+
+    # Assert
+    assert found == {"f1", "ab", "na1.vcf.gz", "/data/grch38/na1.vcf.gz", "t.tbl"}
 
 
 # The summary of a run
@@ -249,9 +298,11 @@ class SummarisedRun:
     """
 
 
-def rename(sim: Simulation, directory: Path, fid: str, prefix: str) -> Path:
+def rename(
+    sim: Simulation, directory: Path, fid: str, name_of: Callable[[str], str]
+) -> Path:
     """The simulation's VCF and PED with a new family ID and IIDs; returns the PED."""
-    mapping = {m.iid: f"{prefix}{m.iid}x" for m in MEMBERS}
+    mapping = {m.iid: name_of(m.iid) for m in MEMBERS}
     vcf_lines = sim.vcf.read_text().splitlines()
     renamed = []
     for line in vcf_lines:
@@ -272,20 +323,25 @@ def rename(sim: Simulation, directory: Path, fid: str, prefix: str) -> Path:
 
 
 def run_and_summarise(
-    root: Path, sim: Simulation, *, fid: str | None, prefix: str | None, merlin: bool
+    root: Path,
+    sim: Simulation,
+    *,
+    fid: str | None,
+    name_of: Callable[[str], str] | None,
+    merlin: bool,
 ) -> SummarisedRun:
     """`linkdatagen run`, MERLIN's scripts when asked, then `linkdatagen summary`."""
-    root.mkdir()
-    if prefix is None:
+    root.mkdir(parents=True)
+    if name_of is None:
         ped = root / f"{STEM}.ped"
         ped.write_text(pedigree_text(sim.status[DOMINANT.name]))
         vcf = sim.vcf
         names = {"FAM", *(m.iid for m in MEMBERS)}
     else:
         assert fid is not None
-        ped = rename(sim, root, fid, prefix)
+        ped = rename(sim, root, fid, name_of)
         vcf = root / "calls.vcf"
-        names = {fid, *(f"{prefix}{m.iid}x" for m in MEMBERS)}
+        names = {fid, *(name_of(m.iid) for m in MEMBERS)}
     out = root / "results_folder"
     args = [
         "run", "--ped", str(ped), "--vcf", str(vcf), "--annot", str(sim.annot),
@@ -326,7 +382,7 @@ def plain(
 ) -> SummarisedRun:
     root = tmp_path_factory.mktemp("plain") / "case"
     return run_and_summarise(
-        root, simulation, fid=None, prefix=None, merlin=have_merlin()
+        root, simulation, fid=None, name_of=None, merlin=have_merlin()
     )
 
 
@@ -336,7 +392,11 @@ def renamed(
 ) -> SummarisedRun:
     root = tmp_path_factory.mktemp("renamed") / "case"
     return run_and_summarise(
-        root, simulation, fid="Okonkwo", prefix="Patient", merlin=have_merlin()
+        root,
+        simulation,
+        fid="Okonkwo",
+        name_of=lambda iid: f"Patient{iid}x",
+        merlin=have_merlin(),
     )
 
 
@@ -445,7 +505,7 @@ def test_summary_copies_the_lod_peak_from_the_merlin_tables(
     best = [line.split("\t") for line in peaks if line.startswith("parametric")]
 
     # Assert
-    assert ["parametric", "Rare_dominant", "1", "28.1", "2.4081"] in best
+    assert ["parametric", "model1", "1", "28.1", "2.4081"] in best
     assert "## lod_nonparametric\n" in plain.summary
 
 
@@ -462,16 +522,20 @@ def test_summary_is_the_same_when_made_twice(plain: SummarisedRun) -> None:
     assert target.read_text().split("## lod_parametric")[0].strip() == first.strip()
 
 
-def test_summary_writes_nothing_when_a_name_would_leak(
-    tmp_path: Path, simulation: Simulation
+def copy_run(case: SummarisedRun, destination: Path) -> Path:
+    """A copy of a finished run folder that a test can damage."""
+    shutil.copytree(case.out, destination)
+    return destination
+
+
+def test_summary_writes_nothing_when_a_copied_cell_holds_a_name(
+    tmp_path: Path, plain: SummarisedRun
 ) -> None:
-    # Arrange: a run folder called after a patient, which the summary also holds
-    # as a word in its settings.
-    run = run_and_summarise(
-        tmp_path / "case", simulation, fid=None, prefix=None, merlin=False
-    )
-    folder = tmp_path / "markers_selected"
-    shutil.copytree(run.out, folder)
+    # Arrange: the population name, which is copied, is also the family ID.
+    folder = copy_run(plain, tmp_path / "run")
+    record = json.loads((folder / "run.json").read_text())
+    record["population"] = "FAM"
+    (folder / "run.json").write_text(json.dumps(record))
     target = tmp_path / "leaky.txt"
 
     # Act
@@ -480,7 +544,103 @@ def test_summary_writes_nothing_when_a_name_would_leak(
     # Assert
     assert result.exit_code != 0
     assert not target.exists()
-    assert "markers_selected" not in result.output.replace("\n", "")
+    assert "FAM" not in result.output.replace("\n", "")
+
+
+def test_summary_is_written_for_ids_that_match_its_own_words(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange: IDs that collide with labels and headers, and a run folder under
+    # folders that are called like the build and the program.
+    taken = {
+        "1": "father",
+        "2": "mother",
+        "3": "child",
+        "4": "G0",
+        "5": "no",
+        "6": "na",
+    }
+    root = tmp_path / "data" / "GRCh38" / "linkdatagen" / "case"
+
+    # Act
+    case = run_and_summarise(
+        root,
+        simulation,
+        fid="F1",
+        name_of=lambda iid: taken.get(iid, iid),
+        merlin=False,
+    )
+
+    # Assert
+    assert "F1.G0.1" in case.summary
+    section = case.summary.split("## individuals\n")[1].split("\n\n")[0]
+    assert all(line.startswith("F1.G") for line in section.splitlines()[1:])
+
+
+def test_summary_reads_the_relationship_words_of_the_relatedness_table() -> None:
+    # Arrange
+    words_in_table = ["full siblings", "first degree", "second degree", "third degree"]
+
+    # Act
+    mapped = [choice(word, RELATIONSHIPS) for word in words_in_table]
+
+    # Assert
+    assert mapped == words_in_table
+    assert choice("Jane Doe", RELATIONSHIPS) == "other"
+
+
+def test_sex_check_says_unknown_for_an_ungenotyped_individual_of_unknown_sex() -> None:
+    # Act
+    found = [
+        sex_flag_word("recorded sex is unknown (not genotyped)"),
+        sex_flag_word("recorded sex is unknown; sex cannot be inferred"),
+        sex_flag_word("not checked: too few calls"),
+        sex_flag_word("ok"),
+    ]
+
+    # Assert
+    assert found == ["unknown", "flagged", "not checked", "ok"]
+
+
+def test_a_copied_rank_is_a_number(tmp_path: Path, plain: SummarisedRun) -> None:
+    # Arrange
+    folder = copy_run(plain, tmp_path / "run")
+    path = folder / "populationFit.txt"
+    lines = path.read_text().splitlines()
+    cells = lines[1].split("\t")
+    cells[0] = "Jane"
+    path.write_text("\n".join([lines[0], "\t".join(cells), *lines[2:]]) + "\n")
+
+    # Act
+    rows = population_section(folder).rows
+
+    # Assert
+    assert rows[0][0] == "NA"
+
+
+@pytest.mark.parametrize("damage", ["json", "list", "column"])
+def test_a_damaged_or_older_run_folder_is_an_input_error(
+    tmp_path: Path, plain: SummarisedRun, damage: str
+) -> None:
+    # Arrange
+    folder = copy_run(plain, tmp_path / "run")
+    if damage == "json":
+        (folder / "run.json").write_text("{not json")
+    elif damage == "list":
+        (folder / "run.json").write_text("[1, 2]")
+    else:
+        path = folder / "MendelErrorsPerSample.txt"
+        text = path.read_text().replace("ME_Rate", "Rate", 1)
+        path.write_text(text)
+    target = tmp_path / "out.txt"
+
+    # Act
+    result = CliRunner().invoke(app, ["summary", str(folder), "--out", str(target)])
+
+    # Assert
+    assert result.exit_code == 2
+    assert isinstance(result.exception, SystemExit)
+    assert not target.exists()
 
 
 def test_summary_needs_a_finished_run(tmp_path: Path) -> None:
@@ -504,15 +664,3 @@ def test_outputs_page_describes_every_section_of_the_summary(
     # Assert
     assert "redacted_summary.txt" in page
     assert undocumented == []
-
-
-def test_guard_ignores_short_folder_names_but_keeps_short_sample_names() -> None:
-    # Arrange
-    run_json = {"samples": ["ab"], "vcfs": ["/data/x/NA1.vcf.gz"]}
-
-    # Act
-    found = guard.identifiers(set(), run_json, [Path("run")])
-
-    # Assert
-    assert "run" not in found
-    assert {"ab", "NA1.vcf.gz", "/data/x/NA1.vcf.gz"} <= found

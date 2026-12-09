@@ -222,7 +222,7 @@ Pass MERLIN's `-parametric.tbl` and `-nonparametric.tbl` files with `--lod` to a
 ```sh
 cd ../..
 lods=()
-for table in run/merlin/*-parametric.tbl; do lods+=(--lod "$table"); done
+for table in run/merlin/*-parametric.tbl run/merlin/*-nonparametric.tbl; do lods+=(--lod "$table"); done
 linkdatagen summary run "${lods[@]}" --out redacted_summary.txt
 grep -c . redacted_summary.txt
 sed -n 1,12p redacted_summary.txt

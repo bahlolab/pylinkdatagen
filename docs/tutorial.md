@@ -276,7 +276,7 @@ Do not run either step on a login node. The first job's last line tells you how 
 ## What to do next
 
 - Run the checks that this page leaves to you on your own data, and read each warning in the log and in the QC tables.
-- Choose and justify your own disease models.
+- Choose and justify your own disease models. [Running the MERLIN scripts under your own model](models.md) shows the file formats and commands for models, liability classes, affected-only coding, non-parametric runs and simulation, with placeholder values.
 - For whole-genome calls, read [Linkage from whole-genome sequencing](wgs.md).
 - For every output file and `run.json` field, read [Outputs of `linkdatagen run`](outputs.md).
 - When a check fails, read [Troubleshooting](troubleshooting.md).

@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -1002,29 +1002,81 @@ def test_a_masked_individual_left_with_no_calls_is_named_in_a_warning(
     assert result.exit_code == 0, result.output
 
 
-def test_each_vcf_is_opened_once_across_a_run(
-    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    vcf = inputs["vcf"]
-    split = [
+def split_by_chromosome(vcf: Path) -> list[Path]:
+    """Two VCFs that together hold the records of `vcf`."""
+    return [
         records_vcf(vcf, vcf.with_name("part1.vcf"), lambda c, p: c == "chr1"),
         records_vcf(vcf, vcf.with_name("part2.vcf"), lambda c, p: c != "chr1"),
     ]
-    opened: list[str] = []
-    real = vcf_io.VCF
 
-    def counting(path: str, *args: object, **kwargs: object) -> object:
-        opened.append(path)
-        return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(vcf_io, "VCF", counting)
+class OpenCounter:
+    """Stands in for `VCF`, counting opens and the most open at the same time."""
+
+    def __init__(self) -> None:
+        self.real = vcf_io.VCF
+        self.paths: list[str] = []
+        self.live = 0
+        self.peak = 0
+
+    def __call__(self, path: str, *args: object, **kwargs: object) -> object:
+        vcf = self.real(path, *args, **kwargs)
+        self.paths.append(path)
+        self.live += 1
+        self.peak = max(self.peak, self.live)
+        return CountedVCF(vcf, self)
+
+
+class CountedVCF:
+    """A `VCF` that tells its `OpenCounter` when it is closed."""
+
+    def __init__(self, vcf: vcf_io.VCF, counter: OpenCounter) -> None:
+        self.vcf = vcf
+        self.counter = counter
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.vcf, name)
+
+    def __iter__(self) -> Iterator[object]:
+        return iter(self.vcf)
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        return self.vcf(*args, **kwargs)
+
+    def close(self) -> None:
+        self.counter.live -= 1
+        self.vcf.close()
+
+
+def test_a_regular_file_is_opened_once_for_its_header_and_once_for_its_records(
+    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    split = split_by_chromosome(inputs["vcf"])
+    counter = OpenCounter()
+    monkeypatch.setattr(vcf_io, "VCF", counter)
 
     # Act
     run_with(inputs, "split", split)
 
     # Assert
-    assert sorted(opened) == sorted(str(path) for path in split)
+    assert sorted(counter.paths) == sorted(str(path) for path in split for _ in "ab")
+
+
+def test_regular_files_are_not_all_open_at_the_same_time(
+    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    split = split_by_chromosome(inputs["vcf"])
+    counter = OpenCounter()
+    monkeypatch.setattr(vcf_io, "VCF", counter)
+
+    # Act
+    run_with(inputs, "split", split)
+
+    # Assert
+    assert counter.peak == 1
+    assert counter.live == 0
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes (POSIX)")
@@ -1037,13 +1089,57 @@ def test_vcf_read_from_a_pipe_gives_the_outputs_of_the_file(
     fifo = tmp_path / "stream.vcf"
     os.mkfifo(fifo)
 
-    # A child process feeds the pipe, as a shell's process substitution would. A
-    # writer thread would deadlock: cyvcf2 holds the GIL while it opens the pipe.
-    writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
+    out = tmp_path / "pipe"
+    args = run_args(inputs | {"vcf": fifo, "out": out})
+    code = "from pylinkdatagen.cli import app; app()"
 
-    # Act
-    out = run_with(inputs, "pipe", [fifo])
+    # A child process feeds the pipe, as a shell's process substitution would. The
+    # run is a child too, with a timeout, so a reopen of the pipe fails the test
+    # instead of hanging it.
+    writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
+    try:
+        # Act
+        result = subprocess.run(
+            [sys.executable, "-c", code, *args],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        writer_status = writer.wait(timeout=30)
+    finally:
+        writer.kill()
 
     # Assert
-    assert writer.wait(timeout=30) == 0
+    assert result.returncode == 0, result.stderr
+    assert writer_status == 0
     assert outputs(out) == expected
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes (POSIX)")
+def test_a_stream_is_opened_exactly_once(
+    inputs: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    fifo = tmp_path / "stream.vcf"
+    os.mkfifo(fifo)
+    counter = OpenCounter()
+
+    def refuse_reopen(path: str, *args: object, **kwargs: object) -> object:
+        # A second open of a pipe would block forever, so fail instead.
+        assert path != str(fifo) or str(fifo) not in counter.paths, "pipe reopened"
+        return counter(path, *args, **kwargs)
+
+    monkeypatch.setattr(vcf_io, "VCF", refuse_reopen)
+    writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
+
+    try:
+        # Act
+        run_with(inputs, "pipe_once", [fifo])
+        writer.wait(timeout=30)
+    finally:
+        writer.kill()
+
+    # Assert
+    assert counter.paths == [str(fifo)]

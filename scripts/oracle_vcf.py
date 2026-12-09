@@ -51,7 +51,7 @@ import polars as pl
 
 from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
-from pylinkdatagen.io.genotypes.vcf import open_vcfs, read_vcf
+from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
 from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, TEXT_SUFFIX, Genotypes, Markers
 from pylinkdatagen.run.pipeline import (
@@ -83,8 +83,8 @@ CHROM_CODE = {"X": 23}
 def called_markers(config: RunConfig) -> tuple[Markers, Genotypes, PedigreeInput]:
     """The port's called markers and genotypes, as `linkdatagen run` has them before QC."""
     with ExitStack() as stack:
-        vcfs = open_vcfs(config.vcfs, stack)
-        raw = read_inputs(config, vcfs)
+        file_samples, vcfs = peek_vcfs(config.vcfs, stack)
+        raw = read_inputs(config, file_samples)
         check_population(raw.header, config.pop)
         inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
         usable = filter_chromosomes(raw.markers, config.pop, config.regions)

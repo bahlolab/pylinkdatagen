@@ -143,7 +143,10 @@ The affection column must be 0 (unknown), 1 (unaffected) or 2 (affected). The ru
 
 ### Streamed input
 
-Each `--vcf` is opened exactly once in a run. The sample names, the contig lengths and the records all come from that one open, so a stream such as `--vcf <(bcftools view -T panel.bed file.bcf)` works. A stream has no index, so it is read from start to end. An indexed regular file (a `.tbi` or `.csi` next to it) is still read by chromosome and skips chromosomes that are not in the annotation. All `--vcf` files are opened together before the pedigree is matched and closed at the end of the run, so a very long list of files needs a matching open-file limit (`ulimit -n`). A stream can be read only once, so give each stream to one `--vcf` only.
+Each `--vcf` is opened exactly once in a run. The sample names, the contig lengths and the records all come from that one open, so a stream such as `--vcf <(bcftools view -T panel.bed file.bcf)` works. A stream has no index, so it is read from start to end. An indexed regular file (a `.tbi` or `.csi` next to it) is still read by chromosome and skips chromosomes that are not in the annotation. A regular file is opened to read its header, closed, and opened again when its records are read, so a long list of files never has more than one open. A stream cannot be reopened, so it stays open from the sample-name read until the end of the run. A stream can be read only once, so give each stream to one `--vcf` only.
+
+A stream that ends early looks like a file that ends normally. If `bcftools` fails or is killed part-way through, the run finishes on the records it received, with no error. For a long or important input, write the filtered file first (`bcftools view -T panel.bed file.bcf -Ob -o part.bcf`), which reports a failure through its exit status, and pass that file. With a stream, compare `vcf.records` in `run.json`, which counts the records read from all `--vcf` inputs together, with the number the writer produced (`bcftools view -H ... | wc -l`, run separately).
+
 
 ## Call filters
 

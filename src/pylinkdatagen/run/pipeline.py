@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import polars as pl
-from cyvcf2 import VCF
 
 from pylinkdatagen import tool_version
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
@@ -27,9 +26,8 @@ from pylinkdatagen.io.genotypes.vcf import (
     VcfFilters,
     VcfReport,
     check_ref_mismatch,
-    open_vcfs,
+    peek_vcfs,
     read_vcf,
-    vcf_samples,
 )
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import (
@@ -244,14 +242,14 @@ class RunSummary:
     relatedness: RelatednessSummary | None = None
 
 
-def read_inputs(config: RunConfig, vcfs: Sequence[VCF]) -> RawInputs:
-    """Read the pedigree, the annotation and the sample names of the open `vcfs`."""
+def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
+    """Read the pedigree and the annotation, with the VCFs' `file_samples`."""
     markers, header = read_annotation_v2(config.annotation)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
-        vcf_samples=vcf_samples(vcfs),
+        vcf_samples=file_samples,
     )
 
 
@@ -403,8 +401,8 @@ def run_pipeline(
     pedigree is matched, before the long stages and whether or not they succeed.
     """
     with ExitStack() as stack:
-        vcfs = open_vcfs(config.vcfs, stack)
-        raw = read_inputs(config, vcfs)
+        file_samples, vcfs = peek_vcfs(config.vcfs, stack)
+        raw = read_inputs(config, file_samples)
         inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
         if on_matching:
             on_matching(inputs.matching)

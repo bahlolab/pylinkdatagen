@@ -47,7 +47,7 @@ import numpy as np
 
 from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
-from pylinkdatagen.io.genotypes.vcf import open_vcfs, read_vcf
+from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
 from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, Markers
 from pylinkdatagen.run.pipeline import (
@@ -148,8 +148,10 @@ def time_read(config: RunConfig) -> dict:
     """Phase timings, reader counts and the call digest of one read."""
     phases: dict[str, dict] = {}
     with ExitStack() as stack:
-        vcfs = open_vcfs(config.vcfs, stack)
-        raw = timed(phases, "annotation", lambda: read_inputs(config, vcfs))
+        file_samples, vcfs = timed(
+            phases, "open", lambda: peek_vcfs(config.vcfs, stack)
+        )
+        raw = timed(phases, "annotation", lambda: read_inputs(config, file_samples))
 
         def choose_sites() -> tuple[PedigreeInput, Markers]:
             inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)

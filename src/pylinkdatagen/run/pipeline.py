@@ -75,6 +75,7 @@ from pylinkdatagen.relatedness import (
     relatedness_check,
     summarise_relatedness,
 )
+from pylinkdatagen.run.complexity import family_bits
 from pylinkdatagen.run.samples import (
     SampleMatching,
     check_affection,
@@ -239,6 +240,8 @@ class RunSummary:
     sample_matching: SampleMatching
     population_fit: PopulationFit
     relatedness: RelatednessSummary | None = None
+    merlin_bits: dict[str, int] = field(default_factory=dict)
+    """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
 def read_inputs(config: RunConfig) -> RawInputs:
@@ -512,4 +515,5 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         sample_matching=result.inputs.matching,
         population_fit=result.population_fit,
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
+        merlin_bits=family_bits(result.linkage.pedigree),
     )

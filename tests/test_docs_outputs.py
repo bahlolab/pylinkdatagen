@@ -15,6 +15,7 @@ KEYED_BY_SAMPLE = {
     "callable",
     "vcf.imputed_ref_per_sample",
     "population_fit.coverage",
+    "merlin_bits",
 }
 """run.json objects keyed by VCF sample or by individual, documented as a whole."""
 

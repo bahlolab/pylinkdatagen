@@ -207,7 +207,9 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits. MERLIN skips families above 24 bits by default, and `--bits:<n>` sets another limit. MINX counts fewer bits for the same pedigree, because a father passes his only X to every daughter.
 
-**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
+When it writes MERLIN files, `linkdatagen run` prints `Warning: family <id> needs up to <n> bits` for each family above 24 bits, and records the count of every family under `merlin_bits` in `run.json`. The warning uses 2*n* − *f* on the autosomal pedigree, so it is an upper bound. MERLIN 1.1.2 reports one bit fewer for a founder couple in a family of more than two generations, so a family at 25 bits by this count may still run. The warning does not allow for MINX counting fewer bits on X.
+
+**How to tell.** Look for the run's warning, or read `merlin_bits` in `run.json`. To count by hand, count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
 
 **What to do.** Try these steps in order.
 

@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from pylinkdatagen.io.annotation import Regions
     from pylinkdatagen.run.pipeline import CallableBeds
 
+REDACTED_SUMMARY = "redacted_summary.txt"
+
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 annot_app = typer.Typer(
     no_args_is_help=True, help="Build and inspect annotation resources."
@@ -121,6 +123,45 @@ def annot_build(
     result = build_pipeline(config, echo_conflicts)
     write_annotation(out, result.annotation, result.info)
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
+
+
+@app.command("summary")
+def summary(
+    run_dir: Annotated[
+        Path,
+        typer.Argument(
+            help="A finished `linkdatagen run` output folder.",
+            exists=True,
+            file_okay=False,
+        ),
+    ],
+    lod: Annotated[
+        list[Path] | None,
+        typer.Option(
+            help="A MERLIN --tabulate table (-parametric.tbl or -nonparametric.tbl); "
+            "repeat for several.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option(help="File to write [default: RUN_DIR/redacted_summary.txt]."),
+    ] = None,
+) -> None:
+    """Write a summary of a run with no sample names, family IDs, paths or genotypes."""
+    from pylinkdatagen.errors import InputError
+    from pylinkdatagen.summary.output import write_summary
+    from pylinkdatagen.summary.pipeline import build_summary, forbidden_texts
+
+    tables = lod or []
+    target = out or run_dir / REDACTED_SUMMARY
+    try:
+        result = build_summary(run_dir, tables)
+        write_summary(target, result, forbidden_texts(run_dir, tables))
+    except InputError as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(f"Wrote {target}. Read it before you send it.")
 
 
 def show_version(value: bool) -> None:

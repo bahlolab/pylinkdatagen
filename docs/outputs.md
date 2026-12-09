@@ -415,3 +415,47 @@ When `--prog` includes `plink`, as it does by default, the run writes the PLINK 
 | --- | --- |
 | `plink.map` | One line per selected marker: chromosome number (23 for X), marker rsID or ID, genetic position in cM with two decimals, and physical position. |
 | `plink.ped` | One line per genotyped individual (ungenotyped individuals are left out): the six pedigree columns, then two alleles per marker, `1` for A and `2` for B. A missing call is `0 0`. |
+
+## Redacted summary
+
+`linkdatagen summary RUN_DIR` reads a finished run folder and writes `redacted_summary.txt`, a file that is meant to leave the environment where the run happened. Use it when an analyst runs the tool on data that cannot be shared and sends back only a summary. The file is not written by `linkdatagen run`.
+
+The file holds counts, scores and positions in the pedigree. It holds no sample names, no family or individual IDs from the PED file, no marker names, no file or folder names and no genotypes. Read it before you send it: it is plain text.
+
+The format is text in sections, so that a person can read it in a terminal or a text editor and check it by eye. The first lines start with `#` and explain the labels. Then each section has a heading `## name`, an optional note that starts with `#`, a tab-separated header line and tab-separated rows. A blank line ends the section. JSON would be harder to scan by eye, and the sections are small tables that paste into a spreadsheet.
+
+### Labels
+
+An individual is called `F<n>.G<g>.<i>`, for example `F1.G2.3`.
+
+- `F<n>` numbers the families in the order their first row appears in the PED file. The family ID is not written.
+- `G<g>` counts the generations from the founders: a founder is `G0`, and any other individual is one more than the older of its two parents. A person who marries into a family has no parents in the PED file and so is `G0` too.
+- `<i>` counts the family's individuals of that generation from 1, in PED file order.
+
+Two runs on the same PED file give the same labels, whatever the individuals are named, because the label comes from the row order and the parents only. If you reorder the rows, the labels change. The labels do show the shape of the pedigree, since the `individuals` section lists each individual's parents. Do not send the file if the shape of a small pedigree could identify a family.
+
+### Sections
+
+| Section | Contents |
+| --- | --- |
+| `settings` | Tool version, build, population, bin size and minimum distance in cM, Mendel action, `--wfhbs` mode, `--absent-as-ref` and its window, and the depth and quality filters. |
+| `counts` | Families (`groups`), individuals, genotyped and affected individuals, and the numbers of markers called, left after the Mendel checks and selected. Also the VCF record counts from `run.json`, which are numbers only, and the chromosomes that no VCF covers. |
+| `individuals` | One row per individual: `label`, `group` (`F<n>`), `generation`, `founder`, `sex`, `affected` (`yes`, `no` or `unknown`), `typed` (`yes` when the individual matched a VCF sample), `father` and `mother` (labels, or `-`). |
+| `mendel_errors` | Per label: `errors` and `rate` from `MendelErrorsPerSample.txt`, and `checks`, a short word for which checks were possible. |
+| `call_rates` | Per label: call rate and the fractions of homozygous, heterozygous and missing calls. |
+| `sex_check` | Per label: recorded and inferred sex, the X heterozygosity ratio, the call counts, `check` (`ok`, `na`, `not checked` or `flagged`) and whether the individual's X calls were set missing. The reason for a flag is not copied. |
+| `relatedness` | The check's policy, whether it ran (`checked`, `off` or `not run`), the markers, the autosomal span in cM, the number of pairs and the number flagged. |
+| `relatedness_flagged` | One row per flagged pair, by two labels: the relationship expected and observed, and the expected and observed kinship, `IBS0` and markers. |
+| `population_fit` | Every population's rank, fit, gap, `gap_se`, correlation, whether it was chosen and whether the fit is `ok`. The best fit is rank 1. |
+| `chromosomes` | Per chromosome: markers available, markers selected, mean heterozygosity of the selected markers and markers with a Mendel error. X is `X`. |
+| `lod_parametric` | With `--lod`: chromosome, position in cM, model name and LOD, from MERLIN's `-parametric.tbl` files. |
+| `lod_nonparametric` | With `--lod`: chromosome, position in cM, analysis name, Z-score, LOD and exact LOD, from the `-nonparametric.tbl` files. |
+| `lod_peaks` | With `--lod`: the highest finite LOD of each chromosome and model. |
+
+`NA` means that the value is not available. Positions in the LOD sections are in cM. MERLIN writes the parametric `POS` in Morgans and the nonparametric `POS` in cM, and the summary converts the first. It reads the columns by name, drops the marker label (which can hold a marker name), turns chromosome 23 and MINX's 999 into `X`, and skips the rows where MERLIN reports the minimum and maximum possible score. A model name is copied only if it is plain text of letters, digits and `_.+-[] `, at most 40 long, and otherwise appears as `model1`, `model2` and so on. Tables that you pass twice give each position once.
+
+### Safety check
+
+The summary is built only from counts, numbers and a fixed set of words, so a name has no way into it. As a second check, the command collects every family ID, individual ID, VCF sample name, file name and folder name of the run folder and of the `--lod` files, and refuses to write the file if one of them appears in it. A name of four or more characters is found anywhere in the text, and a shorter name with a letter in it is found as a whole word. An individual ID made only of digits, such as `3`, cannot be told from a count, so that check cannot cover it. The error says how many names it found and does not repeat them. If it fires, rename the run folder or the individual, or report a bug.
+
+The check does not replace reading the file. It cannot know about a name that is not in the run folder, and it does not judge whether the counts of a very small pedigree identify the family.

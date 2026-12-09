@@ -17,6 +17,7 @@ nav:
   - Tutorial: tutorial.md
   - Commands:
       - linkdatagen run: cli/run.md
+      - linkdatagen summary: cli/summary.md
       - linkdatagen annot: cli/annot.md
       - linkdatagen annot build: cli/annot/build.md
   - Linkage from WGS: wgs.md

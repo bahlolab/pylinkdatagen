@@ -212,6 +212,24 @@ merlin_23_dominant-parametric.tbl -2.2077 37.2
 
 Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM and the LOD is highest from 23.3 to 32.8 cM, so the peak lies inside the planted segment. Chromosomes 2 and X have no positive LOD. The curve is flat at the top, within the planted segment, because there the trait segregates exactly with the disease haplotype and this small family has few meioses to tell positions apart. The `-parametric.tbl` files from the genome scripts in `genome/` are read in the same way. For real data, a peak is a place to look closer, not a result. Look at how many families and meioses support it, whether the markers in the region are called in the whole family, and whether another model fits as well. [Troubleshooting](troubleshooting.md) covers what to do if all LODs are near 0 or MERLIN reports many unlikely genotypes.
 
+## What to send back
+
+If you run the analysis on data that cannot leave your environment, and someone else needs to see how it went, send a redacted summary and nothing else from the run folder. `run.json`, the QC tables and the MERLIN files hold sample names, family IDs and paths. `linkdatagen summary` reads the run folder and writes a text file with counts, Mendel errors and QC flags per individual, and optionally the LOD tables, with no names, no paths and no genotypes. Individuals appear as labels such as `F1.G2.3`, which give the family, the generation from the founders and an index, and nothing else.
+
+Pass MERLIN's `-parametric.tbl` and `-nonparametric.tbl` files with `--lod` to add the LOD by chromosome and cM. The run folder is two levels up from where the scripts ran:
+
+<!-- tutorial: run -->
+```sh
+cd ../..
+lods=()
+for table in run/merlin/*-parametric.tbl; do lods+=(--lod "$table"); done
+linkdatagen summary run "${lods[@]}" --out redacted_summary.txt
+grep -c . redacted_summary.txt
+sed -n 1,12p redacted_summary.txt
+```
+
+Open `redacted_summary.txt` and read it before you send it. It is plain text in tab-separated sections, and [Outputs of `linkdatagen run`](outputs.md#redacted-summary) explains each one and the checks the command makes. The command stops without writing the file if a name or path from the run folder would appear in it. The labels show the shape of the pedigree, so keep the file back if that shape could identify a small family.
+
 ## Running on a Slurm cluster
 
 A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs. These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF. A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.

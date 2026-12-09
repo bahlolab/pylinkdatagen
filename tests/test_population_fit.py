@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 import pytest
 from builders import markers_from, vcf_header
-from test_run import make_inputs, run_args
+from test_run import AUTOSOMAL, make_inputs, run_args
 from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
@@ -179,7 +179,7 @@ def test_variant_only_calls_are_not_reliable() -> None:
     fit = population_fit(**inputs)
 
     # Assert
-    assert fit.status.startswith("not reliable: variant-only calls (coverage 0.")
+    assert fit.status.startswith("not reliable: low call coverage (0.")
     assert max(fit.coverage.values()) < MIN_COVERAGE
     assert fit_warning(fit) is None
 
@@ -322,6 +322,30 @@ def test_missing_calls_are_not_counted() -> None:
     assert fit.best == "POPA"
 
 
+def test_coverage_ignores_x_calls() -> None:
+    # Arrange
+    inputs = fit_inputs(chosen="POPA")
+    x_rows = SITES // 4
+    markers = inputs["markers"]
+    chrom = ["X"] * x_rows + ["1"] * (SITES - x_rows)
+    inputs["markers"] = markers.with_frame(
+        markers.frame.with_columns(pl.Series("chrom", chrom))
+    )
+    calls = inputs["genotypes"].calls.copy()
+    calls[:x_rows, 0] = MISSING
+    inputs["genotypes"] = Genotypes(
+        inputs["genotypes"].marker_ids, inputs["genotypes"].sample_ids, calls
+    )
+    inputs["usable_sites"] = SITES - x_rows
+
+    # Act
+    fit = population_fit(**inputs)
+
+    # Assert
+    assert fit.coverage["F P1"] == pytest.approx(1.0)
+    assert fit.status == OK
+
+
 def write_family_vcf(path: Path, sites: pl.DataFrame, calls: np.ndarray) -> None:
     header = vcf_header(FAMILY_IDS, contigs=(("chr1", 248_956_422),))
     records = [
@@ -414,6 +438,5 @@ def test_run_fits_only_markers_kept_by_the_mendel_check(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 0, result.output
     summary = json.loads((inputs["out"] / "run.json").read_text())
-    autosomal = 200
-    assert summary["population_fit"]["markers"] == autosomal - 1
+    assert summary["population_fit"]["markers"] == AUTOSOMAL - 1
     assert summary["population_fit"]["status"].startswith("too few markers")

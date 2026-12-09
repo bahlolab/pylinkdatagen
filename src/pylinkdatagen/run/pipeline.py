@@ -45,7 +45,11 @@ from pylinkdatagen.options import (
     SexCheckPolicy,
     WfhbsMode,
 )
-from pylinkdatagen.population_fit import PopulationFit, population_fit
+from pylinkdatagen.population_fit import (
+    PopulationFit,
+    autosomal_rows,
+    population_fit,
+)
 from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
@@ -427,7 +431,7 @@ def run_pipeline(
         inputs.samples,
         raw.header.populations,
         config.pop,
-        usable_sites=markers.frame.height,
+        usable_sites=autosomal_rows(markers).size,
     )
     keep = consistent & ~wfhbs_mask(action_calls, mendel, config.wfhbs)
     kept, kept_genotypes = subset_rows(called, action_calls, keep)

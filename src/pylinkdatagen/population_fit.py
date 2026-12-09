@@ -56,10 +56,11 @@ twice it (0.012) is still below the threshold. With fewer markers a jackknife ov
 100 blocks also has too few markers per block."""
 
 MIN_COVERAGE = 0.8
-"""Below this share of usable annotation sites called in any fitted individual the
-fit is not reliable. Calls from gVCFs, all-sites VCFs or `--absent-as-ref` leave a
-sample missing only where depth or quality filters fail, typically under a tenth of
-the sites at 30x. A variant-only VCF has records only where someone carries the
+"""Below this share of usable autosomal annotation sites called in any fitted
+individual the fit is not reliable. Low coverage has other causes, such as a poor
+sample, so the status names the individual rather than the calling route. Calls
+from gVCFs, all-sites VCFs or `--absent-as-ref` leave a sample missing only where
+depth or quality filters fail, typically under a tenth of the sites at 30x. A variant-only VCF has records only where someone carries the
 ALT allele, so a founder is called at about half the sites of a panel dominated
 by rarer alleles, and almost never homozygous for REF, which biases the fit
 towards populations with higher ALT frequencies."""
@@ -141,10 +142,14 @@ def fit_individuals(
     return tuple(samples.columns[r] - 1 for r in rows), stand_ins
 
 
+def autosomal_rows(markers: Markers) -> np.ndarray:
+    """Rows of `markers` on chromosomes 1 to 22."""
+    return np.flatnonzero(markers.frame["chrom"].is_in(AUTOSOMES).to_numpy())
+
+
 def fit_rows(markers: Markers, limit: int = MAX_FIT_MARKERS) -> np.ndarray:
     """Autosomal marker rows, at most `limit`, evenly spaced when there are more."""
-    autosomal = markers.frame["chrom"].is_in(AUTOSOMES).to_numpy()
-    rows = np.flatnonzero(autosomal)
+    rows = autosomal_rows(markers)
     if rows.size <= limit:
         return rows
     return rows[np.linspace(0, rows.size - 1, limit).round().astype(np.int64)]
@@ -252,12 +257,13 @@ def left_out_score(population: str, count: int, markers: int) -> PopulationScore
     return PopulationScore(population, None, None, None, None, note)
 
 
-def fit_status(markers: int, coverage: np.ndarray) -> str:
+def fit_status(markers: int, coverage: dict[str, float]) -> str:
     """`OK`, or why the fit cannot be trusted."""
     if markers == 0:
         return NO_MARKERS
-    if coverage.size and coverage.min() < MIN_COVERAGE:
-        return f"not reliable: variant-only calls (coverage {coverage.min():.2f})"
+    low = min(coverage, key=lambda i: coverage[i], default=None)
+    if low is not None and coverage[low] < MIN_COVERAGE:
+        return f"not reliable: low call coverage ({coverage[low]:.2f} in {low})"
     if markers < MIN_FIT_MARKERS:
         return f"too few markers ({markers} < {MIN_FIT_MARKERS})"
     return OK
@@ -276,7 +282,8 @@ def population_fit(
 
     `markers` and `genotypes` are row-aligned; genotypes count allele B, as the
     version-2 annotation's frequencies do. `usable_sites` is the number of
-    annotation sites the VCFs were read at, for each individual's call coverage.
+    autosomal annotation sites the VCFs were read at, for each individual's call
+    coverage.
     """
     if markers.freq_allele != "B":
         raise ValueError("population fit needs frequencies of allele B")
@@ -295,8 +302,9 @@ def population_fit(
         if p not in compared
     )
     mine = next(s for s in scores if s.population == chosen)
-    coverage = call_coverage(fitted, usable_sites)
+    covered = call_coverage(fitted[autosomal_rows(markers)], usable_sites)
     ids = [" ".join(i) for i in genotypes.sample_ids]
+    coverage = {ids[c]: float(v) for c, v in zip(columns, covered, strict=True)}
     return PopulationFit(
         chosen=chosen,
         best=scores[0].population if mine.gap is not None else None,
@@ -305,7 +313,7 @@ def population_fit(
         status=fit_status(int(calls.shape[0]), coverage),
         individuals=tuple(ids[c] for c in columns),
         stand_ins=tuple(" ".join(pedigree.frame.row(r)[:2]) for r in stand_in_rows),
-        coverage={ids[c]: float(v) for c, v in zip(columns, coverage, strict=True)},
+        coverage=coverage,
         markers=int(calls.shape[0]),
         genotypes=int((calls != MISSING).sum()),
         scores=scores,

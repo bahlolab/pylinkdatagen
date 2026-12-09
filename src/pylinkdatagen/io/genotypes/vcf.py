@@ -556,10 +556,11 @@ def is_gvcf_record(variant: Variant) -> bool:
     A block is a reference-only record whose `INFO/END` passes its position, as in
     Strelka2 genome VCFs and gVCFs trimmed with `bcftools view -a` (ALT `.`).
     """
-    if not GVCF_ALTS.isdisjoint(variant.ALT):
+    alts = variant.ALT
+    if not GVCF_ALTS.isdisjoint(alts):
         return True
     return (
-        classify_record(variant.REF, variant.ALT) is RecordKind.BLOCK
+        classify_record(variant.REF, alts) is RecordKind.BLOCK
         and variant.INFO.get("END") is not None
         and variant.end > variant.POS
     )
@@ -742,12 +743,12 @@ def read_file(
         )
         for variant in records(vcf, path, set(index)):
             matrix.report.records += 1
-            if evidence and is_gvcf_record(variant):
-                raise gvcf_error(path)
             chrom = bare_chrom(variant.CHROM)
             sites = index.get(chrom)
             if sites is None:
                 continue
+            if evidence and is_gvcf_record(variant):
+                raise gvcf_error(path)
             chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
             guard.see()

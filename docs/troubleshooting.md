@@ -131,7 +131,9 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 - A per-sample gVCF, such as GATK `-ERC GVCF`, DeepVariant `--output_gvcf`, DRAGEN output or a Strelka2 `genome.vcf`, was given with `--vcf` while `--absent-as-ref` was on.
 - Several gVCFs were merged (GATK `CombineGVCFs` or `bcftools merge -g`) but not genotyped, so the merged file still has reference blocks.
 
-**How to tell them apart.** The run recognises a gVCF from its records only: a record with a `<NON_REF>` or `<*>` ALT allele, or a reference-only record (ALT `.`) with an `INFO/END` past its position. Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not count, because joint-genotyped VCFs and `bcftools call` output keep them. Find the first such record with `bcftools view -H file.vcf.gz | grep -m1 -E '<NON_REF>|<\*>|END='`.
+**How to tell them apart.** The run recognises a gVCF from its records only: a record with a `<NON_REF>` or `<*>` ALT allele, or a reference-only record (ALT `.`) with an `INFO/END` past its position. Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not count, because joint-genotyped VCFs and `bcftools call` output keep them. Find the first such record with `bcftools view -H -i 'ALT="<NON_REF>" || ALT="<*>" || (ALT="." && INFO/END>POS)' file.vcf.gz | head -n 1`. Only records on the annotation's chromosomes count.
+
+The check does not catch an all-sites VCF without blocks, such as `bcftools call -m` output without `-v`, which writes ALT `.` at each covered site. A site without a record in such a file was not covered either, so do not use `--absent-as-ref` with it.
 
 **What to do.** Rerun without `--absent-as-ref`. A gVCF has reference blocks over the covered regions, so a site without a record is left missing because it was not covered, which is the correct result. Use `--absent-as-ref` only for a variant-only VCF joint-called for the family.
 

@@ -1054,6 +1054,26 @@ def test_absent_as_ref_stops_on_a_reference_block_with_alt_dot(
     assert "reference block with INFO/END" in str(stop.value)
 
 
+def test_absent_as_ref_ignores_gvcf_records_off_the_annotation(
+    tmp_path: Path,
+) -> None:
+    # Arrange: an indexed copy would never read chrM, so the plain file must not stop
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        vcf_header(["S1"], contigs=(("chr1", 100_000), ("chrM", 16_569)))
+        + GVCF_VARIANT
+        + "\nchrM\t1\t.\tG\t<NON_REF>\t.\t.\tEND=500\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 1
+
+
 def test_a_gvcf_reads_without_absent_as_ref(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "S1.g.vcf"

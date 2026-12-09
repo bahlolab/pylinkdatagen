@@ -332,3 +332,63 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+EDITED_POS = 5_000
+"""A chromosome 1 site whose genetic position the map-order tests change."""
+
+
+def write_edited_map(path: Path, cm: pl.Expr) -> None:
+    """Rewrite the test annotation with `cm` replacing its genetic positions."""
+    annotation = build_annotation(site_table(), genetic_map()).with_columns(
+        pl.when(pl.col("pos") == EDITED_POS)
+        .then(cm)
+        .otherwise(pl.col("cm"))
+        .alias("cm")
+    )
+    write_annotation(
+        path, annotation, BuildInfo("GRCh38", "test", "test", "test", "test")
+    )
+
+
+def test_a_marker_without_a_genetic_position_is_an_error(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    write_edited_map(inputs["annot"], pl.lit(None, dtype=pl.Float64))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "1:5000:A:G at 1:5000" in message
+    assert "no genetic position" in message
+
+
+def test_a_decreasing_genetic_position_is_an_error(inputs: dict[str, Path]) -> None:
+    # Arrange
+    write_edited_map(inputs["annot"], pl.lit(0.01))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "1:5000:A:G at 1:5000 (0.01 cM)" in message
+    assert "1:4000:A:G at 1:4000 (0.04 cM)" in message
+
+
+def test_equal_genetic_positions_at_neighbouring_markers_run(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    write_edited_map(inputs["annot"], pl.col("cm").shift())
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output

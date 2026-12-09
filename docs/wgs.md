@@ -6,7 +6,7 @@ This page describes how to prepare whole-genome sequencing (WGS) calls for `link
 
 - A pedigree file with six columns (family ID, individual ID, father, mother, sex, affection status). Sex must be filled in for X-linked analysis, because males are expected to be hemizygous on X.
 - One or more VCF, BCF or gVCF files aligned to GRCh38. Chromosome names with or without the `chr` prefix both work.
-- A version-2 GRCh38 annotation, such as the 1000 Genomes 30x panel with the deCODE 2019 map built by `linkdatagen annot build`. Build it with `--panel-vcf` so that sites sharing a position with, or lying inside, another panel variant are left out; calls at such sites are less reliable.
+- A version-2 GRCh38 annotation, such as the 1000 Genomes 30x panel with the deCODE 2019 map built by `linkdatagen annot build`. Build it with `--panel-vcf` so that sites sharing a position with, or lying inside, another panel variant are left out; calls at such sites are less reliable. If you build or edit an annotation yourself, every marker needs a genetic position, and positions must not decrease as the physical position increases along a chromosome (neighbouring markers may share a value). The run stops and names the first marker that breaks this rule, because MERLIN orders markers by genetic position and a misplaced marker gives false recombinations.
 - A population for the allele frequencies, chosen from the annotation's `##populations` header line. Use the 1000 Genomes population closest to the family's ancestry, or the continental group (`EUR`, `AFR`, `AMR`, `EAS`, `SAS`) when no single population fits.
 
 ## Getting calls at every panel site

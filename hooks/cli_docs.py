@@ -2,17 +2,22 @@
 `::: enum <module>.<Class>` lines as a table of a DescribedEnum's values.
 
 mkdocs-click and mkdocs-typer2 cannot read typer >= 0.27 commands, whose
-click is vendored, so this hook renders the help in the same layout.
+click is vendored, so this hook renders the help in the same layout. From
+typer 0.29 a parameter's type is its annotation (`type_descriptor`), with
+bounds in `min` and `max`, not a click parameter type.
 """
 
 import enum
 import importlib
 import posixpath
 import re
-from typing import Any
+from pathlib import Path
+from typing import Any, get_args, get_origin
 
 import typer
-from typer._click import Command, Context, Parameter
+from typer._click import Command, Context
+from typer._display import describe_number_range
+from typer.core import TyperArgument, TyperOption
 
 from pylinkdatagen.cli import app
 
@@ -51,8 +56,8 @@ def render(path: str, src_uri: str) -> str:
     ctx = Context(command, info_name=path)
     usage = " ".join([path, *command.collect_usage_pieces(ctx)])
     params = [p for p in command.params if not getattr(p, "hidden", False)]
-    arguments = [p for p in params if p.param_type_name == "argument"]
-    options = [p for p in params if p.param_type_name == "option"]
+    arguments = [p for p in params if isinstance(p, TyperArgument)]
+    options = [p for p in params if isinstance(p, TyperOption)]
     lines = [command.help or "", "", "**Usage:**", "", "```text", usage, "```", ""]
     if arguments:
         lines += table(
@@ -89,33 +94,44 @@ def table(title: str | None, header: list[str], rows: Any) -> list[str]:
     return [*out, ""]
 
 
-def argument_row(param: Parameter) -> list[str]:
+def argument_row(param: TyperArgument) -> list[str]:
     return [f"`{param.name}`", type_name(param), help_text(param)]
 
 
-def option_row(param: Parameter) -> list[str]:
+def option_row(param: TyperOption) -> list[str]:
     names = ", ".join(f"`{opt}`" for opt in [*param.opts, *param.secondary_opts])
     return [names, type_name(param), help_text(param), default(param)]
 
 
-def help_text(param: Parameter) -> str:
-    # typer sets `help` on its Option and Argument subclasses, not on Parameter.
-    return getattr(param, "help", None) or ""
+def help_text(param: TyperArgument | TyperOption) -> str:
+    return param.help or ""
 
 
-def type_name(param: Parameter) -> str:
-    choices = getattr(param.type, "choices", None)
-    if choices:
-        return "choice (" + " | ".join(f"`{c}`" for c in choices) + ")"
-    name = {"int range": "integer", "float range": "float"}.get(
-        param.type.name, param.type.name
-    )
-    if bounds := getattr(param.type, "_describe_range", None):
-        return f"{name} (`{bounds()}`)"
+# Names for the annotations the CLI uses, as click's parameter types named them.
+TYPE_NAMES: dict[Any, str] = {
+    bool: "boolean",
+    int: "integer",
+    float: "float",
+    str: "str",
+    Path: "path",
+}
+
+
+def type_name(param: TyperArgument | TyperOption) -> str:
+    descriptor = param.type_descriptor
+    if descriptor.choices:
+        values = [getattr(c, "value", c) for c in descriptor.choices]
+        return "choice (" + " | ".join(f"`{v}`" for v in values) + ")"
+    annotation = descriptor.annotation
+    if get_origin(annotation) is list:
+        (annotation,) = get_args(annotation)
+    name = TYPE_NAMES.get(annotation, getattr(annotation, "__name__", "text"))
+    if bounds := describe_number_range(param.min, param.max):
+        return f"{name} (`{bounds}`)"
     return name
 
 
-def default(param: Parameter) -> str:
+def default(param: TyperArgument | TyperOption) -> str:
     if param.required:
         return "required"
     value = param.default

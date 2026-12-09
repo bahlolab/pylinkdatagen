@@ -392,6 +392,8 @@ def test_run_leaves_too_few_x_calls_unchecked(inputs: dict[str, Path]) -> None:
     assert {(s["inferred"], s["flag"]) for s in sexes} == {("na", None)}
     table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
     assert table[4].endswith("\tna\tnot checked: fewer than 500 X calls")
+
+
 GAPS_PEDIGREE = (
     "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF GM 0 0 2 2\nF UN 0 0 1 1\n"
     "G S1 0 0 1 2\n"

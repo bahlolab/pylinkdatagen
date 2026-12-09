@@ -758,9 +758,14 @@ def test_warn_matches_a_run_without_the_x_calls_of_a_male_of_unknown_sex(
     assert warned.exit_code == 0, warned.output
     assert absent.exit_code == 0, absent.output
     assert off.exit_code == 0, off.output
-    after_warn = summary(warned_out)["markers"]["after_mendel"]
-    assert after_warn == summary(absent_out)["markers"]["after_mendel"]
-    assert summary(off_out)["markers"]["after_mendel"] < after_warn
+    counts = ("called", "after_mendel", "selected")
+    assert {k: summary(warned_out)["markers"][k] for k in counts} == {
+        k: summary(absent_out)["markers"][k] for k in counts
+    }
+    assert (
+        summary(off_out)["markers"]["after_mendel"]
+        < summary(warned_out)["markers"]["after_mendel"]
+    )
     assert summary(warned_out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_MALE}]
     assert summary(off_out)["x_masked"] == []
 
@@ -792,5 +797,8 @@ def test_warn_reports_a_female_of_unknown_sex_the_same_way(
 
     # Assert
     assert result.exit_code == 0, result.output
-    assert f"Individual {FAMILY} {UNKNOWN_FEMALE} " in str(warned[0].message)
+    message = next(
+        str(w.message) for w in warned if "suggests female" in str(w.message)
+    )
+    assert f"Individual {FAMILY} {UNKNOWN_FEMALE} " in message
     assert summary(out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_FEMALE}]

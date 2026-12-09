@@ -101,7 +101,7 @@ The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals 
 
 **How to tell them apart.** Read `chrX_HetRatePerSample.txt` and look at `ProHetX` for that sex. If it is 1 for everyone, read `XCalls` in `chrX_HetRatioPerSample.txt` to see how many X calls each individual has.
 
-**What to do.** Check the X calls and the sex codes. To carry on with the check skipped, use `--sex-check warn`, which only warns, or `--sex-check off`, which does not compute the z-scores at all. The absolute sex check does not depend on the z-scores and still runs under `warn`.
+**What to do.** Check the X calls and the sex codes. To carry on with the check skipped, use `--sex-check warn`, which only warns, or `--sex-check off`, which neither warns nor stops on them. Under `warn` and `off`, the other sex is still scored, and the cells of the sex that cannot be scored are `na`. The absolute sex check does not depend on the z-scores and still runs under `warn`.
 
 ## The VCFs and the annotation are on different builds
 

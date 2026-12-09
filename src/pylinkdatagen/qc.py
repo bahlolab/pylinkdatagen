@@ -355,24 +355,27 @@ def enough_calls(x_calls: np.ndarray, autosome_calls: np.ndarray) -> np.ndarray:
 def checked_z_scores(
     het_rate: np.ndarray, sex: np.ndarray, policy: SexCheckPolicy
 ) -> np.ndarray:
-    """The z-scores under `policy`; NaN everywhere when skipped or undefined.
+    """The z-scores under `policy`, each sex on its own; NaN where undefined.
 
-    `off` does not compute them. `warn` warns when they cannot be computed and
-    carries on. `fail` lets the error stop the run.
+    `fail` lets the error stop the run. `warn` and `off` set NaN for a sex whose
+    z-scores cannot be computed and still score the other sex. `warn` also warns,
+    and the message names that sex; `off` is silent.
     """
-    if policy is SexCheckPolicy.OFF:
-        return np.full(het_rate.shape, np.nan)
-    try:
+    if policy is SexCheckPolicy.FAIL:
         return sex_z_scores(het_rate, sex)
-    except InputError as error:
-        if policy is SexCheckPolicy.FAIL:
-            raise
-        warnings.warn(
-            f"The X heterozygosity z-score check cannot be computed: {error}",
-            SexCheckWarning,
-            stacklevel=3,
-        )
-        return np.full(het_rate.shape, np.nan)
+    z = np.full(het_rate.shape, np.nan)
+    for code in (MALE, FEMALE):
+        only = sex == code
+        try:
+            z[only] = sex_z_scores(het_rate, np.where(only, code, 0))[only]
+        except InputError as error:
+            if policy is SexCheckPolicy.WARN:
+                warnings.warn(
+                    f"The X heterozygosity z-score check cannot be computed: {error}",
+                    SexCheckWarning,
+                    stacklevel=3,
+                )
+    return z
 
 
 def sex_check(

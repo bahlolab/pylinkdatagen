@@ -198,7 +198,7 @@ The sex check, one row per pedigree individual.
 | `ProHetX` | Fraction of this individual's called X markers that are heterozygous. `na` without genotypes or X calls. |
 | `Sex_Specific_z-Stat` | (`ProHetX` − *m*) / √(*m*(1 − *m*)/*n*), where *m* is the mean `ProHetX` of the *n* genotyped individuals of the same recorded sex in the run. 0 when *m* is 0. `na` for unknown sex. |
 
-An individual whose z-score is beyond ±5 fails this sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` skips the check. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. The absolute check in `chrX_HetRatioPerSample.txt` does not have this limit.
+An individual whose z-score is beyond ±5 fails this sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` never stops or warns on it. Where the z-score cannot be computed for a sex, the cell is `na`. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. The absolute check in `chrX_HetRatioPerSample.txt` does not have this limit.
 
 ### `chrX_HetRatioPerSample.txt`
 

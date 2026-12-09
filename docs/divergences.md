@@ -27,9 +27,10 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 
 | # | r997 | pylinkdatagen | Status |
 | --- | --- | --- | --- |
-| 16 | One sample failing the sex check stops the whole run. | Warns by default (`--sex-check warn`). | Done |
+| 16 | One sample failing the sex check stops the whole run, and so does a sex whose X heterozygosity z-scores cannot be computed (r997 divides by zero). | Warns by default (`--sex-check warn`), including when the z-scores of one sex cannot be computed, and then scores the other sex. `--sex-check fail` stops as r997 does, and `--sex-check off` never stops on the z-scores. | Done |
 | 17 | Heterozygous male genotypes in the pseudoautosomal regions count as errors. | The pseudoautosomal regions are treated as autosomal. | Planned |
 | 36 | `-removeWFHBS` counts a family with no genotyped member as homozygous by state at every SNP, so the default union removes every SNP. | Only families with a genotyped member are tested. | Done |
+| 37 | The Mendel check treats a genotyped individual of unknown sex (0) as a female on X, so a male's hemizygous calls count as errors against his father and the markers are removed. | Under the default `--sex-check warn`, `linkdatagen run` warns and sets that individual's X calls to missing in every output before the Mendel check, which can change which markers are removed and selected. `--sex-check off` keeps the r997 behaviour. | Done |
 
 ## Reading inputs
 

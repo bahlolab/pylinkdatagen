@@ -432,6 +432,8 @@ def run_pipeline(
         called_genotypes = mask_unknown_sex_x(
             called_genotypes, qc.classes, sex, inputs.samples
         )
+        called, called_genotypes = keep_called(called, called_genotypes)
+        tallies = tally(called_genotypes.calls)
         qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     relatedness = check_relatedness(
         called, called_genotypes, inputs, config, relatedness_report

@@ -1,6 +1,6 @@
 # linkdatagen run
 
-This command reads a pedigree, one or more VCF, BCF or gVCF files and a version-2 annotation, then runs the sex check, the Mendel checks, marker selection and the MERLIN and PLINK writers.
+This command reads a pedigree, one or more VCF, BCF or gVCF files and a version-2 annotation, then runs the sex check, the relatedness check, the Mendel checks, marker selection and the MERLIN and PLINK writers.
 
 ::: linkdatagen run
 
@@ -17,6 +17,10 @@ gVCF reference blocks give homozygous reference calls at every annotation site t
 ## `--absent-as-ref`
 
 A joint-called VCF usually omits sites where every sample matches the reference. `--absent-as-ref` calls such sites homozygous reference for a sample, but only where there is evidence it was callable there: inside its `--callable` BED if it has one, and otherwise within `--absent-window` bp of a record where its own call is usable. Only the samples of a file with records on the chromosome are filled, so a chromosome a file has no records on is left missing, and the run warns about chromosomes no file covers. It also warns about files with more than 100 samples, where absent sites are mostly coverage gaps. Prefer gVCFs, or calling at the annotation sites, where possible. [Linkage from WGS](../wgs.md#joint-called-vcfs) explains when filling is safe and how to make a callable BED; it is not for cohort VCFs.
+
+## Relatedness check
+
+The run compares the observed relatedness of every pair of genotyped individuals with their relationship in the pedigree, and writes every pair to `relatedness.txt`. `--relatedness-check` decides whether a pair that disagrees gives a warning (`warn`, the default), stops the run after writing the table (`fail`) or is not checked (`off`). Across families only duplicates are flagged; other relatives there are listed and give one warning. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates, the thresholds and the table.
 
 ## Pseudoautosomal regions
 

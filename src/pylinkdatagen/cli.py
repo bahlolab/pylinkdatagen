@@ -12,6 +12,7 @@ from pylinkdatagen.options import (
     MIN_SPAN_AF,
     MendelAction,
     Program,
+    RelatednessCheckPolicy,
     SexCheckPolicy,
     WfhbsMode,
 )
@@ -236,6 +237,13 @@ def run(
     sex_check: Annotated[
         SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
     ] = SexCheckPolicy.WARN,
+    relatedness_check: Annotated[
+        RelatednessCheckPolicy,
+        typer.Option(
+            help="What to do when a pair's genotypes disagree with its pedigree "
+            "relationship (sample swap, duplicate, non-paternity)."
+        ),
+    ] = RelatednessCheckPolicy.WARN,
     min_dp: Annotated[
         int,
         typer.Option(
@@ -306,7 +314,7 @@ def run(
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
     from pylinkdatagen.io.genotypes.vcf import COHORT_SAMPLES, VcfFilters
     from pylinkdatagen.io.pedigree import read_sample_names
-    from pylinkdatagen.run.output import write_run
+    from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
@@ -335,6 +343,7 @@ def run(
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
+        relatedness_check=relatedness_check,
     )
     programs = parse_programs(prog)
 
@@ -342,7 +351,11 @@ def run(
         for warning in matching_warnings(matching):
             typer.echo(f"Warning: {warning}", err=True)
 
-    result = run_pipeline(config, echo_matching)
+    result = run_pipeline(
+        config,
+        echo_matching,
+        relatedness_report=lambda check: write_relatedness_table(out, check),
+    )
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",

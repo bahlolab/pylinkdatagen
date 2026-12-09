@@ -49,3 +49,7 @@ class WfhbsMode(StrEnum):
     OFF = "off"
     UNION = "union"
     INTERSECTION = "intersection"
+
+
+RelatednessCheckPolicy = SexCheckPolicy
+"""What to do when a pair's relatedness disagrees with the pedigree (same values)."""

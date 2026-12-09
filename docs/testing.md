@@ -67,11 +67,11 @@ Each PLINK reads the text files, converts them to its binary format and exports 
 
 ## Running the generated MERLIN scripts
 
-`linkdatagen run` writes `.in` scripts and a README for MERLIN, and a new user follows them as written. `tests/test_merlin_scripts.py` checks that this works. It simulates a three-generation family of 14 (two untyped founders) over chromosomes 1, 2 and X with a fixed seed. It plants a fully penetrant dominant trait on chromosome 1 and an X-linked recessive trait on X, and gives each its own output folder, as the README advises. A few genotype errors that obey Mendel's laws but imply double recombinants are also planted in one child on chromosome 2. The test copies `param.tbl` from the README's example line, runs every per-chromosome script and the genome script with bash, and checks that:
+`linkdatagen run` writes `.in` scripts and a README for MERLIN, and a new user follows them as written. `tests/test_merlin_scripts.py` checks that this works. It simulates a three-generation family of 14 (two untyped founders) over chromosomes 1, 2 and X with a fixed seed. It plants a fully penetrant dominant trait on chromosome 1 and an X-linked recessive trait on X, and gives each its own output folder, as the README advises. A few genotype errors that obey Mendel's laws but imply double recombinants are also planted in one child on chromosome 2. The test copies `param.tbl` from the README's example line, runs every per-chromosome script and the genome script with `bash -e`, and makes these checks:
 
-- every script exits 0;
-- a parametric LOD table exists for chromosomes 1, 2 and X, from both the per-chromosome and the genome scripts;
-- the highest LOD lies inside the planted segment on the planted chromosome, and every other chromosome scores at least 0.5 lower;
+- Every script exits 0, and `-e` makes a failure in the middle of a script count.
+- A parametric LOD table exists for chromosomes 1, 2 and X, from both the per-chromosome and the genome scripts.
+- The highest LOD lies inside the planted segment on the planted chromosome, within one site spacing (0.1 cM). Every other chromosome scores at least 0.5 lower.
 - MERLIN's `--error` step flags the planted errors, and pedwipe sets them to missing in the files the analysis reads.
 
 The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. Where `char` is signed (x86-64, and Apple clang on any machine), modern compilers reject one constant in pedstats' PDF writer, so the script builds with `-Wno-narrowing`. That works with both GCC and clang:

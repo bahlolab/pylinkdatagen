@@ -37,6 +37,8 @@ STEM = "fam"
 SITES = 600
 SPACING = 100_000
 """Sites every 100 kb; with the 1 cM per Mb map, every 0.1 cM."""
+SITE_CM = SPACING / 1_000_000
+"""The distance between neighbouring sites in cM."""
 X_START = 3_000_000
 """First X site, beyond GRCh38 PAR1 (which ends at 2,781,479)."""
 CHROMOSOMES = {"1": 1_000_000, "2": 1_000_000, "X": X_START}
@@ -148,16 +150,18 @@ def planted_meiosis(
     """A meiosis that passes the disease haplotype at the locus to carriers only.
 
     The haplotype at the locus is fixed, then crossovers are drawn; a meiosis
-    whose locus does not end up as planted is drawn again.
+    whose locus does not end up as planted is drawn again. A parent whose every
+    haplotype carries the disease allele cannot have a non-carrier child.
     """
+    if trait is None:
+        return meiosis(rng, parent, cm, int(rng.integers(2)))
+    locus = int(np.searchsorted(cm, trait.locus_cm))
+    at_locus = [h[locus] == disease_label(trait) for h in parent]
+    if all(at_locus) and not carrier:
+        raise ValueError(f"{trait.name}: a non-carrier child of a homozygous carrier")
     while True:
-        start = int(rng.integers(2))
-        child = meiosis(rng, parent, cm, start)
-        if trait is None:
-            return child
-        locus = int(np.searchsorted(cm, trait.locus_cm))
-        has_disease = any(h[locus] == disease_label(trait) for h in parent)
-        if not has_disease or (child[locus] == disease_label(trait)) == carrier:
+        child = meiosis(rng, parent, cm, int(rng.integers(2)))
+        if not any(at_locus) or (child[locus] == disease_label(trait)) == carrier:
             return child
 
 
@@ -320,9 +324,12 @@ def plant_errors(calls: Calls) -> list[str]:
     names = []
     for target in np.arange(5.0, cm[-1] - 1.0, 5.0):
         sites = np.flatnonzero(candidate & (cm >= target))
+        if sites.size == 0:
+            raise ValueError(f"no site to plant an error at or past {target} cM")
         i = int(sites[0])
         for haplotype in child:
             haplotype[i] = 1 - haplotype[i]
+        candidate[: i + 1] = False
         names.append(f"{ERROR_CHROM}:{CHROMOSOMES[ERROR_CHROM] + SPACING * i}:A:G")
     return names
 
@@ -395,9 +402,17 @@ def readme_param_line(readme: Path, model: str) -> str:
 
 
 def run_script(directory: Path, script: str) -> subprocess.CompletedProcess[str]:
-    """Run a generated `.in` script with bash, as the README suggests."""
+    """Run a generated `.in` script with bash, as the README suggests.
+
+    `-e` stops at the first failing command, so a failure in the middle of a
+    script gives a non-zero status.
+    """
     return subprocess.run(
-        ["bash", script], cwd=directory, capture_output=True, text=True, check=False
+        ["bash", "-e", script],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -408,9 +423,16 @@ MINX_X = 999
 def read_lods(path: Path, model: str) -> pl.DataFrame:
     """A `--tabulate` parametric table's rows for `model`: chromosome, cM and LOD.
 
-    MERLIN's POS column is in Morgans.
+    MERLIN's POS column is in Morgans. LOD is read as a float, so `na` becomes
+    null and `-INFINITY` becomes -inf, and any other text fails the read.
     """
-    table = pl.read_csv(path, separator="\t", infer_schema_length=None)
+    table = pl.read_csv(
+        path,
+        separator="\t",
+        infer_schema_length=None,
+        schema_overrides={"LOD": pl.Float64},
+        null_values=["na"],
+    )
     return table.filter(pl.col("MODEL") == model).select(
         chrom=pl.when(pl.col("CHR") == MINX_X)
         .then(pl.lit("X"))
@@ -438,11 +460,9 @@ class Analysis:
     errors: list[str]
 
     def lods(self, parts: tuple[str, ...]) -> pl.DataFrame:
-        """The trait model's LODs from the tables of `parts` that exist."""
+        """The trait model's LODs from the tables of `parts`; a missing one fails."""
         return pl.concat(
-            read_lods(self.tables[part], self.trait.model)
-            for part in parts
-            if self.tables[part].exists()
+            read_lods(self.tables[part], self.trait.model) for part in parts
         )
 
 
@@ -541,19 +561,32 @@ def test_generated_scripts_exit_cleanly(
 @needs_merlin
 @pytest.mark.parametrize("source", SOURCES)
 @pytest.mark.parametrize("name", [t.name for t in TRAITS])
+def test_lod_tables_exist(
+    analyses: dict[str, Analysis], name: str, source: str
+) -> None:
+    # Arrange
+    analysis = analyses[name]
+
+    # Act
+    missing = [part for part in SOURCES[source] if not analysis.tables[part].exists()]
+
+    # Assert
+    assert missing == []
+
+
+@needs_merlin
+@pytest.mark.parametrize("source", SOURCES)
+@pytest.mark.parametrize("name", [t.name for t in TRAITS])
 def test_lod_tables_cover_every_chromosome(
     analyses: dict[str, Analysis], name: str, source: str
 ) -> None:
     # Arrange
     analysis = analyses[name]
-    parts = SOURCES[source]
 
     # Act
-    missing = [part for part in parts if not analysis.tables[part].exists()]
-    lods = analysis.lods(parts)
+    lods = analysis.lods(SOURCES[source])
 
     # Assert
-    assert missing == []
     assert sorted(lods["chrom"].unique()) == ["1", "2", "X"]
     assert lods.group_by("chrom").len()["len"].to_numpy().min() > 100
 
@@ -571,16 +604,18 @@ def test_lod_peaks_inside_the_planted_segment(
     left, right = analysis.segment
 
     # Act
-    top = lods["lod"].to_numpy().max()
+    top = lods["lod"].drop_nulls().to_numpy().max()
     at_top = lods.filter(pl.col("lod") >= top - 1e-3)
-    elsewhere = lods.filter(~planted)["lod"].to_numpy().max()
+    elsewhere = lods.filter(~planted)["lod"].drop_nulls().to_numpy().max()
     top_cm = at_top["cm"].to_numpy()
 
     # Assert
     assert top > 1.5
     assert at_top["chrom"].unique().to_list() == [analysis.trait.chrom]
-    assert left <= top_cm.min()
-    assert top_cm.max() <= right
+    # The segment ends lie on the site grid, but its crossovers lie up to one
+    # site spacing beyond them.
+    assert left - SITE_CM <= top_cm.min()
+    assert top_cm.max() <= right + SITE_CM
     assert elsewhere < top - 0.5
 
 

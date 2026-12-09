@@ -1,6 +1,7 @@
 """Read genotypes at annotation sites from VCF, BCF and gVCF files.
 
-Any number of files are merged by sample. Calls are looked up by chromosome and
+Any number of files are merged by sample, as long as no two have records for one
+sample at one site. Calls are looked up by chromosome and
 position (a `chr` prefix is ignored) and must match the site's REF base; the count
 of the site's ALT allele is taken from each sample's GT, and samples carrying any
 other allele are missing. gVCF reference blocks (`INFO/END`) give homozygous
@@ -133,14 +134,28 @@ class CallMatrix:
     another record at the same position), or an allele from upstream that removes
     the site; these end up missing. `fillable` marks calls where there is evidence
     the sample was callable (see `AbsentFill`), the only places absent calls may be
-    filled in.
+    filled in. `source` holds the index of the file whose records spoke for each call
+    (-1 for none yet), and `file` the index of the file being read.
     """
 
     alt: np.ndarray
     seen: np.ndarray
     unusable: np.ndarray
     fillable: np.ndarray
+    source: np.ndarray
+    file: int = 0
     report: VcfReport = field(default_factory=VcfReport)
+
+
+class SourceClash(Exception):
+    """A file has a record for a call that an earlier file already spoke for."""
+
+    def __init__(self, row: int, column: int, first: int, second: int) -> None:
+        super().__init__(row, column, first, second)
+        self.row = row
+        self.column = column
+        self.first = first
+        self.second = second
 
 
 class RecordKind(Enum):
@@ -168,14 +183,17 @@ def site_index(markers: Markers) -> dict[str, SiteIndex]:
     return index
 
 
-def empty_matrix(sites: int, samples: int) -> CallMatrix:
-    """A call matrix with every call missing and nothing observed."""
+def empty_matrix(sites: int, samples: int, files: int = 1) -> CallMatrix:
+    """A call matrix for reading `files` files, every call missing, nothing observed."""
     shape = (sites, samples)
     return CallMatrix(
         alt=np.full(shape, MISSING, np.int8),
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
         fillable=np.zeros(shape, bool),
+        source=np.full(
+            shape, -1, np.int8 if files <= np.iinfo(np.int8).max else np.int32
+        ),
     )
 
 
@@ -370,7 +388,26 @@ def store(
 
 def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
     """Record that these calls were observed, so they are never treated as absent."""
-    matrix.seen[np.ix_(rows, out)] = True
+    cells = np.ix_(rows, out)
+    claim_calls(matrix, cells)
+    matrix.seen[cells] = True
+
+
+def claim_calls(matrix: CallMatrix, cells: tuple[np.ndarray, ...]) -> None:
+    """Record the file being read as the source of these calls.
+
+    Raises `SourceClash` if an earlier file already spoke for one of them: a later
+    file's call would replace the earlier one, so the calls would depend on the
+    order of the files.
+    """
+    source = matrix.source[cells]
+    clash = (source >= 0) & (source != matrix.file)
+    if clash.any():
+        i, j = np.argwhere(clash)[0]
+        raise SourceClash(
+            int(cells[0][i, 0]), int(cells[1][0, j]), int(source[i, j]), matrix.file
+        )
+    matrix.source[cells] = matrix.file
 
 
 def carriers(gt: np.ndarray, allele: int | None = None) -> np.ndarray:
@@ -689,6 +726,26 @@ def read_file(
     return names, chroms
 
 
+def unique_files(
+    paths: Sequence[Path],
+) -> tuple[list[Path], list[tuple[Path, Path]]]:
+    """`paths` split into the first mention of each file and the repeats.
+
+    Files are compared by resolved path, so a symlink or a `..` path to a file
+    already given is a repeat. Each repeat comes with the path it repeats; paths
+    are returned as given.
+    """
+    first: dict[Path, Path] = {}
+    repeats: list[tuple[Path, Path]] = []
+    for path in paths:
+        key = path.resolve()
+        if key in first:
+            repeats.append((path, first[key]))
+        else:
+            first[key] = path
+    return list(first.values()), repeats
+
+
 def contig_lengths(vcf: VCF) -> dict[str, int]:
     """Declared `##contig` lengths by bare chromosome name; empty when none are."""
     try:
@@ -878,6 +935,19 @@ def mask_unusable_calls(matrix: CallMatrix) -> None:
     matrix.alt[matrix.unusable] = MISSING
 
 
+def clash_error(
+    clash: SourceClash, markers: Markers, samples: Sequence[str], paths: Sequence[Path]
+) -> InputError:
+    """The error for a call two files have records for."""
+    chrom = markers.frame["chrom"][clash.row]
+    pos = markers.frame["pos"][clash.row]
+    return InputError(
+        f"sample {samples[clash.column]} has records at {chrom}:{pos} in both "
+        f"{paths[clash.first]} and {paths[clash.second]}; give each sample's calls "
+        "at a site in one VCF"
+    )
+
+
 def read_vcf(
     paths: Sequence[Path],
     markers: Markers,
@@ -895,6 +965,12 @@ def read_vcf(
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
 
+    Each requested sample's calls at a site must come from one file: files holding
+    different chromosomes or different blocks of a chromosome are merged, but a
+    file with a record at a site (a call or a reference block over it) for a sample
+    another file already had a record for there is an error, raised at that record.
+    Give each file once (see `unique_files`).
+
     When `build` (the annotation's) is a known build, each file's contig lengths are
     checked against it just before the file's records are read (see `check_build`).
     Each file is opened once. A file stops the read once enough of its SNP records
@@ -905,14 +981,18 @@ def read_vcf(
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     expected = canonical_build(build) if build else None
     evidence = read_fill_evidence(absent, samples) if absent else None
-    matrix = empty_matrix(markers.frame.height, len(samples))
+    matrix = empty_matrix(markers.frame.height, len(samples), len(paths))
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
-    for path in paths:
-        names, seen_chroms = read_file(
-            path, index, samples, filters, matrix, evidence, expected
-        )
+    for number, path in enumerate(paths):
+        matrix.file = number
+        try:
+            names, seen_chroms = read_file(
+                path, index, samples, filters, matrix, evidence, expected
+            )
+        except SourceClash as clash:
+            raise clash_error(clash, markers, samples, paths) from None
         found |= names
         chroms |= seen_chroms
         if evidence and len(names) > COHORT_SAMPLES:

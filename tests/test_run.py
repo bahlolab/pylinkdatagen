@@ -2,6 +2,7 @@
 
 import json
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -220,6 +221,133 @@ def test_sample_names_can_be_qualified_by_family(tmp_path: Path) -> None:
     table = (inputs["out"] / "pedigree.txt").read_text().splitlines()
     assert "A\tP1\t0\t0\t1\t1\tYes" in table
     assert "B\tP1\t0\t0\t1\t1\tNo" in table
+
+
+def split_vcf(source: Path, path: Path, keep: Sequence[str], extra: str) -> Path:
+    """Copy the `keep` columns of `source` to `path`, adding sample `extra` as 0/1."""
+    meta, body = [], []
+    for line in source.read_text().splitlines():
+        (meta if line.startswith("##") else body).append(line)
+    columns = body[0].split("\t")
+    picked = [*range(9), *(columns.index(name) for name in keep)]
+    rows = [
+        "\t".join([*(fields[i] for i in picked), extra if n == 0 else "0/1:30:99"])
+        for n, fields in enumerate(line.split("\t") for line in body)
+    ]
+    path.write_text("\n".join(meta + rows) + "\n")
+    return path
+
+
+def records_vcf(source: Path, path: Path, keep: Callable[[str, int], bool]) -> Path:
+    """Copy the header of `source` and the records whose (CHROM, POS) `keep` passes."""
+    kept = []
+    for line in source.read_text().splitlines():
+        fields = line.split("\t", 2)
+        if line.startswith("#") or keep(fields[0], int(fields[1])):
+            kept.append(line)
+    path.write_text("\n".join(kept) + "\n")
+    return path
+
+
+def run_with(inputs: dict[str, Path], name: str, vcfs: Sequence[Path]) -> Path:
+    """Run on `vcfs` into the folder `name`, returning the folder."""
+    out = inputs["out"].with_name(name)
+    vcf_args = [arg for vcf in vcfs[1:] for arg in ("--vcf", str(vcf))]
+    args = run_args(inputs | {"vcf": vcfs[0], "out": out}, *vcf_args)
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def outputs(out: Path) -> dict[str, bytes]:
+    """Every output file's bytes, except run.json, which records the VCF paths."""
+    return {
+        str(path.relative_to(out)): path.read_bytes()
+        for path in sorted(out.rglob("*"))
+        if path.is_file() and path.name != "run.json"
+    }
+
+
+def test_requested_sample_in_two_vcfs_is_an_error(inputs: dict[str, Path]) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    second = split_vcf(vcf, vcf.with_name("p1.vcf"), ["P1"], "OTHER")
+    args = run_args(inputs, "--vcf", str(second))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert f"sample P1 has records at 1:1000 in both {vcf} and {second}" in message
+
+
+def test_unrequested_sample_in_two_vcfs_gives_the_outputs_of_one_vcf(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    parents = split_vcf(vcf, vcf.with_name("parents.vcf"), ["P1", "P2"], "OTHER")
+    children = split_vcf(vcf, vcf.with_name("children.vcf"), ["C1", "C2"], "OTHER")
+    expected = outputs(run_with(inputs, "one", [vcf]))
+
+    # Act
+    out = run_with(inputs, "two", [parents, children])
+
+    # Assert
+    assert outputs(out) == expected
+
+
+@pytest.mark.parametrize(
+    "first_part",
+    [
+        pytest.param(lambda chrom, pos: chrom == "chr1", id="by-chromosome"),
+        pytest.param(
+            lambda chrom, pos: chrom == "chr1" and pos <= 100_000, id="blocks-of-chr1"
+        ),
+    ],
+)
+def test_vcfs_with_disjoint_records_give_the_outputs_of_one_vcf(
+    inputs: dict[str, Path], first_part: Callable[[str, int], bool]
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    split = [
+        records_vcf(vcf, vcf.with_name("part1.vcf"), first_part),
+        records_vcf(vcf, vcf.with_name("part2.vcf"), lambda c, p: not first_part(c, p)),
+    ]
+
+    # Act
+    out = run_with(inputs, "split", split)
+
+    # Assert
+    assert outputs(out) == expected
+
+
+def test_same_vcf_given_twice_is_read_once_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    link = vcf.with_name("link.vcf")
+    link.symlink_to(vcf)
+    expected = outputs(run_with(inputs, "one", [vcf]))
+    args = run_args(inputs, "--vcf", str(link))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert f"Warning: {link} is the same file as {vcf}; reading it once" in (
+        result.output
+    )
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["vcfs"] == [str(vcf)]
+    assert summary["duplicate_vcfs"] == [str(link)]
+    assert outputs(inputs["out"]) == expected
 
 
 def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:

@@ -312,7 +312,11 @@ def run(
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
-    from pylinkdatagen.io.genotypes.vcf import COHORT_SAMPLES, VcfFilters
+    from pylinkdatagen.io.genotypes.vcf import (
+        COHORT_SAMPLES,
+        VcfFilters,
+        unique_files,
+    )
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
@@ -322,9 +326,14 @@ def run(
         raise typer.BadParameter(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
         )
+    vcfs, repeats = unique_files(vcf)
+    for repeat, first in repeats:
+        typer.echo(
+            f"Warning: {repeat} is the same file as {first}; reading it once", err=True
+        )
     config = RunConfig(
         ped=ped,
-        vcfs=tuple(vcf),
+        vcfs=tuple(vcfs),
         annotation=annot,
         pop=pop,
         binsize=binsize,
@@ -343,6 +352,7 @@ def run(
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
+        duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
     )
     programs = parse_programs(prog)

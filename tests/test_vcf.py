@@ -1,6 +1,7 @@
 """Tests for reading genotypes at annotation sites from VCF and gVCF files."""
 
 import gzip
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -652,6 +653,106 @@ def test_files_with_over_100_samples_are_flagged_only_when_filling(
 
     # Assert
     assert report.cohort_files == ([str(path)] if flagged else [])
+
+
+def write_records(path: Path, records: Sequence[str]) -> Path:
+    path.write_text(HEADER + "\n".join(records) + "\n")
+    return path
+
+
+SITE_300_CALL = (
+    "chr1\t300\t.\tC\tT\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t0/1:30:99\t0/1:30:99"
+)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        pytest.param((RECORDS[:3], RECORDS[3:]), id="by-chromosome"),
+        pytest.param((RECORDS[:2], RECORDS[2:]), id="blocks-of-chr1"),
+    ],
+)
+def test_files_with_disjoint_records_give_the_calls_of_one_file(
+    tmp_path: Path, vcf_path: Path, parts: tuple[list[str], list[str]]
+) -> None:
+    # Arrange
+    split = [
+        write_records(tmp_path / f"part{i}.vcf", part) for i, part in enumerate(parts)
+    ]
+    combined, _ = read_vcf([vcf_path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Act
+    genotypes, _ = read_vcf(split, markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls, combined.calls)
+
+
+def test_sample_with_records_at_a_site_in_two_files_is_an_error(
+    tmp_path: Path, vcf_path: Path
+) -> None:
+    # Arrange
+    second = write_records(tmp_path / "second.vcf", RECORDS[:1])
+
+    # Act
+    with pytest.raises(InputError) as error:
+        read_vcf([vcf_path, second], markers(), ["S2"], (("F", "S2"),))
+
+    # Assert
+    message = str(error.value)
+    assert f"sample S2 has records at 1:100 in both {vcf_path} and {second}" in message
+
+
+def test_reference_block_over_a_site_another_file_called_is_an_error(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    calls = write_records(tmp_path / "calls.vcf", [SITE_300_CALL])
+    block = write_records(tmp_path / "block.vcf", RECORDS[1:2])
+
+    # Act
+    with pytest.raises(InputError) as error:
+        read_vcf([calls, block], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    assert f"sample S1 has records at 1:300 in both {calls} and {block}" in str(
+        error.value
+    )
+
+
+def test_unrequested_sample_at_a_site_in_two_files_is_allowed(tmp_path: Path) -> None:
+    # Arrange
+    record = "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\n"
+    paths = []
+    for sample in ("S1", "S2"):
+        path = tmp_path / f"{sample}.vcf"
+        path.write_text(vcf_header([sample, "S9"]) + record)
+        paths.append(path)
+
+    # Act
+    genotypes, _ = read_vcf(paths, markers(), ["S1", "S2"], (("F", "S1"), ("F", "S2")))
+
+    # Assert
+    assert genotypes.calls[0].tolist() == [1, 1]
+
+
+def test_unique_files_drop_repeats_of_one_file(tmp_path: Path) -> None:
+    # Arrange
+    real = tmp_path / "family.vcf"
+    real.write_text("")
+    (tmp_path / "sub").mkdir()
+    link = tmp_path / "link.vcf"
+    link.symlink_to(real)
+    dotted = tmp_path / "sub" / ".." / "family.vcf"
+    other = tmp_path / "other.vcf"
+    other.write_text("")
+
+    # Act
+    kept, repeats = vcf_io.unique_files([real, link, other, dotted])
+
+    # Assert
+    assert kept == [real, other]
+    assert repeats == [(link, real), (dotted, real)]
 
 
 MIN_DP_LINE = '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum depth">'

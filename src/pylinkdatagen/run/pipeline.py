@@ -114,6 +114,8 @@ class RunConfig:
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
+    duplicate_vcfs: tuple[Path, ...] = ()
+    """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
 
     @property
@@ -204,6 +206,7 @@ class RunSummary:
     annotation: dict[str, str]
     population: str
     vcfs: list[str]
+    duplicate_vcfs: list[str]
     samples: list[str]
     filters: VcfFilters
     absent_as_ref: bool
@@ -447,6 +450,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         annotation={"path": str(config.annotation), **result.header.meta},
         population=config.pop,
         vcfs=[str(p) for p in config.vcfs],
+        duplicate_vcfs=[str(p) for p in config.duplicate_vcfs],
         samples=list(result.inputs.vcf_names),
         filters=config.filters,
         absent_as_ref=config.absent_as_ref,

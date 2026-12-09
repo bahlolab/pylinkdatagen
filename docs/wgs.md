@@ -141,6 +141,10 @@ Individuals are listed with the sample name that was looked for when `--sample-n
 
 The affection column must be 0 (unknown), 1 (unaffected) or 2 (affected). The run stops on any other value and names the individual. PLINK writes missing affection as -9, which must be changed to 0 for `linkdatagen run`.
 
+### Streamed input
+
+Each `--vcf` is opened exactly once in a run. The sample names, the contig lengths and the records all come from that one open, so a stream such as `--vcf <(bcftools view -T panel.bed file.bcf)` works. A stream has no index, so it is read from start to end. An indexed regular file (a `.tbi` or `.csi` next to it) is still read by chromosome and skips chromosomes that are not in the annotation. All `--vcf` files are opened together before the pedigree is matched and closed at the end of the run, so a very long list of files needs a matching open-file limit (`ulimit -n`). A stream can be read only once, so give each stream to one `--vcf` only.
+
 ## Call filters
 
 By default, a sample's call is used when its depth is at least 10 and its `FORMAT/GQ` at least 20, and the record's FILTER is `PASS` (or `RefCall`). A call that fails is missing for that sample only. Change the thresholds with `--min-dp` and `--min-gq`, or use records that fail FILTER with `--keep-filtered`. The depth is the sample's `FORMAT/DP`, or its `FORMAT/MIN_DP` where `DP` is absent or missing, as in a gVCF reference block. The fallback is per sample, so a merged gVCF record with `DP` for one sample and only `MIN_DP` for another tests each on its own field. A call with neither value fails. A record with neither field gets no depth test. A threshold on a field the file's header does not declare is skipped for that file; the depth threshold is kept if the header declares either `DP` or `MIN_DP`. The defaults suit 30x WGS; lower `--min-dp` for low-coverage data rather than turning the filters off.

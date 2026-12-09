@@ -38,6 +38,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -46,7 +47,7 @@ import numpy as np
 
 from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
-from pylinkdatagen.io.genotypes.vcf import read_vcf
+from pylinkdatagen.io.genotypes.vcf import open_vcfs, read_vcf
 from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, Markers
 from pylinkdatagen.run.pipeline import (
@@ -146,28 +147,31 @@ def run_config(args: argparse.Namespace) -> RunConfig:
 def time_read(config: RunConfig) -> dict:
     """Phase timings, reader counts and the call digest of one read."""
     phases: dict[str, dict] = {}
-    raw = timed(phases, "annotation", lambda: read_inputs(config))
+    with ExitStack() as stack:
+        vcfs = open_vcfs(config.vcfs, stack)
+        raw = timed(phases, "annotation", lambda: read_inputs(config, vcfs))
 
-    def choose_sites() -> tuple[PedigreeInput, Markers]:
-        inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
-        check_population(raw.header, config.pop)
-        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
-        markers, _ = drop_pseudoautosomal(usable, raw.header.meta.get("build", ""))
-        return inputs, markers
+        def choose_sites() -> tuple[PedigreeInput, Markers]:
+            inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+            check_population(raw.header, config.pop)
+            usable = filter_chromosomes(raw.markers, config.pop, config.regions)
+            markers, _ = drop_pseudoautosomal(usable, raw.header.meta.get("build", ""))
+            return inputs, markers
 
-    inputs, markers = timed(phases, "markers", choose_sites)
-    genotypes, report = timed(
-        phases,
-        "read_vcf",
-        lambda: read_vcf(
-            config.vcfs,
-            markers,
-            inputs.vcf_names,
-            inputs.sample_ids,
-            config.filters,
-            config.absent_fill(inputs.vcf_names),
-        ),
-    )
+        inputs, markers = timed(phases, "markers", choose_sites)
+        genotypes, report = timed(
+            phases,
+            "read_vcf",
+            lambda: read_vcf(
+                config.vcfs,
+                markers,
+                inputs.vcf_names,
+                inputs.sample_ids,
+                config.filters,
+                config.absent_fill(inputs.vcf_names),
+                handles=vcfs,
+            ),
+        )
     called = int((genotypes.calls != MISSING).any(axis=1).sum())
     return {
         "phases": phases,

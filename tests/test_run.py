@@ -1,6 +1,8 @@
 """End-to-end test of `linkdatagen run` on a synthetic family VCF."""
 
 import json
+import os
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -998,3 +1000,50 @@ def test_a_masked_individual_left_with_no_calls_is_named_in_a_warning(
 
     # Assert
     assert result.exit_code == 0, result.output
+
+
+def test_each_vcf_is_opened_once_across_a_run(
+    inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    split = [
+        records_vcf(vcf, vcf.with_name("part1.vcf"), lambda c, p: c == "chr1"),
+        records_vcf(vcf, vcf.with_name("part2.vcf"), lambda c, p: c != "chr1"),
+    ]
+    opened: list[str] = []
+    real = vcf_io.VCF
+
+    def counting(path: str, *args: object, **kwargs: object) -> object:
+        opened.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(vcf_io, "VCF", counting)
+
+    # Act
+    run_with(inputs, "split", split)
+
+    # Assert
+    assert sorted(opened) == sorted(str(path) for path in split)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes (POSIX)")
+def test_vcf_read_from_a_pipe_gives_the_outputs_of_the_file(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    vcf = inputs["vcf"]
+    expected = outputs(run_with(inputs, "file", [vcf]))
+    fifo = tmp_path / "stream.vcf"
+    os.mkfifo(fifo)
+
+    # A child process feeds the pipe, as a shell's process substitution would. A
+    # writer thread would deadlock: cyvcf2 holds the GIL while it opens the pipe.
+    writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', str(vcf), str(fifo)])
+
+    # Act
+    out = run_with(inputs, "pipe", [fifo])
+
+    # Assert
+    assert writer.wait(timeout=30) == 0
+    assert outputs(out) == expected

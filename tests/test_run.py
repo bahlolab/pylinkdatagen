@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
@@ -343,14 +344,26 @@ def write_lines(path: Path, lines: list[str]) -> None:
 
 
 def with_ref_mismatches(path: Path, count: int) -> None:
-    """Change the REF base of the first `count` records from A to C."""
+    """Give the records at the first `count` annotation sites another REF base."""
+    sites = site_table().head(count)
+    targets = set(zip(sites["chrom"].to_list(), sites["pos"].to_list(), strict=True))
     lines = vcf_lines(path)
-    first = next(i for i, line in enumerate(lines) if not line.startswith("#"))
-    for i in range(first, first + count):
-        fields = lines[i].split("\t")
-        fields[3] = "C"
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split("\t")
+        if line.startswith("#") or (fields[0], int(fields[1])) not in targets:
+            continue
+        fields[3] = "C" if fields[3] != "C" else "T"
         lines[i] = "\t".join(fields)
+        changed += 1
+    assert changed == count
     write_lines(path, lines)
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on this test's 251 records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
 
 
 def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
@@ -372,8 +385,9 @@ def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
     assert not (inputs["out"] / "run.json").exists()
 
 
+@pytest.mark.usefixtures("few_records_enforced")
 def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> None:
-    # Arrange: 5 of the 251 records at annotation sites (2.0%)
+    # Arrange: 5 of the 250 records at annotation sites outside the PAR (2.0%)
     with_ref_mismatches(inputs["vcf"], 5)
 
     # Act
@@ -381,10 +395,11 @@ def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> Non
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "REF" in str(result.exception)
+    assert f"{inputs['vcf']}: 5 of 250 " in str(result.exception)
     assert not (inputs["out"] / "run.json").exists()
 
 
+@pytest.mark.usefixtures("few_records_enforced")
 def test_max_ref_mismatch_raises_the_limit(inputs: dict[str, Path]) -> None:
     # Arrange
     with_ref_mismatches(inputs["vcf"], 5)

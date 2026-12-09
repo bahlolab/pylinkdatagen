@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from builders import markers_from, vcf_header
+from cyvcf2 import VCF
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
@@ -676,15 +677,27 @@ def test_vcf_on_another_build_than_the_annotation_is_an_error(
         read_vcf([path], markers(), ["S1", "S2", "S3"], ids(), build=build)
 
 
-def test_build_is_checked_before_any_file_is_read(tmp_path: Path) -> None:
-    # Arrange
-    good = write_with_contigs(tmp_path / "grch38.vcf", GRCH38_CONTIGS)
-    bad = write_with_contigs(tmp_path / "grch37.vcf", GRCH37_CONTIGS)
-    bad.write_text(bad.read_text() + "not a record\n")
+def test_each_file_is_opened_once_to_check_its_build_and_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: a stream such as <(bcftools view ...) can only be opened once
+    path = write_with_contigs(tmp_path / "grch38.vcf", GRCH38_CONTIGS)
+    opened: list[str] = []
 
-    # Act / Assert
-    with pytest.raises(InputError, match="GRCh37"):
-        read_vcf([good, bad], markers(), ["S1", "S2", "S3"], ids(), build="GRCh38")
+    def counting_vcf(name: str, *args: object, **kwargs: object) -> VCF:
+        opened.append(name)
+        return VCF(name, *args, **kwargs)
+
+    monkeypatch.setattr(vcf_io, "VCF", counting_vcf)
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), build="GRCh38"
+    )
+
+    # Assert
+    assert opened == [str(path)]
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
 
 
 @pytest.mark.parametrize(
@@ -718,29 +731,90 @@ def test_files_whose_build_cannot_be_told_are_read_and_noted(
     assert report.unknown_build_files == ([str(path)] if unknown else [])
 
 
-@pytest.mark.parametrize(
-    ("called", "mismatched", "fraction"),
-    [(98, 2, 0.02), (100, 0, 0.0), (0, 0, 0.0), (0, 3, 1.0)],
-)
-def test_ref_mismatch_fraction_is_of_records_at_annotation_sites(
-    called: int, mismatched: int, fraction: float
-) -> None:
-    # Arrange
-    report = VcfReport(sites_called=called, ref_mismatch=mismatched)
+def test_lowercase_ref_and_alt_match_the_annotation(tmp_path: Path) -> None:
+    # Arrange: soft-masked references give lowercase bases
+    record = (
+        "chr1\t100\t.\tg\ta\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    path = write_vcf(tmp_path / "soft_masked.vcf", [record])
 
     # Act
-    found = vcf_io.ref_mismatch_fraction(report)
+    genotypes, report = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
 
     # Assert
-    assert found == pytest.approx(fraction)
+    assert report.ref_mismatch == 0
+    assert report.sites_called == 1
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
 
 
-def test_ref_mismatches_above_the_limit_are_an_error() -> None:
+@pytest.mark.parametrize(
+    ("called", "other", "mismatched", "compared", "fraction"),
+    [(97, 1, 2, 100, 0.02), (100, 0, 0, 100, 0.0), (0, 0, 0, 0, 0.0),
+     (0, 0, 3, 3, 1.0)],
+)  # fmt: skip
+def test_ref_mismatch_fraction_is_of_snp_records_compared(
+    called: int, other: int, mismatched: int, compared: int, fraction: float
+) -> None:
+    # Arrange
+    report = VcfReport(
+        sites_called=called, other_allele_records=other, ref_mismatch=mismatched
+    )
+
+    # Act
+    counts = vcf_io.ref_counts(report)
+
+    # Assert
+    assert counts.compared == compared
+    assert counts.fraction == pytest.approx(fraction)
+
+
+def test_ref_mismatches_above_the_limit_stop_with_the_counts() -> None:
+    # Arrange
+    report = VcfReport(sites_called=980, ref_mismatch=20)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"20 of 1000 .*2\.0%.*--max-ref-mismatch"):
+        vcf_io.check_ref_mismatch(report, vcf_io.MAX_REF_MISMATCH)
+    vcf_io.check_ref_mismatch(report, 0.02)
+    vcf_io.check_ref_mismatch(VcfReport(), 0.0)
+
+
+def test_too_few_records_compared_only_warn() -> None:
     # Arrange
     report = VcfReport(sites_called=98, ref_mismatch=2)
 
     # Act / Assert
-    with pytest.raises(InputError, match=r"2\.0%.*--max-ref-mismatch"):
+    with pytest.warns(vcf_io.RefMismatchWarning, match=r"2 of 100"):
         vcf_io.check_ref_mismatch(report, vcf_io.MAX_REF_MISMATCH)
-    vcf_io.check_ref_mismatch(report, 0.02)
-    vcf_io.check_ref_mismatch(VcfReport(), 0.0)
+
+
+def many_sites(n: int) -> Markers:
+    pos = [100 * (i + 1) for i in range(n)]
+    return make_markers(
+        {
+            "id": [f"1:{p}:G:A" for p in pos],
+            "chrom": ["1"] * n,
+            "pos": pos,
+            "ref": ["G"] * n,
+            "alt": ["A"] * n,
+            "allele_a": ["A"] * n,
+            "allele_b": ["G"] * n,
+        }
+    )
+
+
+def test_a_file_stops_once_its_mismatches_pass_the_limit(tmp_path: Path) -> None:
+    # Arrange: mismatches first, then enough matches that the whole file would pass
+    bad, good = vcf_io.MIN_REF_COMPARED, vcf_io.MIN_REF_COMPARED + 100
+    calls = "GT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/0:30:99"
+    lines = [
+        f"chr1\t{100 * (i + 1)}\t.\t{'C' if i < bad else 'G'}\tA\t50\tPASS\t.\t{calls}"
+        for i in range(bad + good)
+    ]
+    path = write_vcf(tmp_path / "wrong_build.vcf", lines)
+    filters = VcfFilters(max_ref_mismatch=0.5)
+
+    # Act / Assert
+    message = rf"wrong_build\.vcf.*{bad} of {bad} "
+    with pytest.raises(InputError, match=message):
+        read_vcf([path], many_sites(bad + good), ["S1"], (("F", "S1"),), filters)

@@ -250,7 +250,7 @@ def run(
         typer.Option(
             help="Stop when more than this fraction of VCF records at annotation "
             "sites have a REF base differing from the annotation, a sign of a "
-            "genome build mismatch.",
+            "genome build mismatch. Applies once 1,000 records are compared.",
             min=0,
             max=1,
         ),

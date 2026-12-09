@@ -29,9 +29,9 @@ PSEUDOAUTOSOMAL = {
 }
 """X pseudoautosomal regions (1-based, inclusive) by build."""
 
-# Sequence lengths of the primary assembly chromosomes, as given in the GRC assembly
-# reports for GRCh37 (GCF_000001405.13) and GRCh38 (GCF_000001405.26). No
-# chromosome has the same length in both builds.
+# Sequence lengths of the assembled chromosomes, as given in the NCBI assembly
+# reports for GRCh37.p13 (GCF_000001405.25) and GRCh38.p14 (GCF_000001405.40).
+# Patch releases do not change them. No chromosome has the same length in both.
 CHROMOSOME_LENGTHS = {
     "GRCh37": {
         "1": 249_250_621, "2": 243_199_373, "3": 198_022_430, "4": 191_154_276,

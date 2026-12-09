@@ -17,6 +17,7 @@ the sample was callable: inside its callable BED, or else near its own usable ca
 """
 
 import os
+import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
@@ -45,6 +46,8 @@ UNKNOWN_GT = 2
 """cyvcf2's `gt_types` code for a missing genotype (with `gts012=False`)."""
 COHORT_SAMPLES = 100
 """Above this many samples, a file's absent sites are mostly coverage gaps."""
+MIN_REF_COMPARED = 1_000
+"""SNP records compared at annotation sites before the REF mismatch limit applies."""
 
 
 @dataclass(frozen=True)
@@ -412,13 +415,17 @@ def site_calls(
     gt: np.ndarray,
     passing: np.ndarray,
 ) -> None:
-    """Calls at annotation site `i` from a record at its position."""
+    """Calls at annotation site `i` from a record at its position.
+
+    Bases are compared upper-cased, as soft-masked references give lowercase ones.
+    """
     report = matrix.report
     row = sites.row[i : i + 1]
-    if ref != sites.ref[i]:
+    if ref.upper() != sites.ref[i]:
         report.ref_mismatch += 1
         mark_seen(matrix, row, out)
         return
+    alts = [alt.upper() for alt in alts]
     if sites.alt[i] not in alts:
         # A record without the site's ALT (a split multiallelic site, say) says
         # nothing about that allele: its carriers are set missing at the end.
@@ -615,13 +622,19 @@ def read_file(
     filters: VcfFilters,
     matrix: CallMatrix,
     evidence: FillEvidence | None = None,
+    build: str | None = None,
 ) -> tuple[set[str], set[str]]:
     """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
+    The file is opened once, so it may be a stream. Its header is checked against
+    the annotation's `build` before its records are read (see `check_build`), and
+    reading stops once its REF mismatches pass the limit (see `RefGuard`).
     Returns the file's sample names and the annotation chromosomes it has records on.
     """
     chroms: set[str] = set()
     with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
+        check_build(vcf, path, build, matrix.report)
+        guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
         names = set(vcf.samples)
         mapping = sample_columns(vcf.samples, samples)
         if not mapping:
@@ -644,8 +657,10 @@ def read_file(
                 continue
             chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
+            guard.see()
             if tracker:
                 tracker.see(variant, chrom)
+        guard.check()
         if tracker:
             tracker.finish()
     return names, chroms
@@ -665,12 +680,6 @@ def contig_lengths(vcf: VCF) -> dict[str, int]:
     }
 
 
-def header_build(path: Path) -> str | None:
-    """The build a file's contig lengths match (see `contig_build`), if any."""
-    with closing(VCF(str(path))) as vcf:
-        return contig_build(contig_lengths(vcf))
-
-
 def require_build(path: Path, found: str | None, expected: str) -> None:
     """Stop when a file's contig lengths match another build than the annotation's."""
     if found is not None and found != expected:
@@ -680,46 +689,121 @@ def require_build(path: Path, found: str | None, expected: str) -> None:
         )
 
 
-def check_builds(paths: Sequence[Path], build: str) -> list[str]:
-    """Check every file's contig lengths against `build`; return those unchecked.
+def check_build(vcf: VCF, path: Path, build: str | None, report: VcfReport) -> None:
+    """Check an open file's contig lengths against the annotation's known `build`.
 
-    Files without contig lengths, or whose lengths match no known build, cannot be
-    checked and are returned.
+    A file whose lengths match another build stops the run. One without contig
+    lengths, or whose lengths match no known build, cannot be checked and is noted in
+    `report.unknown_build_files`. Nothing is checked when `build` is None.
     """
-    unknown = []
-    for path in paths:
-        found = header_build(path)
-        require_build(path, found, build)
-        if found is None:
-            unknown.append(str(path))
-    return unknown
+    if build is None:
+        return
+    found = contig_build(contig_lengths(vcf))
+    require_build(path, found, build)
+    if found is None:
+        report.unknown_build_files.append(str(path))
 
 
-def ref_mismatch_fraction(report: VcfReport) -> float:
-    """REF mismatches as a fraction of the SNP records compared at annotation sites.
+class RefMismatchWarning(UserWarning):
+    """Many REF mismatches, but over too few records to stop the run."""
 
-    The records compared are those called at a site and those whose REF differed;
-    the fraction is zero when there are none.
+
+@dataclass(frozen=True)
+class RefCounts:
+    """SNP records at annotation sites whose REF was compared, and how many differed.
+
+    The records compared are those called at a site, those carrying another ALT
+    (their REF matched) and those whose REF differed.
     """
-    total = report.sites_called + report.ref_mismatch
-    return report.ref_mismatch / total if total else 0.0
+
+    compared: int
+    mismatched: int
+
+    @property
+    def fraction(self) -> float:
+        """Mismatches as a fraction of the records compared; zero when none were."""
+        return self.mismatched / self.compared if self.compared else 0.0
+
+    def since(self, start: "RefCounts") -> "RefCounts":
+        """The counts added after `start` was taken."""
+        return RefCounts(
+            self.compared - start.compared, self.mismatched - start.mismatched
+        )
 
 
-def check_ref_mismatch(report: VcfReport, max_fraction: float) -> None:
-    """Stop when more than `max_fraction` of the records' REF bases differ.
+def ref_counts(report: VcfReport) -> RefCounts:
+    """The REF comparisons counted in a report so far."""
+    compared = report.sites_called + report.other_allele_records + report.ref_mismatch
+    return RefCounts(compared, report.ref_mismatch)
+
+
+def ref_mismatch_message(counts: RefCounts, max_fraction: float, source: str) -> str:
+    """What to tell the user when too many REF bases differ in `source`."""
+    return (
+        f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
+        f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
+        f"the annotation, more than {max_fraction:.1%}; check that the VCFs and the "
+        "annotation are on the same build, or raise --max-ref-mismatch"
+    )
+
+
+def require_ref_match(counts: RefCounts, max_fraction: float, source: str) -> None:
+    """Stop when, over at least `MIN_REF_COMPARED` records, too many REF bases differ.
 
     Many mismatches mean the VCFs and the annotation are on different builds. gVCF
     reference blocks carry no REF base to compare, so on the wrong build they would
     give plausible but wrong homozygous reference calls.
     """
-    fraction = ref_mismatch_fraction(report)
-    if fraction > max_fraction:
-        raise InputError(
-            f"{report.ref_mismatch} records ({fraction:.1%}) at annotation sites "
-            f"have a REF base differing from the annotation, more than "
-            f"{max_fraction:.1%}; check that the VCFs and the annotation are on the "
-            "same build, or raise --max-ref-mismatch"
+    if counts.compared >= MIN_REF_COMPARED and counts.fraction > max_fraction:
+        raise InputError(ref_mismatch_message(counts, max_fraction, source))
+
+
+def check_ref_mismatch(report: VcfReport, max_fraction: float) -> None:
+    """The REF mismatch check over all files once they are read.
+
+    Below `MIN_REF_COMPARED` records the limit is not enforced; a fraction above it
+    only warns.
+    """
+    counts = ref_counts(report)
+    require_ref_match(counts, max_fraction, "the VCFs")
+    if counts.fraction > max_fraction:
+        message = ref_mismatch_message(counts, max_fraction, "the VCFs")
+        warnings.warn(
+            f"{message} (not enforced below {MIN_REF_COMPARED} records)",
+            RefMismatchWarning,
+            stacklevel=2,
         )
+
+
+@dataclass
+class RefGuard:
+    """Stops reading a file as soon as its own REF mismatches pass the limit.
+
+    The fraction only rises when a mismatch is counted, so it is checked then, which
+    keeps the cost per record to one comparison.
+    """
+
+    path: Path
+    report: VcfReport
+    max_fraction: float
+    start: RefCounts
+    seen: int
+
+    @classmethod
+    def start_at(cls, path: Path, report: VcfReport, max_fraction: float) -> "RefGuard":
+        """A guard over the comparisons `report` gains from now on."""
+        return cls(path, report, max_fraction, ref_counts(report), report.ref_mismatch)
+
+    def see(self) -> None:
+        """Check the file's counts if a mismatch was counted since the last call."""
+        if self.report.ref_mismatch != self.seen:
+            self.seen = self.report.ref_mismatch
+            self.check()
+
+    def check(self) -> None:
+        """Stop when the file's counts so far pass the limit."""
+        counts = ref_counts(self.report).since(self.start)
+        require_ref_match(counts, self.max_fraction, str(self.path))
 
 
 def vcf_samples(paths: Sequence[Path]) -> set[str]:
@@ -788,22 +872,24 @@ def read_vcf(
     omit sites where every sample is reference; see `AbsentFill`). A sample carrying
     a deletion that spans the site is missing there either way.
 
-    When `build` (the annotation's) is a known build, every file's contig lengths
-    are checked against it before any is read (see `check_builds`).
+    When `build` (the annotation's) is a known build, each file's contig lengths are
+    checked against it just before the file's records are read (see `check_build`).
+    Each file is opened once. A file stops the read once enough of its SNP records
+    are compared and too many REF bases differ (see `RefGuard`).
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     expected = canonical_build(build) if build else None
-    unknown_build = check_builds(paths, expected) if expected else []
     evidence = read_fill_evidence(absent, samples) if absent else None
     matrix = empty_matrix(markers.frame.height, len(samples))
-    matrix.report.unknown_build_files = unknown_build
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
     for path in paths:
-        names, seen_chroms = read_file(path, index, samples, filters, matrix, evidence)
+        names, seen_chroms = read_file(
+            path, index, samples, filters, matrix, evidence, expected
+        )
         found |= names
         chroms |= seen_chroms
         if evidence and len(names) > COHORT_SAMPLES:

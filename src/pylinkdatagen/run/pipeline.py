@@ -44,12 +44,15 @@ from pylinkdatagen.options import (
 )
 from pylinkdatagen.qc import (
     MendelCheck,
+    SexCall,
     SexCheck,
+    enforce_absolute_sex_check,
     enforce_sex_check,
     mendel_action_calls,
     mendel_errors,
     mendel_keep,
     qc_inputs,
+    sex_calls,
     sex_check,
     wfhbs_mask,
 )
@@ -201,6 +204,8 @@ class RunSummary:
     wfhbs: str
     binsize: float
     min_dist: float
+    sex: list[SexCall]
+    """The absolute sex check of each genotyped individual."""
     sample_matching: SampleMatching
 
 
@@ -358,6 +363,7 @@ def run_pipeline(
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
+    enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)
@@ -412,5 +418,6 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
+        sex=sex_calls(result.sex, result.inputs.frame),
         sample_matching=result.inputs.matching,
     )

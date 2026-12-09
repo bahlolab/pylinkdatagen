@@ -14,8 +14,11 @@ differently from the port's reader, so the port's called genotypes are handed to
   uv run scripts/oracle_vcf.py inputs --ped P --vcf V --annot A --regions 22,X --out IN
   linkdatagen.pl -data m -pedfile P -whichSamplesFile P.ws -callFile IN/calls.brlmm \\
       -chip 1 -annotDir IN -pop CEU ... -outputDir out
-  linkdatagen run --ped P --vcf V --annot A --pop CEU --regions 22,X ... --out PORT
+  linkdatagen run --ped P --vcf V --annot A --pop CEU --regions 22,X --sex-check off ... --out PORT
   uv run scripts/oracle_vcf.py compare --perl PERL_DIR --port PORT --names IN/names.tsv
+
+Run the port with `--sex-check off`: r997 sees the X calls of individuals of unknown sex,
+which the default `warn` masks (divergence 37).
 
 `inputs` writes a universal-format annotation (`annotHapMap2U.txt`), a BRLMM call file,
 the pedigree and its which-samples file, and `names.tsv`, which maps the synthetic rs

@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
+from pylinkdatagen.qc import SexCheckWarning
 from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
@@ -948,3 +949,52 @@ def test_masked_x_calls_are_missing_in_the_call_rates(tmp_path: Path) -> None:
     rows = (out / "genotypeCallRateHomHetMiss.txt").read_text().splitlines()
     c1 = next(row.split("\t") for row in rows if row.startswith("F\tC1\t"))
     assert c1[5] == f"{(X_SITES - SOLE_CALLER_SITES) / 1040:.4f}"
+
+
+def sex_unknown_pedigree(*unknown: str) -> str:
+    """The test pedigree with the given individuals' sex set to 0."""
+    lines = []
+    for line in PEDIGREE.splitlines():
+        fields = line.split()
+        if fields[1] in unknown:
+            fields[4] = "0"
+        lines.append(" ".join(fields))
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.divergence(37)
+def test_masking_every_call_stops_naming_the_masked_individuals(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(
+        tmp_path, pedigree="".join(f"F {iid} 0 0 0 1\n" for iid in SAMPLES)
+    )
+    args = run_args(inputs, "--regions", "chrX", "--binsize", "0")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "no annotation site" not in message
+    for iid in SAMPLES:
+        assert f"F {iid}" in message
+    assert "--sex-check off" in message
+
+
+@pytest.mark.divergence(37)
+def test_a_masked_individual_left_with_no_calls_is_named_in_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange: on X alone, C1's only calls are the ones masked
+    inputs = make_inputs(tmp_path, pedigree=sex_unknown_pedigree("C1"))
+    args = run_args(inputs, "--regions", "chrX", "--binsize", "0")
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="No calls are left for F C1"):
+        result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output

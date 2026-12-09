@@ -55,6 +55,7 @@ from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
     SexCheck,
+    check_masked_calls,
     enforce_absolute_sex_check,
     enforce_sex_check,
     mask_unknown_sex_x,
@@ -429,9 +430,11 @@ def run_pipeline(
     masked_x: list[MaskedX] = []
     if config.sex_check is SexCheckPolicy.WARN:
         masked_x = masked_individuals(sex, inputs.pedigree)
+    if masked_x:
         called_genotypes = mask_unknown_sex_x(
             called_genotypes, qc.classes, sex, inputs.samples
         )
+        check_masked_calls(called_genotypes, masked_x, sex, inputs.samples)
         called, called_genotypes = keep_called(called, called_genotypes)
         tallies = tally(called_genotypes.calls)
         qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)

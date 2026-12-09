@@ -123,9 +123,10 @@ cp "$cmp/in/$ped.ped" "$cmp/in/$ped.ws" "$cmp/perl/"
     -whichSamplesFile "$ped.ws" -callFile /in/calls.brlmm -chip 1 -annotDir /in \
     -pop "$perl_pop" -prog me,pl -binsize 0.3 -MendelErrors removeSNPs \
     -outputDir out > perl.log 2>&1)
+# --sex-check off keeps the X calls of unknown-sex individuals, as r997 does (divergence 37).
 uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
     --annot "$ANNOT" --pop "$pop" "${absent[@]}" --regions "$REGIONS" --binsize 0.3 \
-    --mendel removeSNPs --out "$cmp/port"
+    --mendel removeSNPs --sex-check off --out "$cmp/port"
 if uv run "$SRC/scripts/oracle_vcf.py" compare --perl "$cmp/perl" --port "$cmp/port" \
     --names "$cmp/in/names.tsv" > "$cmp/compare.txt"; then
     printf -- '- r997-tiebreak on %s: PASS (`cmp/compare.txt`).\n' "$REGIONS" >> "$summary"

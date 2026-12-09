@@ -554,6 +554,36 @@ def mask_unknown_sex_x(
     return dataclasses.replace(genotypes, calls=calls)
 
 
+def check_masked_calls(
+    genotypes: Genotypes, masked: list[MaskedX], check: SexCheck, samples: SampleMap
+) -> None:
+    """Stop if masking X left no call at all; warn of masked individuals left bare.
+
+    `genotypes` are the calls after `mask_unknown_sex_x`. Both cases come from
+    individuals of unknown sex whose only calls were on X.
+    """
+    if not (genotypes.calls != MISSING).any():
+        names = ", ".join(f"{m.fid} {m.iid}" for m in masked)
+        raise InputError(
+            "Every genotype call is on chromosome X and belongs to an individual "
+            f"of unknown sex, whose X calls are set missing: {names}. Set their "
+            "sex in the PED file or use --sex-check off."
+        )
+    columns = np.flatnonzero(np.isin(samples.genotyped(), unknown_sex_rows(check)))
+    bare = (genotypes.calls[:, columns] == MISSING).all(axis=0)
+    if bare.any():
+        names = ", ".join(
+            f"{m.fid} {m.iid}" for m, left in zip(masked, bare, strict=True) if left
+        )
+        warnings.warn(
+            f"No calls are left for {names} after setting their X calls missing "
+            "because their sex is unknown. Set their sex in the PED file or use "
+            "--sex-check off.",
+            SexCheckWarning,
+            stacklevel=2,
+        )
+
+
 def masked_individuals(check: SexCheck, pedigree: Pedigree) -> list[MaskedX]:
     """The individuals whose X calls `mask_unknown_sex_x` sets missing."""
     return [

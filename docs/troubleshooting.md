@@ -81,7 +81,7 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
 
 The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals of the same recorded sex in the run, so it has little power in a small family. With a single genotyped male, his z-score is always 0. A mislabelled individual also pulls the mean of their group towards themself. The absolute check does not depend on the rest of the family.
 
-**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. `off` turns off both checks.
+**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. Under `off` the run neither warns nor stops on either check, though it still writes the z-scores it can compute.
 
 ## An individual of unknown sex is in the run
 
@@ -93,9 +93,11 @@ The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals 
 
 **What to do.** Set the sex in the pedigree and rerun. Under `warn`, the run sets that individual's X calls to missing before the Mendel check and in every output, so that a male is not checked as a female and no X marker is removed because of him. His X data are then not used. Under `off`, the individual is checked as a female. A female of unknown sex is treated the same way under `warn`. The run does not set the sex from the ratio.
 
+Masking can leave nothing to analyse. If every call in the run was an X call of an individual of unknown sex, for example with `--regions X` and no other typed member, the run stops with `Every genotype call is on chromosome X and belongs to an individual of unknown sex, whose X calls are set missing:` followed by the family and individual IDs. If only some individuals lose all their calls this way, the run warns `No calls are left for` followed by their IDs. In both cases, set their sex in the PED file, or use `--sex-check off` to keep their X calls.
+
 ## The sex check cannot be computed
 
-**Symptom.** Under `--sex-check warn`, a warning that `The X heterozygosity z-score check cannot be computed: Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed.` Under `--sex-check fail`, the run stops with `Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` The message can say `male` instead of `female`.
+**Symptom.** Under `--sex-check warn`, a warning that `The X heterozygosity z-score check cannot be computed: Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` Under `--sex-check fail`, the run stops with `Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` The message can say `male` instead of `female`.
 
 **Likely causes.** Every genotyped individual of that sex is heterozygous at every X marker the run uses. This happens with a very small number of X markers, or with a female-only call set that has only variant sites. It can also point to X calls that are wrong for the whole sex, such as males called as diploid.
 

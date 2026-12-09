@@ -21,6 +21,8 @@ from pylinkdatagen.model import (
 )
 from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.qc import (
+    QcInputs,
+    SexCheck,
     SexCheckWarning,
     apply_mendel_action,
     chromosome_classes,
@@ -192,7 +194,7 @@ def test_chromosome_classes():
     assert classes.x_suffix.tolist() == [False, False, True, False, False, False]
 
 
-def test_sex_check_rates():
+def test_sex_check_rates() -> None:
     # Arrange
     pedigree = make_pedigree(TRIO_ROWS)
     markers = make_markers(["X", "X", "X", "X", "Y", "Y"])
@@ -232,7 +234,9 @@ def test_sex_z_scores_all_heterozygous_is_an_error():
         sex_z_scores(np.array([1.0, 1.0]), np.array([1, 1]))
 
 
-def failing_sex_check() -> tuple:
+def failing_sex_check(
+    policy: SexCheckPolicy = SexCheckPolicy.FAIL,
+) -> tuple[SexCheck, Pedigree]:
     """Ninety-nine women with X heterozygosity 0.3 and one with none."""
     rows = [("F", f"w{i}", "0", "0", "2", "1") for i in range(100)]
     pedigree = make_pedigree(rows)
@@ -241,12 +245,12 @@ def failing_sex_check() -> tuple:
     calls = np.array([woman] * 99 + [[0] * 10], dtype=np.int8).T
     genotypes = make_genotypes(markers, calls.tolist())
     return sex_check(
-        qc_inputs(markers, genotypes, pedigree, everyone(pedigree))
+        qc_inputs(markers, genotypes, pedigree, everyone(pedigree)), policy
     ), pedigree
 
 
 @pytest.mark.divergence(16)
-def test_sex_check_failure_warns_by_default():
+def test_sex_check_failure_warns_by_default() -> None:
     # Arrange
     check, pedigree = failing_sex_check()
 
@@ -267,7 +271,7 @@ def test_sex_check_failure_warns_by_default():
 )
 def test_sex_check_policy_decides_what_a_failure_does(
     policy: SexCheckPolicy, outcome: contextlib.AbstractContextManager
-):
+) -> None:
     # Arrange
     check, pedigree = failing_sex_check()
 
@@ -496,3 +500,92 @@ def test_sex_tables(tmp_path):
         "F\tkid\tfemale\tna\tna",
     ]
     assert (tmp_path / "y.txt").read_text() == ""
+
+
+def all_het_females_inputs() -> QcInputs:
+    """Two males and two females; the only X site has every female called 0/1."""
+    pedigree = make_pedigree(
+        [
+            ("F", "m1", "0", "0", "1", "1"),
+            ("F", "m2", "0", "0", "1", "1"),
+            ("F", "f1", "0", "0", "2", "1"),
+            ("F", "f2", "0", "0", "2", "1"),
+        ]
+    )
+    markers = make_markers(["X"])
+    genotypes = make_genotypes(markers, [[0, 2, 1, 1]])
+    return qc_inputs(markers, genotypes, pedigree, everyone(pedigree))
+
+
+def test_sex_check_off_neither_warns_nor_stops_on_uncomputable_z_scores() -> None:
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check = sex_check(inputs, SexCheckPolicy.OFF)
+
+    # Assert
+    assert check.z[:2].tolist() == [0.0, 0.0]
+    assert np.isnan(check.z[2:]).all()
+
+
+def test_sex_check_off_still_computes_the_z_scores_on_normal_data() -> None:
+    # Arrange
+    reference, _ = failing_sex_check(SexCheckPolicy.FAIL)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check, _ = failing_sex_check(SexCheckPolicy.OFF)
+
+    # Assert
+    assert not np.isnan(check.z).any()
+    assert check.z.tolist() == pytest.approx(reference.z.tolist())
+
+
+@pytest.mark.divergence(16)
+def test_sex_check_warn_scores_the_sex_that_can_be_scored() -> None:
+    # Arrange: females cannot be scored; one of 100 males has a female-like rate
+    rows = [("F", f"m{i}", "0", "0", "1", "1") for i in range(100)]
+    rows += [("F", f"f{i}", "0", "0", "2", "1") for i in range(2)]
+    pedigree = make_pedigree(rows)
+    markers = make_markers(["X"] * 10)
+    man, odd_man, woman = [0] * 10, [1, 1, 1, 0, 0, 0, 0, 2, 2, 2], [1] * 10
+    calls = np.array([man] * 99 + [odd_man] + [woman] * 2, dtype=np.int8).T
+    inputs = qc_inputs(
+        markers, make_genotypes(markers, calls.tolist()), pedigree, everyone(pedigree)
+    )
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="Every genotyped female"):
+        check = sex_check(inputs, SexCheckPolicy.WARN)
+
+    # Assert
+    assert np.isnan(check.z[100:]).all()
+    assert sex_check_failures(check).tolist() == [99]
+
+
+@pytest.mark.divergence(16)
+def test_sex_check_warn_warns_that_the_z_scores_cannot_be_computed() -> None:
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="z-score check cannot be computed"):
+        check = sex_check(inputs, SexCheckPolicy.WARN)
+
+    # Assert
+    assert check.z[:2].tolist() == [0.0, 0.0]
+    assert np.isnan(check.z[2:]).all()
+    assert check.x_het_rate.tolist() == [0.0, 0.0, 1.0, 1.0]
+
+
+def test_sex_check_fail_stops_when_the_z_scores_cannot_be_computed() -> None:
+    # Arrange
+    inputs = all_het_females_inputs()
+
+    # Act / Assert
+    with pytest.raises(InputError, match="heterozygous at every X SNP"):
+        sex_check(inputs, SexCheckPolicy.FAIL)

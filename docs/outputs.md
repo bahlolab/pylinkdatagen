@@ -47,7 +47,7 @@ If `--relatedness-check fail` stops the run, `relatedness.txt` is the only file 
 
 Read the outputs in this order after every run. Each step tells you whether the next one is worth reading.
 
-1. The messages on the terminal. The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error. They name pedigree individuals without a VCF sample, unused VCF samples, families with too few typed members, chromosomes that no VCF covers, and files used with `--absent-as-ref` that hold more than 100 samples. They also name individuals who fail a sex check, pairs who fail the relatedness check, and a `--pop` population that fits the family worse than another.
+1. The messages on the terminal. The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error. They name pedigree individuals without a VCF sample, unused VCF samples, families with too few typed members, chromosomes that no VCF covers, and files used with `--absent-as-ref` that hold more than 100 samples. They also name individuals who fail a sex check, individuals of unknown sex left with no calls after their X calls are set missing, pairs who fail the relatedness check, and a `--pop` population that fits the family worse than another.
 2. `run.json`. Read `sample_matching` to make sure that every sequenced individual is typed. Compare `markers.called` with the number of annotation sites on the chromosomes you asked for. Look at `vcf.ref_mismatch`, `vcf.unknown_build_files`, `vcf.failed_calls` and, with `--absent-as-ref`, `vcf.imputed_ref_per_sample`.
 3. `genotypeCallRateHomHetMiss.txt`. Look for a sample whose call rate or heterozygosity differs from its relatives.
 4. `chrX_HetRatioPerSample.txt`. The last column is `ok` for an individual whose X heterozygosity agrees with the recorded sex.
@@ -127,6 +127,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
+| `x_masked` | list of objects | Genotyped individuals of unknown sex whose X calls the run set to missing, in pedigree order, each with `fid` and `iid`. Empty unless the run has X markers, an individual has sex 0 and `--sex-check` is `warn`. See [Absolute sex check](wgs.md#absolute-sex-check). |
 | `sample_matching` | object | How pedigree individuals matched VCF samples. |
 | `sample_matching.unmatched_individuals` | list of objects | Pedigree individuals without a VCF sample, in pedigree order. Each object has `fid`, `iid` and `sample`, the VCF sample name that the run looked for. |
 | `sample_matching.unused_vcf_samples` | list of text | VCF samples that no pedigree individual uses. |
@@ -197,7 +198,7 @@ The sex check, one row per pedigree individual.
 | `ProHetX` | Fraction of this individual's called X markers that are heterozygous. `na` without genotypes or X calls. |
 | `Sex_Specific_z-Stat` | (`ProHetX` − *m*) / √(*m*(1 − *m*)/*n*), where *m* is the mean `ProHetX` of the *n* genotyped individuals of the same recorded sex in the run. 0 when *m* is 0. `na` for unknown sex. |
 
-An individual whose z-score is beyond ±5 fails this sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` skips the check. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. The absolute check in `chrX_HetRatioPerSample.txt` does not have this limit.
+An individual whose z-score is beyond ±5 fails this sex check. What happens then depends on `--sex-check`: `warn` (the default) prints a warning and carries on, `fail` stops the run, and `off` never stops or warns on it. Where the z-score cannot be computed for a sex, the cell is `na`. Because the z-score is relative to the other individuals of the same sex in the run, it is 0 when only one individual of that sex is genotyped. The absolute check in `chrX_HetRatioPerSample.txt` does not have this limit.
 
 ### `chrX_HetRatioPerSample.txt`
 

@@ -51,11 +51,15 @@ from pylinkdatagen.population_fit import (
     population_fit,
 )
 from pylinkdatagen.qc import (
+    MaskedX,
     MendelCheck,
     SexCall,
     SexCheck,
+    check_masked_calls,
     enforce_absolute_sex_check,
     enforce_sex_check,
+    mask_unknown_sex_x,
+    masked_individuals,
     mendel_action_calls,
     mendel_errors,
     mendel_keep,
@@ -180,6 +184,8 @@ class RunResult:
     call_tallies: CallTallies
     vcf_report: VcfReport
     sex: SexCheck
+    masked_x: list[MaskedX]
+    """Individuals of unknown sex whose X calls were set missing."""
     mendel: MendelCheck
     after_mendel: int
     """Markers left after the Mendel action, before WFHBS removal."""
@@ -228,6 +234,8 @@ class RunSummary:
     min_dist: float
     sex: list[SexCall]
     """The absolute sex check of each genotyped individual."""
+    x_masked: list[MaskedX]
+    """Individuals of unknown sex whose X calls were set missing (`warn` only)."""
     sample_matching: SampleMatching
     population_fit: PopulationFit
     relatedness: RelatednessSummary | None = None
@@ -416,9 +424,20 @@ def run_pipeline(
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
-    sex = sex_check(qc)
+    sex = sex_check(qc, config.sex_check)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
+    masked_x: list[MaskedX] = []
+    if config.sex_check is SexCheckPolicy.WARN:
+        masked_x = masked_individuals(sex, inputs.pedigree)
+    if masked_x:
+        called_genotypes = mask_unknown_sex_x(
+            called_genotypes, qc.classes, sex, inputs.samples
+        )
+        check_masked_calls(called_genotypes, masked_x, sex, inputs.samples)
+        called, called_genotypes = keep_called(called, called_genotypes)
+        tallies = tally(called_genotypes.calls)
+        qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     relatedness = check_relatedness(
         called, called_genotypes, inputs, config, relatedness_report
     )
@@ -447,6 +466,7 @@ def run_pipeline(
         call_tallies=tallies,
         vcf_report=vcf_report,
         sex=sex,
+        masked_x=masked_x,
         mendel=mendel,
         after_mendel=int(consistent.sum()),
         markers=kept,
@@ -488,6 +508,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
         sex=sex_calls(result.sex, result.inputs.frame),
+        x_masked=result.masked_x,
         sample_matching=result.inputs.matching,
         population_fit=result.population_fit,
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),

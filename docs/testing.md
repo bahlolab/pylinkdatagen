@@ -47,9 +47,11 @@ r997 cannot read version-2 annotations, and its `vcf2linkdatagen.pl` handles VCF
 ```sh
 uv run scripts/oracle_vcf.py inputs --ped fam.ped --vcf calls.vcf.gz --annot annot.tsv.gz \
     --pop CEU --regions 22,X --out in
-# run r997-tiebreak on in/ (see the script's docstring), and linkdatagen run on the same VCF
+# run r997-tiebreak on in/ (see the script's docstring), and linkdatagen run --sex-check off on the same VCF
 uv run scripts/oracle_vcf.py compare --perl perl --port port --names in/names.tsv
 ```
+
+Run the port side with `--sex-check off`. Under the default `warn` the port sets the X calls of genotyped individuals of unknown sex missing, which r997 does not do (divergence 37), so the outputs would differ beyond divergence 4. With no such individual `off` and `warn` give the same outputs.
 
 `inputs` writes a universal-format annotation and a BRLMM call file, with alleles A and B swapped so that r997 reads the same allele-B frequencies as the port. Computing allele-A frequencies as 1 - B would change the last bit of some heterozygosities and flip ties in marker selection. `compare` checks every r997 output against the port's after undoing the swap and the synthetic marker names. Differences that come from documented divergences are reported, not failed. Divergence 4 is the one that shows up: when it changes the last marker chosen on a chromosome, those markers are left out of the MERLIN and PLINK comparisons and the rest is still checked.
 

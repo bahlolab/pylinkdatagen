@@ -183,6 +183,14 @@ class SexCall:
 
 
 @dataclass(frozen=True)
+class MaskedX:
+    """An individual of unknown sex whose X calls the run set missing."""
+
+    fid: str
+    iid: str
+
+
+@dataclass(frozen=True)
 class MendelCheck:
     """Mendelian errors, including heterozygous male X calls, and the wiped calls.
 
@@ -344,11 +352,41 @@ def enough_calls(x_calls: np.ndarray, autosome_calls: np.ndarray) -> np.ndarray:
     return (x_calls >= MIN_X_CALLS) & (autosome_calls >= MIN_AUTOSOME_CALLS)
 
 
-def sex_check(inputs: QcInputs) -> SexCheck:
+def checked_z_scores(
+    het_rate: np.ndarray, sex: np.ndarray, policy: SexCheckPolicy
+) -> np.ndarray:
+    """The z-scores under `policy`, each sex on its own; NaN where undefined.
+
+    `fail` lets the error stop the run. `warn` and `off` set NaN for a sex whose
+    z-scores cannot be computed and still score the other sex. `warn` also warns,
+    and the message names that sex; `off` is silent.
+    """
+    if policy is SexCheckPolicy.FAIL:
+        return sex_z_scores(het_rate, sex)
+    z = np.full(het_rate.shape, np.nan)
+    for code in (MALE, FEMALE):
+        only = sex == code
+        try:
+            z[only] = sex_z_scores(het_rate, np.where(only, code, 0))[only]
+        except InputError as error:
+            if policy is SexCheckPolicy.WARN:
+                warnings.warn(
+                    f"The X heterozygosity z-score check cannot be computed: {error}",
+                    SexCheckWarning,
+                    stacklevel=3,
+                )
+    return z
+
+
+def sex_check(
+    inputs: QcInputs, policy: SexCheckPolicy = SexCheckPolicy.FAIL
+) -> SexCheck:
     """The sex-check statistics of each individual.
 
     These are r997's X heterozygosity, sex-specific z-score and Y call rate, and
     the absolute check's X-to-autosome heterozygosity ratio and inferred sex.
+    `policy` decides what happens when the z-scores cannot be computed (see
+    `checked_z_scores`); the default stops, as r997 does.
     """
     genotypes, classes = inputs.genotypes, inputs.classes
     sex = pedigree_sexes(inputs.pedigree)
@@ -371,7 +409,7 @@ def sex_check(inputs: QcInputs) -> SexCheck:
         sex=sex,
         genotyped=genotyped,
         x_het_rate=het_rate,
-        z=sex_z_scores(het_rate, sex),
+        z=checked_z_scores(het_rate, sex, policy),
         y_call_rate=per_row(y_rate, genotyped, np.nan),
         y_snps=y_snps,
         autosome_het_rate=auto_rate,
@@ -487,6 +525,72 @@ def enforce_sex_check(
         warnings.warn(message, SexCheckWarning, stacklevel=2)
 
 
+def unknown_sex_rows(check: SexCheck) -> np.ndarray:
+    """Genotyped pedigree rows of unknown sex, when the run has X markers.
+
+    MINX reads their sex as female, and so does the Mendel check.
+    """
+    if check.x_snps == 0:
+        return np.zeros(0, dtype=np.int64)
+    return np.flatnonzero(check.genotyped & ~np.isin(check.sex, (MALE, FEMALE)))
+
+
+def mask_unknown_sex_x(
+    genotypes: Genotypes,
+    classes: ChromosomeClasses,
+    check: SexCheck,
+    samples: SampleMap,
+) -> Genotypes:
+    """`genotypes` with the X calls of genotyped individuals of unknown sex missing.
+
+    A male of unknown sex would otherwise be checked as a female on X, and his
+    hemizygous calls would conflict with his father's.
+    """
+    columns = np.flatnonzero(np.isin(samples.genotyped(), unknown_sex_rows(check)))
+    if columns.size == 0:
+        return genotypes
+    calls = genotypes.calls.copy()
+    calls[np.ix_(np.flatnonzero(classes.x_suffix), columns)] = MISSING
+    return dataclasses.replace(genotypes, calls=calls)
+
+
+def check_masked_calls(
+    genotypes: Genotypes, masked: list[MaskedX], check: SexCheck, samples: SampleMap
+) -> None:
+    """Stop if masking X left no call at all; warn of masked individuals left bare.
+
+    `genotypes` are the calls after `mask_unknown_sex_x`. Both cases come from
+    individuals of unknown sex whose only calls were on X.
+    """
+    if not (genotypes.calls != MISSING).any():
+        names = ", ".join(f"{m.fid} {m.iid}" for m in masked)
+        raise InputError(
+            "Every genotype call is on chromosome X and belongs to an individual "
+            f"of unknown sex, whose X calls are set missing: {names}. Set their "
+            "sex in the PED file or use --sex-check off."
+        )
+    columns = np.flatnonzero(np.isin(samples.genotyped(), unknown_sex_rows(check)))
+    bare = (genotypes.calls[:, columns] == MISSING).all(axis=0)
+    if bare.any():
+        names = ", ".join(
+            f"{m.fid} {m.iid}" for m, left in zip(masked, bare, strict=True) if left
+        )
+        warnings.warn(
+            f"No calls are left for {names} after setting their X calls missing "
+            "because their sex is unknown. Set their sex in the PED file or use "
+            "--sex-check off.",
+            SexCheckWarning,
+            stacklevel=2,
+        )
+
+
+def masked_individuals(check: SexCheck, pedigree: Pedigree) -> list[MaskedX]:
+    """The individuals whose X calls `mask_unknown_sex_x` sets missing."""
+    return [
+        MaskedX(*pedigree.frame.row(int(row))[:2]) for row in unknown_sex_rows(check)
+    ]
+
+
 def ratio_clause(ratio: float) -> str:
     """The ratio in parentheses for a message, or nothing when it is NaN."""
     if np.isnan(ratio):
@@ -512,7 +616,8 @@ def enforce_absolute_sex_check(
     """Apply `policy` to the absolute sex check's flags; `linkdatagen run` only.
 
     Flagged genotyped individuals stop the run under `fail` and are reported
-    under `warn`. Individuals without genotypes and of unknown sex are only
+    under `warn`, where `mask_unknown_sex_x` then sets the X calls of those of
+    unknown sex missing. Individuals without genotypes and of unknown sex are only
     warned about, under either policy. `off` skips both.
     """
     if policy is SexCheckPolicy.OFF:

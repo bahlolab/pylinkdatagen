@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
+from pylinkdatagen.qc import SexCheckWarning
 from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
@@ -888,6 +889,112 @@ def test_a_chromosome_may_start_below_the_previous_one_ending(
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+UNKNOWN_SEX_PEDIGREE = PEDIGREE.replace("F C1 P1 P2 1 2", "F C1 P1 P2 0 2")
+SOLE_CALLER_SITES = 10
+"""X sites at the start of chromosome X where only C1 has a call."""
+
+
+def with_only_c1_called_at_first_x_sites(vcf: Path) -> None:
+    """Set P1, P2 and C2 missing at the first X sites, past the PAR site."""
+    lines, seen = [], 0
+    for line in vcf.read_text().splitlines():
+        fields = line.split("\t")
+        if not line.startswith("#") and fields[0] == "chrX" and fields[1] != "100000":
+            if seen < SOLE_CALLER_SITES:
+                for column in (9, 10, 12):
+                    fields[column] = "./.:30:99"
+            seen += 1
+        lines.append("\t".join(fields))
+    vcf.write_text("\n".join(lines) + "\n")
+
+
+def run_unknown_sex(directory: Path, policy: str) -> tuple[dict, Path]:
+    """Run with C1 of unknown sex and sole caller at some X sites: run.json and out."""
+    directory.mkdir()
+    inputs = make_inputs(directory, pedigree=UNKNOWN_SEX_PEDIGREE)
+    with_only_c1_called_at_first_x_sites(inputs["vcf"])
+    args = run_args(inputs, "--sex-check", policy, "--binsize", "0")
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return json.loads((inputs["out"] / "run.json").read_text()), inputs["out"]
+
+
+@pytest.mark.divergence(37)
+def test_masked_x_calls_leave_no_marker_that_only_the_masked_individual_called(
+    tmp_path: Path,
+) -> None:
+    # Act
+    warned, _ = run_unknown_sex(tmp_path / "warn", "warn")
+    kept, _ = run_unknown_sex(tmp_path / "off", "off")
+
+    # Assert
+    assert warned["x_masked"] == [{"fid": "F", "iid": "C1"}]
+    assert kept["x_masked"] == []
+    assert kept["markers"]["called"] == AUTOSOMAL + X_SITES
+    assert warned["markers"]["called"] == AUTOSOMAL + X_SITES - SOLE_CALLER_SITES
+    assert warned["markers"]["selected"] == warned["markers"]["after_mendel"]
+
+
+@pytest.mark.divergence(37)
+def test_masked_x_calls_are_missing_in_the_call_rates(tmp_path: Path) -> None:
+    # Act
+    _, out = run_unknown_sex(tmp_path / "warn", "warn")
+
+    # Assert: C1 is missing at the 40 X sites that others also called, of 1,040
+    rows = (out / "genotypeCallRateHomHetMiss.txt").read_text().splitlines()
+    c1 = next(row.split("\t") for row in rows if row.startswith("F\tC1\t"))
+    assert c1[5] == f"{(X_SITES - SOLE_CALLER_SITES) / 1040:.4f}"
+
+
+def sex_unknown_pedigree(*unknown: str) -> str:
+    """The test pedigree with the given individuals' sex set to 0."""
+    lines = []
+    for line in PEDIGREE.splitlines():
+        fields = line.split()
+        if fields[1] in unknown:
+            fields[4] = "0"
+        lines.append(" ".join(fields))
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.divergence(37)
+def test_masking_every_call_stops_naming_the_masked_individuals(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(
+        tmp_path, pedigree="".join(f"F {iid} 0 0 0 1\n" for iid in SAMPLES)
+    )
+    args = run_args(inputs, "--regions", "chrX", "--binsize", "0")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "no annotation site" not in message
+    for iid in SAMPLES:
+        assert f"F {iid}" in message
+    assert "--sex-check off" in message
+
+
+@pytest.mark.divergence(37)
+def test_a_masked_individual_left_with_no_calls_is_named_in_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Arrange: on X alone, C1's only calls are the ones masked
+    inputs = make_inputs(tmp_path, pedigree=sex_unknown_pedigree("C1"))
+    args = run_args(inputs, "--regions", "chrX", "--binsize", "0")
+
+    # Act
+    with pytest.warns(SexCheckWarning, match="No calls are left for F C1"):
+        result = CliRunner().invoke(app, args)
 
     # Assert
     assert result.exit_code == 0, result.output

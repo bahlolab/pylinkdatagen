@@ -81,7 +81,29 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
 
 The z-score in `chrX_HetRatePerSample.txt` is relative to the other individuals of the same recorded sex in the run, so it has little power in a small family. With a single genotyped male, his z-score is always 0. A mislabelled individual also pulls the mean of their group towards themself. The absolute check does not depend on the rest of the family.
 
-**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. `off` turns off both checks.
+**What to do.** Correct the pedigree, or the caller's sex file, and rerun. With `--sex-check fail`, the run stops instead of warning, which suits pipelines. Use `--sex-check off` only when you know the reason, for example a confirmed aneuploidy. Under `off` the run neither warns nor stops on either check, though it still writes the z-scores it can compute.
+
+## An individual of unknown sex is in the run
+
+**Symptom.** A warning such as `Individual FAM1 14 fails the sex check: recorded sex is unknown; X heterozygosity suggests male (X heterozygosity 0.000 times autosomal). Please check your data.` Under `--sex-check fail` the run stops with the same message. In `run.json`, `x_masked` lists the individual.
+
+**Likely causes.** The pedigree has sex 0 for a genotyped individual, and the run has X markers.
+
+**How to tell them apart.** The message gives the sex that the X heterozygosity suggests, if it can tell. A ratio near 0 suggests a male, and a ratio above 0.4 a female. The row in `chrX_HetRatioPerSample.txt` has the numbers behind it.
+
+**What to do.** Set the sex in the pedigree and rerun. Under `warn`, the run sets that individual's X calls to missing before the Mendel check and in every output, so that a male is not checked as a female and no X marker is removed because of him. His X data are then not used. Under `off`, the individual is checked as a female. A female of unknown sex is treated the same way under `warn`. The run does not set the sex from the ratio.
+
+Masking can leave nothing to analyse. If every call in the run was an X call of an individual of unknown sex, for example with `--regions X` and no other typed member, the run stops with `Every genotype call is on chromosome X and belongs to an individual of unknown sex, whose X calls are set missing:` followed by the family and individual IDs. If only some individuals lose all their calls this way, the run warns `No calls are left for` followed by their IDs. In both cases, set their sex in the PED file, or use `--sex-check off` to keep their X calls.
+
+## The sex check cannot be computed
+
+**Symptom.** Under `--sex-check warn`, a warning that `The X heterozygosity z-score check cannot be computed: Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` Under `--sex-check fail`, the run stops with `Every genotyped female is heterozygous at every X SNP; the sex check cannot be computed. Please check your data.` The message can say `male` instead of `female`.
+
+**Likely causes.** Every genotyped individual of that sex is heterozygous at every X marker the run uses. This happens with a very small number of X markers, or with a female-only call set that has only variant sites. It can also point to X calls that are wrong for the whole sex, such as males called as diploid.
+
+**How to tell them apart.** Read `chrX_HetRatePerSample.txt` and look at `ProHetX` for that sex. If it is 1 for everyone, read `XCalls` in `chrX_HetRatioPerSample.txt` to see how many X calls each individual has.
+
+**What to do.** Check the X calls and the sex codes. To carry on with the check skipped, use `--sex-check warn`, which only warns, or `--sex-check off`, which neither warns nor stops on them. Under `warn` and `off`, the other sex is still scored, and the cells of the sex that cannot be scored are `na`. The absolute sex check does not depend on the z-scores and still runs under `warn`.
 
 ## The VCFs and the annotation are on different builds
 
@@ -202,7 +224,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Likely causes.**
 
-- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run's Mendel check also treats him as a female on X. His X calls are homozygous, because he has one X, so many of them conflict with his father's X calls. With the default `--mendel removeSNPs`, the run removes those markers ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
+- **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run does not check his X calls as a female: under the default `--sex-check warn` it sets them to missing and warns (see [An individual of unknown sex is in the run](#an-individual-of-unknown-sex-is-in-the-run)). Under `--sex-check off` the Mendel check treats him as a female and removes markers because of him.
 - **Running MERLIN instead of MINX on X.** MERLIN reads a male's X call, written as a homozygote such as `2/2`, as two copies of the allele. A son then needs an allele from his father, so MERLIN skips markers where father and son differ as `[BAD INHERITANCE]` and analyses the others with the wrong model, which gives wrong LOD scores.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 

@@ -6,7 +6,7 @@ writes for the dominant simulated family (the folder the tutorial leaves behind)
 test checks that every block exits 0 and that the expected files appear. It does not
 check LOD values: the models on the page are placeholders.
 
-The run skips unless `merlin`, `minx` and `pedwipe` (MERLIN 1.1.2) are on PATH.
+The run skips unless `merlin` and `pedwipe` (MERLIN 1.1.2) are on PATH.
 """
 
 import re
@@ -43,8 +43,8 @@ EXPECTED_FILES = (
 )
 
 needs_merlin = pytest.mark.skipif(
-    any(shutil.which(tool) is None for tool in ("merlin", "minx", "pedwipe")),
-    reason="needs merlin, minx and pedwipe (MERLIN 1.1.2) on PATH",
+    any(shutil.which(tool) is None for tool in ("merlin", "pedwipe")),
+    reason="needs merlin and pedwipe (MERLIN 1.1.2) on PATH",
 )
 
 
@@ -319,3 +319,121 @@ def test_page_says_the_blocks_are_bash_and_misspelt_options_are_ignored() -> Non
 
     # Assert
     assert all(phrase in text for phrase in mentions)
+
+
+def run_merlin(folder: Path, args: list[str]) -> str:
+    """Run MERLIN on the wiped dominant files in `folder` and return its output."""
+    base = folder / "merlin_1_dominant"
+    command = [
+        "merlin",
+        "-d", f"{base}.dat",
+        "-p", f"{base}.ped",
+        "-f", f"{base}.freq",
+        "-m", f"{base}.map",
+        "--smallswap", "--megabytes:9999", "--founders", "--grid", "0.3",
+        *args,
+    ]  # fmt: skip
+    done = subprocess.run(
+        command, cwd=folder, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stdout[-2000:]
+    return done.stdout
+
+
+@pytest.fixture
+def scratch(
+    page_run: subprocess.CompletedProcess[str], merlin_folder: Path, tmp_path: Path
+) -> Path:
+    """A copy of the wiped files and `model1.tbl`, to run extra MERLIN commands in."""
+    assert page_run.returncode == 0, page_run.stderr[-3000:]
+    source = merlin_folder / "merlin"
+    for name in ("dat", "ped", "freq", "map"):
+        shutil.copy(source / f"merlin_1_dominant.{name}", tmp_path)
+    shutil.copy(source / "model1.tbl", tmp_path)
+    return tmp_path
+
+
+@needs_merlin
+def test_class_line_without_spaces_around_equals_is_rejected(scratch: Path) -> None:
+    # Arrange
+    model = "disease\t0.01\t*\tm\n SEX=FEMALE\t0.05,0.4,0.4\n OTHERWISE\t0.05,0.5,0.5\n"
+    (scratch / "nospace.tbl").write_text(model)
+
+    # Act
+    out = run_merlin(scratch, ["--model", "nospace.tbl", "--tabulate"])
+
+    # Assert
+    assert "Can't condition on 'SEX=FEMALE'" in out
+    assert "0 models recognized" in out
+    assert re.search(r"^ +Input: +SEX=FEMALE.*\n +Error:", out, re.MULTILINE)
+
+
+@needs_merlin
+def test_class_and_blank_lines_are_not_counted_as_models(scratch: Path) -> None:
+    # Arrange
+    model = "disease 0.01 * m\nSEX = FEMALE 0.05,0.4,0.4\nELSE 0.05,0.5,0.5\n\n"
+    (scratch / "classes.tbl").write_text(model)
+
+    # Act
+    out = run_merlin(scratch, ["--model", "classes.tbl", "--tabulate"])
+
+    # Assert
+    assert len(model.splitlines()) == 4
+    assert "1 models recognized" in out
+
+
+@needs_merlin
+def test_parametric_pos_is_morgans_and_nonparametric_pos_is_cm(scratch: Path) -> None:
+    # Arrange
+    args = ["--model", "model1.tbl", "--npl", "--tabulate", "--prefix", "units"]
+
+    # Act
+    run_merlin(scratch, args)
+    parametric = table_rows(scratch / "units-parametric.tbl")[1]
+    nonparametric = table_rows(scratch / "units-nonparametric.tbl")[3]
+
+    # Assert
+    assert float(parametric[1]) * 100 == pytest.approx(float(parametric[2]), abs=0.01)
+    assert float(nonparametric[1]) == pytest.approx(float(nonparametric[2]), abs=0.01)
+
+
+@needs_merlin
+@pytest.mark.parametrize(
+    ("reruns", "name"),
+    [
+        ([], "same-parametric.tbl"),
+        (["--reruns", "1"], "same-parametric.tbl"),
+        (["--reruns", "2"], "merlin-00000077-00001-parametric.tbl"),
+    ],
+)
+def test_simulation_table_name_depends_on_reruns(
+    scratch: Path, reruns: list[str], name: str
+) -> None:
+    # Arrange
+    args = ["--model", "model1.tbl", "--simulate", "-r", "77", "--tabulate"]
+    args += ["--prefix", "same", *reruns]
+
+    # Act
+    run_merlin(scratch, args)
+
+    # Assert
+    assert (scratch / name).is_file()
+    assert (scratch / "same-parametric.tbl").is_file() == (
+        name == "same-parametric.tbl"
+    )
+
+
+@needs_merlin
+def test_single_simulation_overwrites_real_table_with_same_prefix(
+    scratch: Path,
+) -> None:
+    # Arrange
+    run_merlin(scratch, ["--model", "model1.tbl", "--tabulate", "--prefix", "same"])
+    real = (scratch / "same-parametric.tbl").read_text()
+
+    # Act
+    args = ["--model", "model1.tbl", "--simulate", "-r", "5", "--tabulate"]
+    run_merlin(scratch, [*args, "--prefix", "same"])
+
+    # Assert
+    assert (scratch / "same-parametric.tbl").read_text() != real

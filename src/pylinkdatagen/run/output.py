@@ -8,12 +8,14 @@ from pathlib import Path
 from pylinkdatagen.io.output import write_text
 from pylinkdatagen.options import MendelAction, Program
 from pylinkdatagen.qc_tables import (
+    X_HET_RATIOS,
     write_mendel_errors,
     write_mendel_errors_per_chromosome,
     write_mendel_errors_per_sample,
     write_mendel_errors_per_snp,
     write_wiped_genotypes,
     write_x_het_rates,
+    write_x_het_ratios,
     write_y_call_rates,
 )
 from pylinkdatagen.relatedness import (
@@ -53,6 +55,7 @@ def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
         out / Table.CALL_RATES, result.inputs.sample_ids, result.call_tallies
     )
     write_x_het_rates(out / Table.X_HET_RATES, frame, result.sex)
+    write_x_het_ratios(out / X_HET_RATIOS, frame, result.sex)
     write_y_call_rates(out / Table.Y_CALL_RATES, frame, result.sex)
     write_mendel_errors(
         out / Table.MENDEL_ERRORS, result.called, result.mendel, regions

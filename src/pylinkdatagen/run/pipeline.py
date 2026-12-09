@@ -24,6 +24,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     AbsentFill,
     VcfFilters,
     VcfReport,
+    check_ref_mismatch,
     read_vcf,
     vcf_samples,
 )
@@ -45,12 +46,15 @@ from pylinkdatagen.options import (
 )
 from pylinkdatagen.qc import (
     MendelCheck,
+    SexCall,
     SexCheck,
+    enforce_absolute_sex_check,
     enforce_sex_check,
     mendel_action_calls,
     mendel_errors,
     mendel_keep,
     qc_inputs,
+    sex_calls,
     sex_check,
     wfhbs_mask,
 )
@@ -60,6 +64,12 @@ from pylinkdatagen.relatedness import (
     enforce_relatedness_check,
     relatedness_check,
     summarise_relatedness,
+)
+from pylinkdatagen.run.samples import (
+    SampleMatching,
+    check_affection,
+    no_match_message,
+    sample_matching,
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
@@ -143,6 +153,7 @@ class PedigreeInput:
     pedigree: Pedigree
     samples: SampleMap
     vcf_names: tuple[str, ...]
+    matching: SampleMatching
 
     @property
     def sample_ids(self) -> tuple[tuple[str, str], ...]:
@@ -205,6 +216,9 @@ class RunSummary:
     wfhbs: str
     binsize: float
     min_dist: float
+    sex: list[SexCall]
+    """The absolute sex check of each genotyped individual."""
+    sample_matching: SampleMatching
     relatedness: RelatednessSummary | None = None
 
 
@@ -245,7 +259,8 @@ def map_samples(
         owner[name] = (fid, iid)
         columns.append(len(owner))
     if not owner:
-        raise InputError("no pedigree individual matches a VCF sample name")
+        looked_for = [renames.name(*ids) for ids in frame.select("fid", "iid").rows()]
+        raise InputError(no_match_message(looked_for, available))
     return SampleMap(columns=tuple(columns)), tuple(owner)
 
 
@@ -254,8 +269,10 @@ def match_pedigree(
 ) -> PedigreeInput:
     """Check the pedigree and match its individuals to VCF samples."""
     built = ped_io.build_pedigree(frame)
+    check_affection(frame)
     samples, names = map_samples(frame, available, renames)
-    return PedigreeInput(frame, built, samples, names)
+    matching = sample_matching(frame, samples, renames, names, available)
+    return PedigreeInput(frame, built, samples, names, matching)
 
 
 def check_population(header: AnnotationHeader, pop: str) -> None:
@@ -354,11 +371,19 @@ def check_relatedness(
 
 
 def run_pipeline(
-    config: RunConfig, relatedness_report: RelatednessReport | None = None
+    config: RunConfig,
+    on_matching: Callable[[SampleMatching], None] | None = None,
+    relatedness_report: RelatednessReport | None = None,
 ) -> RunResult:
-    """Run every stage and return the results for writing."""
+    """Run every stage and return the results for writing.
+
+    `on_matching`, if given, receives the sample matching report as soon as the
+    pedigree is matched, before the long stages and whether or not they succeed.
+    """
     raw = read_inputs(config)
     inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+    if on_matching:
+        on_matching(inputs.matching)
     check_population(raw.header, config.pop)
     usable = filter_chromosomes(raw.markers, config.pop, config.regions)
     require_markers(usable.frame)
@@ -372,13 +397,16 @@ def run_pipeline(
         inputs.sample_ids,
         config.filters,
         config.absent_fill(inputs.vcf_names),
+        build=raw.header.meta.get("build"),
     )
+    check_ref_mismatch(vcf_report, config.filters.max_ref_mismatch)
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
+    enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
     relatedness = check_relatedness(
         called, called_genotypes, inputs, config, relatedness_report
     )
@@ -437,5 +465,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
+        sex=sex_calls(result.sex, result.inputs.frame),
+        sample_matching=result.inputs.matching,
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
     )

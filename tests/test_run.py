@@ -1,6 +1,7 @@
 """End-to-end test of `linkdatagen run` on a synthetic family VCF."""
 
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
@@ -335,6 +337,248 @@ def test_annot_build_rejects_an_unknown_build(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "unknown build" in result.output
+
+
+def vcf_lines(path: Path) -> list[str]:
+    return path.read_text().splitlines()
+
+
+def write_lines(path: Path, lines: list[str]) -> None:
+    path.write_text("\n".join(lines) + "\n")
+
+
+def with_ref_mismatches(path: Path, count: int) -> None:
+    """Give the records at the first `count` annotation sites another REF base."""
+    sites = site_table().head(count)
+    targets = set(zip(sites["chrom"].to_list(), sites["pos"].to_list(), strict=True))
+    lines = vcf_lines(path)
+    changed = 0
+    for i, line in enumerate(lines):
+        fields = line.split("\t")
+        if line.startswith("#") or (fields[0], int(fields[1])) not in targets:
+            continue
+        fields[3] = "C" if fields[3] != "C" else "T"
+        lines[i] = "\t".join(fields)
+        changed += 1
+    assert changed == count
+    write_lines(path, lines)
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on this test's 1,051 records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
+
+
+def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    grch37 = {"248956422": "249250621", "156040895": "155270560"}
+    lines = vcf_lines(inputs["vcf"])
+    for old, new in grch37.items():
+        lines = [line.replace(f"length={old}>", f"length={new}>") for line in lines]
+    write_lines(inputs["vcf"], lines)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "GRCh37" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_two_percent_ref_mismatches_stop_the_run(inputs: dict[str, Path]) -> None:
+    # Arrange: 21 of the 1,050 records at annotation sites outside the PAR (2.0%)
+    with_ref_mismatches(inputs["vcf"], 21)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"{inputs['vcf']}: 21 of 1050 " in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.usefixtures("few_records_enforced")
+def test_max_ref_mismatch_raises_the_limit(inputs: dict[str, Path]) -> None:
+    # Arrange
+    with_ref_mismatches(inputs["vcf"], 21)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--max-ref-mismatch", "0.05"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["vcf"]["ref_mismatch"] == 21
+    assert run["filters"]["max_ref_mismatch"] == 0.05
+
+
+def test_vcf_without_contig_lines_or_mismatches_runs_and_is_noted(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    lines = vcf_lines(inputs["vcf"])
+    write_lines(inputs["vcf"], [x for x in lines if not x.startswith("##contig")])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    vcf = json.loads((inputs["out"] / "run.json").read_text())["vcf"]
+    assert vcf["ref_mismatch"] == 0
+    assert vcf["unknown_build_files"] == [str(inputs["vcf"])]
+
+
+@pytest.fixture
+def enough_sites(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enough autosomal and X sites for the absolute sex check to infer sex."""
+    monkeypatch.setattr(sys.modules[__name__], "AUTOSOMAL", 1_000)
+    monkeypatch.setattr(sys.modules[__name__], "X_SITES", 600)
+
+
+@pytest.mark.usefixtures("enough_sites")
+def test_run_records_the_absolute_sex_check(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    sexes = json.loads((inputs["out"] / "run.json").read_text())["sex"]
+    assert [(s["iid"], s["inferred"], s["flag"]) for s in sexes] == [
+        ("P1", "male", None),
+        ("P2", "female", None),
+        ("C1", "male", None),
+        ("C2", "female", None),
+    ]
+    table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
+    assert len(table) == 5
+    assert table[4].endswith("\tfemale\tok")
+
+
+@pytest.mark.usefixtures("enough_sites")
+def test_run_stops_on_a_daughter_recorded_as_male(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F C2 P1 P2 2 2", "F C2 P1 P2 1 2")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-check", "fail"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Individual F C2" in str(result.exception)
+    assert "suggests female" in str(result.exception)
+
+
+def test_run_leaves_too_few_x_calls_unchecked(inputs: dict[str, Path]) -> None:
+    # Arrange: the default inputs have 50 X sites, fewer than the check needs
+    args = run_args(inputs, "--sex-check", "fail")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    sexes = json.loads((inputs["out"] / "run.json").read_text())["sex"]
+    assert {(s["inferred"], s["flag"]) for s in sexes} == {("na", None)}
+    table = (inputs["out"] / "chrX_HetRatioPerSample.txt").read_text().splitlines()
+    assert table[4].endswith("\tna\tnot checked: fewer than 500 X calls")
+
+
+GAPS_PEDIGREE = (
+    "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF GM 0 0 2 2\nF UN 0 0 1 1\n"
+    "G S1 0 0 1 2\n"
+)
+"""C2 has no pedigree row; GM, UN and family G have no VCF sample."""
+
+
+def test_run_prints_matching_warnings(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning: 1 unaffected or unknown pedigree individual" in result.stderr
+    assert "Warning: 1 VCF sample is not in the pedigree" in result.stderr
+    assert "Warning: 2 affected individuals have no VCF sample" in result.stderr
+    assert "Warning: family G has 0 typed members" in result.stderr
+    assert "Warning: family G has no typed affected member" in result.stderr
+
+
+def test_run_json_records_sample_matching(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == [
+        {"fid": "F", "iid": "GM", "sample": "GM"},
+        {"fid": "F", "iid": "UN", "sample": "UN"},
+        {"fid": "G", "iid": "S1", "sample": "S1"},
+    ]
+    assert matching["unused_vcf_samples"] == ["C2"]
+    assert [i["iid"] for i in matching["untyped_affected"]] == ["GM", "S1"]
+    assert matching["families"] == [
+        {"family": "F", "members": 5, "typed": 3, "affected": 2, "typed_affected": 1},
+        {"family": "G", "members": 1, "typed": 0, "affected": 1, "typed_affected": 0},
+    ]
+
+
+def test_matching_warnings_print_before_a_later_stage_fails(tmp_path: Path) -> None:
+    # Arrange: an unknown build stops the run at the X pseudoautosomal stage.
+    inputs = make_inputs(tmp_path, build="T2T-CHM13", pedigree=GAPS_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Warning: 2 affected individuals have no VCF sample" in result.stderr
+
+
+def test_run_without_gaps_prints_no_matching_warnings(inputs: dict[str, Path]) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr
+    matching = json.loads((inputs["out"] / "run.json").read_text())["sample_matching"]
+    assert matching["unmatched_individuals"] == []
+    assert matching["unused_vcf_samples"] == []
+    assert matching["families"] == [
+        {"family": "F", "members": 4, "typed": 4, "affected": 2, "typed_affected": 2},
+    ]
+
+
+def test_run_stops_on_plink_missing_affection_code(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.replace("F P2 0 0 2 1", "F P2 0 0 2 -9")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "F P2 has affection code -9" in str(result.exception)
+    assert "missing must be written as 0" in str(result.exception)
 
 
 def test_run_writes_the_relatedness_table_and_flags_nothing_on_a_true_pedigree(

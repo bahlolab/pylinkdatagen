@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from builders import markers_from, vcf_header
+from cyvcf2 import VCF
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
@@ -651,3 +652,261 @@ def test_files_with_over_100_samples_are_flagged_only_when_filling(
 
     # Assert
     assert report.cohort_files == ([str(path)] if flagged else [])
+
+
+MIN_DP_LINE = '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum depth">'
+
+
+def read_one_record(tmp_path: Path, header: str, record: str) -> np.ndarray:
+    path = tmp_path / "sample.g.vcf"
+    path.write_text(header + record + "\n")
+    genotypes, _ = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+    return genotypes.calls[1]
+
+
+def test_deepvariant_block_without_dp_is_filtered_on_min_dp(tmp_path: Path) -> None:
+    # Arrange: DeepVariant declares DP for variant records but blocks carry MIN_DP
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = "chr1\t150\t.\tA\t<*>\t0\t.\tEND=350\tGT:GQ:MIN_DP\t0/0:30:9\t0/0:30:10\t0/0:30:."
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert: below --min-dp and a missing MIN_DP are both missing calls
+    np.testing.assert_array_equal(calls, [MISSING, 0, MISSING])
+
+
+def test_min_dp_alone_in_the_header_keeps_the_depth_test(tmp_path: Path) -> None:
+    # Arrange
+    header = "\n".join(
+        line for line in HEADER.splitlines() if "ID=DP" not in line
+    ).replace("##FORMAT=<ID=GQ", MIN_DP_LINE + "\n##FORMAT=<ID=GQ")
+    block = "chr1\t150\t.\tA\t<*>\t0\t.\tEND=350\tGT:GQ:MIN_DP\t0/0:30:9\t0/0:30:10\t0/0:30:40"
+
+    # Act
+    calls = read_one_record(tmp_path, header + "\n", block)
+
+    # Assert
+    np.testing.assert_array_equal(calls, [MISSING, 0, 0])
+
+
+def test_gatk_block_with_dp_and_min_dp_is_filtered_on_dp(tmp_path: Path) -> None:
+    # Arrange
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = (
+        "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ:MIN_DP"
+        "\t0/0:20:30:5\t0/0:5:30:20\t0/0:10:30:10"
+    )
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert: DP decides, whatever MIN_DP says
+    np.testing.assert_array_equal(calls, [0, MISSING, 0])
+
+
+def test_shallow_deepvariant_block_gives_no_absent_fill_evidence(
+    tmp_path: Path,
+) -> None:
+    # Arrange: S1's block near site 1,000 is too shallow; S2 and S3 pass
+    header = vcf_header(
+        ["S1", "S2", "S3"],
+        contigs=(("chr1", 100_000), ("chrX", 100_000)),
+        extra=(*GVCF_LINES, MIN_DP_LINE),
+    )
+    path = tmp_path / "joint.g.vcf"
+    block = "chr1\t1990\t.\tA\t<*>\t0\t.\tEND=2010\tGT:GQ:MIN_DP\t0/0:30:5\t0/0:30:20\t0/0:30:20"
+    path.write_text(header + block + "\n" + SPREAD_RECORDS[1] + "\n")
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path],
+        spread_markers(),
+        ["S1", "S2", "S3"],
+        ids(),
+        absent=AbsentFill(window=10_000),
+    )
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[0], [MISSING, 0, 0])
+
+
+def test_merged_block_uses_min_dp_for_samples_without_dp(tmp_path: Path) -> None:
+    # Arrange: as from `bcftools merge -g`, S1 has DP, S2 only MIN_DP, S3 neither
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = (
+        "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ:MIN_DP"
+        "\t0/0:20:30:.\t0/0:.:30:20\t0/0:.:30:."
+    )
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert
+    np.testing.assert_array_equal(calls, [0, 0, MISSING])
+
+
+GRCH37_CONTIGS = (("chr1", 249_250_621), ("chrX", 155_270_560))
+GRCH38_CONTIGS = (("chr1", 248_956_422), ("chrX", 156_040_895))
+
+
+def write_with_contigs(path: Path, contigs: tuple[tuple[str, int], ...]) -> Path:
+    path.write_text(
+        vcf_header(["S1", "S2", "S3"], contigs, GVCF_LINES) + "\n".join(RECORDS) + "\n"
+    )
+    return path
+
+
+@pytest.mark.parametrize("build", ["GRCh38", "hg38", "GRCh38.p14"])
+def test_vcf_on_another_build_than_the_annotation_is_an_error(
+    tmp_path: Path, build: str
+) -> None:
+    # Arrange
+    path = write_with_contigs(tmp_path / "grch37.vcf", GRCH37_CONTIGS)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"grch37\.vcf.*GRCh37.*GRCh38"):
+        read_vcf([path], markers(), ["S1", "S2", "S3"], ids(), build=build)
+
+
+def test_each_file_is_opened_once_to_check_its_build_and_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: a stream such as <(bcftools view ...) can only be opened once
+    path = write_with_contigs(tmp_path / "grch38.vcf", GRCH38_CONTIGS)
+    opened: list[str] = []
+
+    def counting_vcf(name: str, *args: object, **kwargs: object) -> VCF:
+        opened.append(name)
+        return VCF(name, *args, **kwargs)
+
+    monkeypatch.setattr(vcf_io, "VCF", counting_vcf)
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), build="GRCh38"
+    )
+
+    # Assert
+    assert opened == [str(path)]
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
+
+
+@pytest.mark.parametrize(
+    ("contigs", "build", "unknown"),
+    [
+        (GRCH38_CONTIGS, "GRCh38", False),
+        (GRCH37_CONTIGS, "GRCh37", False),
+        ((("chr1", 1000), ("chrX", 1000)), "GRCh38", True),
+        ((), "GRCh38", True),
+        (GRCH37_CONTIGS, None, False),
+        (GRCH37_CONTIGS, "T2T-CHM13", False),
+    ],
+    ids=["grch38", "grch37", "test_lengths", "no_contigs", "no_build", "other_build"],
+)
+def test_files_whose_build_cannot_be_told_are_read_and_noted(
+    tmp_path: Path,
+    contigs: tuple[tuple[str, int], ...],
+    build: str | None,
+    unknown: bool,
+) -> None:
+    # Arrange
+    path = write_with_contigs(tmp_path / "family.vcf", contigs)
+
+    # Act
+    genotypes, report = read_vcf(
+        [path], markers(), ["S1", "S2", "S3"], ids(), build=build
+    )
+
+    # Assert
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
+    assert report.unknown_build_files == ([str(path)] if unknown else [])
+
+
+def test_lowercase_ref_and_alt_match_the_annotation(tmp_path: Path) -> None:
+    # Arrange: soft-masked references give lowercase bases
+    record = (
+        "chr1\t100\t.\tg\ta\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    path = write_vcf(tmp_path / "soft_masked.vcf", [record])
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert
+    assert report.ref_mismatch == 0
+    assert report.sites_called == 1
+    assert genotypes.calls[0].tolist() == [1, 0, 2]
+
+
+@pytest.mark.parametrize(
+    ("called", "other", "mismatched", "compared", "fraction"),
+    [(97, 1, 2, 100, 0.02), (100, 0, 0, 100, 0.0), (0, 0, 0, 0, 0.0),
+     (0, 0, 3, 3, 1.0)],
+)  # fmt: skip
+def test_ref_mismatch_fraction_is_of_snp_records_compared(
+    called: int, other: int, mismatched: int, compared: int, fraction: float
+) -> None:
+    # Arrange
+    report = VcfReport(
+        sites_called=called, other_allele_records=other, ref_mismatch=mismatched
+    )
+
+    # Act
+    counts = vcf_io.ref_counts(report)
+
+    # Assert
+    assert counts.compared == compared
+    assert counts.fraction == pytest.approx(fraction)
+
+
+def test_ref_mismatches_above_the_limit_stop_with_the_counts() -> None:
+    # Arrange
+    report = VcfReport(sites_called=980, ref_mismatch=20)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"20 of 1000 .*2\.0%.*--max-ref-mismatch"):
+        vcf_io.check_ref_mismatch(report, vcf_io.MAX_REF_MISMATCH)
+    vcf_io.check_ref_mismatch(report, 0.02)
+    vcf_io.check_ref_mismatch(VcfReport(), 0.0)
+
+
+def test_too_few_records_compared_only_warn() -> None:
+    # Arrange
+    report = VcfReport(sites_called=98, ref_mismatch=2)
+
+    # Act / Assert
+    with pytest.warns(vcf_io.RefMismatchWarning, match=r"2 of 100"):
+        vcf_io.check_ref_mismatch(report, vcf_io.MAX_REF_MISMATCH)
+
+
+def many_sites(n: int) -> Markers:
+    pos = [100 * (i + 1) for i in range(n)]
+    return make_markers(
+        {
+            "id": [f"1:{p}:G:A" for p in pos],
+            "chrom": ["1"] * n,
+            "pos": pos,
+            "ref": ["G"] * n,
+            "alt": ["A"] * n,
+            "allele_a": ["A"] * n,
+            "allele_b": ["G"] * n,
+        }
+    )
+
+
+def test_a_file_stops_once_its_mismatches_pass_the_limit(tmp_path: Path) -> None:
+    # Arrange: mismatches first, then enough matches that the whole file would pass
+    bad, good = vcf_io.MIN_REF_COMPARED, vcf_io.MIN_REF_COMPARED + 100
+    calls = "GT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/0:30:99"
+    lines = [
+        f"chr1\t{100 * (i + 1)}\t.\t{'C' if i < bad else 'G'}\tA\t50\tPASS\t.\t{calls}"
+        for i in range(bad + good)
+    ]
+    path = write_vcf(tmp_path / "wrong_build.vcf", lines)
+    filters = VcfFilters(max_ref_mismatch=0.5)
+
+    # Act / Assert
+    message = rf"wrong_build\.vcf.*{bad} of {bad} "
+    with pytest.raises(InputError, match=message):
+        read_vcf([path], many_sites(bad + good), ["S1"], (("F", "S1"),), filters)

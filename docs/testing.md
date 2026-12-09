@@ -109,6 +109,8 @@ The Platinum Pedigree also publishes which of the parents' haplotypes each third
 
 On the first full run (November 2026), all seven cases matched `r997-tiebreak` on chromosomes 22 and X apart from divergence 4. In all four Platinum Pedigree cases the maximum LOD was at the planted locus: 1.204 for the dominant trait, with a Jaccard index of 0.95, and 0.977 for the recessive trait, with a Jaccard index of 0.88 to 0.96. The DeepVariant and DRAGEN genotypes disagreed at between 1 and 6 in 10,000 markers called by both.
 
+On 9 December 2026 the two `--absent-as-ref` Platinum Pedigree cases were run again on commit 32f1919. That commit includes the evidence-based filling of PR #52, where `--absent-as-ref` fills only inside `--callable` BEDs or within `--absent-window` of the sample's own usable calls. The revalidation passed. The DeepVariant case called 10,664,751 markers (10,665,551 before) and selected 11,867. The DRAGEN case called 10,633,535 markers (10,634,845 before) and selected 11,865 (11,866 before). The planted-trait maximum LOD and Jaccard values were identical to the November run. The comparison with `r997-tiebreak` on chromosomes 22 and X still differed only by divergence 4, and the MERLIN and MINX unlikely-genotype counts did not change.
+
 ## Calling routes
 
 The family cases above use joint-called VCFs only. `scripts/annotation/validate_routes.sbatch` tests the other two routes in [Linkage from whole-genome sequencing](wgs.md) on chromosome 22 of the Platinum Pedigree. It reads the public Illumina GRCh38 BAMs of the first three generations and calls them in three ways:

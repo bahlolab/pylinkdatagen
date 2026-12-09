@@ -91,11 +91,20 @@ def test_only_families_above_the_limit_get_a_warning() -> None:
     assert "troubleshooting" in warnings[0]
 
 
-def run_large_family(tmp_path: Path) -> tuple[dict[str, Path], Result]:
+def run_large_family(tmp_path: Path, *options: str) -> tuple[dict[str, Path], Result]:
     """Run the test pedigree with 12 more ungenotyped children, 26 bits in all."""
     extra = [["F", f"U{i}", "P1", "P2", "1", "1"] for i in range(12)]
     inputs = make_inputs(tmp_path, pedigree=PEDIGREE + pedigree_text(extra))
-    return inputs, CliRunner().invoke(app, run_args(inputs))
+    return inputs, CliRunner().invoke(app, run_args(inputs, *options))
+
+
+def test_run_on_x_only_does_not_warn(tmp_path: Path) -> None:
+    # Arrange and Act: MINX reads the X files and counts fewer bits
+    _, result = run_large_family(tmp_path, "--regions", "X")
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "needs up to" not in result.stderr
 
 
 def test_run_warns_about_a_large_family(tmp_path: Path) -> None:

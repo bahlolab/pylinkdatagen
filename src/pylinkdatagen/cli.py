@@ -312,6 +312,7 @@ def run(
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
+    from pylinkdatagen.chromosomes import X_CHROMOSOME
     from pylinkdatagen.io.genotypes.vcf import (
         COHORT_SAMPLES,
         VcfFilters,
@@ -383,7 +384,8 @@ def run(
     if fit_message := fit_warning(result.population_fit):
         typer.echo(f"Warning: {fit_message}", err=True)
     summary = summarise(result, config)
-    if Program.MERLIN in programs:
+    autosomes = any(slot != X_CHROMOSOME for slot in result.linkage.chromosomes)
+    if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):
             typer.echo(f"Warning: {warning}", err=True)
     write_run(out, result, config, summary, programs)

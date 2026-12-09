@@ -8,6 +8,7 @@ import typer
 from pylinkdatagen import tool_version
 from pylinkdatagen.options import (
     ABSENT_WINDOW,
+    MAX_REF_MISMATCH,
     MIN_SPAN_AF,
     MendelAction,
     Program,
@@ -251,6 +252,16 @@ def run(
     keep_filtered: Annotated[
         bool, typer.Option(help="Use records that fail FILTER.")
     ] = False,
+    max_ref_mismatch: Annotated[
+        float,
+        typer.Option(
+            help="Stop when more than this fraction of VCF records at annotation "
+            "sites have a REF base differing from the annotation, a sign of a "
+            "genome build mismatch. Applies once 1,000 records are compared.",
+            min=0,
+            max=1,
+        ),
+    ] = MAX_REF_MISMATCH,
     absent_as_ref: Annotated[
         bool,
         typer.Option(
@@ -297,6 +308,7 @@ def run(
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.run.output import write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
+    from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
@@ -312,7 +324,12 @@ def run(
         mendel=mendel,
         wfhbs=wfhbs,
         sex_check=sex_check,
-        filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
+        filters=VcfFilters(
+            min_dp=min_dp,
+            min_gq=min_gq,
+            pass_only=not keep_filtered,
+            max_ref_mismatch=max_ref_mismatch,
+        ),
         absent_as_ref=absent_as_ref,
         absent_window=absent_window,
         callable_beds=parse_callable(callable_beds or []),
@@ -320,7 +337,12 @@ def run(
         regions=parse_region_option(regions),
     )
     programs = parse_programs(prog)
-    result = run_pipeline(config)
+
+    def echo_matching(matching: SampleMatching) -> None:
+        for warning in matching_warnings(matching):
+            typer.echo(f"Warning: {warning}", err=True)
+
+    result = run_pipeline(config, echo_matching)
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",

@@ -125,7 +125,19 @@ FAM1 2 DNA-2024-0154
 FAM1 3 DNA-2024-0201
 ```
 
-A line with a family ID applies only to that family, which is needed when several families reuse the same IIDs. The run stops if two pedigree individuals resolve to the same VCF sample, or if no individual matches any sample. Each `--vcf` file must contain at least one of the pedigree's samples.
+A line with a family ID applies only to that family, which is needed when several families reuse the same IIDs. The run stops if two pedigree individuals resolve to the same VCF sample, or if no individual matches any sample; in the second case the message shows a few of the names looked for and a few of the VCF sample names. Each `--vcf` file must contain at least one of the pedigree's samples.
+
+A misspelt IID or a sample-sheet suffix makes an individual untyped, so the run reports every gap in the matching. As soon as the pedigree is matched, before the VCFs are read, it prints a warning on standard error for each of the following, and keeps going:
+
+- unaffected or unknown pedigree individuals with no VCF sample;
+- VCF samples that no pedigree individual uses;
+- affected individuals (affection 2) with no VCF sample;
+- families with fewer than two typed members;
+- families that have affected members but none of them typed.
+
+Individuals are listed with the sample name that was looked for when `--sample-names` renamed them. An untyped affected individual is often expected, for example a deceased relative with no DNA, but an affected individual lost to a name mismatch costs most of a family's power, so read these warnings before running the linkage analysis. Warnings list at most 10 names; `run.json` lists them all (see below).
+
+The affection column must be 0 (unknown), 1 (unaffected) or 2 (affected). The run stops on any other value and names the individual. PLINK writes missing affection as -9, which must be changed to 0 for `linkdatagen run`.
 
 ## Call filters
 
@@ -135,9 +147,17 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 
 ## Checking a run
 
+The run stops if the VCFs and the annotation look to be on different genome builds. This matters most for gVCFs, because a reference block gives a homozygous reference call at every annotation site it covers without any REF base to compare. A gVCF on the wrong build would therefore give calls that look plausible but are wrong. Two checks guard against this:
+
+- Before a VCF's records are read, the `##contig` lengths of chromosomes 1 to 22 and X in its header are compared with the GRCh37 and GRCh38 lengths. If the lengths match a different build from the annotation's `##build`, the run stops and names the file and the build its lengths match. A file with no contig lengths, or with lengths that match neither build, cannot be checked; it is still read and is listed in `vcf.unknown_build_files`. The check is skipped when the annotation's build is not GRCh37 or GRCh38. Each VCF is opened only once, so a stream such as `<(bcftools view ...)` gets the same check.
+- While a VCF is read, the run stops as soon as at least 1,000 of its SNP records at annotation sites have been compared and more than 1% of them have a REF base that differs from the annotation. Bases are compared without regard to case, so the lowercase bases of a soft-masked reference match. The records compared are those called at a site, those with another ALT allele (their REF matched) and those whose REF differed, which in `run.json` is `vcf.sites_called` plus `vcf.other_allele_records` plus `vcf.ref_mismatch`. The error message gives the file and both counts. The same limit is applied to all files together after reading. With fewer than 1,000 records compared, a fraction above the limit only prints a warning. Change the limit with `--max-ref-mismatch`, a fraction from 0 to 1. On VCFs and an annotation on the same build the fraction is normally 0.
+
 `run.json` in the output directory records what happened while reading the VCFs. The fields worth checking first are:
 
-- `vcf.ref_mismatch`: records whose REF base differs from the annotation. More than a handful usually means the VCFs are on a different reference build from the annotation.
+- `sample_matching.unmatched_individuals` and `sample_matching.unused_vcf_samples`: pedigree individuals without a VCF sample (with the sample name looked for), and VCF samples the pedigree does not use. `sample_matching.untyped_affected` lists the affected individuals among the first.
+- `sample_matching.families`: for each family, its number of members, typed members, affected members and typed affected members.
+- `vcf.ref_mismatch`: records whose REF base differs from the annotation. These calls are not used. A few can come from differences between reference releases, but many mean the VCFs are on a different build from the annotation.
+- `vcf.unknown_build_files`: VCFs whose build could not be checked from their contig lengths. Check by hand that these are on the annotation's build.
 - `vcf.failed_filter` and `vcf.failed_calls`: records at annotation sites removed by FILTER, and calls removed by the depth and quality thresholds.
 - `vcf.imputed_ref` and `vcf.imputed_ref_per_sample`: calls filled in by `--absent-as-ref`, in total and per VCF sample. `callable` and `absent_window` record which samples were filled from a BED and the window used for the rest.
 - `vcf.cohort_files`: files used with `--absent-as-ref` that have more than 100 samples.
@@ -145,4 +165,20 @@ A sample that carries a deletion spanning an annotation site has at most one cop
 - `vcf.uncovered_chromosomes`: annotation chromosomes no VCF has records on.
 - `markers.called`, `markers.after_mendel`, `markers.after_wfhbs` and `markers.selected`: markers left after reading, after the Mendel checks, after `--wfhbs` removal and after thinning to one marker per bin. Without `--wfhbs`, `markers.after_wfhbs` equals `markers.after_mendel`.
 
+- `sex`: the absolute sex check of each genotyped individual, described below.
+
 The sex check and Mendel tables follow the Perl LINKDATAGEN layout. A large number of Mendel errors concentrated in one individual is more often a pedigree or sample swap than poor calling, so check the sample mapping before lowering thresholds. Markers in the X pseudoautosomal regions are dropped (see [Differences from the Perl](divergences.md)).
+
+### Absolute sex check
+
+The Perl sex check in `chrX_HetRatePerSample.txt` compares each individual's X heterozygosity with the mean of the others recorded with the same sex in the run. In a single family the mislabelled individual moves that mean towards itself, so the z-score rarely flags anyone. `run` therefore also checks each individual against fixed limits. For each genotyped individual it divides the proportion of heterozygous calls on X (outside the pseudoautosomal regions) by the proportion on chromosomes 1 to 22. Dividing by the autosomal rate removes most of the effect of the calling route: a VCF with every site called has many homozygous reference calls and low heterozygosity on both, and a variant-only VCF has high heterozygosity on both.
+
+A male has one X, so his ratio is close to 0. A female's ratio is usually between about 0.6 and 1. An individual is inferred male below a ratio of 0.2, female above 0.4, and ambiguous in between. An ambiguous ratio can come from a contaminated or mixed sample or a sex chromosome aneuploidy.
+
+A ratio from few calls is too noisy to trust, so no sex is inferred for an individual with fewer than 500 called X genotypes or fewer than 1,000 called autosomal genotypes. This happens when `--regions` keeps only a short stretch of X, for example. Such an individual is not flagged for a mismatch or an ambiguous ratio, and the table marks the row as not checked.
+
+A genotyped individual is flagged when the inferred sex differs from the recorded one, when the ratio is ambiguous, or when the recorded sex is unknown (0) and the run has X markers, because MINX needs a sex for every individual. For an unknown sex the message gives the inferred sex, if there is one, so the pedigree can be corrected in one step. `--sex-check` decides what a flag does, as it does for the z-score: `fail` stops the run, `warn` reports each flag and carries on, and `off` skips both checks. A flagged individual should be resolved before analysing X: a female recorded as male loses her heterozygous X calls as Mendel errors, and a male recorded as female inflates X homozygosity. An individual without genotypes whose sex is unknown cannot be checked, but MINX still needs a sex for them, so `run` warns about each one when the run has X markers, under both `fail` and `warn`.
+
+The results are in `chrX_HetRatioPerSample.txt`, which the Perl does not write, and in the `sex` list of `run.json`. The table has one row per pedigree individual with the recorded sex, the numbers of called X and autosomal genotypes (`XCalls`, `AutoCalls`), X heterozygosity (`ProHetX`), autosomal heterozygosity (`ProHetAuto`), their ratio (`HetRatioX`), the inferred sex (`na` when none is inferred), and a last column. That column gives the reason for a flag, `not checked` with the reason when there are too few calls, or `ok`. Individuals without genotypes show `na` in every column after the sex, with the last column noting an unknown sex. The `run.json` list has the same values for each genotyped individual.
+
+This check runs only in `linkdatagen run`. The Perl-compatible z-score check and its table are unchanged.

@@ -56,7 +56,7 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
     plink --file run_keep/plink/plink --mendel --mendel-duos --out mendel
     ```
 
-    `mendel.imendel` gives errors per individual and `mendel.fmendel` per nuclear family. Without `--mendel-duos`, PLINK checks only children with both parents genotyped. `plink.ped` leaves out individuals without genotypes, so PLINK treats a parent who was not sequenced as absent.
+    `mendel.imendel` gives the errors that implicate each individual, counted within each trio or duo, so an individual can appear more than once, and `mendel.fmendel` gives the errors per nuclear family. Without `--mendel-duos`, PLINK does not consider children with only one parent in the data. `plink.ped` leaves out individuals without genotypes, so PLINK treats a parent who was not sequenced as absent.
 
 **What to do.** Fix the pedigree or the sample mapping and rerun. Do not lower `--min-dp` or `--min-gq`, and do not switch to `--mendel removeGPF`, to make the errors go away. A swapped or misplaced individual gives false recombinations in every region and can hide true linkage. To stop the run on a flagged pair instead of warning, use `--relatedness-check fail`.
 
@@ -183,14 +183,14 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Symptom.** MERLIN stops with an out-of-memory message, says it is skipping a family because it is too complex, or runs for days.
 
-**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits, and MERLIN skips families above the limit set by its `--bits` option.
+**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits, and `--bits:<n>` tells MERLIN not to analyse pedigrees above *n* bits.
 
 **How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*.
 
 **What to do.** Try these steps in order.
 
 1. **Remove individuals who carry no information.** Ungenotyped individuals with no genotyped descendants add bits but no information. Remove them from the pedigree before the run, or use MERLIN's `--trim`.
-2. **Trade memory for time.** The scripts already pass `--megabytes:9999` and `--smallswap`. `--megabytes` caps the memory MERLIN uses for its inheritance trees; `--smallswap` and `--swap` keep less in memory at the cost of speed. Set `--megabytes` to the memory you actually have, so that MERLIN reports the problem instead of being killed by the system.
+2. **Trade memory for time.** The scripts already pass `--megabytes:9999` and `--smallswap`. `--megabytes:<n>` tells MERLIN not to allocate more than *n* megabytes, and from version 1.1 MERLIN picks a different strategy for large pedigrees when it expects to run out of memory. `--swap` uses a swap file to reduce memory use. `--smallSwap` (the manual's spelling) manages the swap files in a way that saves disk space. Set `--megabytes` to the memory you actually have.
 3. **Use fewer markers.** A larger `--binsize`, such as 0.5 or 1 cM, reduces memory and time roughly in proportion and loses little information for a large pedigree.
 4. **Run chromosomes separately.** The per-chromosome `.in` scripts can run in parallel, each with its own memory.
 5. **Split the pedigree.** Break it into sub-pedigrees that each stay under the limit, for example one branch per group of affected relatives, keeping the genotyped individuals that connect them. Each sub-pedigree must remain a valid pedigree, with both parents of every non-founder present. Run each sub-pedigree as its own family and add up the LOD scores. Do not put the same genotyped individual in two sub-pedigrees, because the sum would then count their data twice.
@@ -227,7 +227,7 @@ The run already sets heterozygous male X calls to missing and drops the pseudoau
 **How to tell them apart.**
 
 1. Check the affection column of `pedigree.txt` and the `Genotyped?` column for the affected individuals.
-2. Run `pedstats -d <file>.dat -p <file>.ped` on the files given to MERLIN. It reports the number of affected, unaffected and unknown individuals in each family.
+2. Run `pedstats -d <file>.dat -p <file>.ped` on the files given to MERLIN. It validates the pair of files and prints a summary of them, which shows how many individuals are affected.
 3. Compare the first field of each line of `param.tbl` with the `A` line of the `.dat` file.
 4. Estimate the maximum LOD the pedigree can reach, for example by simulating markers linked to the trait with a program such as SLINK and analysing them with the same model.
 

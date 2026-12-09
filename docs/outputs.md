@@ -408,7 +408,7 @@ The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --p
 
 ## PLINK files
 
-When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written; use `plink --file plink/plink` to load them.
+When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
 
 | File | Contents |
 | --- | --- |

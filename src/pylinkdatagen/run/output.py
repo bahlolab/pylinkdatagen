@@ -5,8 +5,9 @@ from collections.abc import Callable, Collection
 from dataclasses import asdict
 from pathlib import Path
 
-from pylinkdatagen.io.output import write_text
+from pylinkdatagen.io.output import write_lines, write_text
 from pylinkdatagen.options import MendelAction, Program
+from pylinkdatagen.population_fit import POPULATION_FIT_TABLE, PopulationFit
 from pylinkdatagen.qc_tables import (
     X_HET_RATIOS,
     write_mendel_errors,
@@ -81,6 +82,35 @@ def write_selection_tables(out: Path, result: RunResult, pop: str) -> None:
     write_missing_markers(out / Table.MISSING_MARKERS, ordered, selection)
 
 
+def fit_value(value: float | None) -> str:
+    """A fit statistic to six decimals, or NA when undefined."""
+    return "NA" if value is None else f"{value:.6f}"
+
+
+def write_population_fit(path: Path, fit: PopulationFit) -> None:
+    """Each population's fit to the family, best first, marking the chosen one."""
+    rows = (
+        "\t".join(
+            (
+                str(rank),
+                score.population,
+                fit_value(score.mean_log_likelihood),
+                fit_value(score.gap),
+                fit_value(score.gap_se),
+                fit_value(score.correlation),
+                "yes" if score.population == fit.chosen else "no",
+                score.note or fit.status,
+            )
+        )
+        for rank, score in enumerate(fit.scores, start=1)
+    )
+    header = (
+        "rank\tpopulation\tmean_log_likelihood\tgap\tgap_se\tcorrelation\tchosen\t"
+        "status"
+    )
+    write_lines(path, rows, header=header)
+
+
 def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
     """Linkage program inputs, each in its own directory, in `WRITERS` order."""
     for program, write in WRITERS.items():
@@ -107,5 +137,6 @@ def write_run(
     if result.relatedness is not None:
         write_relatedness_table(out, result.relatedness)
     write_selection_tables(out, result, config.pop)
+    write_population_fit(out / POPULATION_FIT_TABLE, result.population_fit)
     write_programs(out, result.linkage, programs)
     write_text(out / "run.json", json.dumps(asdict(summary), indent=2) + "\n")

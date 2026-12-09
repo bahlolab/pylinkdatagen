@@ -44,6 +44,54 @@ MALE = 1
 FEMALE = 2
 SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
 """Pedigree sex codes as the words used in messages and tables."""
+MALE_MAX_X_HET_RATIO = 0.2
+"""Below this X-to-autosome heterozygosity ratio, an individual is inferred male.
+
+The ratio is heterozygosity on X (outside the pseudoautosomal regions) over
+heterozygosity on chromosomes 1 to 22, on called genotypes. A male has one X, so
+his X heterozygotes are calling errors: on public WGS families males had X
+heterozygosity of 0.0000 to 0.0007, a ratio well under 0.01 on any calling route.
+The limit leaves room for a noisy male without reaching any female.
+"""
+FEMALE_MIN_X_HET_RATIO = 0.4
+"""Above this X-to-autosome heterozygosity ratio, an individual is inferred female.
+
+On public WGS families females had X heterozygosity of 0.14 to 0.18 when every
+site is called and 0.35 to 0.41 when only variant sites are, which is about 0.6
+to 1 times their autosomal heterozygosity on the same route (X carries less
+diversity than the autosomes). The limit sits well below that range. A ratio
+between the two limits is ambiguous: a contaminated sample, a mixture, a sex
+chromosome aneuploidy or mosaic, or too few X markers.
+"""
+MIN_X_CALLS = 500
+"""Fewest called X genotypes (outside the PARs) for the ratio to infer a sex.
+
+With fewer, the heterozygosity estimate is too noisy: at the lowest female X
+heterozygosity seen (0.14, all-sites route) 500 calls give a standard error of
+about 0.016, or about 0.07 on the ratio, so a female at a ratio of 0.6 is three
+standard errors above `FEMALE_MIN_X_HET_RATIO`. A run restricted to a short X
+region, or a sample with few X calls, is left unchecked instead of flagged.
+"""
+MIN_AUTOSOME_CALLS = 1_000
+"""Fewest called genotypes on chromosomes 1 to 22 for the ratio to infer a sex.
+
+The autosomal rate is the ratio's denominator; 1,000 calls keep its relative
+standard error near 6% at the lowest autosomal heterozygosity expected (about
+0.2 on an all-sites route).
+"""
+AMBIGUOUS = 0
+"""Inferred sex code when the ratio lies between the male and female limits."""
+NOT_INFERRED = -1
+"""Inferred sex code when the ratio cannot be computed or rests on too few calls."""
+CHUNK_ROWS = 1 << 20
+"""Markers counted at a time, so whole-genome call matrices are never copied."""
+INFERRED_LABELS = {
+    NOT_INFERRED: "na",
+    AMBIGUOUS: "ambiguous",
+    MALE: "male",
+    FEMALE: "female",
+}
+"""Inferred sex codes as the words used in messages and tables."""
 X_SLOT = 22
 """Chromosome slot of X; 0 to 21 are chromosomes 1 to 22."""
 NO_SLOT = -1
@@ -95,6 +143,43 @@ class SexCheck:
     y_call_rate: np.ndarray
     """Called genotypes over the number of Y SNPs."""
     y_snps: int
+    autosome_het_rate: np.ndarray
+    """Heterozygous calls over called genotypes on chromosomes 1 to 22."""
+    x_het_ratio: np.ndarray
+    """`x_het_rate` over `autosome_het_rate`: the absolute sex check's statistic."""
+    inferred_sex: np.ndarray
+    """Sex inferred from `x_het_ratio`: MALE, FEMALE, AMBIGUOUS or NOT_INFERRED."""
+    x_snps: int
+    """Markers on chromosomes ending in X."""
+    x_calls: np.ndarray
+    """Called genotypes on chromosomes ending in X (0 where not genotyped)."""
+    autosome_calls: np.ndarray
+    """Called genotypes on chromosomes 1 to 22 (0 where not genotyped)."""
+
+    def unchecked(self, row: int) -> str | None:
+        """Why a genotyped row's ratio is not used to infer a sex, or None."""
+        if self.x_calls[row] < MIN_X_CALLS:
+            return f"fewer than {MIN_X_CALLS} X calls"
+        if self.autosome_calls[row] < MIN_AUTOSOME_CALLS:
+            return f"fewer than {MIN_AUTOSOME_CALLS} autosomal calls"
+        return None
+
+
+@dataclass(frozen=True)
+class SexCall:
+    """One genotyped individual's absolute sex check, as run.json records it."""
+
+    fid: str
+    iid: str
+    recorded: str
+    x_calls: int
+    autosome_calls: int
+    x_het_rate: float | None
+    autosome_het_rate: float | None
+    x_het_ratio: float | None
+    inferred: str
+    flag: str | None
+    """Why the individual is flagged, or None."""
 
 
 @dataclass(frozen=True)
@@ -212,17 +297,73 @@ def per_row(values: np.ndarray, genotyped: np.ndarray, fill: float) -> np.ndarra
     return out
 
 
+def masked_counts(calls: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Called and heterozygous genotypes per sample over the markers in `rows`.
+
+    The matrix is read `CHUNK_ROWS` markers at a time, so at most one chunk is
+    copied however many markers `rows` selects.
+    """
+    called = np.zeros(calls.shape[1], dtype=np.int64)
+    hets = np.zeros(calls.shape[1], dtype=np.int64)
+    for start in range(0, calls.shape[0], CHUNK_ROWS):
+        block = calls[start : start + CHUNK_ROWS][rows[start : start + CHUNK_ROWS]]
+        called += (block != MISSING).sum(axis=0)
+        hets += (block == 1).sum(axis=0)
+    return called, hets
+
+
+def rate(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
+    """`numerator / denominator`, NaN where the denominator is 0."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(denominator > 0, numerator / denominator, np.nan)
+
+
+def het_ratio(x_rate: np.ndarray, autosome_rate: np.ndarray) -> np.ndarray:
+    """X heterozygosity over autosomal heterozygosity.
+
+    NaN where either rate is NaN or the autosomal rate is 0; 0 where the X rate
+    is 0 and the autosomal rate is not.
+    """
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(autosome_rate > 0, x_rate / autosome_rate, np.nan)
+
+
+def infer_sex(ratio: np.ndarray) -> np.ndarray:
+    """Sex codes from X-to-autosome heterozygosity ratios, using the two limits."""
+    inferred = np.full(ratio.shape, NOT_INFERRED, dtype=np.int8)
+    with np.errstate(invalid="ignore"):
+        inferred[ratio < MALE_MAX_X_HET_RATIO] = MALE
+        inferred[ratio > FEMALE_MIN_X_HET_RATIO] = FEMALE
+        between = (ratio >= MALE_MAX_X_HET_RATIO) & (ratio <= FEMALE_MIN_X_HET_RATIO)
+    inferred[between] = AMBIGUOUS
+    return inferred
+
+
+def enough_calls(x_calls: np.ndarray, autosome_calls: np.ndarray) -> np.ndarray:
+    """Whether each individual has enough X and autosomal calls to infer a sex."""
+    return (x_calls >= MIN_X_CALLS) & (autosome_calls >= MIN_AUTOSOME_CALLS)
+
+
 def sex_check(inputs: QcInputs) -> SexCheck:
-    """X heterozygosity, sex-specific z-scores and Y call rate for each individual."""
+    """The sex-check statistics of each individual.
+
+    These are r997's X heterozygosity, sex-specific z-score and Y call rate, and
+    the absolute check's X-to-autosome heterozygosity ratio and inferred sex.
+    """
     genotypes, classes = inputs.genotypes, inputs.classes
     sex = pedigree_sexes(inputs.pedigree)
     genotyped = genotyped_mask(inputs.samples)
-    x_calls = genotypes.calls[classes.x_suffix]
-    x_called = (x_calls != MISSING).sum(axis=0)
-    x_hets = (x_calls == 1).sum(axis=0)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        rate = np.where(x_called > 0, x_hets / x_called, np.nan)
-    het_rate = per_row(rate, genotyped, np.nan)
+    x_called, x_hets = masked_counts(genotypes.calls, classes.x_suffix)
+    autosomal = (classes.slot >= 0) & (classes.slot < X_SLOT)
+    auto_called, auto_hets = masked_counts(genotypes.calls, autosomal)
+    het_rate = per_row(rate(x_hets, x_called), genotyped, np.nan)
+    auto_rate = per_row(rate(auto_hets, auto_called), genotyped, np.nan)
+    x_calls = per_row(x_called, genotyped, 0)
+    auto_calls = per_row(auto_called, genotyped, 0)
+    ratio = het_ratio(het_rate, auto_rate)
+    inferred = np.where(
+        enough_calls(x_calls, auto_calls), infer_sex(ratio), NOT_INFERRED
+    ).astype(np.int8)
     y_snps = int(classes.y.sum())
     y_called = (genotypes.calls[classes.y] != MISSING).sum(axis=0)
     y_rate = y_called / y_snps if y_snps else np.full(y_called.shape, np.nan)
@@ -233,6 +374,12 @@ def sex_check(inputs: QcInputs) -> SexCheck:
         z=sex_z_scores(het_rate, sex),
         y_call_rate=per_row(y_rate, genotyped, np.nan),
         y_snps=y_snps,
+        autosome_het_rate=auto_rate,
+        x_het_ratio=ratio,
+        inferred_sex=inferred,
+        x_snps=int(classes.x_suffix.sum()),
+        x_calls=x_calls,
+        autosome_calls=auto_calls,
     )
 
 
@@ -242,10 +389,88 @@ def sex_check_failures(check: SexCheck) -> np.ndarray:
         return np.flatnonzero(np.abs(check.z) > SEX_Z_LIMIT)
 
 
+def inference_phrase(inferred: int) -> str:
+    """What the ratio says about an individual's sex, for messages."""
+    if inferred in (MALE, FEMALE):
+        return f"X heterozygosity suggests {INFERRED_LABELS[inferred]}"
+    if inferred == AMBIGUOUS:
+        return "X heterozygosity is ambiguous between male and female"
+    return "sex cannot be inferred"
+
+
+def ratio_flag(recorded: int, inferred: int, has_x: bool) -> str | None:
+    """Why one genotyped individual fails the absolute sex check, or None.
+
+    Unknown recorded sex is flagged whenever the run has X markers, since MINX
+    needs a sex; the reason gives the inferred sex, if any. Otherwise an
+    ambiguous ratio, or an inferred sex other than the recorded one, is flagged;
+    a sex that is not inferred (NOT_INFERRED) is not.
+    """
+    if not has_x:
+        return None
+    if recorded not in (MALE, FEMALE):
+        return f"recorded sex is unknown; {inference_phrase(inferred)}"
+    if inferred == AMBIGUOUS:
+        return inference_phrase(inferred)
+    if inferred in (MALE, FEMALE) and inferred != recorded:
+        return f"recorded as {SEX_LABELS[recorded]} but {inference_phrase(inferred)}"
+    return None
+
+
+def sex_ratio_flags(check: SexCheck) -> dict[int, str]:
+    """Pedigree rows flagged by the absolute sex check, with the reason for each."""
+    flags = {}
+    for row in np.flatnonzero(check.genotyped):
+        reason = ratio_flag(
+            int(check.sex[row]), int(check.inferred_sex[row]), check.x_snps > 0
+        )
+        if reason is not None:
+            flags[int(row)] = reason
+    return flags
+
+
+def ungenotyped_unknown_sex(check: SexCheck) -> np.ndarray:
+    """Pedigree rows without genotypes and of unknown sex, when there are X markers.
+
+    MINX needs a sex for every individual in the pedigree, genotyped or not.
+    """
+    if check.x_snps == 0:
+        return np.zeros(0, dtype=np.int64)
+    return np.flatnonzero(~check.genotyped & ~np.isin(check.sex, (MALE, FEMALE)))
+
+
+def finite_or_none(value: float) -> float | None:
+    """A float for JSON, with NaN as None."""
+    return None if np.isnan(value) else float(value)
+
+
+def sex_calls(check: SexCheck, frame: pl.DataFrame) -> list[SexCall]:
+    """The absolute sex check of each genotyped individual, in pedigree order."""
+    flags = sex_ratio_flags(check)
+    calls = []
+    for row in np.flatnonzero(check.genotyped):
+        fid, iid = frame.row(int(row))[:2]
+        calls.append(
+            SexCall(
+                fid=fid,
+                iid=iid,
+                recorded=SEX_LABELS[int(check.sex[row])],
+                x_calls=int(check.x_calls[row]),
+                autosome_calls=int(check.autosome_calls[row]),
+                x_het_rate=finite_or_none(check.x_het_rate[row]),
+                autosome_het_rate=finite_or_none(check.autosome_het_rate[row]),
+                x_het_ratio=finite_or_none(check.x_het_ratio[row]),
+                inferred=INFERRED_LABELS[int(check.inferred_sex[row])],
+                flag=flags.get(int(row)),
+            )
+        )
+    return calls
+
+
 def enforce_sex_check(
     check: SexCheck, pedigree: Pedigree, policy: SexCheckPolicy = SexCheckPolicy.WARN
 ) -> None:
-    """Warn about, or stop on, individuals failing the sex check.
+    """Warn about, or stop on, individuals failing r997's z-score sex check.
 
     r997 always stops; `warn` (the default) reports each one and carries on.
     """
@@ -260,6 +485,50 @@ def enforce_sex_check(
         if policy is SexCheckPolicy.FAIL:
             raise InputError(message)
         warnings.warn(message, SexCheckWarning, stacklevel=2)
+
+
+def ratio_clause(ratio: float) -> str:
+    """The ratio in parentheses for a message, or nothing when it is NaN."""
+    if np.isnan(ratio):
+        return ""
+    return f" (X heterozygosity {ratio:.3f} times autosomal)"
+
+
+def absolute_sex_check_messages(check: SexCheck, pedigree: Pedigree) -> list[str]:
+    """One message per genotyped individual flagged by the absolute sex check."""
+    messages = []
+    for row, reason in sex_ratio_flags(check).items():
+        fid, iid = pedigree.frame.row(row)[:2]
+        messages.append(
+            f"Individual {fid} {iid} fails the sex check: {reason}"
+            f"{ratio_clause(check.x_het_ratio[row])}. Please check your data."
+        )
+    return messages
+
+
+def enforce_absolute_sex_check(
+    check: SexCheck, pedigree: Pedigree, policy: SexCheckPolicy = SexCheckPolicy.WARN
+) -> None:
+    """Apply `policy` to the absolute sex check's flags; `linkdatagen run` only.
+
+    Flagged genotyped individuals stop the run under `fail` and are reported
+    under `warn`. Individuals without genotypes and of unknown sex are only
+    warned about, under either policy. `off` skips both.
+    """
+    if policy is SexCheckPolicy.OFF:
+        return
+    for message in absolute_sex_check_messages(check, pedigree):
+        if policy is SexCheckPolicy.FAIL:
+            raise InputError(message)
+        warnings.warn(message, SexCheckWarning, stacklevel=2)
+    for row in ungenotyped_unknown_sex(check):
+        fid, iid = pedigree.frame.row(int(row))[:2]
+        warnings.warn(
+            f"Individual {fid} {iid} has unknown sex and no genotypes; MINX needs "
+            "a sex for every individual on X. Please set it in the pedigree.",
+            SexCheckWarning,
+            stacklevel=2,
+        )
 
 
 def parent_columns(pedigree: Pedigree, samples: SampleMap) -> tuple[np.ndarray, ...]:

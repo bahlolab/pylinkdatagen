@@ -33,22 +33,24 @@ Row = tuple[str, ...]
 Key = tuple[str, str]
 
 PLAIN_WORD = re.compile(r"[A-Za-z0-9_.+\-]{1,40}")
-TOOL = re.compile(
-    r"linkdatagen \d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?"
-    r"(\+[A-Za-z0-9]+(\.[A-Za-z0-9]+)*)?"
-)
-"""`linkdatagen ` and a PEP 440 version without an epoch, and nothing after it."""
+TOOL = re.compile(r"linkdatagen \d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?")
+"""`linkdatagen ` and a public PEP 440 version, and nothing after it.
+
+A local version segment (`+...`) is free text, so a version with one is written as
+`unknown`."""
 NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
 POPULATION_CODES = (
     *HAPMAP_POPULATIONS,
     "ALL", "AFR", "AMR", "EAS", "EUR", "SAS",
     "ACB", "BEB", "CDX", "CHS", "CLM", "ESN", "FIN", "GBR", "GWD", "IBS", "ITU",
-    "KHV", "MSL", "PEL", "PJL", "PUR", "STU", "YRI",
+    "KHV", "MSL", "MXL", "PEL", "PJL", "PUR", "STU", "YRI",
 )  # fmt: skip
-"""Population names accepted as reference text when run.json has no list of them.
+"""Population names accepted as reference text rather than run text.
 
 These are the HapMap codes of the legacy annotations, the 1000 Genomes populations
-and its superpopulations."""
+and its superpopulations. Any other name, even one in the annotation header, is
+copied and guarded, because `annot build` takes the names from the columns of the
+sites table that the user gives it."""
 CHROMOSOMES = {*(str(n) for n in range(1, 24)), "X"}
 
 BUILDS = ("GRCh37", "GRCh38", "hg19", "hg38", "T2T-CHM13", "CHM13")
@@ -147,14 +149,15 @@ def copied(value: object, fallback: str = "redacted") -> str:
 def known_populations(run_json: dict) -> frozenset[str]:
     """The population names that are reference text rather than run text.
 
-    These are the annotation's own populations, from its `##populations` header as
-    recorded in run.json. If run.json does not record them, the fixed list
-    `POPULATION_CODES` applies.
+    These are the names in the fixed list `POPULATION_CODES` that are also among the
+    annotation's own populations (its `##populations` header as recorded in
+    run.json). If run.json does not record them, the whole fixed list applies.
     """
+    codes = frozenset(POPULATION_CODES)
     listed = lookup(run_json, "annotation.populations")
     if isinstance(listed, str) and listed:
-        return frozenset(listed.split(","))
-    return frozenset(POPULATION_CODES)
+        return codes & frozenset(listed.split(","))
+    return codes
 
 
 def population_cell(value: object, known: Collection[str]) -> str:

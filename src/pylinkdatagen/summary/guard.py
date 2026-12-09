@@ -7,10 +7,12 @@ for those cells only: it collects the family IDs, individual IDs, VCF sample nam
 and file names of the run and refuses to write a summary where a copied cell holds
 one of them.
 
-A population name that is one of the annotation's own populations is reference
-text, not run text, and is not marked `Copied`. Only copied cells are checked. The labels, headers, numbers and fixed words are the
-tool's own text, so a family ID such as `F1`, an individual ID such as `father`, or
-a folder called `data` cannot collide with them. Matching ignores case. A name of
+A population name from the fixed list of HapMap and 1000 Genomes codes is reference
+text, not run text, and is not marked `Copied`. Any other population name, such as
+a column of a custom annotation, is copied and checked. Only copied cells are
+checked. The labels, headers, numbers and fixed words are the tool's own text, so a
+family ID such as `F1`, an individual ID such as `father`, or a folder called `data`
+cannot collide with them. Matching ignores case. A name of
 four or more characters is found anywhere in a cell, and a shorter name only when it
 is the whole cell.
 """

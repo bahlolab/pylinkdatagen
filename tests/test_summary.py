@@ -709,14 +709,14 @@ def test_a_population_that_is_not_the_annotations_is_still_guarded(
     assert not target.exists()
 
 
-def test_known_populations_fall_back_to_a_fixed_list() -> None:
-    # Act
+def test_known_populations_are_fixed_codes_in_the_annotation() -> None:
+    # Act: XYZ is in the header, but a custom column name is run text
     listed = known_populations({"annotation": {"populations": "ALL,XYZ"}})
     fixed = known_populations({})
 
     # Assert
-    assert listed == {"ALL", "XYZ"}
-    assert {"CHB", "FIN", "CEU"} <= fixed
+    assert listed == {"ALL"}
+    assert {"CHB", "FIN", "CEU", "MXL"} <= fixed
     assert population_cell("FIN", fixed) == "FIN"
     assert isinstance(population_cell("Jane", fixed), guard.Copied)
 
@@ -795,7 +795,7 @@ def test_a_short_row_in_a_run_table_is_an_input_error(
     [
         ("linkdatagen 0.3.1", True),
         ("linkdatagen 1.0.0rc1", True),
-        ("linkdatagen 0.3.1.dev4+g1a2b3c", True),
+        ("linkdatagen 0.3.1.dev4+g1a2b3c", False),
         ("linkdatagen 0.3.1 Jane Doe", False),
         ("linkdatagen 0.3.1\n", False),
         ("linkdatagen 1x", False),

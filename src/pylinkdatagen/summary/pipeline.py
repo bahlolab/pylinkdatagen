@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.model import HAPMAP_POPULATIONS
 from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.relatedness import (
     DEGREE_LABELS,
@@ -31,9 +32,23 @@ from pylinkdatagen.summary.labels import Individual, PedigreeRow, label_individu
 Row = tuple[str, ...]
 Key = tuple[str, str]
 
-PLAIN_WORD = re.compile(r"^[A-Za-z0-9_.+\-]{1,40}$")
-TOOL = re.compile(r"^linkdatagen [0-9][A-Za-z0-9_.+\-]*$")
-NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_.+\-]{1,40}")
+TOOL = re.compile(
+    r"linkdatagen \d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?"
+    r"(\+[A-Za-z0-9]+(\.[A-Za-z0-9]+)*)?"
+)
+"""`linkdatagen ` and a PEP 440 version without an epoch, and nothing after it."""
+NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+POPULATION_CODES = (
+    *HAPMAP_POPULATIONS,
+    "ALL", "AFR", "AMR", "EAS", "EUR", "SAS",
+    "ACB", "BEB", "CDX", "CHS", "CLM", "ESN", "FIN", "GBR", "GWD", "IBS", "ITU",
+    "KHV", "MSL", "PEL", "PJL", "PUR", "STU", "YRI",
+)  # fmt: skip
+"""Population names accepted as reference text when run.json has no list of them.
+
+These are the HapMap codes of the legacy annotations, the 1000 Genomes populations
+and its superpopulations."""
 CHROMOSOMES = {*(str(n) for n in range(1, 24)), "X"}
 
 BUILDS = ("GRCh37", "GRCh38", "hg19", "hg38", "T2T-CHM13", "CHM13")
@@ -126,7 +141,32 @@ def copied(value: object, fallback: str = "redacted") -> str:
     if value is None:
         return "NA"
     text = str(value)
-    return guard.Copied(text) if PLAIN_WORD.match(text) else fallback
+    return guard.Copied(text) if PLAIN_WORD.fullmatch(text) else fallback
+
+
+def known_populations(run_json: dict) -> frozenset[str]:
+    """The population names that are reference text rather than run text.
+
+    These are the annotation's own populations, from its `##populations` header as
+    recorded in run.json. If run.json does not record them, the fixed list
+    `POPULATION_CODES` applies.
+    """
+    listed = lookup(run_json, "annotation.populations")
+    if isinstance(listed, str) and listed:
+        return frozenset(listed.split(","))
+    return frozenset(POPULATION_CODES)
+
+
+def population_cell(value: object, known: Collection[str]) -> str:
+    """A population name: kept as it is when `known`, else copied and guarded.
+
+    A known name comes from the annotation, not from the run's own text, so it may
+    equal a short family or individual ID without leaking it.
+    """
+    text = str(value)
+    if text in known and PLAIN_WORD.fullmatch(text):
+        return text
+    return copied(value)
 
 
 def choice(value: object, allowed: Collection[str], fallback: str = "other") -> str:
@@ -141,7 +181,7 @@ def number(value: object) -> str:
         return "yes" if value else "no"
     if isinstance(value, int | float):
         return str(value)
-    if isinstance(value, str) and NUMBER.match(value.strip()):
+    if isinstance(value, str) and NUMBER.fullmatch(value.strip()):
         return value.strip()
     return "NA"
 
@@ -149,7 +189,7 @@ def number(value: object) -> str:
 def cell_number(text: str) -> str:
     """A table cell that should be a number, `NA` when it is not."""
     text = text.strip()
-    return text if NUMBER.match(text) else "NA"
+    return text if NUMBER.fullmatch(text) else "NA"
 
 
 def read_table(path: Path, required: Sequence[str] = ()) -> list[dict[str, str]]:
@@ -161,7 +201,7 @@ def read_table(path: Path, required: Sequence[str] = ()) -> list[dict[str, str]]
     if not path.is_file():
         raise InputError(f"{path.name} is not in the run folder; was the run finished?")
     with path.open(newline="") as handle:
-        rows = list(csv.reader(handle, delimiter="\t"))
+        rows = list(csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE))
     if not rows:
         return []
     header = rows[0]
@@ -171,7 +211,13 @@ def read_table(path: Path, required: Sequence[str] = ()) -> list[dict[str, str]]
                 f"{path.name} has no column {name}; was it written by an older "
                 "version of this tool?"
             )
-    return [dict(zip(header, cells, strict=False)) for cells in rows[1:] if cells]
+    body = [cells for cells in rows[1:] if cells]
+    if any(len(cells) < len(header) for cells in body):
+        raise InputError(
+            f"{path.name} has a row with fewer cells than its header; "
+            "is the file damaged?"
+        )
+    return [dict(zip(header, cells, strict=False)) for cells in body]
 
 
 def read_pedigree_rows(run_dir: Path) -> list[PedigreeRow]:
@@ -236,9 +282,12 @@ def settings_section(run_json: dict) -> Section:
     """The tool version and the main options of the run."""
     tool = str(run_json.get("tool", ""))
     pairs = [
-        ("tool", tool if TOOL.match(tool) else "unknown"),
+        ("tool", tool if TOOL.fullmatch(tool) else "unknown"),
         ("build", choice(lookup(run_json, "annotation.build"), BUILDS)),
-        ("population", copied(run_json.get("population"))),
+        (
+            "population",
+            population_cell(run_json.get("population"), known_populations(run_json)),
+        ),
         ("binsize_cm", number(run_json.get("binsize"))),
         ("min_dist_cm", number(run_json.get("min_dist"))),
         ("mendel_action", choice(run_json.get("mendel_action"), MENDEL_ACTIONS)),
@@ -418,8 +467,9 @@ def relatedness_section(
         ],
     )
     path = run_dir / "relatedness.txt"
+    # A rerun with the check off leaves an older table in the folder; ignore it.
     rows = []
-    for r in read_table(path, RELATEDNESS_COLUMNS) if path.is_file() else []:
+    for r in read_table(path, RELATEDNESS_COLUMNS) if state == "run" else []:
         if r["Flagged"] != "Yes":
             continue
         rows.append(
@@ -441,12 +491,12 @@ def relatedness_section(
     return [summary, Section("relatedness_flagged", header, rows)]
 
 
-def population_section(run_dir: Path) -> Section:
+def population_section(run_dir: Path, known: Collection[str]) -> Section:
     """Each population's fit to the family, best first, and which one was chosen."""
     rows = [
         (
             cell_number(r["rank"]),
-            copied(r["population"]),
+            population_cell(r["population"], known),
             cell_number(r["mean_log_likelihood"]),
             cell_number(r["gap"]),
             cell_number(r["gap_se"]),
@@ -559,7 +609,7 @@ def build_summary(run_dir: Path, lod_tables: list[Path]) -> RedactedSummary:
         call_rate_section(run_dir, people),
         sex_section(run_dir, people, run_json),
         *relatedness_section(run_dir, people, run_json),
-        population_section(run_dir),
+        population_section(run_dir, known_populations(run_json)),
         chromosome_section(run_dir),
         *lod_sections(lod_tables),
     ]

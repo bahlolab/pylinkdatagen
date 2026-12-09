@@ -17,9 +17,17 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.summary import guard, lod
 from pylinkdatagen.summary.labels import PedigreeRow, label_individuals
 from pylinkdatagen.summary.pipeline import (
+    NUMBER,
+    RELATEDNESS_COLUMNS,
     RELATIONSHIPS,
+    build_summary,
+    cell_number,
     choice,
+    known_populations,
+    population_cell,
     population_section,
+    relatedness_section,
+    settings_section,
     sex_flag_word,
 )
 
@@ -612,7 +620,7 @@ def test_a_copied_rank_is_a_number(tmp_path: Path, plain: SummarisedRun) -> None
     path.write_text("\n".join([lines[0], "\t".join(cells), *lines[2:]]) + "\n")
 
     # Act
-    rows = population_section(folder).rows
+    rows = population_section(folder, {"ALL"}).rows
 
     # Assert
     assert rows[0][0] == "NA"
@@ -664,3 +672,148 @@ def test_outputs_page_describes_every_section_of_the_summary(
     # Assert
     assert "redacted_summary.txt" in page
     assert undocumented == []
+
+
+def test_summary_is_written_when_a_short_id_equals_a_population_code(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange: the family ID is ALL, which is the annotation's own population.
+    root = tmp_path / "case"
+
+    # Act
+    case = run_and_summarise(
+        root, simulation, fid="ALL", name_of=lambda iid: f"Patient{iid}x", merlin=False
+    )
+
+    # Assert
+    section = case.summary.split("## population_fit\n")[1].split("\n\n")[0]
+    assert section.splitlines()[1].split("\t")[1] == "ALL"
+
+
+def test_a_population_that_is_not_the_annotations_is_still_guarded(
+    tmp_path: Path, plain: SummarisedRun
+) -> None:
+    # Arrange: the chosen population is not in the annotation, and is a family ID.
+    folder = copy_run(plain, tmp_path / "run")
+    record = json.loads((folder / "run.json").read_text())
+    record["population"] = "FAM"
+    record["annotation"]["populations"] = "ALL,CHB"
+    (folder / "run.json").write_text(json.dumps(record))
+    target = tmp_path / "leaky.txt"
+
+    # Act
+    result = CliRunner().invoke(app, ["summary", str(folder), "--out", str(target)])
+
+    # Assert
+    assert result.exit_code != 0
+    assert not target.exists()
+
+
+def test_known_populations_fall_back_to_a_fixed_list() -> None:
+    # Act
+    listed = known_populations({"annotation": {"populations": "ALL,XYZ"}})
+    fixed = known_populations({})
+
+    # Assert
+    assert listed == {"ALL", "XYZ"}
+    assert {"CHB", "FIN", "CEU"} <= fixed
+    assert population_cell("FIN", fixed) == "FIN"
+    assert isinstance(population_cell("Jane", fixed), guard.Copied)
+
+
+def test_a_relatedness_table_left_by_an_earlier_run_is_not_read(
+    tmp_path: Path, plain: SummarisedRun
+) -> None:
+    # Arrange: the run says the check was off, but an old table names a stranger.
+    folder = copy_run(plain, tmp_path / "run")
+    record = json.loads((folder / "run.json").read_text())
+    record["relatedness"] = {"policy": "off", "status": "off", "flagged": []}
+    (folder / "run.json").write_text(json.dumps(record))
+    header = "\t".join(RELATEDNESS_COLUMNS)
+    stale = "\t".join(["Gone", "Nobody", "Gone", "Else", "Yes", *["x"] * 6])
+    (folder / "relatedness.txt").write_text(f"{header}\n{stale}\n")
+
+    # Act
+    sections = relatedness_section(folder, {}, record)
+
+    # Assert
+    assert sections[1].name == "relatedness_flagged"
+    assert sections[1].rows == []
+    assert ("state", "off") in sections[0].rows
+
+
+def test_quote_characters_in_tables_do_not_swallow_rows(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange: IIDs and a model label that start with a double quote.
+    table = tmp_path / "t-parametric.tbl"
+    table.write_text(
+        "CHR\tPOS\tLABEL\tMODEL\tLOD\tALPHA\tHLOD\n"
+        '1\t0.0110\t"m1\t"model a\t1.5\t0\t0\n'
+        '1\t0.0200\tm2\t"model a\t2.5\t0\t0\n'
+        "2\t0.0100\tm3\tplain\t0.5\t0\t0\n"
+    )
+    case = run_and_summarise(
+        tmp_path / "case",
+        simulation,
+        fid="Quoted",
+        name_of=lambda iid: f'"P{iid}',
+        merlin=False,
+    )
+
+    # Act
+    rows = lod.read_lod_tables([table])
+
+    # Assert
+    assert [(r.chrom, r.model) for r in rows] == [
+        ("1", "model1"),
+        ("1", "model1"),
+        ("2", "model2"),
+    ]
+    individuals = case.summary.split("## individuals\n")[1].split("\n\n")[0]
+    assert len(individuals.splitlines()) == len(MEMBERS) + 1
+    assert '"' not in case.summary
+
+
+def test_a_short_row_in_a_run_table_is_an_input_error(
+    tmp_path: Path, plain: SummarisedRun
+) -> None:
+    # Arrange
+    folder = copy_run(plain, tmp_path / "run")
+    path = folder / "MendelErrorsPerSample.txt"
+    lines = path.read_text().splitlines()
+    lines[1] = "\t".join(lines[1].split("\t")[:2])
+    path.write_text("\n".join(lines) + "\n")
+
+    # Act and Assert
+    with pytest.raises(InputError, match="fewer cells"):
+        build_summary(folder, [])
+
+
+@pytest.mark.parametrize(
+    ("tool", "kept"),
+    [
+        ("linkdatagen 0.3.1", True),
+        ("linkdatagen 1.0.0rc1", True),
+        ("linkdatagen 0.3.1.dev4+g1a2b3c", True),
+        ("linkdatagen 0.3.1 Jane Doe", False),
+        ("linkdatagen 0.3.1\n", False),
+        ("linkdatagen 1x", False),
+    ],
+)
+def test_the_tool_version_must_be_a_pep_440_version(tool: str, kept: bool) -> None:
+    # Act
+    found = settings_section({"tool": tool}).rows[0][1]
+
+    # Assert
+    assert (found == tool) is kept
+
+
+def test_a_word_with_a_final_newline_is_not_a_plain_word() -> None:
+    # Act
+    cells = [population_cell("ALL\n", set()), choice("ALL\n", ["ALL"])]
+    numbers = [NUMBER.fullmatch("1\n"), lod.NUMBER.fullmatch("1\n"), cell_number("1")]
+
+    # Assert
+    assert cells == ["redacted", "other"]
+    assert numbers == [None, None, "1"]

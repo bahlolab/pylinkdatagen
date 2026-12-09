@@ -228,7 +228,7 @@ grep -c . redacted_summary.txt
 sed -n 1,12p redacted_summary.txt
 ```
 
-Open `redacted_summary.txt` and read it before you send it. It is plain text in tab-separated sections, and [Outputs of `linkdatagen run`](outputs.md#redacted-summary) explains each one and the checks the command makes. The command stops without writing the file if a name or path from the run folder would appear in it. The labels show the shape of the pedigree, so keep the file back if that shape could identify a small family.
+Open `redacted_summary.txt` and read it before you send it. It is plain text in tab-separated sections, and [Outputs of `linkdatagen run`](outputs.md#redacted-summary) explains each one and the checks the command makes. The command stops without writing the file if a text copied from the run folder (only the population names are copied) matches a family ID, individual ID, sample name or file name that the run recorded. The labels show the shape of the pedigree, so keep the file back if that shape could identify a small family.
 
 ## Running on a Slurm cluster
 

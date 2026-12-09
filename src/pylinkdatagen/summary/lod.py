@@ -18,9 +18,9 @@ from pathlib import Path
 
 from pylinkdatagen.errors import InputError
 
-NUMBER = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
+NUMBER = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
 SPECIAL = {"-INFINITY": "-inf", "INFINITY": "inf", "na": "NA"}
-CHROMOSOME = re.compile(r"^(\d{1,2}|X)$")
+CHROMOSOME = re.compile(r"\d{1,2}|X")
 X_CODES = {"23", "999"}
 """MERLIN labels X 23, and MINX labels it 999."""
 
@@ -48,7 +48,7 @@ def number_text(text: str) -> str:
     text = text.strip()
     if text in SPECIAL:
         return SPECIAL[text]
-    return text if NUMBER.match(text) else "NA"
+    return text if NUMBER.fullmatch(text) else "NA"
 
 
 def chromosome_text(code: str) -> str | None:
@@ -56,7 +56,7 @@ def chromosome_text(code: str) -> str | None:
     code = code.strip()
     if code in X_CODES:
         return "X"
-    return code if CHROMOSOME.match(code) else None
+    return code if CHROMOSOME.fullmatch(code) else None
 
 
 def table_kind(header: list[str]) -> str:
@@ -94,7 +94,7 @@ def column_index(header: list[str], name: str) -> int:
 def read_lod_table(path: Path, names: ModelNames) -> list[LodRow]:
     """The rows of one MERLIN table that sit at a position on a chromosome."""
     with path.open(newline="") as handle:
-        reader = csv.reader(handle, delimiter="\t")
+        reader = csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         if header is None:
             raise InputError("A --lod file is empty")

@@ -368,7 +368,7 @@ One set for each chromosome that has markers. With `--regions`, only the chromos
 | `merlin_<chr>_<stem>.ped` | One line per pedigree individual, ungenotyped ones included: FID, IID, father, mother, sex, then one call per marker, then the affection status last. Tab-separated. |
 | `merlin_<chr>_<stem>.dat` | One `M <marker>` line per marker, then `A disease` for the affection status. |
 | `merlin_<chr>_<stem>.map` | Header `CHROMOSOME MARKER POSITION`, then one line per marker: chromosome as annotated, marker ID, and genetic position in cM with four decimals. When two neighbouring markers share a position, a four-digit counter is appended to the second and later ones (`12.34560001`), so that every position is distinct. |
-| `merlin_<chr>_<stem>.freq` | For each marker, an `M <marker>` line and an `F <p1> <p2>` line with the frequencies of alleles 1 and 2 in `--pop`, each plus 0.001 and printed with three decimals. The 0.001 keeps a monomorphic allele usable; MERLIN rescales the pair. |
+| `merlin_<chr>_<stem>.freq` | For each marker, an `M <marker>` line and an `F <p1> <p2>` line with the frequencies of alleles 1 and 2 in `--pop`, each plus 0.001 and printed with three decimals. The 0.001 keeps a monomorphic allele usable. MERLIN rescales the pair to sum to 1 and prints a line such as `Locus 1:1100000:A:G frequencies sum to 1.002000, adjusted to 1.0` for each marker. |
 | `merlin_<chr>_<stem>.in` | A shell script. It runs `merlin` (or `minx` for chromosome 23) with `--error`, removes the unlikely genotypes with `pedwipe`, then runs the parametric analysis with `--model param.tbl`, writing `merlin_<chr>_<stem>.out`. |
 
 ### Whole-genome files: `merlin/genome/`
@@ -408,7 +408,7 @@ The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --p
 
 ## PLINK files
 
-When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written; use `plink --file plink/plink` to load them.
+When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
 
 | File | Contents |
 | --- | --- |

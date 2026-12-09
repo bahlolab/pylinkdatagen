@@ -56,7 +56,7 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
     plink --file run_keep/plink/plink --mendel --mendel-duos --out mendel
     ```
 
-    `mendel.imendel` gives errors per individual and `mendel.fmendel` per nuclear family. Without `--mendel-duos`, PLINK checks only children with both parents genotyped. `plink.ped` leaves out individuals without genotypes, so PLINK treats a parent who was not sequenced as absent.
+    `mendel.imendel` gives the errors that implicate each individual, counted within each trio or duo, so an individual can appear more than once, and `mendel.fmendel` gives the errors per nuclear family. Without `--mendel-duos`, PLINK does not consider children with only one parent in the data. `plink.ped` leaves out individuals without genotypes, so PLINK treats a parent who was not sequenced as absent.
 
 **What to do.** Fix the pedigree or the sample mapping and rerun. Do not lower `--min-dp` or `--min-gq`, and do not switch to `--mendel removeGPF`, to make the errors go away. A swapped or misplaced individual gives false recombinations in every region and can hide true linkage. To stop the run on a flagged pair instead of warning, use `--relatedness-check fail`.
 
@@ -181,16 +181,16 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 ## MERLIN runs out of memory or is too slow on a large pedigree
 
-**Symptom.** MERLIN stops with an out-of-memory message, says it is skipping a family because it is too complex, or runs for days.
+**Symptom.** MERLIN stops with an out-of-memory message, prints `SKIPPED: Maximum complexity set at 24 bits` under a family, or runs for days.
 
-**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits, and MERLIN skips families above the limit set by its `--bits` option.
+**Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits. MERLIN skips families above 24 bits by default, and `--bits:<n>` sets another limit. MINX counts fewer bits for the same pedigree, because a father passes his only X to every daughter.
 
-**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*.
+**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
 
 **What to do.** Try these steps in order.
 
 1. **Remove individuals who carry no information.** Ungenotyped individuals with no genotyped descendants add bits but no information. Remove them from the pedigree before the run, or use MERLIN's `--trim`.
-2. **Trade memory for time.** The scripts already pass `--megabytes:9999` and `--smallswap`. `--megabytes` caps the memory MERLIN uses for its inheritance trees; `--smallswap` and `--swap` keep less in memory at the cost of speed. Set `--megabytes` to the memory you actually have, so that MERLIN reports the problem instead of being killed by the system.
+2. **Trade memory for time.** The scripts already pass `--megabytes:9999` and `--smallswap`. `--megabytes:<n>` tells MERLIN not to allocate more than *n* megabytes. `--swap` uses a swap file to reduce memory use. `--smallswap` manages the swap files in a way that saves disk space. The manual spells it `--smallSwap`, but MERLIN matches option names without regard to case. Set `--megabytes` to the memory you actually have, so that MERLIN reports the problem instead of being killed by the system.
 3. **Use fewer markers.** A larger `--binsize`, such as 0.5 or 1 cM, reduces memory and time roughly in proportion and loses little information for a large pedigree.
 4. **Run chromosomes separately.** The per-chromosome `.in` scripts can run in parallel, each with its own memory.
 5. **Split the pedigree.** Break it into sub-pedigrees that each stay under the limit, for example one branch per group of affected relatives, keeping the genotyped individuals that connect them. Each sub-pedigree must remain a valid pedigree, with both parents of every non-founder present. Run each sub-pedigree as its own family and add up the LOD scores. Do not put the same genotyped individual in two sub-pedigrees, because the sum would then count their data twice.
@@ -203,7 +203,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 **Likely causes.**
 
 - **Missing or wrong sex codes.** MINX models males as hemizygous, so it needs the sex of every individual, genotyped or not. MINX analyses an individual with sex 0 as a female. For a male of unknown sex this loses information. The run's Mendel check also treats him as a female on X. His X calls are homozygous, because he has one X, so many of them conflict with his father's X calls. With the default `--mendel removeSNPs`, the run removes those markers ([issue #93](https://github.com/bahlolab/pylinkdatagen/issues/93)).
-- **Running MERLIN instead of MINX on X.** MERLIN treats male X calls as diploid homozygotes, which gives wrong results without an error.
+- **Running MERLIN instead of MINX on X.** MERLIN reads a male's X call, written as a homozygote such as `2/2`, as two copies of the allele. A son then needs an allele from his father, so MERLIN skips markers where father and son differ as `[BAD INHERITANCE]` and analyses the others with the wrong model, which gives wrong LOD scores.
 - **Errors that are specific to X**, such as a non-paternity seen only through the father and daughter on X, or calling problems in X regions with high error rates.
 
 **How to tell them apart.** Make sure that every individual in `pedigree.txt` has a sex of 1 or 2, and that the sex check passes (see [An individual fails the sex check](#an-individual-fails-the-sex-check)). The run warns about each individual of unknown sex when it has X markers, genotyped or not. Make sure that the command uses `minx`. Look at chromosome 23 in `MendelErrorsPerChromosome.txt` and compare its rate with the autosomes'. A much higher rate concentrated in one or two individuals points to those individuals.
@@ -227,8 +227,8 @@ The run already sets heterozygous male X calls to missing and drops the pseudoau
 **How to tell them apart.**
 
 1. Check the affection column of `pedigree.txt` and the `Genotyped?` column for the affected individuals.
-2. Run `pedstats -d <file>.dat -p <file>.ped` on the files given to MERLIN. It reports the number of affected, unaffected and unknown individuals in each family.
+2. Run `pedstats -d <file>.dat -p <file>.ped` on the files given to MERLIN. It validates the pair of files and prints a summary of them, which shows how many individuals are affected. For the X files (`merlin_23_*`), add `--chromosomeX`. Without it, pedstats treats X as an autosome and reports each hemizygous male as an error.
 3. Compare the first field of each line of `param.tbl` with the `A` line of the `.dat` file.
 4. Estimate the maximum LOD the pedigree can reach, for example by simulating markers linked to the trait with a program such as SLINK and analysing them with the same model.
 
-**What to do.** If you fix the trait name, rerun the genome script as it is. Rerun a per-chromosome script only in a fresh copy of the output directory, because it replaced its `.ped` and `.dat` files with wiped versions. If you fix the affection codes, rerun `linkdatagen run`. If the pedigree simply has little power, a LOD near 0 is a true result: it neither supports nor excludes linkage. Try both a dominant and a recessive model by putting both on separate lines of `param.tbl`.
+**What to do.** If you fix the trait name, rerun the genome script as it is. Rerun a per-chromosome script only in a fresh copy of the output directory, because it replaced its `.ped` and `.dat` files with wiped versions. If you fix the affection codes, rerun `linkdatagen run`. If the pedigree simply has little power, a LOD near 0 is a true result: it neither supports nor excludes linkage. To run more than one model, put each model on its own line of `param.tbl`.

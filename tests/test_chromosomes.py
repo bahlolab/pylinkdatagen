@@ -4,10 +4,13 @@ import polars as pl
 import pytest
 
 from pylinkdatagen.chromosomes import (
+    AUTOSOMES_AND_X,
+    CHROMOSOME_LENGTHS,
     OTHER,
     bare_chrom,
     canonical_build,
     chromosome_numbers,
+    contig_build,
     included_chromosomes,
     pseudoautosomal_regions,
 )
@@ -92,3 +95,40 @@ def test_included_chromosomes_follow_regions() -> None:
 def test_bare_chrom(chrom: str, expected: str) -> None:
     # Act / Assert
     assert bare_chrom(chrom) == expected
+
+
+@pytest.mark.parametrize(
+    ("lengths", "expected"),
+    [
+        (CHROMOSOME_LENGTHS["GRCh37"], "GRCh37"),
+        (CHROMOSOME_LENGTHS["GRCh38"], "GRCh38"),
+        ({"1": 249_250_621, "MT": 16_569, "GL000192.1": 547_496}, "GRCh37"),
+        ({"1": 248_956_422, "X": 156_040_895}, "GRCh38"),
+        ({"1": 249_250_621, "X": 156_040_895}, None),
+        ({"1": 1_000, "X": 1_000}, None),
+        ({"MT": 16_569}, None),
+        ({}, None),
+    ],
+    ids=["grch37", "grch38", "grch37_partial", "grch38_partial", "mixed", "test",
+         "no_autosome_or_x", "none"],
+)  # fmt: skip
+def test_contig_build_names_the_build_whose_lengths_match(
+    lengths: dict[str, int], expected: str | None
+) -> None:
+    # Act
+    build = contig_build(lengths)
+
+    # Assert
+    assert build == expected
+
+
+def test_builds_share_no_chromosome_length() -> None:
+    # Arrange
+    grch37, grch38 = CHROMOSOME_LENGTHS["GRCh37"], CHROMOSOME_LENGTHS["GRCh38"]
+
+    # Act
+    shared = [c for c in grch37 if grch37[c] == grch38[c]]
+
+    # Assert
+    assert sorted(grch37) == sorted(grch38) == sorted(AUTOSOMES_AND_X)
+    assert shared == []

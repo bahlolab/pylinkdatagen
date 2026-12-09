@@ -8,9 +8,11 @@ import typer
 from pylinkdatagen import tool_version
 from pylinkdatagen.options import (
     ABSENT_WINDOW,
+    MAX_REF_MISMATCH,
     MIN_SPAN_AF,
     MendelAction,
     Program,
+    RelatednessCheckPolicy,
     SexCheckPolicy,
     WfhbsMode,
 )
@@ -235,8 +237,22 @@ def run(
     sex_check: Annotated[
         SexCheckPolicy, typer.Option(help="What to do on a failed sex check.")
     ] = SexCheckPolicy.WARN,
+    relatedness_check: Annotated[
+        RelatednessCheckPolicy,
+        typer.Option(
+            help="What to do when a pair's genotypes disagree with its pedigree "
+            "relationship (sample swap, duplicate, non-paternity)."
+        ),
+    ] = RelatednessCheckPolicy.WARN,
     min_dp: Annotated[
-        int, typer.Option(help="Minimum FORMAT/DP of a call.", min=0)
+        int,
+        typer.Option(
+            help=(
+                "Minimum FORMAT/DP of a call, or FORMAT/MIN_DP for a sample "
+                "without DP (gVCF reference blocks)."
+            ),
+            min=0,
+        ),
     ] = 10,
     min_gq: Annotated[
         int, typer.Option(help="Minimum FORMAT/GQ of a call.", min=0)
@@ -244,6 +260,16 @@ def run(
     keep_filtered: Annotated[
         bool, typer.Option(help="Use records that fail FILTER.")
     ] = False,
+    max_ref_mismatch: Annotated[
+        float,
+        typer.Option(
+            help="Stop when more than this fraction of VCF records at annotation "
+            "sites have a REF base differing from the annotation, a sign of a "
+            "genome build mismatch. Applies once 1,000 records are compared.",
+            min=0,
+            max=1,
+        ),
+    ] = MAX_REF_MISMATCH,
     absent_as_ref: Annotated[
         bool,
         typer.Option(
@@ -292,8 +318,9 @@ def run(
         unique_files,
     )
     from pylinkdatagen.io.pedigree import read_sample_names
-    from pylinkdatagen.run.output import write_run
+    from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
+    from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
@@ -314,16 +341,31 @@ def run(
         mendel=mendel,
         wfhbs=wfhbs,
         sex_check=sex_check,
-        filters=VcfFilters(min_dp=min_dp, min_gq=min_gq, pass_only=not keep_filtered),
+        filters=VcfFilters(
+            min_dp=min_dp,
+            min_gq=min_gq,
+            pass_only=not keep_filtered,
+            max_ref_mismatch=max_ref_mismatch,
+        ),
         absent_as_ref=absent_as_ref,
         absent_window=absent_window,
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
+        relatedness_check=relatedness_check,
     )
     programs = parse_programs(prog)
-    result = run_pipeline(config)
+
+    def echo_matching(matching: SampleMatching) -> None:
+        for warning in matching_warnings(matching):
+            typer.echo(f"Warning: {warning}", err=True)
+
+    result = run_pipeline(
+        config,
+        echo_matching,
+        relatedness_report=lambda check: write_relatedness_table(out, check),
+    )
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",

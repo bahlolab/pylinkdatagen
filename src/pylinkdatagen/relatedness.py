@@ -16,6 +16,12 @@ KING-robust reads low for inbred individuals, so the observed value is compared
 with the value it should show for the pedigree (`king_expectation`), not with the
 pedigree kinship itself. The two are the same for pairs of outbred individuals.
 
+The share of the genome two relatives inherit from the same ancestors varies
+around the pedigree kinship, and the variation grows as the genetic length
+covered shrinks. On chromosome 22 alone a true full-sibling pair falls outside
+the first degree about half the time. So pairs are classified only when the
+markers used span at least `MIN_SPAN_CM` of the autosomes.
+
 Pairs in different families are expected to be unrelated, but a pedigree split
 into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
 So across families only a duplicate is flagged; other relatives are reported.
@@ -57,6 +63,14 @@ MIN_MAF = 0.05
 """Smallest minor allele frequency of a marker used."""
 MIN_PAIR_MARKERS = 1_000
 """Fewest markers called in both individuals for a pair to be classified."""
+MIN_SPAN_CM = 1_750.0
+"""Least autosomal genetic length (summed over chromosomes) the markers must span.
+
+About half the genome. A simulation of Haldane meioses over the GRCh38 map put
+true full siblings outside the first degree in 0.5% of pairs at this length and
+second-degree pairs outside their degree in 6%, against 51% and 71% on
+chromosome 22 alone and 0% and 1% on the whole genome.
+"""
 KINSHIP_MARGIN = 0.03
 """A degree mismatch is flagged only when the kinships differ by more than this."""
 PARENT_IBS0_LIMIT = 0.005
@@ -115,6 +129,8 @@ class RelatednessCheck:
 
     pairs: pl.DataFrame
     markers: int
+    span_cm: float
+    """Autosomal genetic length the markers span, summed over chromosomes."""
     no_heterozygous: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -139,6 +155,11 @@ class RelatednessCheck:
         if self.markers < MIN_PAIR_MARKERS:
             return (
                 f"not run: {self.markers} markers (at least {MIN_PAIR_MARKERS} needed)"
+            )
+        if self.span_cm < MIN_SPAN_CM:
+            return (
+                f"not run: the markers span {self.span_cm:.0f} cM of autosomes "
+                f"(at least {MIN_SPAN_CM:.0f} cM needed)"
             )
         if (self.pairs["observed"] == NOT_CLASSIFIED).all():
             return f"not run: no pair has {MIN_PAIR_MARKERS} markers called in both"
@@ -225,6 +246,18 @@ def relatedness_markers(markers: Markers, pop: str) -> np.ndarray:
     return rows[np.linspace(0, rows.size - 1, MAX_MARKERS).round().astype(np.int64)]
 
 
+def autosomal_span(markers: Markers, rows: np.ndarray) -> float:
+    """Genetic length the markers at `rows` span, summed over chromosomes, in cM.
+
+    Markers without a genetic position are left out.
+    """
+    used = markers.frame[rows].select("chrom", pl.col("cm").cast(pl.Float64))
+    spans = (
+        used.drop_nulls().group_by("chrom").agg(pl.col("cm").max() - pl.col("cm").min())
+    )
+    return float(spans["cm"].sum())
+
+
 def king_robust(calls: np.ndarray) -> ObservedKinship:
     """KING-robust kinship and IBS0 of every pair of columns of `calls`.
 
@@ -267,9 +300,13 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
-def observed_label(kinship: float, ibs0: float, markers: int) -> str:
-    """The observed relationship: a degree, with first degree split by IBS0."""
-    if markers < MIN_PAIR_MARKERS or not np.isfinite(kinship):
+def observed_label(kinship: float, ibs0: float, markers: int, span_cm: float) -> str:
+    """The observed relationship: a degree, with first degree split by IBS0.
+
+    `NA` when the pair shares too few markers or the markers span too little of
+    the genome for the degree to be reliable.
+    """
+    if markers < MIN_PAIR_MARKERS or span_cm < MIN_SPAN_CM or not np.isfinite(kinship):
         return NOT_CLASSIFIED
     label = degree_label(kinship)
     if label == FIRST_DEGREE:
@@ -328,13 +365,14 @@ def relatedness_check(
 ) -> RelatednessCheck:
     """Compare observed and expected relatedness of every genotyped pair."""
     rows = relatedness_markers(markers, pop)
+    span_cm = autosomal_span(markers, rows)
     observed = king_robust(genotypes.calls[rows])
     ids = genotypes.sample_ids
     records = []
     for (a, b), recorded in recorded_pairs(pedigree, samples.genotyped()).items():
         kin, ibs0 = float(observed.kinship[a, b]), float(observed.ibs0[a, b])
         n = int(observed.markers[a, b])
-        label = observed_label(kin, ibs0, n)
+        label = observed_label(kin, ibs0, n, span_cm)
         records.append(
             (
                 *ids[a],
@@ -353,6 +391,7 @@ def relatedness_check(
     return RelatednessCheck(
         pairs=pl.DataFrame(records, schema=PAIR_SCHEMA, orient="row"),
         markers=int(rows.size),
+        span_cm=span_cm,
         no_heterozygous=no_het,
     )
 
@@ -472,6 +511,7 @@ class RelatednessSummary:
     policy: str
     status: str
     markers: int
+    span_cm: float
     pairs: int
     flagged: list[dict]
     cross_family: list[dict]
@@ -488,11 +528,12 @@ def summarise_relatedness(
 ) -> RelatednessSummary:
     """What run.json records about the check; nothing but the policy when off."""
     if check is None:
-        return RelatednessSummary(str(policy), "off", 0, 0, [], [], [])
+        return RelatednessSummary(str(policy), "off", 0, 0.0, 0, [], [], [])
     return RelatednessSummary(
         policy=str(policy),
         status=check.status,
         markers=check.markers,
+        span_cm=round(check.span_cm, 1),
         pairs=check.pairs.height,
         flagged=json_rows(check.flagged),
         cross_family=json_rows(check.cross_family),

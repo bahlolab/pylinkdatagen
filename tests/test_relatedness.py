@@ -21,19 +21,24 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
+    MIN_SPAN_CM,
     RelatednessCheck,
     RelatednessWarning,
+    autosomal_span,
     enforce_relatedness_check,
     king_expectation,
     kinship_matrix,
     pair_message,
     relatedness_check,
+    relatedness_markers,
     summarise_relatedness,
     write_relatedness,
 )
 
 N_MARKERS = 20_000
 POP = "ALL"
+SPAN_CM = 2_000.0
+"""Genetic length the unlinked simulated markers are spread over."""
 
 # A three-generation family: grandparents, their two children with spouses, two
 # grandchildren through A (S1 affected) and one through B (K1, cousin of S1).
@@ -57,6 +62,7 @@ class Simulation:
         self.rng = np.random.default_rng(seed)
         self.freq = self.rng.uniform(0.2, 0.8, n)
         self.haplotypes: dict[str, np.ndarray] = {}
+        self.span_cm = SPAN_CM
 
     def founder(self, name: str) -> None:
         """Two haplotypes drawn from the allele frequencies."""
@@ -77,9 +83,11 @@ class Simulation:
         return self.haplotypes[name].sum(axis=0).astype(np.int8)
 
     def markers(self) -> Markers:
+        """The markers, evenly spread over `span_cm`."""
         n = self.freq.size
         return markers_from({"id": [f"snp{i}" for i in range(n)],
                              "chrom": ["1"] * n,
+                             "cm": np.linspace(0.0, self.span_cm, n).tolist(),
                              "ALL": self.freq.tolist()})  # fmt: skip
 
 
@@ -504,6 +512,42 @@ def test_check_without_enough_markers_says_it_did_not_run(
     assert summary.status == result.status
     with pytest.warns(RelatednessWarning, match="not run"):
         enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+def test_markers_over_too_short_a_genome_classify_no_pair() -> None:
+    # Arrange: non-paternity, which the check flags on a long enough genome.
+    truth = [*FAMILY[:7], ("F", "NP", "0", "0", "1", "1"), ("F", "S2", "NP", "SA", "2", "1"), FAMILY[8]]  # fmt: skip
+    sim = simulate(truth)
+    sim.span_cm = 120.0
+
+    # Act
+    result = check(FAMILY, sim)
+
+    # Assert
+    assert result.status == (
+        f"not run: the markers span 120 cM of autosomes (at least {MIN_SPAN_CM:.0f} cM needed)"
+    )
+    assert result.flagged.is_empty()
+    assert (result.pairs["observed"] == "NA").all()
+    assert result.pairs["observed_kinship"].is_finite().all()
+    summary = summarise_relatedness(result, RelatednessCheckPolicy.FAIL)
+    assert summary.span_cm == 120.0
+    with pytest.warns(RelatednessWarning, match="not run: the markers span 120 cM"):
+        enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+def test_span_sums_autosomes_and_skips_markers_without_a_position() -> None:
+    # Arrange
+    markers = markers_from({"id": ["a", "b", "c", "d", "e", "f", "g"],
+                            "chrom": ["1", "1", "1", "2", "2", "X", "X"],
+                            "cm": [10.0, None, 110.0, 50.0, 80.0, 0.0, 190.0],
+                            "ALL": [0.3] * 7})  # fmt: skip
+
+    # Act
+    span = autosomal_span(markers, relatedness_markers(markers, POP))
+
+    # Assert
+    assert span == 100.0 + 30.0
 
 
 def test_check_with_enough_markers_has_run() -> None:

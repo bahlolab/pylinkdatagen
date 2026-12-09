@@ -654,6 +654,98 @@ def test_files_with_over_100_samples_are_flagged_only_when_filling(
     assert report.cohort_files == ([str(path)] if flagged else [])
 
 
+MIN_DP_LINE = '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum depth">'
+
+
+def read_one_record(tmp_path: Path, header: str, record: str) -> np.ndarray:
+    path = tmp_path / "sample.g.vcf"
+    path.write_text(header + record + "\n")
+    genotypes, _ = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+    return genotypes.calls[1]
+
+
+def test_deepvariant_block_without_dp_is_filtered_on_min_dp(tmp_path: Path) -> None:
+    # Arrange: DeepVariant declares DP for variant records but blocks carry MIN_DP
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = "chr1\t150\t.\tA\t<*>\t0\t.\tEND=350\tGT:GQ:MIN_DP\t0/0:30:9\t0/0:30:10\t0/0:30:."
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert: below --min-dp and a missing MIN_DP are both missing calls
+    np.testing.assert_array_equal(calls, [MISSING, 0, MISSING])
+
+
+def test_min_dp_alone_in_the_header_keeps_the_depth_test(tmp_path: Path) -> None:
+    # Arrange
+    header = "\n".join(
+        line for line in HEADER.splitlines() if "ID=DP" not in line
+    ).replace("##FORMAT=<ID=GQ", MIN_DP_LINE + "\n##FORMAT=<ID=GQ")
+    block = "chr1\t150\t.\tA\t<*>\t0\t.\tEND=350\tGT:GQ:MIN_DP\t0/0:30:9\t0/0:30:10\t0/0:30:40"
+
+    # Act
+    calls = read_one_record(tmp_path, header + "\n", block)
+
+    # Assert
+    np.testing.assert_array_equal(calls, [MISSING, 0, 0])
+
+
+def test_gatk_block_with_dp_and_min_dp_is_filtered_on_dp(tmp_path: Path) -> None:
+    # Arrange
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = (
+        "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ:MIN_DP"
+        "\t0/0:20:30:5\t0/0:5:30:20\t0/0:10:30:10"
+    )
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert: DP decides, whatever MIN_DP says
+    np.testing.assert_array_equal(calls, [0, MISSING, 0])
+
+
+def test_shallow_deepvariant_block_gives_no_absent_fill_evidence(
+    tmp_path: Path,
+) -> None:
+    # Arrange: S1's block near site 1,000 is too shallow; S2 and S3 pass
+    header = vcf_header(
+        ["S1", "S2", "S3"],
+        contigs=(("chr1", 100_000), ("chrX", 100_000)),
+        extra=(*GVCF_LINES, MIN_DP_LINE),
+    )
+    path = tmp_path / "joint.g.vcf"
+    block = "chr1\t1990\t.\tA\t<*>\t0\t.\tEND=2010\tGT:GQ:MIN_DP\t0/0:30:5\t0/0:30:20\t0/0:30:20"
+    path.write_text(header + block + "\n" + SPREAD_RECORDS[1] + "\n")
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path],
+        spread_markers(),
+        ["S1", "S2", "S3"],
+        ids(),
+        absent=AbsentFill(window=10_000),
+    )
+
+    # Assert
+    np.testing.assert_array_equal(genotypes.calls[0], [MISSING, 0, 0])
+
+
+def test_merged_block_uses_min_dp_for_samples_without_dp(tmp_path: Path) -> None:
+    # Arrange: as from `bcftools merge -g`, S1 has DP, S2 only MIN_DP, S3 neither
+    header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
+    block = (
+        "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ:MIN_DP"
+        "\t0/0:20:30:.\t0/0:.:30:20\t0/0:.:30:."
+    )
+
+    # Act
+    calls = read_one_record(tmp_path, header, block)
+
+    # Assert
+    np.testing.assert_array_equal(calls, [0, 0, MISSING])
+
+
 GRCH37_CONTIGS = (("chr1", 249_250_621), ("chrX", 155_270_560))
 GRCH38_CONTIGS = (("chr1", 248_956_422), ("chrX", 156_040_895))
 

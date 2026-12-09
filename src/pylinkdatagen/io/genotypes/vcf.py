@@ -39,6 +39,8 @@ SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
 """Prefixes of symbolic ALT alleles that remove the reference bases they span."""
 PASSING_FILTERS = frozenset({"RefCall"})
 """Non-PASS FILTER values that still mean a valid call (DeepVariant hom-ref)."""
+DEPTH_FIELDS = ("DP", "MIN_DP")
+"""FORMAT fields `--min-dp` tests, in order of preference within a record."""
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
 INDEX_SUFFIXES = (".tbi", ".csi")
@@ -231,11 +233,32 @@ def passing_calls(
 ) -> np.ndarray:
     """Whether each selected sample's call meets the depth and quality thresholds."""
     keep = np.ones(columns.size, dtype=bool)
-    if filters.min_dp > 0 and (depth := variant.format("DP")) is not None:
+    if filters.min_dp > 0 and (depth := call_depth(variant)) is not None:
+        # A missing depth reads as a large negative number, so it fails.
         keep &= depth[columns, 0] >= filters.min_dp
     if filters.min_gq > 0 and (quality := variant.format("GQ")) is not None:
         keep &= quality[columns, 0] >= filters.min_gq
     return keep
+
+
+def call_depth(variant: Variant) -> np.ndarray | None:
+    """Per-sample depth: each sample's DP, else its gVCF block MIN_DP.
+
+    A merged gVCF record can hold DP for one sample and only MIN_DP for another,
+    so the fallback is per sample. A sample with neither keeps a missing value.
+    """
+    depth, min_depth = (declared_format(variant, name) for name in DEPTH_FIELDS)
+    if depth is None or min_depth is None:
+        return depth if depth is not None else min_depth
+    return np.where(depth < 0, min_depth, depth)
+
+
+def declared_format(variant: Variant, name: str) -> np.ndarray | None:
+    """A FORMAT field's values, or None when the record or header lacks it."""
+    try:
+        return variant.format(name)
+    except KeyError:  # not declared in the header
+        return None
 
 
 def format_fields(vcf: VCF) -> set[str]:
@@ -248,7 +271,7 @@ def file_filters(vcf: VCF, filters: VcfFilters) -> VcfFilters:
     declared = format_fields(vcf)
     return replace(
         filters,
-        min_dp=filters.min_dp if "DP" in declared else 0,
+        min_dp=filters.min_dp if declared & set(DEPTH_FIELDS) else 0,
         min_gq=filters.min_gq if "GQ" in declared else 0,
     )
 

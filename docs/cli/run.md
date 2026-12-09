@@ -20,7 +20,7 @@ A joint-called VCF usually omits sites where every sample matches the reference.
 
 ## Relatedness check
 
-The run compares the observed relatedness of every pair of genotyped individuals with their relationship in the pedigree, and writes every pair to `relatedness.txt`. `--relatedness-check` decides whether a pair that disagrees gives a warning (`warn`, the default), stops the run (`fail`) or is not checked (`off`). [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates, the thresholds and the table.
+The run compares the observed relatedness of every pair of genotyped individuals with their relationship in the pedigree, and writes every pair to `relatedness.txt`. `--relatedness-check` decides whether a pair that disagrees gives a warning (`warn`, the default), stops the run after writing the table (`fail`) or is not checked (`off`). Across families only duplicates are flagged; other relatives there are listed and give one warning. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates, the thresholds and the table.
 
 ## Pseudoautosomal regions
 

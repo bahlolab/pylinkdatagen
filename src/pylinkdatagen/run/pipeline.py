@@ -7,7 +7,7 @@ filtered; every other stage is a pure function. `run_pipeline` chains them and r
 Nothing here writes files.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -326,20 +326,36 @@ def linkage_input(
     )
 
 
+RelatednessReport = Callable[[RelatednessCheck], None]
+"""Called with the relatedness check before its policy is applied."""
+
+
 def check_relatedness(
-    markers: Markers, genotypes: Genotypes, inputs: PedigreeInput, config: RunConfig
+    markers: Markers,
+    genotypes: Genotypes,
+    inputs: PedigreeInput,
+    config: RunConfig,
+    report: RelatednessReport | None = None,
 ) -> RelatednessCheck | None:
-    """Compare observed relatedness with the pedigree, unless the check is off."""
+    """Compare observed relatedness with the pedigree, unless the check is off.
+
+    `report` sees the check before `fail` can stop the run, so its table can be
+    written first.
+    """
     if config.relatedness_check is RelatednessCheckPolicy.OFF:
         return None
     check = relatedness_check(
         markers, genotypes, inputs.pedigree, inputs.samples, config.pop
     )
+    if report is not None:
+        report(check)
     enforce_relatedness_check(check, config.relatedness_check)
     return check
 
 
-def run_pipeline(config: RunConfig) -> RunResult:
+def run_pipeline(
+    config: RunConfig, relatedness_report: RelatednessReport | None = None
+) -> RunResult:
     """Run every stage and return the results for writing."""
     raw = read_inputs(config)
     inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
@@ -363,7 +379,9 @@ def run_pipeline(config: RunConfig) -> RunResult:
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
-    relatedness = check_relatedness(called, called_genotypes, inputs, config)
+    relatedness = check_relatedness(
+        called, called_genotypes, inputs, config, relatedness_report
+    )
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)

@@ -5,8 +5,10 @@ transmission at unlinked markers, with a fixed seed. Each test simulates the tru
 relationships, then records a pedigree that may disagree with them.
 """
 
+import json
 import warnings
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -24,7 +26,9 @@ from pylinkdatagen.relatedness import (
     enforce_relatedness_check,
     king_expectation,
     kinship_matrix,
+    pair_message,
     relatedness_check,
+    summarise_relatedness,
     write_relatedness,
 )
 
@@ -79,9 +83,11 @@ class Simulation:
                              "ALL": self.freq.tolist()})  # fmt: skip
 
 
-def simulate(rows: Sequence[tuple[str, ...]], seed: int = 68) -> Simulation:
+def simulate(
+    rows: Sequence[tuple[str, ...]], seed: int = 68, n: int = N_MARKERS
+) -> Simulation:
     """Founders and children of `rows`, in order (parents come first)."""
-    sim = Simulation(seed)
+    sim = Simulation(seed, n)
     for _, iid, father, mother, *_ in rows:
         if father == "0":
             sim.founder(iid)
@@ -103,11 +109,13 @@ def check(
     sources: dict[str, str] | None = None,
     genotyped: Sequence[str] | None = None,
     called: dict[str, int] | None = None,
+    homozygous: Sequence[str] = (),
 ) -> RelatednessCheck:
     """The check of pedigree `rows`.
 
     Each genotyped individual holds the calls of the simulated individual `sources`
-    names (itself by default); `called` keeps only an individual's first calls.
+    names (itself by default); `called` keeps only an individual's first calls,
+    and individuals in `homozygous` have their heterozygous calls made homozygous.
     """
     sources, called = sources or {}, called or {}
     genotyped = genotyped if genotyped is not None else [row[1] for row in rows]
@@ -119,6 +127,8 @@ def check(
             continue
         own = sim.calls(sources.get(iid, iid))
         own[called.get(iid, own.size) :] = MISSING
+        if iid in homozygous:
+            own[own == 1] = 0
         calls.append(own)
         sample_ids.append((fid, iid))
         columns.append(len(sample_ids))
@@ -235,7 +245,7 @@ def test_affected_sibling_swapped_with_a_first_cousin_is_flagged() -> None:
     assert frozenset(("S1", "SA")) in flagged
     assert frozenset(("K1", "SB")) in flagged
     row = pair(result, "S1", "S2")
-    assert row["expected"] == "first degree"
+    assert row["expected"] == "full siblings"
     assert row["observed"] == "third degree"
 
 
@@ -282,7 +292,7 @@ def test_half_sibling_entered_as_full_sibling_is_flagged() -> None:
     # Assert
     assert flagged_pairs(result) == {frozenset(("S1", "S2"))}
     row = pair(result, "S1", "S2")
-    assert row["expected"] == "first degree"
+    assert row["expected"] == "full siblings"
     assert row["observed"] == "second degree"
 
 
@@ -345,7 +355,9 @@ def test_fail_policy_stops_naming_the_pair() -> None:
     result = flagged_check()
 
     # Act, Assert
-    with pytest.raises(InputError, match=r"F S1 and F S2 .*first degree.*third degree"):
+    with pytest.raises(
+        InputError, match=r"F S1 and F S2 .*full siblings.*third degree"
+    ):
         enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
 
 
@@ -387,3 +399,119 @@ def test_relatedness_table_has_a_header_and_every_pair(tmp_path: Path) -> None:
         "ObservedKinship", "IBS0", "Markers", "Observed", "Flagged",
     ]  # fmt: skip
     assert len(lines) == 1 + result.pairs.height
+
+
+def test_sample_without_heterozygous_calls_is_reported_not_estimated(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+    path = tmp_path / "relatedness.txt"
+
+    # Act
+    result = check(FAMILY, sim, homozygous=["S2"])
+    write_relatedness(path, result)
+    summary = summarise_relatedness(result, RelatednessCheckPolicy.WARN)
+
+    # Assert
+    assert result.no_heterozygous == (("F", "S2"),)
+    row = pair(result, "S1", "S2")
+    assert np.isnan(row["observed_kinship"])
+    assert row["observed"] == "NA"
+    assert not row["flagged"]
+    assert "inf" not in path.read_text()
+    json.dumps(asdict(summary), allow_nan=False)
+    assert summary.no_heterozygous == ["F S2"]
+    with pytest.raises(InputError, match="F S2 has no heterozygous calls"):
+        enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+def test_parent_in_a_sibling_tube_is_flagged_without_typed_parents() -> None:
+    # Arrange
+    rows = [("F", "P", "0", "0", "1", "1"), ("F", "Q", "0", "0", "2", "1"),
+            ("F", "C1", "P", "Q", "1", "2"), ("F", "C2", "P", "Q", "2", "1")]  # fmt: skip
+    sim = simulate(rows)
+
+    # Act
+    result = check(rows, sim, sources={"C2": "P"}, genotyped=["C1", "C2"])
+
+    # Assert
+    row = pair(result, "C1", "C2")
+    assert row["expected"] == "full siblings"
+    assert row["observed"] == "parent-offspring"
+    assert row["flagged"]
+
+
+def test_expected_label_and_message_use_the_pedigree_kinship() -> None:
+    # Arrange
+    rows = [*FAMILY, ("F", "C1", "K1", "S2", "1", "2")]
+    result = check(rows, simulate(rows))
+    row = pair(result, "GF", "C1")
+
+    # Act
+    message = pair_message(row)
+
+    # Assert
+    assert row["expected"] == "second degree"
+    assert "pedigree kinship 0.125" in message
+    assert "expected KING-robust 0.083" in message
+
+
+def test_relatives_across_families_are_reported_but_only_duplicates_flagged() -> None:
+    # Arrange
+    truth = [*FAMILY, ("F", "S3", "A", "SA", "1", "1")]
+    rows = [*FAMILY, ("G", "S3", "0", "0", "1", "1"), ("H", "X1", "0", "0", "2", "1")]  # fmt: skip
+    sim = simulate(truth)
+    sim.founder("X1")
+
+    # Act
+    related = check(rows, sim)
+    duplicate = check(rows, sim, sources={"X1": "S2"})
+
+    # Assert
+    assert related.flagged.is_empty()
+    assert pair(related, "S1", "S3")["observed"] == "full siblings"
+    cross = {frozenset((r["iid1"], r["iid2"])) for r in related.cross_family.to_dicts()}
+    assert frozenset(("S1", "S3")) in cross
+    assert frozenset(("A", "S3")) in cross
+    with pytest.warns(RelatednessWarning, match="in different families") as record:
+        enforce_relatedness_check(related, RelatednessCheckPolicy.FAIL)
+    assert len(record) == 1
+    assert flagged_pairs(duplicate) == {frozenset(("S2", "X1"))}
+    with pytest.raises(InputError, match="F S2 and H X1"):
+        enforce_relatedness_check(duplicate, RelatednessCheckPolicy.FAIL)
+
+
+@pytest.mark.parametrize(
+    ("n", "called", "status"),
+    [
+        (500, {}, "not run: 500 markers"),
+        (N_MARKERS, dict.fromkeys(("S1", "S2", "K1"), 200), "not run: no pair"),
+    ],
+)
+def test_check_without_enough_markers_says_it_did_not_run(
+    n: int, called: dict[str, int], status: str
+) -> None:
+    # Arrange
+    sim = simulate(FAMILY, n=n)
+
+    # Act
+    result = check(FAMILY, sim, genotyped=["S1", "S2", "K1"], called=called)
+
+    # Assert
+    assert result.status.startswith(status)
+    summary = summarise_relatedness(result, RelatednessCheckPolicy.WARN)
+    assert summary.status == result.status
+    with pytest.warns(RelatednessWarning, match="not run"):
+        enforce_relatedness_check(result, RelatednessCheckPolicy.FAIL)
+
+
+def test_check_with_enough_markers_has_run() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim)
+
+    # Assert
+    assert result.status == "run"

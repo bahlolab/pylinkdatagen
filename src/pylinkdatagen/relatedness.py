@@ -15,10 +15,15 @@ from full siblings. Pairs are classified into degrees with the KING cut points.
 KING-robust reads low for inbred individuals, so the observed value is compared
 with the value it should show for the pedigree (`king_expectation`), not with the
 pedigree kinship itself. The two are the same for pairs of outbred individuals.
+
+Pairs in different families are expected to be unrelated, but a pedigree split
+into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
+So across families only a duplicate is flagged; other relatives are reported.
 """
 
 import itertools
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,11 +41,15 @@ RELATEDNESS_TABLE = "relatedness.txt"
 
 DEGREE_BOUNDS = (0.354, 0.177, 0.0884, 0.0442)
 """Lowest kinship of a duplicate, first, second and third degree pair (KING)."""
-DEGREE_LABELS = ("duplicate", "first degree", "second degree", "third degree")
+DUPLICATE = "duplicate"
+FIRST_DEGREE = "first degree"
+DEGREE_LABELS = (DUPLICATE, FIRST_DEGREE, "second degree", "third degree")
 UNRELATED = "unrelated"
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
 NOT_CLASSIFIED = "NA"
+RUN = "run"
+"""`RelatednessCheck.status` when at least one pair was classified."""
 
 MAX_MARKERS = 100_000
 """Markers used at most, spread evenly over the eligible ones."""
@@ -60,11 +69,37 @@ class RelatednessWarning(UserWarning):
 
 @dataclass(frozen=True)
 class ObservedKinship:
-    """KING-robust kinship, IBS0 rate and shared markers of every sample pair."""
+    """KING-robust kinship, IBS0 rate and shared markers of every sample pair.
+
+    `kinship` is NaN where either sample has no heterozygous call at the markers
+    both have called. `heterozygous` counts each sample's heterozygous calls.
+    """
 
     kinship: np.ndarray
     ibs0: np.ndarray
     markers: np.ndarray
+    heterozygous: np.ndarray
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """What the pedigree says about a pair."""
+
+    kinship: float
+    king: float
+    """The value KING-robust should show for `kinship` (see `king_expectation`)."""
+    parent_offspring: bool
+    full_siblings: bool
+    same_family: bool
+
+    @property
+    def label(self) -> str:
+        """Parent-offspring, full siblings, or the degree of the pedigree kinship."""
+        if self.parent_offspring:
+            return PARENT_OFFSPRING
+        if self.full_siblings:
+            return FULL_SIBLINGS
+        return degree_label(self.kinship)
 
 
 @dataclass(frozen=True)
@@ -72,18 +107,42 @@ class RelatednessCheck:
     """One row per pair of genotyped individuals, and the markers used.
 
     `pairs` has `fid1`, `iid1`, `fid2`, `iid2`, `expected_kinship` (from the
-    pedigree), `expected_king` (what KING-robust should show for it), `expected`,
-    `observed_kinship`, `ibs0`, `markers`, `observed` and `flagged`. The degrees
-    in `expected` and `observed` are on the KING-robust scale.
+    pedigree), `expected_king` (what KING-robust should show for it), `expected`
+    (the pedigree relationship), `observed_kinship`, `ibs0`, `markers`,
+    `observed` and `flagged`. `no_heterozygous` holds the individuals with no
+    heterozygous call at the markers used, whose relatedness cannot be estimated.
     """
 
     pairs: pl.DataFrame
     markers: int
+    no_heterozygous: tuple[tuple[str, str], ...] = ()
 
     @property
     def flagged(self) -> pl.DataFrame:
         """The pairs whose observed relatedness disagrees with the pedigree."""
         return self.pairs.filter(pl.col("flagged"))
+
+    @property
+    def cross_family(self) -> pl.DataFrame:
+        """Pairs in different families that look related but are not flagged."""
+        return self.pairs.filter(
+            (pl.col("fid1") != pl.col("fid2"))
+            & ~pl.col("observed").is_in([UNRELATED, NOT_CLASSIFIED])
+            & ~pl.col("flagged")
+        )
+
+    @property
+    def status(self) -> str:
+        """`run`, or why no pair could be classified."""
+        if self.pairs.is_empty():
+            return "not run: fewer than two genotyped individuals"
+        if self.markers < MIN_PAIR_MARKERS:
+            return (
+                f"not run: {self.markers} markers (at least {MIN_PAIR_MARKERS} needed)"
+            )
+        if (self.pairs["observed"] == NOT_CLASSIFIED).all():
+            return f"not run: no pair has {MIN_PAIR_MARKERS} markers called in both"
+        return RUN
 
 
 def generation_order(father: np.ndarray, mother: np.ndarray) -> np.ndarray:
@@ -135,6 +194,26 @@ def king_expectation(phi: np.ndarray) -> np.ndarray:
     return 0.5 - (2.0 + total - 4.0 * phi) / (4.0 * (1.0 - highest))
 
 
+def parent_offspring_matrix(pedigree: Pedigree) -> np.ndarray:
+    """True where one pedigree row is a recorded parent of the other."""
+    n = pedigree.father_idx.size
+    linked = np.zeros((n, n), dtype=bool)
+    for parents in (pedigree.father_idx, pedigree.mother_idx):
+        child = np.flatnonzero(parents >= 0)
+        linked[child, parents[child]] = True
+    return linked | linked.T
+
+
+def full_sibling_matrix(pedigree: Pedigree) -> np.ndarray:
+    """True where two pedigree rows have the same recorded father and mother."""
+    father, mother = pedigree.father_idx, pedigree.mother_idx
+    known = (father >= 0) & (mother >= 0)
+    same = (father[:, None] == father[None, :]) & (mother[:, None] == mother[None, :])
+    siblings = same & known[:, None] & known[None, :]
+    np.fill_diagonal(siblings, False)
+    return siblings
+
+
 def relatedness_markers(markers: Markers, pop: str) -> np.ndarray:
     """Row indices of the markers used: autosomal, common, evenly thinned."""
     freq = markers.frame[pop].cast(pl.Float64).to_numpy()
@@ -152,17 +231,18 @@ def king_robust(calls: np.ndarray) -> ObservedKinship:
     Uses markers called in both samples. With het_i the heterozygous calls of
     sample i at those markers, the kinship is
     (hethet - 2 ibs0) / (2 min(het_i, het_j)) + 1/2
-    - (het_i + het_j) / (4 min(het_i, het_j)).
+    - (het_i + het_j) / (4 min(het_i, het_j)), and NaN when the minimum is 0.
+    Counts are summed in float32, which is exact below 2**24 markers.
     """
-    called = (calls != MISSING).astype(np.float64)
-    het = (calls == 1).astype(np.float64)
-    hom_a = (calls == 0).astype(np.float64)
-    hom_b = (calls == 2).astype(np.float64)
-    both = called.T @ called
-    hethet = het.T @ het
-    opposite = hom_a.T @ hom_b
+    called = (calls != MISSING).astype(np.float32)
+    het = (calls == 1).astype(np.float32)
+    hom_a = (calls == 0).astype(np.float32)
+    hom_b = (calls == 2).astype(np.float32)
+    both = (called.T @ called).astype(np.float64)
+    hethet = (het.T @ het).astype(np.float64)
+    opposite = (hom_a.T @ hom_b).astype(np.float64)
     opposite += opposite.T
-    het_i = het.T @ called
+    het_i = (het.T @ called).astype(np.float64)
     het_j = het_i.T
     low = np.minimum(het_i, het_j)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -170,7 +250,13 @@ def king_robust(calls: np.ndarray) -> ObservedKinship:
             (hethet - 2 * opposite) / (2 * low) + 0.5 - (het_i + het_j) / (4 * low)
         )
         ibs0 = opposite / both
-    return ObservedKinship(kinship=kinship, ibs0=ibs0, markers=both.astype(np.int64))
+    kinship[low == 0] = np.nan
+    return ObservedKinship(
+        kinship=kinship,
+        ibs0=ibs0,
+        markers=both.astype(np.int64),
+        heterozygous=het.sum(axis=0).astype(np.int64),
+    )
 
 
 def degree_label(kinship: float) -> str:
@@ -183,44 +269,54 @@ def degree_label(kinship: float) -> str:
 
 def observed_label(kinship: float, ibs0: float, markers: int) -> str:
     """The observed relationship: a degree, with first degree split by IBS0."""
-    if markers < MIN_PAIR_MARKERS or np.isnan(kinship):
+    if markers < MIN_PAIR_MARKERS or not np.isfinite(kinship):
         return NOT_CLASSIFIED
     label = degree_label(kinship)
-    if label == DEGREE_LABELS[1]:
+    if label == FIRST_DEGREE:
         return PARENT_OFFSPRING if ibs0 <= PARENT_IBS0_LIMIT else FULL_SIBLINGS
     return label
 
 
-def expected_label(kinship: float, parent_offspring: bool) -> str:
-    """The pedigree relationship: parent-offspring, or the degree of its kinship."""
-    return PARENT_OFFSPRING if parent_offspring else degree_label(kinship)
-
-
-def is_flagged(
-    expected: float, observed: float, parent_offspring: bool, ibs0: float, label: str
-) -> bool:
+def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> bool:
     """Whether an observed pair disagrees with the pedigree.
 
-    The degrees must differ and the kinships be further apart than
-    `KINSHIP_MARGIN`, so an expected kinship near a cut point is not flagged by
-    noise; or the pedigree says parent and child and IBS0 is above the limit.
+    Across families only a duplicate is flagged. Within a family a pair is
+    flagged when a recorded parent and child have IBS0 above the limit, when a
+    first-degree pair that is not parent and child looks like one, or when the
+    degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
     """
     if label == NOT_CLASSIFIED:
         return False
-    if parent_offspring and ibs0 > PARENT_IBS0_LIMIT:
+    if not recorded.same_family:
+        return label == DUPLICATE
+    if recorded.parent_offspring:
+        if ibs0 > PARENT_IBS0_LIMIT:
+            return True
+    elif degree_label(recorded.king) == FIRST_DEGREE and label == PARENT_OFFSPRING:
         return True
-    differs = degree_label(observed) != degree_label(expected)
-    return differs and abs(observed - expected) > KINSHIP_MARGIN
+    differs = degree_label(kinship) != degree_label(recorded.king)
+    return differs and abs(kinship - recorded.king) > KINSHIP_MARGIN
 
 
-def parent_offspring_matrix(pedigree: Pedigree) -> np.ndarray:
-    """True where one pedigree row is a recorded parent of the other."""
-    n = pedigree.father_idx.size
-    linked = np.zeros((n, n), dtype=bool)
-    for parents in (pedigree.father_idx, pedigree.mother_idx):
-        child = np.flatnonzero(parents >= 0)
-        linked[child, parents[child]] = True
-    return linked | linked.T
+def recorded_pairs(
+    pedigree: Pedigree, rows: Sequence[int]
+) -> dict[tuple[int, int], Recorded]:
+    """The pedigree relationship of every pair of `rows`, keyed by position."""
+    phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
+    king = king_expectation(phi)
+    parent_offspring = parent_offspring_matrix(pedigree)
+    full_siblings = full_sibling_matrix(pedigree)
+    fids = pedigree.frame["fid"].to_list()
+    return {
+        (a, b): Recorded(
+            kinship=float(phi[ra, rb]),
+            king=float(king[ra, rb]),
+            parent_offspring=bool(parent_offspring[ra, rb]),
+            full_siblings=bool(full_siblings[ra, rb]),
+            same_family=fids[ra] == fids[rb],
+        )
+        for (a, ra), (b, rb) in itertools.combinations(enumerate(rows), 2)
+    }
 
 
 def relatedness_check(
@@ -233,33 +329,32 @@ def relatedness_check(
     """Compare observed and expected relatedness of every genotyped pair."""
     rows = relatedness_markers(markers, pop)
     observed = king_robust(genotypes.calls[rows])
-    phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
-    king = king_expectation(phi)
-    parent_offspring = parent_offspring_matrix(pedigree)
-    ped_rows = samples.genotyped()
+    ids = genotypes.sample_ids
     records = []
-    for a, b in itertools.combinations(range(len(ped_rows)), 2):
-        ra, rb = ped_rows[a], ped_rows[b]
-        exp, po = float(king[ra, rb]), bool(parent_offspring[ra, rb])
+    for (a, b), recorded in recorded_pairs(pedigree, samples.genotyped()).items():
         kin, ibs0 = float(observed.kinship[a, b]), float(observed.ibs0[a, b])
         n = int(observed.markers[a, b])
         label = observed_label(kin, ibs0, n)
         records.append(
             (
-                *genotypes.sample_ids[a],
-                *genotypes.sample_ids[b],
-                float(phi[ra, rb]),
-                exp,
-                expected_label(exp, po),
+                *ids[a],
+                *ids[b],
+                recorded.kinship,
+                recorded.king,
+                recorded.label,
                 kin,
                 ibs0,
                 n,
                 label,
-                is_flagged(exp, kin, po, ibs0, label),
+                is_flagged(recorded, kin, ibs0, label),
             )
         )
-    pairs = pl.DataFrame(records, schema=PAIR_SCHEMA, orient="row")
-    return RelatednessCheck(pairs=pairs, markers=int(rows.size))
+    no_het = tuple(ids[i] for i in np.flatnonzero(observed.heterozygous == 0))
+    return RelatednessCheck(
+        pairs=pl.DataFrame(records, schema=PAIR_SCHEMA, orient="row"),
+        markers=int(rows.size),
+        no_heterozygous=no_het,
+    )
 
 
 PAIR_SCHEMA = {
@@ -296,10 +391,32 @@ def pair_message(row: dict) -> str:
     """A warning naming both individuals and both relationships."""
     return (
         f"Individuals {row['fid1']} {row['iid1']} and {row['fid2']} {row['iid2']} "
-        f"are {row['expected']} in the pedigree (kinship "
-        f"{row['expected_kinship']:.3f}) but look {row['observed']} (kinship "
+        f"are {row['expected']} in the pedigree (pedigree kinship "
+        f"{row['expected_kinship']:.3f}, expected KING-robust "
+        f"{row['expected_king']:.3f}) but look {row['observed']} (KING-robust "
         f"{row['observed_kinship']:.3f}, IBS0 {row['ibs0']:.4f} over "
         f"{row['markers']} markers). Check for a sample swap or a pedigree error."
+    )
+
+
+def no_heterozygous_message(fid: str, iid: str, markers: int) -> str:
+    """A message about an individual whose relatedness cannot be estimated."""
+    return (
+        f"Individual {fid} {iid} has no heterozygous calls at the {markers} "
+        "relatedness markers, so its relatedness cannot be estimated. Check its "
+        "calls."
+    )
+
+
+def cross_family_message(pairs: pl.DataFrame) -> str:
+    """One warning for every related pair across families."""
+    first = pairs.row(0, named=True)
+    return (
+        f"{pairs.height} pairs of individuals in different families look related, "
+        f"for example {first['fid1']} {first['iid1']} and {first['fid2']} "
+        f"{first['iid2']} ({first['observed']}); see {RELATEDNESS_TABLE}. This is "
+        "expected when a pedigree is split into sub-pedigrees; otherwise check "
+        "for a sample swap."
     )
 
 
@@ -308,15 +425,25 @@ def enforce_relatedness_check(
 ) -> None:
     """Warn about, or stop on, pairs whose relatedness disagrees with the pedigree.
 
-    `warn` gives one warning per pair; `fail` stops with every pair in the message.
+    Flagged pairs and individuals without heterozygous calls give one warning
+    each with `warn`; `fail` stops with all of them in the message. A check that
+    could not run, and relatives across families, only ever warn.
     """
     if policy is RelatednessCheckPolicy.OFF:
         return
-    messages = [pair_message(row) for row in check.flagged.iter_rows(named=True)]
-    if messages and policy is RelatednessCheckPolicy.FAIL:
-        raise InputError("\n".join(messages))
-    for message in messages:
+    if check.status != RUN:
+        message = f"Relatedness check {check.status}."
         warnings.warn(message, RelatednessWarning, stacklevel=2)
+    problems = [
+        no_heterozygous_message(fid, iid, check.markers)
+        for fid, iid in check.no_heterozygous
+    ] + [pair_message(row) for row in check.flagged.iter_rows(named=True)]
+    if problems and policy is RelatednessCheckPolicy.FAIL:
+        raise InputError("\n".join(problems))
+    for message in problems:
+        warnings.warn(message, RelatednessWarning, stacklevel=2)
+    if not (cross := check.cross_family).is_empty():
+        warnings.warn(cross_family_message(cross), RelatednessWarning, stacklevel=2)
 
 
 def format_value(value: object) -> str:
@@ -324,7 +451,7 @@ def format_value(value: object) -> str:
     if isinstance(value, bool):
         return "Yes" if value else "No"
     if isinstance(value, float):
-        return NOT_CLASSIFIED if np.isnan(value) else f"{value:.4f}"
+        return f"{value:.4f}" if np.isfinite(value) else NOT_CLASSIFIED
     return str(value)
 
 
@@ -336,12 +463,24 @@ def write_relatedness(path: Path, check: RelatednessCheck) -> None:
 
 @dataclass(frozen=True)
 class RelatednessSummary:
-    """The check's setting, markers and pairs, and the flagged pairs, for run.json."""
+    """The check's setting and outcome, for run.json.
+
+    `status` is `run`, `off`, or why the check could not run. `flagged` and
+    `cross_family` hold table rows; `no_heterozygous` holds "FID IID" names.
+    """
 
     policy: str
+    status: str
     markers: int
     pairs: int
     flagged: list[dict]
+    cross_family: list[dict]
+    no_heterozygous: list[str]
+
+
+def json_rows(frame: pl.DataFrame) -> list[dict]:
+    """Table rows without the flag column, for run.json."""
+    return frame.drop("flagged").to_dicts()
 
 
 def summarise_relatedness(
@@ -349,10 +488,13 @@ def summarise_relatedness(
 ) -> RelatednessSummary:
     """What run.json records about the check; nothing but the policy when off."""
     if check is None:
-        return RelatednessSummary(str(policy), 0, 0, [])
+        return RelatednessSummary(str(policy), "off", 0, 0, [], [], [])
     return RelatednessSummary(
         policy=str(policy),
+        status=check.status,
         markers=check.markers,
         pairs=check.pairs.height,
-        flagged=check.flagged.drop("flagged").to_dicts(),
+        flagged=json_rows(check.flagged),
+        cross_family=json_rows(check.cross_family),
+        no_heterozygous=[f"{fid} {iid}" for fid, iid in check.no_heterozygous],
     )

@@ -384,7 +384,9 @@ def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> No
     assert all(row["expected"] == "unrelated" for row in flagged)
 
 
-def test_relatedness_check_fail_stops_naming_the_pair(tmp_path: Path) -> None:
+def test_relatedness_check_fail_stops_naming_every_pair_after_the_table(
+    tmp_path: Path,
+) -> None:
     # Arrange
     inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
 
@@ -393,8 +395,12 @@ def test_relatedness_check_fail_stops_naming_the_pair(tmp_path: Path) -> None:
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "F P1 and F C1 are unrelated" in str(result.exception)
+    message = str(result.exception)
+    for pair in ("F P1 and F C1", "F P2 and F C1", "F C1 and F C2"):
+        assert pair in message
     assert not (inputs["out"] / "run.json").exists()
+    table = (inputs["out"] / "relatedness.txt").read_text().splitlines()
+    assert len(table) == 1 + 6
 
 
 def test_relatedness_check_off_writes_no_table(tmp_path: Path) -> None:
@@ -408,4 +414,5 @@ def test_relatedness_check_off_writes_no_table(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert not (inputs["out"] / "relatedness.txt").exists()
     summary = json.loads((inputs["out"] / "run.json").read_text())["relatedness"]
-    assert summary == {"policy": "off", "markers": 0, "pairs": 0, "flagged": []}
+    assert summary["policy"] == summary["status"] == "off"
+    assert summary["flagged"] == []

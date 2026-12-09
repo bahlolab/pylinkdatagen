@@ -46,6 +46,7 @@ from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
     SexCheck,
+    enforce_absolute_sex_check,
     enforce_sex_check,
     mendel_action_calls,
     mendel_errors,
@@ -342,6 +343,7 @@ def run_pipeline(config: RunConfig) -> RunResult:
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
+    enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)

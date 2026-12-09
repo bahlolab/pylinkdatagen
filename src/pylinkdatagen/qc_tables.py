@@ -22,11 +22,16 @@ from pylinkdatagen.qc import (
     MendelCheck,
     SexCheck,
     sex_ratio_flags,
+    ungenotyped_unknown_sex,
 )
 
 RULE = "=" * 27
 X_HET_RATIOS = "chrX_HetRatioPerSample.txt"
 """File name of the absolute sex-check table, which r997 does not write."""
+X_HET_RATIOS_HEADER = (
+    "FID\tIID\tSex\tXCalls\tAutoCalls\tProHetX\tProHetAuto\tHetRatioX"
+    "\tInferredSex\tFlag"
+)
 
 
 def fixed4_or_na(value: float) -> str:
@@ -64,33 +69,53 @@ def write_x_het_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
 def write_x_het_ratios(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
     """`chrX_HetRatioPerSample.txt`: the absolute sex check, which r997 lacks.
 
-    X and autosomal heterozygosity, their ratio, the sex inferred from it and the
-    reason the individual is flagged, `ok`, or `na` when not genotyped.
+    Called X and autosomal genotypes, X and autosomal heterozygosity, their ratio,
+    the sex inferred from it and the flag cell (see `ratio_flag_cell`).
     """
     flags = sex_ratio_flags(check)
-    flag_cells = [
-        flags.get(row, "ok") if genotyped else "na"
-        for row, genotyped in enumerate(check.genotyped)
-    ]
+    unknown = set(ungenotyped_unknown_sex(check).tolist())
     rows = (
-        sex_row(fid, iid, sex, rate, auto, ratio)
-        + f"\t{INFERRED_LABELS[int(inferred)]}\t{flag}"
-        for (fid, iid), sex, rate, auto, ratio, inferred, flag in zip(
-            id_rows(frame),
-            check.sex,
-            check.x_het_rate,
-            check.autosome_het_rate,
-            check.x_het_ratio,
-            check.inferred_sex,
-            flag_cells,
-            strict=True,
-        )
+        ratio_row(fid, iid, check, row, ratio_flag_cell(check, row, flags, unknown))
+        for row, (fid, iid) in enumerate(id_rows(frame))
     )
-    write_lines(
-        path,
-        rows,
-        header="FID\tIID\tSex\tProHetX\tProHetAuto\tHetRatioX\tInferredSex\tFlag",
+    write_lines(path, rows, header=X_HET_RATIOS_HEADER)
+
+
+def ratio_row(fid: str, iid: str, check: SexCheck, row: int, flag: str) -> str:
+    """One row of `chrX_HetRatioPerSample.txt`; `na` cells where not genotyped."""
+    sex = int(check.sex[row])
+    if not check.genotyped[row]:
+        return f"{fid}\t{iid}\t{SEX_LABELS[sex]}" + "\tna" * 6 + f"\t{flag}"
+    values = (
+        check.x_het_rate[row],
+        check.autosome_het_rate[row],
+        check.x_het_ratio[row],
     )
+    cells = [
+        fid,
+        iid,
+        SEX_LABELS[sex],
+        str(check.x_calls[row]),
+        str(check.autosome_calls[row]),
+        *(fixed4_or_na(v) for v in values),
+        INFERRED_LABELS[int(check.inferred_sex[row])],
+        flag,
+    ]
+    return "\t".join(cells)
+
+
+def ratio_flag_cell(
+    check: SexCheck, row: int, flags: dict[int, str], unknown: set[int]
+) -> str:
+    """The flag reason, a note that the row was not checked, `ok`, or `na`."""
+    if row in flags:
+        return flags[row]
+    if row in unknown:
+        return "recorded sex is unknown (not genotyped)"
+    if not check.genotyped[row]:
+        return "na"
+    reason = check.unchecked(row)
+    return f"not checked: {reason}" if reason else "ok"
 
 
 def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:

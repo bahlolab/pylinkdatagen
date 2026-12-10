@@ -1013,6 +1013,17 @@ def clash_error(
     )
 
 
+def require_reference_alleles(markers: Markers) -> None:
+    """Stop when the annotation has no REF alleles, as an array annotation has none."""
+    frame = markers.frame
+    if "ref" not in frame.columns or frame["ref"].null_count() == frame.height:
+        raise InputError(
+            "the annotation has no REF alleles, so VCF genotypes cannot be matched to "
+            "it. Annotations converted from array chips (such as with `annot "
+            "convert-legacy`) are for --finalreport input only."
+        )
+
+
 def read_vcf(
     paths: Sequence[Path],
     markers: Markers,
@@ -1050,6 +1061,7 @@ def read_vcf(
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
+    require_reference_alleles(markers)
     expected = canonical_build(build) if build else None
     evidence = read_fill_evidence(absent, samples) if absent else None
     matrix = empty_matrix(markers.frame.height, len(samples), len(paths))

@@ -139,11 +139,11 @@ def annot_convert_legacy(
     out: Annotated[
         Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
     ],
-    drop_ambiguous: Annotated[
+    keep_ambiguous: Annotated[
         bool,
         typer.Option(
-            "--drop-ambiguous",
-            help="Leave out A/T and C/G SNPs, as r997 does unless told otherwise.",
+            "--keep-ambiguous",
+            help="Keep strand-ambiguous A/T and C/G SNPs, which r997 drops by default.",
         ),
     ] = False,
 ) -> None:
@@ -152,14 +152,19 @@ def annot_convert_legacy(
     from pylinkdatagen.errors import InputError
 
     try:
-        conversion = convert_legacy(source, drop_ambiguous=drop_ambiguous)
+        conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="SOURCE") from error
+    folder = out.resolve().parent
+    if not folder.is_dir():
+        raise typer.BadParameter(
+            f"the folder {folder} does not exist", param_hint="--out"
+        )
     write_legacy_conversion(out, conversion)
     for count, reason in (
         (conversion.no_position, "without a chromosome or position"),
         (conversion.no_alleles, "without two SNP_type alleles"),
-        (conversion.ambiguous, "A/T or C/G"),
+        (conversion.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
     ):
         if count:
             typer.echo(f"Left out {count} markers {reason}.")

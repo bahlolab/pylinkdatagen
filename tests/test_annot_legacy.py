@@ -1,6 +1,5 @@
 """Tests for converting legacy LINKDATAGEN Illumina annotations to version 2."""
 
-import gzip
 import hashlib
 from pathlib import Path
 
@@ -17,8 +16,8 @@ from pylinkdatagen.annot.legacy import (
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation
-from pylinkdatagen.io.annotation_v2 import read_annotation_v2
-from pylinkdatagen.model import HAPMAP_POPULATIONS
+from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
+from pylinkdatagen.model import HAPMAP_POPULATIONS, Markers
 
 ILLUMINA_DIR = DATA / "annot" / "annotIllumina"
 CHIPS = ("annot1m", "annot610", "annotCyto12", "annotOmniEx")
@@ -38,72 +37,110 @@ def legacy_row(
     return "\t".join([name, name, chrom, "*", cm, pos, snp_type, *freqs])
 
 
-@pytest.fixture
-def legacy_file(tmp_path: Path) -> Path:
-    rows = [
-        legacy_row("rs3", "2", "0.5", "300", "T/G", "0.25", "0.5"),
-        legacy_row("rs1", "1", "0.1", "100", "A/G", "0.8", "0.1"),
-        legacy_row("rs2", "1", "0.2", "200", "G/A", "0.3", "NA"),
-        legacy_row("rs4", "X", "0.9", "400", "T/A", "0.6", "0.6"),
-        legacy_row("rs5", "1", "0.3", "250", "D/I", "0.5", "0.5"),
-        legacy_row("rs6", "Y", "NA", "600", "A/C", "0.4", "0.4"),
-        legacy_row("rs7", "---", "NA", "0", "A/C", "0.4", "0.4"),
-    ]
-    path = tmp_path / "annotTiny.txt"
+def write_legacy(path: Path, rows: list[str]) -> Path:
     path.write_text(HEADER + "\n" + "\n".join(rows) + "\n")
     return path
 
 
-def test_synthetic_conversion_gives_top_strand_alleles_and_allele_b_frequencies(
-    legacy_file: Path, tmp_path: Path
+@pytest.fixture
+def legacy_file(tmp_path: Path) -> Path:
+    return write_legacy(
+        tmp_path / "annotTiny.txt",
+        [
+            legacy_row("rs3", "2", "0.5", "300", "T/G", "0.25", "0.5"),
+            legacy_row("rs1", "1", "0.1", "100", "A/G", "0.8", "0.1"),
+            legacy_row("rs2", "1", "0.2", "200", "G/A", "0.3", "NA"),
+            legacy_row("rs4", "X", "0.9", "400", "T/A", "0.6", "0.6"),
+            legacy_row("rs5", "1", "0.3", "250", "D/I", "0.5", "0.5"),
+            legacy_row("rs6", "Y", "NA", "600", "A/C", "0.4", "0.4"),
+            legacy_row("rs7", "---", "NA", "0", "A/C", "0.4", "0.4"),
+        ],
+    )
+
+
+@pytest.fixture
+def converted(legacy_file: Path, tmp_path: Path) -> tuple[Markers, AnnotationHeader]:
+    out = tmp_path / "v2.tsv.gz"
+    write_legacy_conversion(out, convert_legacy(legacy_file, keep_ambiguous=True))
+    return read_annotation_v2(out)
+
+
+def alleles_of(markers: Markers, name: str) -> list[str]:
+    row = markers.frame.filter(pl.col("id") == name).row(0, named=True)
+    return [row["allele_a"], row["allele_b"]]
+
+
+def test_top_strand_alleles_are_complemented_when_out_of_order(
+    converted: tuple[Markers, AnnotationHeader],
 ) -> None:
     # Arrange
-    out = tmp_path / "v2.tsv.gz"
+    markers, _ = converted
 
     # Act
-    conversion = convert_legacy(legacy_file)
-    write_legacy_conversion(out, conversion)
-    markers, header = read_annotation_v2(out)
+    found = {name: alleles_of(markers, name) for name in ("rs1", "rs2", "rs3")}
 
     # Assert
-    frame = markers.frame
-    assert frame["id"].to_list() == ["rs1", "rs2", "rs3", "rs4", "rs6"]
-    by_id = {row["id"]: row for row in frame.iter_rows(named=True)}
-    assert [by_id["rs1"][c] for c in ("allele_a", "allele_b")] == ["A", "G"]
-    assert by_id["rs1"]["CEU"] == pytest.approx(0.2)
-    # G/A is on the other strand from A/G, so its Top alleles are the complements.
-    assert [by_id["rs2"][c] for c in ("allele_a", "allele_b")] == ["C", "T"]
-    assert by_id["rs2"]["CEU"] == pytest.approx(0.7)
-    # T/G is complemented to A/C; the frequency still describes allele A.
-    assert [by_id["rs3"][c] for c in ("allele_a", "allele_b")] == ["A", "C"]
-    assert by_id["rs3"]["YRI"] == pytest.approx(0.5)
-    assert by_id["rs2"]["YRI"] is None
-    assert by_id["rs6"]["cm"] is None
-    assert by_id["rs1"]["rsid"] == "rs1"
-    assert (conversion.no_position, conversion.no_alleles) == (1, 1)
-    assert header.meta["build"] == "GRCh37"
-    assert header.meta["source"] == "annotTiny.txt"
-    assert (
-        header.meta["source_sha256"]
-        == hashlib.sha256(legacy_file.read_bytes()).hexdigest()
-    )
+    assert markers.frame["id"].to_list() == ["rs1", "rs2", "rs3", "rs4", "rs6"]
+    assert found == {"rs1": ["A", "G"], "rs2": ["C", "T"], "rs3": ["A", "C"]}
+
+
+def test_frequencies_are_those_of_allele_b_with_missing_kept(
+    converted: tuple[Markers, AnnotationHeader],
+) -> None:
+    # Arrange
+    markers, _ = converted
+
+    # Act
+    rows = {r["id"]: r for r in markers.frame.iter_rows(named=True)}
+
+    # Assert
+    assert rows["rs1"]["CEU"] == pytest.approx(0.2)
+    assert rows["rs2"]["CEU"] == pytest.approx(0.7)
+    assert rows["rs3"]["YRI"] == pytest.approx(0.5)
+    assert rows["rs2"]["YRI"] is None
+    assert rows["rs6"]["cm"] is None
+    assert rows["rs1"]["rsid"] == "rs1"
+
+
+def test_header_records_build_source_checksum_and_ambiguity(
+    legacy_file: Path, converted: tuple[Markers, AnnotationHeader]
+) -> None:
+    # Arrange
+    _, header = converted
+
+    # Act
+    meta = header.meta
+
+    # Assert
+    assert meta["build"] == "GRCh37"
+    assert meta["source"] == "annotTiny.txt"
+    assert meta["source_sha256"] == hashlib.sha256(legacy_file.read_bytes()).hexdigest()
+    assert meta["ambiguous"] == "kept"
     assert header.populations == HAPMAP_POPULATIONS
 
 
-def test_drop_ambiguous_leaves_out_a_t_and_c_g_snps(legacy_file: Path) -> None:
-    # Arrange
-    kept = convert_legacy(legacy_file)
-
+def test_rows_without_position_or_alleles_are_counted(legacy_file: Path) -> None:
     # Act
-    dropped = convert_legacy(legacy_file, drop_ambiguous=True)
+    conversion = convert_legacy(legacy_file)
 
     # Assert
+    assert (conversion.no_position, conversion.no_alleles) == (1, 1)
+
+
+def test_ambiguous_snps_are_dropped_by_default(legacy_file: Path) -> None:
+    # Act
+    default = convert_legacy(legacy_file)
+    kept = convert_legacy(legacy_file, keep_ambiguous=True)
+
+    # Assert
+    assert "rs4" not in default.annotation["id"].to_list()
+    assert default.ambiguous == 1
+    assert default.meta["ambiguous"] == "dropped"
     assert "rs4" in kept.annotation["id"].to_list()
-    assert "rs4" not in dropped.annotation["id"].to_list()
-    assert dropped.ambiguous == 1
+    assert kept.ambiguous == 0
 
 
-def test_conversion_is_deterministic_and_the_source_checksum_matches(
+def test_conversion_gives_the_same_bytes_each_time(
     legacy_file: Path, tmp_path: Path
 ) -> None:
     # Arrange
@@ -116,11 +153,37 @@ def test_conversion_is_deterministic_and_the_source_checksum_matches(
 
     # Assert
     assert first.read_bytes() == second.read_bytes()
-    with gzip.open(first, "rt") as handle:
-        assert file_sha256(legacy_file) in handle.read()
 
 
-def test_converting_a_version_2_file_is_an_error(
+def test_source_checksum_is_the_sha256_of_the_file(legacy_file: Path) -> None:
+    # Act
+    digest = file_sha256(legacy_file)
+
+    # Assert
+    assert digest == hashlib.sha256(legacy_file.read_bytes()).hexdigest()
+
+
+def test_chromosomes_stay_in_contiguous_blocks(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotOrder.txt",
+        [
+            legacy_row("rs1", "MT", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs3", "Y", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs4", "MT", "0.2", "9", "A/G", "0.5", "0.5"),
+            legacy_row("rs5", "Y", "0.2", "9", "A/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    chroms = convert_legacy(path).annotation["chrom"].to_list()
+
+    # Assert
+    assert chroms == ["1", "MT", "MT", "Y", "Y"]
+
+
+def test_converting_a_version_2_file_says_it_is_already_version_2(
     legacy_file: Path, tmp_path: Path
 ) -> None:
     # Arrange
@@ -128,13 +191,21 @@ def test_converting_a_version_2_file_is_an_error(
     write_legacy_conversion(out, convert_legacy(legacy_file))
 
     # Act / Assert
-    with pytest.raises(InputError, match="use read_annotation_v2"):
+    with pytest.raises(InputError, match="already a version-2"):
         convert_legacy(out)
 
 
-def test_cli_converts_and_reports_what_it_left_out(
-    legacy_file: Path, tmp_path: Path
-) -> None:
+def test_a_malformed_file_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "annotBad.txt"
+    path.write_text(HEADER + "\nrs1\t1\n")
+
+    # Act / Assert
+    with pytest.raises(InputError):
+        convert_legacy(path)
+
+
+def test_cli_reports_what_it_left_out(legacy_file: Path, tmp_path: Path) -> None:
     # Arrange
     out = tmp_path / "v2.tsv.gz"
 
@@ -147,8 +218,35 @@ def test_cli_converts_and_reports_what_it_left_out(
     assert result.exit_code == 0, result.output
     assert "Left out 1 markers without a chromosome or position." in result.output
     assert "Left out 1 markers without two SNP_type alleles." in result.output
-    assert "Wrote 5 markers" in result.output
+    assert "Left out 1 markers that are strand-ambiguous" in result.output
+    assert "Wrote 4 markers" in result.output
+
+
+def test_cli_writes_the_file(legacy_file: Path, tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "v2.tsv.gz"
+
+    # Act
+    CliRunner().invoke(
+        app, ["annot", "convert-legacy", str(legacy_file), "--out", str(out)]
+    )
+
+    # Assert
     assert out.exists()
+
+
+def test_cli_names_a_missing_output_folder(legacy_file: Path, tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "absent" / "v2.tsv.gz"
+
+    # Act
+    result = CliRunner().invoke(
+        app, ["annot", "convert-legacy", str(legacy_file), "--out", str(out)]
+    )
+
+    # Assert
+    assert result.exit_code != 0
+    assert "does not exist" in result.output
 
 
 def check_same_as_legacy(source: Path, converted: Path) -> None:
@@ -189,7 +287,7 @@ def test_public_illumina_annotation_round_trips(chip: str, tmp_path: Path) -> No
     out = tmp_path / f"{chip}.tsv.gz"
 
     # Act
-    write_legacy_conversion(out, convert_legacy(source))
+    write_legacy_conversion(out, convert_legacy(source, keep_ambiguous=True))
 
     # Assert
     check_same_as_legacy(source, out)

@@ -1258,3 +1258,24 @@ def test_each_site_is_recoded_from_its_own_alleles(tmp_path: Path) -> None:
     assert calls[0].tolist() == [1, 0, 2]
     assert calls[1].tolist() == [MISSING] * 3
     assert report.ref_mismatch == 1
+
+
+def test_annotation_without_ref_alleles_is_rejected_for_vcf_input(
+    vcf_path: Path,
+) -> None:
+    # Arrange
+    array_markers = make_markers(
+        {
+            "id": ["rs1"],
+            "chrom": ["1"],
+            "pos": [100],
+            "ref": [None],
+            "alt": [None],
+            "allele_a": ["A"],
+            "allele_b": ["G"],
+        }
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="--finalreport"):
+        read_vcf([vcf_path], array_markers, ["S1"], (("F", "S1"),))

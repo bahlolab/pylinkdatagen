@@ -711,7 +711,7 @@ def test_common_snps_keeps_what_every_sample_reports_and_warns(
     assert isinstance(stopped.exception, InputError)
     assert result.exit_code == 0, result.output
     assert "1 SNPs are not reported by every sample" in result.stderr
-    assert run_json(inputs)["finalreport"]["snps_in_reports"] == SNPS
+    assert run_json(inputs)["finalreport"]["snps_in_reports"] == SNPS + 1
 
 
 def test_common_snps_needs_finalreport(inputs: dict[str, Path]) -> None:
@@ -770,7 +770,7 @@ def test_compressed_reports_with_upper_case_suffixes_are_found(
     assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
 
 
-def test_a_file_that_is_not_a_finalreport_is_skipped_with_a_warning(
+def test_a_file_that_is_not_a_finalreport_is_a_stop_that_names_it(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange
@@ -780,10 +780,8 @@ def test_a_file_that_is_not_a_finalreport_is_skipped_with_a_warning(
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert result.exit_code == 0, result.output
-    assert "notes.FinalReport.txt is not a readable FinalReport" in flat(result.stderr)
-    assert "no [Data] section" in flat(result.stderr)
-    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+    assert isinstance(result.exception, InputError)
+    assert "notes.FinalReport.txt: no [Data] section" in str(result.exception)
 
 
 def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
@@ -797,8 +795,8 @@ def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "P1.FinalReport.txt is not a readable FinalReport" in str(result.exception)
-    assert "no [Data] section" in str(result.exception)
+    assert "1 FinalReport is not readable" in str(result.exception)
+    assert "P1.FinalReport.txt: no [Data] section" in str(result.exception)
 
 
 def test_a_truncated_project_file_stops_the_run_and_names_the_file(
@@ -822,24 +820,25 @@ def test_a_truncated_project_file_stops_the_run_and_names_the_file(
     assert isinstance(result.exception, InputError)
     message = str(result.exception)
     assert "Project_FinalReport.txt.gz" in message
-    assert "no pedigree sample has a readable FinalReport" in message
+    assert "fix or remove these files and run again" in message
 
 
-def test_a_stray_unreadable_file_warns_and_names_the_samples_without_a_file(
+def test_a_stray_unreadable_file_stops_the_run_and_says_what_to_do(
     inputs: dict[str, Path],
 ) -> None:
-    # Arrange: X1 is an untyped founder; a QC export sits next to the reports.
-    inputs["ped"].write_text(PEDIGREE + "F X1 0 0 1 1\n")
+    # Arrange: a QC export sits next to the reports; a second one is also bad.
     (inputs["reports"] / "QC_FinalReport.txt").write_text("not a report\n")
+    (inputs["reports"] / "QC2_FinalReport.txt").write_text("not a report either\n")
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    stderr = flat(result.stderr)
-    assert result.exit_code == 0, result.output
-    assert "QC_FinalReport.txt is not a readable FinalReport" in stderr
-    assert "1 pedigree sample name has no FinalReport sample (X1)" in stderr
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "2 FinalReports are not readable" in message
+    assert "QC_FinalReport.txt" in message and "QC2_FinalReport.txt" in message
+    assert "fix or remove these files and run again" in message
 
 
 def test_a_corrupt_gzip_file_is_skipped_not_a_traceback(
@@ -857,8 +856,8 @@ def test_a_corrupt_gzip_file_is_skipped_not_a_traceback(
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert result.exit_code == 0, result.output
-    assert "Bad_FinalReport.txt.gz is not a readable FinalReport" in flat(result.stderr)
+    assert isinstance(result.exception, InputError)
+    assert "Bad_FinalReport.txt.gz: " in str(result.exception)
 
 
 def test_a_comma_separated_export_is_named_as_such(inputs: dict[str, Path]) -> None:
@@ -871,8 +870,8 @@ def test_a_comma_separated_export_is_named_as_such(inputs: dict[str, Path]) -> N
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert result.exit_code == 0, result.output
-    assert "the [Data] section is not tab-separated" in flat(result.stderr)
+    assert isinstance(result.exception, InputError)
+    assert "the [Data] section is not tab-separated" in str(result.exception)
 
 
 def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
@@ -892,7 +891,7 @@ def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
     assert "has no SNP names like rs123" in str(result.exception)
 
 
-def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_skipped(
+def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_a_stop(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange: P1 has a good .txt and a broken .tsv; the name P1 is the same.
@@ -902,10 +901,8 @@ def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_skipped(
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert result.exit_code == 0, result.output
-    assert "P1.FinalReport.tsv is not a readable FinalReport" in flat(result.stderr)
-    unreadable = run_json(inputs)["finalreport"]["unreadable_files"]
-    assert list(unreadable) == [str(inputs["reports"] / "P1.FinalReport.tsv")]
+    assert isinstance(result.exception, InputError)
+    assert "P1.FinalReport.tsv: no [Data] section" in str(result.exception)
 
 
 def test_a_file_with_two_samples_where_only_one_is_in_the_pedigree(
@@ -1011,7 +1008,7 @@ def test_common_snps_with_no_shared_snp_says_so(inputs: dict[str, Path]) -> None
 def test_an_export_without_top_alleles_is_unreadable(
     inputs: dict[str, Path], header: str
 ) -> None:
-    # Arrange: the stray file is not a sample the pedigree looks for.
+    # Arrange: the stray file is not a sample the pedigree looks for, and still stops.
     (inputs["reports"] / "Ab_FinalReport.txt").write_text(
         f"[Data]\n{header}\nQ1\trs1\tA\tB\n"
     )
@@ -1020,9 +1017,9 @@ def test_an_export_without_top_alleles_is_unreadable(
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert result.exit_code == 0, result.output
-    assert "missing column(s) Allele1 - Top, Allele2 - Top" in flat(result.stderr)
-    assert "export the Top-strand alleles" in flat(result.stderr)
+    assert isinstance(result.exception, InputError)
+    assert "missing column(s) Allele1 - Top, Allele2 - Top" in str(result.exception)
+    assert "export the Top-strand alleles" in str(result.exception)
 
 
 def test_an_ab_only_export_of_a_needed_sample_is_a_stop(
@@ -1098,7 +1095,7 @@ def test_a_project_file_without_sample_ids_named_after_a_sample_is_a_stop(
     # Assert
     assert isinstance(result.exception, InputError)
     message = str(result.exception)
-    assert "P1.FinalReport.txt is not a readable FinalReport" in message
+    assert "P1.FinalReport.txt: " in message
     assert "appears more than once for sample P1" in message
     assert "without a Sample ID column" in message
 
@@ -1150,3 +1147,18 @@ def test_a_link_to_a_report_is_read_once_and_recorded(inputs: dict[str, Path]) -
     assert "reading it once" in result.stderr
     assert len(run_json(inputs)["finalreport"]["duplicate_files"]) == 1
     assert len(run_json(inputs)["final_reports"]) == 3
+
+
+def test_a_spec_ending_in_a_slash_that_is_not_a_folder_stops(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: `reports2/` does not exist, but `reports2` would be read as a prefix.
+    (tmp_path / "reports2_FinalReport.txt").write_text("x\n")
+    spec = f"{tmp_path}/reports2/"
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, source=spec))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"folder {spec} does not exist" in str(result.exception)

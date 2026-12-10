@@ -24,7 +24,6 @@ from pylinkdatagen.io.annotation_v2 import AnnotationHeader
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
-    name_from_file,
     parse_final_report,
 )
 from pylinkdatagen.match import intersect, recode_illumina
@@ -40,8 +39,6 @@ ARRAY_BUILD = "GRCh37"
 """Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
 MIN_POSITIONS_COMPARED = 100
 """Fewest SNPs whose positions must be comparable before the build check can warn."""
-SHOWN_MISSING = 5
-"""Pedigree samples named in a warning about an unreadable file."""
 MIN_POSITION_AGREEMENT = 0.5
 """Smallest share of compared SNPs at the annotation's position."""
 
@@ -69,8 +66,6 @@ class FinalReportReport:
     """SNPs left out because a sample has an insertion or deletion call at them."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
-    unreadable_files: dict[str, str] = field(default_factory=dict)
-    """Files that are not readable FinalReports, with the reason, left out."""
     duplicate_files: list[str] = field(default_factory=list)
     """Paths that named a file already given, for example through a link; not read."""
 
@@ -119,10 +114,6 @@ class FinalReportFiles:
     """Files that hold each sample, by sample name, in the order given."""
     reports: dict[tuple[str, Path], FinalReport] = field(default_factory=dict)
     """Calls of each wanted sample in each file that holds it."""
-    unreadable: dict[Path, str] = field(default_factory=dict)
-    """Files that are not FinalReports, with the reason."""
-    wanted: frozenset[str] = frozenset()
-    """Sample names the pedigree looks for; calls are kept for these only."""
     positions_compared: int = 0
     position_agreement: float | None = None
 
@@ -213,58 +204,34 @@ def read_files(
             off_build[path] = (parsed.compared, share)
         if share is not None and (lowest[1] is None or share < lowest[1]):
             lowest = (parsed.compared, share)
+    stop_on_unreadable(unreadable)
     warn_of_build(off_build)
-    return FinalReportFiles(
-        files, reports, unreadable, frozenset(wanted), lowest[0], lowest[1]
-    )
+    return FinalReportFiles(files, reports, lowest[0], lowest[1])
 
 
-def check_unreadable_files(found: FinalReportFiles) -> None:
-    """Warn of each unreadable file, with the pedigree samples that no readable file
-    holds, so that someone who lost a project export sees who is missing.
+def stop_on_unreadable(unreadable: dict[Path, str]) -> None:
+    """Stop when any FinalReport cannot be read, naming every such file and why.
 
-    Stops when an unreadable file's name is a sample that the pedigree looks for and
-    no readable file holds, or when no sample that the pedigree looks for has a
-    readable file.
+    A truncated project export may hold the individuals that matter, so the run does
+    not go on without it.
     """
-    if not found.unreadable:
-        return
-    missing = sorted(found.wanted - set(found.files))
-    listed = "; ".join(f"{p}: {reason}" for p, reason in found.unreadable.items())
-    for path, reason in found.unreadable.items():
-        if name_from_file(path) in missing:
-            raise InputError(f"{path} is not a readable FinalReport: {reason}")
-    if not found.wanted & set(found.files):
+    if unreadable:
+        listed = "; ".join(f"{path}: {reason}" for path, reason in unreadable.items())
         raise InputError(
-            f"no pedigree sample has a readable FinalReport; not readable: {listed}"
-        )
-    shown = ", ".join(missing[:SHOWN_MISSING])
-    more = (
-        f" and {len(missing) - SHOWN_MISSING} more"
-        if len(missing) > SHOWN_MISSING
-        else ""
-    )
-    names = counted(
-        len(missing), "pedigree sample name has", "pedigree sample names have"
-    )
-    for path, reason in found.unreadable.items():
-        warnings.warn(
-            f"{path} is not a readable FinalReport and was skipped: {reason}. "
-            f"{names} no FinalReport sample"
-            f"{f' ({shown}{more})' if missing else ''}",
-            FinalReportWarning,
-            stacklevel=2,
+            f"{counted(len(unreadable), 'FinalReport is', 'FinalReports are')} not "
+            f"readable ({listed}); fix or remove these files and run again"
         )
 
 
 def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
     """Stop when the pedigree uses a sample that several files hold, and warn of
     each other file the run leaves out."""
+    left_out = found.left_out()
     for sample in used:
-        if sample in found.left_out():
+        if sample in left_out:
             files = " and ".join(str(p) for p in found.files[sample])
             raise InputError(f"{files} are all FinalReports of sample {sample}")
-    for sample in sorted(found.left_out() - set(used)):
+    for sample in sorted(left_out - set(used)):
         warnings.warn(
             f"{len(found.files[sample])} FinalReports hold sample {sample} "
             f"({', '.join(map(str, found.files[sample]))}); none is used because no "
@@ -276,14 +243,12 @@ def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
 
 def left_out_record(
     found: FinalReportFiles, used: Collection[str]
-) -> tuple[dict[str, list[str]], dict[str, str]]:
-    """The unused repeated samples with their files, and the unreadable files with
-    their reasons, as run.json records them."""
-    repeated = {
+) -> dict[str, list[str]]:
+    """The unused repeated samples with their files, as run.json records them."""
+    return {
         sample: [str(p) for p in found.files[sample]]
         for sample in sorted(found.left_out() - set(used))
     }
-    return repeated, {str(p): reason for p, reason in found.unreadable.items()}
 
 
 def indel_snps(reports: Sequence[FinalReport], markers: Markers) -> int:
@@ -355,9 +320,9 @@ def read_genotypes(
             FinalReportWarning,
             stacklevel=2,
         )
-    repeated, unreadable = left_out_record(found, names)
+    repeated = left_out_record(found, names)
     report = FinalReportReport(
-        snps_in_reports=match.genotyped,
+        snps_in_reports=len(reported),
         absent_from_annotation=match.absent_from_annotation,
         absent_from_reports=match.absent_from_genotypes,
         matched=match.matched,
@@ -366,6 +331,5 @@ def read_genotypes(
         position_agreement=found.position_agreement,
         indel_snps=in_indels,
         repeated_samples=repeated,
-        unreadable_files=unreadable,
     )
     return recoded, genotypes, report

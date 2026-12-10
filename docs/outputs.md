@@ -119,7 +119,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf.cohort_files` | list of text | Files used with `--absent-as-ref` that hold more than 100 samples. |
 | `vcf.unknown_build_files` | list of text | Files whose `##contig` lengths match neither GRCh37 nor GRCh38, or that have no contig lengths. The run reads them, but it cannot make sure that they are on the annotation's build. |
 | `finalreport` | object | Counts gathered while reading the FinalReports, described below. `null` in a `--vcf` run. |
-| `finalreport.snps_in_reports` | integer | SNPs the FinalReports report: rs-named rows that are not insertions or deletions. Every sample reports the same SNPs. |
+| `finalreport.snps_in_reports` | integer | SNPs the FinalReports report: rs-named rows that are not insertions or deletions, counted before `--common-snps` leaves out the SNPs that not every sample reports. `finalreport.matched`, `finalreport.absent_from_annotation` and `finalreport.absent_from_reports` count after that. |
 | `finalreport.absent_from_annotation` | integer | Reported SNPs that are not among the annotation markers the run kept. Those markers exclude SNPs without a frequency for `--pop`, indels, strand-ambiguous SNPs, markers outside `--regions` and X pseudoautosomal markers, so a SNP that the annotation holds can be counted here. They are not used. |
 | `finalreport.absent_from_reports` | integer | Kept annotation markers that the FinalReports do not report. They are not used. |
 | `finalreport.matched` | integer | Markers in both the FinalReports and the annotation. Markers that no sample has a call at are dropped later, and counted in `markers.called`. |
@@ -127,7 +127,6 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.positions_compared` | integer | SNPs compared in the file with the lowest `finalreport.position_agreement`: their position in the FinalReport against the annotation's. 0 when no file has `Chr` and `Position` columns with at least 100 comparable SNPs. |
 | `finalreport.indel_snps` | integer | Annotation markers left out for every sample because one sample has an insertion or deletion call at them. SNPs that are not annotation markers are not counted. A run warns when this is not 0. |
 | `finalreport.repeated_samples` | object | Samples that several files hold and no pedigree individual uses, each with its files. The run does not use those files. |
-| `finalreport.unreadable_files` | object | Files that are not readable FinalReports (no `[Data]` section, no data rows, a `[Data]` section that is not tab-separated, missing `SNP Name` or Top-strand allele columns, a SNP name repeated for one sample, or a decompression or decoding error), each with the reason. The run skips them. |
 | `finalreport.duplicate_files` | list of text | `--finalreport` paths that name a file already found, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |

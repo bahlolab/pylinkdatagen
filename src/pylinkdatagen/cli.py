@@ -311,7 +311,8 @@ def run(
         str | None,
         typer.Option(
             help="Illumina GenomeStudio FinalReports, each with one sample or several: "
-            "a folder, or a file-name prefix as r997's -callDir. Samples are "
+            "a folder, a file, or a file-name prefix like r997's -callDir. Only "
+            "files with FinalReport in the name are found. Samples are "
             "matched by the Sample ID column. Calls join the annotation (build 37) "
             "by SNP name, and positions come from it. Give this or --vcf."
         ),

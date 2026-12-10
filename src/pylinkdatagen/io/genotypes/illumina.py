@@ -11,6 +11,7 @@ hold several samples and file names do not matter there (see `parse_final_report
 """
 
 import dataclasses
+import os
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -262,6 +263,8 @@ def find_final_reports(spec: str) -> list[Path]:
     path = Path(spec)
     if path.is_file():
         return [path]
+    if spec.endswith(("/", os.sep)) and not path.is_dir():
+        raise InputError(f"folder {spec} does not exist")
     folder, prefix = (path, "") if path.is_dir() else (path.parent, path.name)
     found = sorted(
         p

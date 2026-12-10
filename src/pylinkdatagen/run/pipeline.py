@@ -86,7 +86,6 @@ from pylinkdatagen.run.finalreport import (
     FinalReportReport,
     array_annotation,
     check_left_out_files,
-    check_unreadable_files,
     read_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -487,7 +486,6 @@ def open_source(
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
         found = read_files(config.final_reports, names, raw.markers)
-        check_unreadable_files(found)
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
         return source, dataclasses.replace(raw, vcf_samples=source.samples)
     names, handles = peek_vcfs(config.vcfs, stack)
@@ -548,12 +546,11 @@ def run_pipeline(
             raw.pedigree, raw.vcf_samples, config.sample_names, source.kind
         )
         # Repeated samples that nobody uses get their own warning, naming the files.
+        left_out = source.found.left_out()
         matching = dataclasses.replace(
             inputs.matching,
             unused_vcf_samples=tuple(
-                s
-                for s in inputs.matching.unused_vcf_samples
-                if s not in source.found.left_out()
+                s for s in inputs.matching.unused_vcf_samples if s not in left_out
             ),
         )
         inputs = dataclasses.replace(inputs, matching=matching)

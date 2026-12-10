@@ -44,10 +44,12 @@ degree (the two differ for inbred pairs):
   consanguinity must show) get the strict rule: flag when the observed degree
   differs and the kinships differ by more than `KINSHIP_MARGIN`.
 - Every other pair (pedigree kinship above 0, expected second degree or more
-  distant) is flagged when the observed and expected KING values differ by more
-  than the larger of `KINSHIP_MARGIN` and `spread_margin` of the expected value,
-  which is `SPREAD_Z` standard deviations. In the simulation at most about 0.1%
-  of true pairs of any simulated relationship fall outside it.
+  distant) is flagged when it looks like a duplicate or parent and child (IBS0
+  near 0, which no true distant pair shows), or when its observed degree differs
+  from the expected degree and the observed and expected KING values differ by
+  more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the pedigree
+  kinship, which is `SPREAD_Z` standard deviations. In the simulation at most
+  about 0.1% of true pairs of any simulated relationship fall outside it.
 
 Across families only a duplicate is flagged.
 """
@@ -379,12 +381,16 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
-def spread_margin(expected: float) -> float:
-    """How far a true relative's kinship may fall from `expected` before a flag.
+def spread_margin(kinship: float) -> float:
+    """How far a true relative's kinship may fall from its expected value.
 
-    `SPREAD_Z` standard deviations of the fitted spread of realized kinship.
+    `SPREAD_Z` standard deviations of the fitted spread of realized kinship, which
+    is a function of the pedigree kinship. For a kinship of 0 or less (the fit
+    does not cover it) the result is `KINSHIP_MARGIN`.
     """
-    return SPREAD_Z * SPREAD_SCALE * expected**SPREAD_EXPONENT
+    if kinship <= 0:
+        return KINSHIP_MARGIN
+    return SPREAD_Z * SPREAD_SCALE * kinship**SPREAD_EXPONENT
 
 
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
@@ -416,9 +422,11 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
 
     Every other pair is a distant relative, whose realized kinship spreads widely
     around the pedigree value (a grandparent pair can look like a third-degree
-    pair). It is flagged when the observed and expected KING values differ by
-    more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the expected
-    value.
+    pair). It is flagged when it looks like a duplicate or parent and child
+    (true distant pairs never have IBS0 near 0), or when its observed degree
+    differs from the expected degree and the observed and expected KING values
+    differ by more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the
+    pedigree kinship (the value the spread was fitted on).
     """
     if label == NOT_CLASSIFIED:
         return False
@@ -431,8 +439,11 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
         or degree_label(recorded.king) in (DUPLICATE, FIRST_DEGREE)
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
-    margin = max(KINSHIP_MARGIN, spread_margin(recorded.king))
-    return abs(kinship - recorded.king) > margin
+    if label in (PARENT_OFFSPRING, DUPLICATE):
+        return True
+    margin = max(KINSHIP_MARGIN, spread_margin(recorded.kinship))
+    differs = degree_label(kinship) != degree_label(recorded.king)
+    return differs and abs(kinship - recorded.king) > margin
 
 
 def _is_flagged_close(

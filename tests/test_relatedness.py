@@ -666,17 +666,64 @@ def test_spouses_seen_as_related_are_flagged_by_the_strict_rule() -> None:
 
 def test_distant_pair_margin_never_falls_below_the_kinship_margin() -> None:
     # Arrange
-    expected = 0.004
+    expected = 0.01
 
     # Act
-    margin = spread_margin(expected)
-    just_inside = flagged_at(expected, expected + KINSHIP_MARGIN - 0.001)
-    just_outside = flagged_at(expected, expected + KINSHIP_MARGIN + 0.001)
+    spread = spread_margin(expected)
+    flagged = flagged_at(expected, 0.046)
 
     # Assert
-    assert margin < KINSHIP_MARGIN
-    assert not just_inside
-    assert just_outside
+    assert spread < KINSHIP_MARGIN
+    assert flagged
+    assert not flagged_at(expected, expected + 0.015)
+
+
+def test_spread_margin_is_safe_for_kinship_at_or_below_zero() -> None:
+    # Arrange, Act, Assert
+    assert spread_margin(0.0) == KINSHIP_MARGIN
+    assert spread_margin(-0.0167) == KINSHIP_MARGIN
+
+
+def test_distant_pair_of_an_inbred_individual_does_not_raise() -> None:
+    # Arrange
+    inbred = Recorded(0.03125, -0.0167, False, False, True)
+
+    # Act
+    far = is_flagged(inbred, 0.0, 0.1, "unrelated")
+    related = is_flagged(inbred, 0.125, 0.1, "second degree")
+
+    # Assert
+    assert not far
+    assert related
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [(0.0156, -0.02), (0.0156, -0.05), (0.0078, -0.02), (0.0078, -0.05)],
+)
+def test_distant_cousins_with_negative_kinship_are_not_flagged(
+    recorded: float, observed: float
+) -> None:
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
+
+    # Assert
+    assert not flagged
+
+
+@pytest.mark.parametrize("recorded", [0.125, 0.0625])
+def test_distant_pair_that_looks_like_parent_and_child_is_flagged(
+    recorded: float,
+) -> None:
+    # Arrange
+    label = observed_label(0.18, 0.0, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(distant(recorded), 0.18, 0.0, label)
+
+    # Assert
+    assert label == "parent-offspring"
+    assert flagged
 
 
 def test_first_degree_rules_are_unchanged() -> None:

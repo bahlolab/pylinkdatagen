@@ -1258,3 +1258,45 @@ def test_each_site_is_recoded_from_its_own_alleles(tmp_path: Path) -> None:
     assert calls[0].tolist() == [1, 0, 2]
     assert calls[1].tolist() == [MISSING] * 3
     assert report.ref_mismatch == 1
+
+
+def test_annotation_without_ref_alleles_is_rejected_for_vcf_input(
+    vcf_path: Path,
+) -> None:
+    # Arrange
+    array_markers = make_markers(
+        {
+            "id": ["rs1"],
+            "chrom": ["1"],
+            "pos": [100],
+            "ref": [None],
+            "alt": [None],
+            "allele_a": ["A"],
+            "allele_b": ["G"],
+        }
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="--finalreport"):
+        read_vcf([vcf_path], array_markers, ["S1"], (("F", "S1"),))
+
+
+def test_annotation_with_some_missing_ref_alleles_is_rejected_with_a_count(
+    vcf_path: Path,
+) -> None:
+    # Arrange
+    partial = make_markers(
+        {
+            "id": ["rs1", "rs2", "rs3"],
+            "chrom": ["1", "1", "1"],
+            "pos": [100, 200, 300],
+            "ref": ["G", None, None],
+            "alt": ["A", None, None],
+            "allele_a": ["A", "A", "A"],
+            "allele_b": ["G", "G", "G"],
+        }
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="2 of 3 annotation markers"):
+        read_vcf([vcf_path], partial, ["S1"], (("F", "S1"),))

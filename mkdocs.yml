@@ -20,6 +20,7 @@ nav:
       - linkdatagen run: cli/run.md
       - linkdatagen annot: cli/annot.md
       - linkdatagen annot build: cli/annot/build.md
+      - linkdatagen annot convert-legacy: cli/annot/convert-legacy.md
   - Linkage from WGS: wgs.md
   - Outputs of linkdatagen run: outputs.md
   - Troubleshooting: troubleshooting.md

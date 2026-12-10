@@ -23,6 +23,7 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
 
 - `pedigree individual <FID> <IID> has affection code <code>; codes must be 0 (unknown), 1 (unaffected) or 2 (affected), and missing must be written as 0 (not -9)`
 - `sample <name> has records at <chr>:<pos> in both <file 1> and <file 2>; give each sample's calls at a site in one VCF`
+- `<N> of <M> annotation markers have no REF allele, so VCF genotypes cannot be matched to them`: the annotation was made for array data (for example by `annot convert-legacy`), or by hand, and some markers have no REF allele. Use an annotation with a REF allele at every marker for VCF input.
 - `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
 
 **Likely causes.**

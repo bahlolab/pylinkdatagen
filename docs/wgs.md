@@ -13,7 +13,9 @@ This page describes how to prepare whole-genome sequencing (WGS) calls for `link
 
 `linkdatagen run` drops every annotation marker inside the two X pseudoautosomal regions (PARs) before it reads genotypes. On GRCh38 these are chrX:10,001-2,781,479 (PAR1) and chrX:155,701,383-156,030,895 (PAR2), 1-based and inclusive. On the 1000 Genomes GRCh38 annotation this removes about 20,000 markers before selection. The count for your run is `markers.pseudoautosomal_dropped` in `run.json`.
 
-The dropped markers are absent from every output, so the run gives no linkage evidence at the tips of X. A disease locus inside a PAR cannot be found, and MINX does not model PAR inheritance, so the X files do not cover those regions either. If you suspect a locus in a PAR, analyse it separately. The run drops these markers because the Perl program counts heterozygous male genotypes there as errors (entry 17 in [Differences from the Perl](divergences.md)). Issue [#7](https://github.com/bahlolab/pylinkdatagen/issues/7) tracks treating the PARs as autosomal instead.
+Only the GRCh37 and GRCh38 regions are known. On any other build, such as T2T-CHM13, a run that includes X markers stops with an error of the form `genome build 'chm13' has no known X pseudoautosomal regions; the annotation's ##build must be one of ... (or an alias)`.
+
+The dropped markers are absent from every output, including the X files, so the run gives no linkage evidence at the tips of X. A disease locus inside a PAR cannot be found. Separately, MINX treats every X marker as X-linked, so it could not analyse PAR markers correctly even if they were kept. linkdatagen cannot analyse the PARs yet, and no option keeps these markers; issue #7 tracks the work. The run drops these markers because the Perl program counts heterozygous male genotypes there as errors (entry 17 in [Differences from the Perl](divergences.md)). Issue [#7](https://github.com/bahlolab/pylinkdatagen/issues/7) tracks treating the PARs as autosomal instead.
 
 ## Getting calls at every panel site
 
@@ -183,7 +185,7 @@ The run stops if the VCFs and the annotation look to be on different genome buil
 - `relatedness.flagged`: pairs of individuals whose genotypes disagree with their relationship in the pedigree. `relatedness.cross_family` lists pairs in different families that look related, and `relatedness.no_heterozygous` lists individuals with no heterozygous call at the markers used. `relatedness.markers` and `relatedness.pairs` give the markers the check used and the pairs it compared, and `relatedness.span_cm` gives the autosomal genetic length in cM that those markers cover (see below).
 - `sex`: the absolute sex check of each genotyped individual, described below.
 
-The sex check and Mendel tables follow the Perl LINKDATAGEN layout. A large number of Mendel errors concentrated in one individual is more often a pedigree or sample swap than poor calling, so check the sample mapping before lowering thresholds. Markers in the X pseudoautosomal regions are dropped (see [Differences from the Perl](divergences.md)).
+The sex check and Mendel tables follow the Perl LINKDATAGEN layout. A large number of Mendel errors concentrated in one individual is more often a pedigree or sample swap than poor calling, so check the sample mapping before lowering thresholds. Markers in the X pseudoautosomal regions are dropped (see [the known limitation](#known-limitation-the-x-pseudoautosomal-regions-are-dropped) and [Differences from the Perl](divergences.md)).
 
 ### Relatedness check
 

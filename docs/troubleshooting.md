@@ -247,7 +247,7 @@ The check does not catch an all-sites VCF without blocks, such as `bcftools call
 
 **How to tell them apart.** Make sure that every individual in `pedigree.txt` has a sex of 1 or 2, and that the sex check passes (see [An individual fails the sex check](#an-individual-fails-the-sex-check)). The run warns about each individual of unknown sex when it has X markers, genotyped or not. Make sure that the command uses `minx`. Look at chromosome 23 in `MendelErrorsPerChromosome.txt` and compare its rate with the autosomes'. A much higher rate concentrated in one or two individuals points to those individuals.
 
-The run already sets heterozygous male X calls to missing and drops the pseudoautosomal regions, so neither should reach MINX. If MINX still reports heterozygous males, the pedigree it reads is not the one the run used.
+The run already sets heterozygous male X calls to missing and drops the pseudoautosomal regions (a [known limitation](wgs.md#known-limitation-the-x-pseudoautosomal-regions-are-dropped) for analyses of the tips of X), so neither should reach MINX. If MINX still reports heterozygous males, the pedigree it reads is not the one the run used.
 
 **What to do.** Fix the sex codes and rerun `linkdatagen run`, so that the sex check and the male X wiping use the corrected sexes. Use the `.in` scripts, which call `minx` for X. Note that the X genetic positions in the default GRCh38 annotation come from the female map, because X recombines only in females.
 

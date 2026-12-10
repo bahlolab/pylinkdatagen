@@ -22,14 +22,14 @@ Four header lines are an extension of version 2, and readers that do not know th
 
 ## Checks at conversion
 
-A bad source file fails here and not in a later run. The command stops when
+A bad source file fails here and not in a later run. Below, "usable rows" means the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, with the X pseudoautosomal regions left out (`run` drops them), and a frequency in at least one population.
 
-- a marker ID repeats;
-- a frequency is outside 0 to 1, naming the marker and population, as r997 does;
-- an unambiguous SNP does not have A as its first Top-strand allele (for example `SNP_type` `G/A`, which is C/T on the Top strand), naming the marker and its `SNP_type`. Illumina's Top strand puts A first for A/C and A/G SNPs, so a FinalReport call could not match such a row, and r997 stops on it too. None of the four public files has one;
-- the HapMap cM position is missing or decreases along a chromosome. This check covers the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, with the X pseudoautosomal regions left out (`run` drops them), and a frequency in at least one population. Rows with no frequency at all, chromosome Y and other chromosomes are not checked.
+- A marker ID that repeats stops the command. Every row that has a position and two alleles is compared, before strand-ambiguous SNPs are dropped, so the result does not depend on `--keep-ambiguous`.
+- A frequency outside 0 to 1 stops the command, naming the marker and population, as r997 does. All rows are checked.
+- An unambiguous SNP without A as its first Top-strand allele (for example `SNP_type` `G/A`, which is C/T on the Top strand) stops the command, naming the marker and its `SNP_type`. Illumina's Top strand puts A first for A/C and A/G SNPs, so a FinalReport call could not match such a row, and r997 stops on it too. Only usable rows are checked, and strand-ambiguous SNPs are never checked by this rule, so kept C/G rows pass it. None of the four public files has a row that breaks it.
+- A HapMap cM position that is missing or decreases along a chromosome stops the command. Only usable rows are checked, so rows with no frequency at all, chromosome Y and other chromosomes are not.
 
-The command also refuses an `--out` that does not end in `.gz`, is in a folder that does not exist, is a folder, or is the source file.
+The command also refuses an unreadable source file, and an `--out` that does not end in `.gz`, is in a folder that does not exist, is a folder, or is the source file.
 
 ## Markers that are left out
 

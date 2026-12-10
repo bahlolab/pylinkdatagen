@@ -101,6 +101,13 @@ def require_a_first(rows: pl.DataFrame) -> None:
         )
 
 
+def require_unique_ids(rows: pl.DataFrame) -> None:
+    """Stop on a repeated marker ID, before any row is dropped for ambiguity."""
+    repeated = Markers(rows, AnnotationFormat.LINKDATAGEN).duplicate_id()
+    if repeated is not None:
+        raise InputError(f"marker ID {repeated} repeats")
+
+
 def is_ambiguous() -> pl.Expr:
     """Rows whose alleles are each other's complement (A/T and C/G)."""
     return pl.col("allele_b") == complement(pl.col("allele_a"))
@@ -118,7 +125,8 @@ def convert_markers(
             "Only legacy Illumina annotations (annot*.txt with an SNP_type column) "
             f"can be converted, not the {markers.format} layout."
         )
-    rows = version2_rows(markers)
+    all_rows = version2_rows(markers)
+    rows = all_rows.filter(has_rs_id())
     positioned = rows.filter(
         pl.col("chrom").is_not_null()
         & (pl.col("chrom") != "0")
@@ -130,19 +138,19 @@ def convert_markers(
         & pl.col("allele_b").is_not_null()
         & (pl.col("allele_a") != pl.col("allele_b"))
     )
-    named = typed.filter(has_rs_id())
-    require_a_first(named)
-    kept = named if keep_ambiguous else named.filter(~is_ambiguous())
+    require_unique_ids(typed)
+    require_a_first(run_rows(typed))
+    kept = typed if keep_ambiguous else typed.filter(~is_ambiguous())
     # The order `run` and `annot build` write: chromosome, position, then ID. Other
     # chromosomes are sorted by name so that each stays in one block.
     ordered = kept.drop("snp_type").sort(
         chromosome_rank(pl.col("chrom")), "chrom", "pos", "id", maintain_order=True
     )
     dropped = Dropped(
+        no_rs_id=all_rows.height - rows.height,
         no_position=rows.height - positioned.height,
         no_alleles=positioned.height - typed.height,
-        no_rs_id=typed.height - named.height,
-        ambiguous=named.height - kept.height,
+        ambiguous=typed.height - kept.height,
     )
     return ordered, dropped
 
@@ -183,11 +191,7 @@ def read_legacy(path: Path) -> Markers:
 
 
 def check_converted(annotation: pl.DataFrame, source: str) -> None:
-    """Stop on a repeated ID, a frequency out of range or a bad genetic map."""
-    if (
-        repeated := Markers(annotation, AnnotationFormat.LINKDATAGEN).duplicate_id()
-    ) is not None:
-        raise InputError(f"{source}: marker ID {repeated} repeats")
+    """Stop on a frequency out of range or a bad genetic map."""
     check_frequencies(annotation, source)
     require_map_order(run_rows(annotation), source)
 
@@ -215,7 +219,10 @@ def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
     """Read a legacy Illumina annotation and convert it to version 2."""
-    sha256 = file_sha256(path)
+    try:
+        sha256 = file_sha256(path)
+    except OSError as error:
+        raise InputError(f"{path}: cannot read the file: {error}") from error
     annotation, dropped = convert_markers(
         read_legacy(path), keep_ambiguous=keep_ambiguous
     )

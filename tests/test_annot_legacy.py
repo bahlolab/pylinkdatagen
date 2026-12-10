@@ -1,6 +1,7 @@
 """Tests for converting legacy LINKDATAGEN Illumina annotations to version 2."""
 
 import hashlib
+import os
 from pathlib import Path
 
 import polars as pl
@@ -596,3 +597,72 @@ def test_an_unambiguous_snp_without_a_first_allele_a_stops_the_conversion(
     # Act / Assert
     with pytest.raises(InputError, match=r"rs2 \(G/A\).*first"):
         convert_legacy(path)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
+def test_an_unreadable_source_is_an_input_error(
+    legacy_file: Path,
+) -> None:
+    # Arrange
+    legacy_file.chmod(0)
+
+    # Act / Assert
+    try:
+        with pytest.raises(InputError, match="cannot read"):
+            convert_legacy(legacy_file)
+    finally:
+        legacy_file.chmod(0o644)
+
+
+def test_repeated_ids_are_found_whatever_the_ambiguity_option(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the second rs1 is A/T, so it is dropped unless ambiguous SNPs are kept.
+    path = write_legacy(
+        tmp_path / "annotDupAmb.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs1", "1", "0.2", "9", "A/T", "0.5", "0.5"),
+        ],
+    )
+
+    # Act / Assert
+    for keep in (False, True):
+        with pytest.raises(InputError, match="rs1 repeats"):
+            convert_legacy(path, keep_ambiguous=keep)
+
+
+def test_non_rs_rows_are_counted_even_without_a_position(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotCnvPos.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("cnvi1", "0", "0.1", "0", "D/I", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    dropped = convert_legacy(path).dropped
+
+    # Assert
+    assert (dropped.no_rs_id, dropped.no_position, dropped.no_alleles) == (1, 0, 0)
+
+
+def test_the_first_allele_rule_does_not_apply_off_the_usable_rows(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a G/A SNP on chromosome Y is not a row `run` can use.
+    path = write_legacy(
+        tmp_path / "annotYTop.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "Y", "NA", "9", "G/A", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    ids = convert_legacy(path).annotation["id"].to_list()
+
+    # Assert
+    assert ids == ["rs1", "rs2"]

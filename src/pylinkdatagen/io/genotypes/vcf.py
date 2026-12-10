@@ -1018,11 +1018,18 @@ def require_reference_alleles(markers: Markers) -> None:
     frame = markers.frame
     if frame.is_empty():
         return
-    if "ref" not in frame.columns or frame["ref"].null_count() == frame.height:
+    missing = frame.height if "ref" not in frame.columns else frame["ref"].null_count()
+    if missing == frame.height:
         raise InputError(
             "the annotation has no REF alleles, so VCF genotypes cannot be matched to "
             "it. Annotations converted from array chips (such as with `annot "
             "convert-legacy`) are for --finalreport input only."
+        )
+    if missing:
+        raise InputError(
+            f"{missing} of {frame.height} annotation markers have no REF allele, so "
+            "VCF genotypes cannot be matched to them. Use an annotation with a REF "
+            "allele at every marker."
         )
 
 

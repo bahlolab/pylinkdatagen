@@ -1279,3 +1279,24 @@ def test_annotation_without_ref_alleles_is_rejected_for_vcf_input(
     # Act / Assert
     with pytest.raises(InputError, match="--finalreport"):
         read_vcf([vcf_path], array_markers, ["S1"], (("F", "S1"),))
+
+
+def test_annotation_with_some_missing_ref_alleles_is_rejected_with_a_count(
+    vcf_path: Path,
+) -> None:
+    # Arrange
+    partial = make_markers(
+        {
+            "id": ["rs1", "rs2", "rs3"],
+            "chrom": ["1", "1", "1"],
+            "pos": [100, 200, 300],
+            "ref": ["G", None, None],
+            "alt": ["A", None, None],
+            "allele_a": ["A", "A", "A"],
+            "allele_b": ["G", "G", "G"],
+        }
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="2 of 3 annotation markers"):
+        read_vcf([vcf_path], partial, ["S1"], (("F", "S1"),))

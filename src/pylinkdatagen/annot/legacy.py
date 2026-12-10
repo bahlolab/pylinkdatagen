@@ -39,6 +39,20 @@ LEGACY_BUILD = "GRCh37"
 
 
 @dataclass(frozen=True)
+class Dropped:
+    """Counts of source rows left out of a conversion, by reason."""
+
+    no_position: int
+    """Rows without a chromosome or position."""
+    no_alleles: int
+    """Rows whose `SNP_type` is not two different bases, such as indels or `G/G`."""
+    no_rs_id: int
+    """Rows whose ID r997 would not keep (not rs-like), such as `cnvi` probes."""
+    ambiguous: int
+    """Strand-ambiguous A/T and C/G rows left out; 0 when they are kept."""
+
+
+@dataclass(frozen=True)
 class LegacyConversion:
     """A converted annotation with its header lines and what was left out."""
 
@@ -83,12 +97,10 @@ def is_ambiguous() -> pl.Expr:
 
 def convert_markers(
     markers: Markers, *, keep_ambiguous: bool = False
-) -> tuple[pl.DataFrame, int, int, int, int]:
+) -> tuple[pl.DataFrame, Dropped]:
     """Version-2 rows from legacy Illumina markers, with counts of rows dropped.
 
-    Returns the rows, then the counts of rows without a position, without two
-    alleles, and strand-ambiguous (counted only when dropped). The rows are ordered
-    by chromosome and position.
+    The rows are ordered by chromosome, position and ID.
     """
     if markers.format is not AnnotationFormat.ILLUMINA_LEGACY:
         raise InputError(
@@ -114,13 +126,13 @@ def convert_markers(
     ordered = kept.sort(
         chromosome_rank(pl.col("chrom")), "chrom", "pos", "id", maintain_order=True
     )
-    return (
-        ordered,
-        rows.height - positioned.height,
-        positioned.height - typed.height,
-        typed.height - named.height,
-        named.height - kept.height,
+    dropped = Dropped(
+        no_position=rows.height - positioned.height,
+        no_alleles=positioned.height - typed.height,
+        no_rs_id=typed.height - named.height,
+        ambiguous=named.height - kept.height,
     )
+    return ordered, dropped
 
 
 def header_lines(path: Path, *, keep_ambiguous: bool, no_rs_id: int) -> dict[str, str]:
@@ -157,10 +169,7 @@ def read_legacy(path: Path) -> Markers:
 
 
 def check_converted(annotation: pl.DataFrame, source: str) -> None:
-    """Stop on a repeated ID, or a genetic map that fails on autosomes and X."""
-    ids = annotation["id"]
-    if ids.is_null().any() or (ids.str.strip_chars() == "").any():
-        raise InputError(f"{source}: a marker has no ID")
+    """Stop on a repeated ID, a frequency out of range or a bad genetic map."""
     if (
         repeated := Markers(annotation, AnnotationFormat.LINKDATAGEN).duplicate_id()
     ) is not None:
@@ -192,7 +201,7 @@ def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
     """Read a legacy Illumina annotation and convert it to version 2."""
-    annotation, no_position, no_alleles, no_rs_id, ambiguous = convert_markers(
+    annotation, dropped = convert_markers(
         read_legacy(path), keep_ambiguous=keep_ambiguous
     )
     if annotation.is_empty():
@@ -200,9 +209,11 @@ def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConvers
     check_converted(annotation, str(path))
     return LegacyConversion(
         annotation=annotation,
-        meta=header_lines(path, keep_ambiguous=keep_ambiguous, no_rs_id=no_rs_id),
-        no_position=no_position,
-        no_alleles=no_alleles,
-        no_rs_id=no_rs_id,
-        ambiguous=ambiguous,
+        meta=header_lines(
+            path, keep_ambiguous=keep_ambiguous, no_rs_id=dropped.no_rs_id
+        ),
+        no_position=dropped.no_position,
+        no_alleles=dropped.no_alleles,
+        no_rs_id=dropped.no_rs_id,
+        ambiguous=dropped.ambiguous,
     )

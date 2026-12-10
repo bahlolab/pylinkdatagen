@@ -234,7 +234,7 @@ The relatedness check, one row for every pair of genotyped individuals, in the s
 | `Markers` | Markers called in both individuals. |
 | `SpanCM` | Autosomal cM covered by those markers, counted in 5 cM bins. |
 | `Observed` | The relationship from the genotypes, with the same labels as `Expected`. `NA` when the pair shares fewer than 1,000 markers or covers less than 1,750 cM. |
-| `Flagged` | `Yes` when the genotypes disagree with the pedigree, otherwise `No`. Across families, only a duplicate is flagged. |
+| `Flagged` | `Yes` when the genotypes disagree with the pedigree, otherwise `No`. Across families, only a duplicate is flagged. Distant relatives within a family get one degree of tolerance. |
 
 Values that cannot be estimated are `NA`. `--relatedness-check` decides what a flagged pair does: `warn` (the default) prints a warning and carries on, and `fail` writes this table and then stops the run.
 

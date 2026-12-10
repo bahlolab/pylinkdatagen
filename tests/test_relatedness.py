@@ -21,13 +21,19 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
+    FIRST_DEGREE,
     MIN_SPAN_CM,
+    UNRELATED,
+    Recorded,
     RelatednessCheck,
     RelatednessWarning,
     covered_cm,
+    degree_steps,
     enforce_relatedness_check,
+    is_flagged,
     king_expectation,
     kinship_matrix,
+    observed_label,
     pair_message,
     relatedness_check,
     span_bins,
@@ -597,3 +603,98 @@ def test_check_with_enough_markers_has_run() -> None:
 
     # Assert
     assert result.status == "run"
+
+
+def distant(kinship: float) -> Recorded:
+    return Recorded(kinship, kinship, False, False, True)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [(0.125, 0.080), (0.125, 0.083), (0.0625, 0.022), (0.0625, 0.032)],
+)
+def test_distant_relatives_one_degree_off_are_not_flagged(
+    recorded: float, observed: float
+) -> None:
+    # Arrange
+    pedigree_pair = distant(recorded)
+    label = observed_label(observed, 0.1, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(pedigree_pair, observed, 0.1, label)
+
+    # Assert
+    assert not flagged
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed", "ibs0"),
+    [
+        (0.125, 0.01, 0.1),  # second degree seen as unrelated
+        (0.125, 0.25, 0.0),  # grandparent seen as parent-offspring
+        (0.125, 0.25, 0.03),  # grandparent seen as full siblings
+        (0.0, 0.10, 0.1),  # unrelated spouses seen as second degree
+    ],
+)
+def test_distant_relatives_far_from_the_pedigree_are_flagged(
+    recorded: float, observed: float, ibs0: float
+) -> None:
+    # Arrange
+    pedigree_pair = distant(recorded)
+    label = observed_label(observed, ibs0, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(pedigree_pair, observed, ibs0, label)
+
+    # Assert
+    assert flagged
+
+
+def test_unrelated_pair_seen_as_third_degree_is_not_flagged() -> None:
+    # Arrange
+    pedigree_pair = distant(0.0)
+    label = observed_label(0.05, 0.1, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(pedigree_pair, 0.05, 0.1, label)
+
+    # Assert
+    assert label == "third degree"
+    assert not flagged
+
+
+def test_first_degree_rules_are_unchanged() -> None:
+    # Arrange
+    siblings = Recorded(0.25, 0.25, False, True, True)
+    parent = Recorded(0.25, 0.25, True, False, True)
+
+    # Act
+    siblings_second = is_flagged(siblings, 0.125, 0.1, "second degree")
+    parent_ibs0 = is_flagged(parent, 0.25, 0.01, "full siblings")
+
+    # Assert
+    assert siblings_second
+    assert parent_ibs0
+
+
+def test_degree_steps_counts_along_the_scale() -> None:
+    # Arrange, Act
+    one = degree_steps("second degree", "third degree")
+    two = degree_steps("second degree", UNRELATED)
+    across = degree_steps(FIRST_DEGREE, "third degree")
+
+    # Assert
+    assert (one, two, across) == (1, 2, 2)
+
+
+def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"S2": "SB", "SB": "S2"})
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("A", "S2")) in flagged
+    assert frozenset(("SB", "K1")) in flagged

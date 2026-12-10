@@ -27,6 +27,17 @@ genetic map, so markers bunched in a few windows count only the bins they fill.
 Pairs in different families are expected to be unrelated, but a pedigree split
 into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
 So across families only a duplicate is flagged; other relatives are reported.
+
+Second- and third-degree relatives share a wider range of the genome than the
+KING cut points allow for. A grandparent and grandchild, whose kinship is 0.125,
+can show 0.08 and fall in the third degree, and a great-grandparent pair can
+fall in the unrelated range. So within a family a pair recorded as second
+degree, third degree or unrelated is flagged only when it is two or more steps
+from its recorded degree on the scale duplicate, first, second, third,
+unrelated, or when it looks like a duplicate, parent and child or full siblings.
+A swap with an unrelated person still shows as a gap of two or more steps, or as
+a first-degree pair that the pedigree does not have. Duplicate and first-degree
+pairs keep the strict rule, because their sharing is tightly constrained.
 """
 
 import itertools
@@ -53,6 +64,10 @@ DUPLICATE = "duplicate"
 FIRST_DEGREE = "first degree"
 DEGREE_LABELS = (DUPLICATE, FIRST_DEGREE, "second degree", "third degree")
 UNRELATED = "unrelated"
+DEGREE_SCALE = (*DEGREE_LABELS, UNRELATED)
+"""Degrees from closest to most distant, for counting steps between two degrees."""
+DISTANT_TOLERANCE = 1
+"""Steps on `DEGREE_SCALE` by which a distant pair may differ without a flag."""
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
 NOT_CLASSIFIED = "NA"
@@ -339,6 +354,11 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
+def degree_steps(first: str, second: str) -> int:
+    """Number of steps between two degrees on `DEGREE_SCALE`."""
+    return abs(DEGREE_SCALE.index(first) - DEGREE_SCALE.index(second))
+
+
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
     """The observed relationship: a degree, with first degree split by IBS0.
 
@@ -356,15 +376,40 @@ def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> s
 def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> bool:
     """Whether an observed pair disagrees with the pedigree.
 
-    Across families only a duplicate is flagged. Within a family a pair is
-    flagged when a recorded parent and child have IBS0 above the limit, when a
-    first-degree pair that is not parent and child looks like one, or when the
-    degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
+    Across families only a duplicate is flagged. Within a family a pair recorded
+    as a duplicate or first degree is flagged when a recorded parent and child
+    have IBS0 above the limit, when a first-degree pair that is not parent and
+    child looks like one, or when the degrees differ and the kinships are further
+    apart than `KINSHIP_MARGIN`.
+
+    A pair recorded as second degree, third degree or unrelated gets one degree
+    of tolerance, because the share of genome that distant relatives inherit
+    varies more than the degree bounds allow (a grandparent pair can look like a
+    third-degree pair). It is flagged when it looks like a duplicate, a parent
+    and child or full siblings, or when its observed degree is at least two
+    steps from the recorded one on `DEGREE_SCALE`.
     """
     if label == NOT_CLASSIFIED:
         return False
     if not recorded.same_family:
         return label == DUPLICATE
+    expected = degree_label(recorded.king)
+    if (
+        recorded.parent_offspring
+        or recorded.full_siblings
+        or expected in (DUPLICATE, FIRST_DEGREE)
+    ):
+        return _is_flagged_close(recorded, kinship, ibs0, label)
+    observed = degree_label(kinship)
+    if observed in (DUPLICATE, FIRST_DEGREE):
+        return True
+    return degree_steps(observed, expected) > DISTANT_TOLERANCE
+
+
+def _is_flagged_close(
+    recorded: Recorded, kinship: float, ibs0: float, label: str
+) -> bool:
+    """The strict rule for a pair recorded as a duplicate or first degree."""
     if recorded.parent_offspring:
         if ibs0 > PARENT_IBS0_LIMIT:
             return True

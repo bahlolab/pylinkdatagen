@@ -4,6 +4,7 @@ Follows r997 `check_geno_markers` (linkdatagen.pl L2667-2715) and
 `recode_illumina_data` (L2859-2943).
 """
 
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -13,6 +14,7 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     MISSING,
+    TEXT_SUFFIX,
     AlleleCalls,
     AnnotationFormat,
     Genotypes,
@@ -123,6 +125,24 @@ def flip_bottom_strand_frequencies(markers: Markers) -> Markers:
         for pop in HAPMAP_POPULATIONS
     )
     return markers.with_frame(frame)
+
+
+def allele_b_frequencies(markers: Markers, populations: tuple[str, ...]) -> Markers:
+    """The markers with each of `populations` giving the frequency of allele B.
+
+    Legacy annotations give allele A; the population fit counts allele B, as the
+    recoded genotypes do. Markers that already hold allele B are returned as they are.
+    """
+    if markers.freq_allele == "B":
+        return markers
+    frame = markers.frame.with_columns(
+        (1 - pl.col(pop)).alias(pop) for pop in populations
+    ).drop(
+        f"{pop}{TEXT_SUFFIX}"
+        for pop in populations
+        if f"{pop}{TEXT_SUFFIX}" in markers.frame.columns
+    )
+    return dataclasses.replace(markers.with_frame(frame), freq_allele="B")
 
 
 NO_ALLELE = np.uint32(0xFFFF_FFFF)

@@ -232,3 +232,62 @@ def test_genotype_matrix_is_int8():
 
     # Assert
     assert genotypes.calls.dtype == np.int8
+
+
+def test_read_final_report_without_a_data_section_is_empty_as_in_r997(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "S1.FinalReport.txt"
+    path.write_text("[Header]\nNum SNPs\t0\n")
+
+    # Act
+    report = illumina.read_final_report(path)
+
+    # Assert
+    assert report.calls == {}
+    assert report.rows == 0
+
+
+def test_r997_path_stops_when_an_indel_in_one_sample_is_called_in_another(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1 is `II` in sample A and `AG` in sample B.
+    header = "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+    first = tmp_path / "A.FinalReport.txt"
+    first.write_text(header + "A\trs1\tI\tI\nA\trs2\tA\tA\n")
+    second = tmp_path / "B.FinalReport.txt"
+    second.write_text(header + "B\trs1\tA\tG\nB\trs2\tA\tA\n")
+    reports = [illumina.read_final_report(first), illumina.read_final_report(second)]
+
+    # Act and assert
+    with pytest.raises(InputError, match="different sets of SNPs"):
+        illumina.combine_final_reports(reports, (("F", "A"), ("F", "B")))
+
+
+def test_r997_path_goes_on_with_no_common_snp_under_remove_ais() -> None:
+    # Arrange: no SNP is shared, as on origin/main.
+    a = illumina.FinalReport({"rs1": "AA"}, 1, 1, 0, 0)
+    b = illumina.FinalReport({"rs2": "GG"}, 1, 1, 0, 0)
+
+    # Act
+    calls, _ = illumina.combine_final_reports([a, b], IDS, remove_ais=True)
+
+    # Assert
+    assert len(calls.marker_ids) == 0
+
+
+def test_a_position_that_the_annotation_lacks_is_not_compared(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "S.FinalReport.txt"
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\tChr\tPosition\n"
+        "S\trs1\tA\tA\t1\t100\nS\trs2\tA\tA\t1\t200\n"
+    )
+    reference = {"rs1": ("1", 100), "rs2": ("1", None)}
+
+    # Act
+    parsed = illumina.parse_final_report(path, None, reference)
+
+    # Assert
+    assert (parsed.compared, parsed.agreeing) == (1, 1)

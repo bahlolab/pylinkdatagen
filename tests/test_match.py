@@ -6,7 +6,13 @@ import pytest
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation
-from pylinkdatagen.match import NO_ALLELE, allele_codes, intersect, recode_illumina
+from pylinkdatagen.match import (
+    NO_ALLELE,
+    allele_b_frequencies,
+    allele_codes,
+    intersect,
+    recode_illumina,
+)
 from pylinkdatagen.model import AlleleCalls, Genotypes
 
 DATA = Path(__file__).parent / "data"
@@ -176,3 +182,30 @@ def test_recode_with_no_matched_markers_gives_empty_genotypes() -> None:
     assert recoded.frame.height == 0
     assert genotypes.calls.shape == (0, 1)
     assert unrecoded == 0
+
+
+def test_allele_b_frequencies_flips_allele_a_frequencies() -> None:
+    # Arrange
+    markers = markers_from("annot_illumina_legacy.txt")
+
+    # Act
+    flipped = allele_b_frequencies(markers, ("CEU",))
+
+    # Assert
+    assert flipped.freq_allele == "B"
+    assert flipped.frame["CEU"].to_list() == pytest.approx(
+        [1 - p for p in markers.frame["CEU"].to_list()]
+    )
+    assert allele_b_frequencies(flipped, ("CEU",)) is flipped
+
+
+def test_allele_b_frequencies_drops_the_text_of_the_flipped_columns() -> None:
+    # Arrange
+    markers = markers_from("annot_illumina_legacy.txt")
+    assert "CEU_text" in markers.frame.columns
+
+    # Act
+    flipped = allele_b_frequencies(markers, ("CEU",))
+
+    # Assert
+    assert "CEU_text" not in flipped.frame.columns

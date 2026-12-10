@@ -4,6 +4,14 @@ import json
 import re
 from pathlib import Path
 
+from test_finalreport_run import (
+    OPTIONS,
+    PEDIGREE,
+    trio_genotypes,
+    write_annotation,
+    write_final_report,
+)
+from test_finalreport_run import run_args as finalreport_args
 from test_run import make_inputs, run_args
 from typer.testing import CliRunner
 
@@ -72,4 +80,26 @@ def test_outputs_page_lists_every_file_and_field(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 0, result.output
     undocumented = sorted(f for f in files | fields if f"`{f}`" not in page)
+    assert not undocumented, f"missing from docs/outputs.md: {undocumented}"
+
+
+def test_outputs_page_lists_every_field_of_a_finalreport_run(tmp_path: Path) -> None:
+    # Arrange
+    page = OUTPUTS_PAGE.read_text()
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    for sample, calls in trio_genotypes().items():
+        write_final_report(reports / f"{sample}.FinalReport.txt", sample, calls)
+    annot, ped = tmp_path / "annot.txt", tmp_path / "fam.ped"
+    write_annotation(annot)
+    ped.write_text(PEDIGREE)
+    inputs = {"ped": ped, "annot": annot, "reports": reports, "out": tmp_path / "out"}
+
+    # Act
+    result = CliRunner().invoke(app, finalreport_args(inputs, *OPTIONS))
+    fields = field_paths(json.loads((inputs["out"] / "run.json").read_text()))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    undocumented = sorted(f for f in fields if f"`{f}`" not in page)
     assert not undocumented, f"missing from docs/outputs.md: {undocumented}"

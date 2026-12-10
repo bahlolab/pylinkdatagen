@@ -290,20 +290,99 @@ def clean_warnings() -> Generator[None]:
         yield
 
 
+VCF_ONLY_OPTIONS = {
+    "min_dp": "--min-dp",
+    "min_gq": "--min-gq",
+    "keep_filtered": "--keep-filtered",
+    "max_ref_mismatch": "--max-ref-mismatch",
+    "absent_as_ref": "--absent-as-ref",
+    "callable_beds": "--callable",
+    "absent_window": "--absent-window",
+}
+"""Options of `run` that only read VCFs, by parameter name."""
+
+
+def given_on_command_line(ctx: typer.Context, name: str) -> bool:
+    """Whether the option with parameter name `name` was typed, not defaulted.
+
+    Typer ships its own copy of click, so the source's name is compared rather
+    than the enum member.
+    """
+    source = ctx.get_parameter_source(name)
+    return source is not None and source.name == "COMMANDLINE"
+
+
+def require_one_genotype_input(vcf: list[Path] | None, finalreport: str | None) -> None:
+    """Stop unless exactly one of `--vcf` and `--finalreport` is given."""
+    if vcf and finalreport:
+        raise typer.BadParameter(
+            "give --vcf or --finalreport, not both", param_hint="--vcf/--finalreport"
+        )
+    if not vcf and not finalreport:
+        raise typer.BadParameter(
+            "give the genotypes: --vcf for VCFs or --finalreport for Illumina "
+            "FinalReports",
+            param_hint="--vcf/--finalreport",
+        )
+
+
+def reject_vcf_only_options(ctx: typer.Context) -> None:
+    """Stop when a VCF-only option was given on the command line (with
+    `--finalreport`)."""
+    given = [
+        flag
+        for name, flag in VCF_ONLY_OPTIONS.items()
+        if given_on_command_line(ctx, name)
+    ]
+    if given:
+        verb = "applies" if len(given) == 1 else "apply"
+        raise typer.BadParameter(
+            f"{', '.join(given)} only {verb} to --vcf", param_hint="--finalreport"
+        )
+
+
 @app.command("run")
 def run(
+    ctx: typer.Context,
     ped: Annotated[
         Path, typer.Option(help="Pedigree file (six columns).", exists=True)
     ],
-    vcf: Annotated[
-        list[Path],
-        typer.Option(help="VCF, BCF or gVCF; repeat for several files.", exists=True),
-    ],
     annot: Annotated[
-        Path, typer.Option(help="Version-2 annotation (.tsv.gz).", exists=True)
+        Path,
+        typer.Option(
+            help="Version-2 annotation (.tsv.gz) with --vcf; the original "
+            "LINKDATAGEN Illumina annotation (annotIllumina) with --finalreport.",
+            exists=True,
+        ),
     ],
     pop: Annotated[str, typer.Option(help="Population for allele frequencies.")],
     out: Annotated[Path, typer.Option(help="Output directory.")],
+    vcf: Annotated[
+        list[Path] | None,
+        typer.Option(
+            help="VCF, BCF or gVCF; repeat for several files. Give this or "
+            "--finalreport.",
+            exists=True,
+        ),
+    ] = None,
+    finalreport: Annotated[
+        str | None,
+        typer.Option(
+            help="Illumina GenomeStudio FinalReports, each with one sample or several: "
+            "a folder, a file, or a file-name prefix like r997's -callDir. Only "
+            "files with FinalReport in the name are found. Samples are "
+            "matched by the Sample ID column. Calls join the annotation (build 37) "
+            "by SNP name, and positions come from it. Give this or --vcf."
+        ),
+    ] = None,
+    common_snps: Annotated[
+        bool,
+        typer.Option(
+            help="With --finalreport, keep the SNPs that every sample reports and "
+            "warn of the others, instead of stopping when the samples report "
+            "different SNPs (r997's -removeAIS)."
+        ),
+    ] = False,
     binsize: Annotated[
         float, typer.Option(help="Bin size in cM; 0 keeps all.", min=0)
     ] = 0.3,
@@ -393,7 +472,7 @@ def run(
         Path | None,
         typer.Option(
             help="Lines of 'IID name' or 'FID IID name' mapping pedigree "
-            "individuals to VCF sample names.",
+            "individuals to VCF or FinalReport sample names.",
             exists=True,
         ),
     ] = None,
@@ -405,8 +484,9 @@ def run(
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
-    """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
+    """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
+    from pylinkdatagen.io.genotypes.illumina import find_final_reports
     from pylinkdatagen.io.genotypes.vcf import (
         COHORT_SAMPLES,
         VcfFilters,
@@ -419,18 +499,30 @@ def run(
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
+    require_one_genotype_input(vcf, finalreport)
+    if finalreport:
+        reject_vcf_only_options(ctx)
+    if common_snps and not finalreport:
+        raise typer.BadParameter(
+            "only applies with --finalreport", param_hint="--common-snps"
+        )
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
         )
-    vcfs, repeats = unique_files(vcf)
-    for repeat, first in repeats:
+    vcfs, repeats = unique_files(vcf) if vcf else ([], [])
+    found = find_final_reports(finalreport) if finalreport else []
+    reports, report_repeats = unique_files(found)
+    for repeat, first in [*repeats, *report_repeats]:
         typer.echo(
             f"Warning: {repeat} is the same file as {first}; reading it once", err=True
         )
     config = RunConfig(
         ped=ped,
         vcfs=tuple(vcfs),
+        final_reports=tuple(reports),
+        duplicate_final_reports=tuple(repeat for repeat, _ in report_repeats),
+        common_snps=common_snps,
         annotation=annot,
         pop=pop,
         binsize=binsize,
@@ -455,7 +547,7 @@ def run(
     programs = parse_programs(prog)
 
     def echo_matching(matching: SampleMatching) -> None:
-        for warning in matching_warnings(matching):
+        for warning in matching_warnings(matching, config.genotype_kind):
             typer.echo(f"Warning: {warning}", err=True)
 
     with clean_warnings():
@@ -464,12 +556,13 @@ def run(
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
         )
-    if uncovered := result.vcf_report.uncovered_chromosomes:
+    vcf_report = result.vcf_report
+    if vcf_report and (uncovered := vcf_report.uncovered_chromosomes):
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",
             err=True,
         )
-    if cohort := result.vcf_report.cohort_files:
+    if vcf_report and (cohort := vcf_report.cohort_files):
         typer.echo(
             f"Warning: --absent-as-ref used on VCFs with more than {COHORT_SAMPLES} "
             f"samples ({', '.join(cohort)}); absent sites in a cohort VCF are mostly "

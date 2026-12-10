@@ -4,6 +4,8 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
 
 ## No pedigree individual matches a VCF sample
 
+With `--finalreport` the same stop and warnings say `FinalReport` in place of `VCF`; see [The run stops on Illumina FinalReports](#the-run-stops-on-illumina-finalreports).
+
 **Symptom.** The run stops with `no pedigree individual matches a VCF sample name`, or with `<file>: none of the requested samples are in this file`. A milder form: the run finishes with warnings such as `2 affected individuals have no VCF sample and are untyped` or `1 VCF sample is not in the pedigree and is not used`, and `pedigree.txt` shows `No` in the `Genotyped?` column for someone who was sequenced.
 
 **Likely causes.**
@@ -33,6 +35,41 @@ This page is organised by symptom. Each entry lists the likely causes, a check t
 - A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
 
 **What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
+
+## The run stops on Illumina FinalReports
+
+**Symptom.** A run with `--finalreport` (see [Linkage from Illumina FinalReports](finalreport.md)) stops with one of these messages, or prints the warning at the end of the list:
+
+- `give --vcf or --finalreport, not both`, or `give the genotypes: --vcf for VCFs or --finalreport for Illumina FinalReports`, or `--min-dp, ... only apply to --vcf`
+- `no FinalReport files found at <path>; give a folder, a file or a file-name prefix, for files whose names contain 'FinalReport'`
+- `no pedigree individual matches a FinalReport sample name; looked for <names>; the FinalReports have <names>`
+- `<file 1> and <file 2> are all FinalReports of sample <name>`, or the warning `<n> FinalReports hold sample <name> ... none is used`
+- `<n> FinalReports are not readable (<file>: <reason>; ...); fix or remove these files and run again`. The run stops on any unreadable file, because the file may hold individuals that matter. Move a stray file out of the folder, or fix it. Reasons include no `[Data]` section, no data rows, damaged compressed data, a `[Data]` section that is not tab-separated (export tab-separated text from GenomeStudio), a SNP name that appears twice for one sample (a project export without a `Sample ID` column, named after one sample), and missing columns (export the Top-strand alleles, `Allele1 - Top` and `Allele2 - Top`, with `SNP Name`; an export with only AB or Forward alleles is not read).
+- `sample <name> in <file> has no SNP names like rs123 (the reader keeps only rs names)`. The sample has no rs-named SNPs, as with names like `GSA-rs123`.
+- `no SNP is reported by every sample`. With `--common-snps`, the samples report disjoint sets of SNPs, so the files come from different chips or exports.
+- The warning `<n> SNPs have an insertion or deletion call in some sample and were left out for every sample`
+- `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
+- `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
+- `no annotation site has a genotype call in the FinalReports`
+- The warning `<file> is probably not on the annotation's build (37): <p>% of <n> SNPs agree with the annotation's positions`, or `<k> FinalReports are probably not on the annotation's build`, which names the file with the lowest share. The run goes on.
+- `<annotation> is a version-2 annotation, which --finalreport does not read yet`, or `<annotation> is not an Illumina annotation from the original LINKDATAGEN`
+- The warning `<n> FinalReport calls have alleles other than the annotation SNP's two and were set missing`, and the warnings for individuals without a FinalReport or FinalReports of people who are not in the pedigree.
+
+**Likely causes.**
+
+- Both or neither of `--vcf` and `--finalreport` were given, or an option that only reads VCFs came with `--finalreport`.
+- The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv`, `.gz` and `.bz2`.
+- The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.
+- Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
+- The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest. If the samples share no SNP, it stops with `no SNP is reported by every sample`.
+- A project export is truncated or damaged, for example a cut-off `.gz` file. The run stops and names the file, so that the individuals in it are not silently left untyped.
+- The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
+- A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
+- The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.
+
+**How to tell them apart.** Read `sample_matching` and `finalreport` in `run.json`, after a run that gets as far as writing it. `sample_matching.unmatched_individuals` shows the names that the run looked for, and `sample_matching.unused_vcf_samples` shows the FinalReport samples that no individual used. For a build problem, `finalreport.position_agreement` is `null` when no file has `Chr` and `Position` columns, so the build was not compared, and a high `finalreport.absent_from_annotation` (which also counts SNPs that `--pop`, `--regions` or the filters left out of the annotation) or `finalreport.unrecoded_calls` points at the wrong annotation or strand. Open the first data lines of a file to see its `Sample ID` and alleles.
+
+**What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export the samples from the same project, in one file or several, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip). Re-export the files on build 37 if the build is wrong.
 
 ## One individual has many Mendel errors
 

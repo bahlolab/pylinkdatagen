@@ -59,6 +59,14 @@ On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparis
 
 `scripts/annotation/release_annotation.sbatch` builds the genome-wide GRCh38 annotation for a release from the same inputs, at the release tag. It takes the header date from the commit time, and the gzip writer stores no time or file name, so two builds at one commit with the same zlib give the same file. If you give it an earlier build, it reports the header diff and whether the data rows are identical. The release asset is that file and its SHA-256.
 
+## Illumina FinalReports
+
+`linkdatagen run --finalreport` is compared with the `-data i` scenarios `illumina_famA_610` and `illumina_famT_610` (the Smith et al. families A and T on the Illumina 610 chip). `tests/test_finalreport_oracle.py` runs the port on the typed individual's FinalReport and the original `annotIllumina/annot610.txt`, with `--sex-check off`, and compares it with the cached r997-tiebreak outputs. The tests carry the `oracle` marker and skip when `uv run scripts/fetch_data.py` and `uv run scripts/oracle.py run` have not filled the cache.
+
+The port differs from r997 in two ways that change which markers are binned. It drops markers that no sample has a call at (divergence 44) and the X pseudoautosomal markers (divergence 17), so its selected markers are not identical to r997's. The test therefore removes those markers from r997's `orderedSNPs.txt` and requires the rest to match line by line. It requires the pedigree and Mendel tables to match byte for byte. It requires at least 98% of r997's selected markers to be selected by the port too (98.9% in both families). For every marker that both programs wrote, it compares the PLINK map line and genotype, and the MERLIN allele frequencies.
+
+The synthetic tests in `tests/test_finalreport_run.py` run without the oracle cache. They cover sample matching, a missing sample, a SNP absent from the annotation, a mislabelled file and each stop.
+
 ## Loading the PLINK files into PLINK
 
 A byte-for-byte match with r997 cannot catch a fault that r997 shares, so `scripts/plink_check.py` loads `plink.ped` and `plink.map` into PLINK 1.9 and plink2:

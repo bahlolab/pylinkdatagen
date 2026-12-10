@@ -139,4 +139,7 @@ def write_run(
     write_selection_tables(out, result, config.pop)
     write_population_fit(out / POPULATION_FIT_TABLE, result.population_fit)
     write_programs(out, result.linkage, programs)
-    write_text(out / "run.json", json.dumps(asdict(summary), indent=2) + "\n")
+    record = asdict(summary)
+    if record["absent_window"] is None:
+        del record["absent_window"]
+    write_text(out / "run.json", json.dumps(record, indent=2) + "\n")

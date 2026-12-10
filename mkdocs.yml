@@ -22,6 +22,7 @@ nav:
       - linkdatagen annot build: cli/annot/build.md
       - linkdatagen annot convert-legacy: cli/annot/convert-legacy.md
   - Linkage from WGS: wgs.md
+  - Linkage from Illumina FinalReports: finalreport.md
   - Outputs of linkdatagen run: outputs.md
   - Troubleshooting: troubleshooting.md
   - Testing against the Perl: testing.md

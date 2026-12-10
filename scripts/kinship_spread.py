@@ -21,7 +21,7 @@ kinship, not only of the true sharing.
 
 Autosomal genetic lengths, in cM, are the extent of the deCODE sex-averaged map in
 the public LINKDATAGEN annotation `annotHapMap2U.txt.gz` (the map the port reads),
-rounded to 0.1 cM. They total about 3,300 cM; the length only sets the number of
+rounded to 0.1 cM. They total 3,545 cM; the length only sets the number of
 crossovers, so small differences between maps hardly move the result.
 
 The script prints, per relationship, the mean, SD and the 0.05% and 99.95% quantiles
@@ -43,6 +43,16 @@ CHROMOSOME_CM = (
     174.7, 125.7, 119.7, 141.9, 134.0, 128.5, 117.7, 107.7, 108.3, 62.8, 74.1,
 )  # fmt: skip
 """Autosomal lengths in cM, chromosomes 1 to 22 (see the module docstring)."""
+GENOME_CM = sum(CHROMOSOME_CM)
+"""Autosomal length the spread was fitted on, in cM."""
+MIN_SPAN_CM = 1_750
+"""Least coverage at which the relatedness check classifies a pair."""
+SUBSET_RELATIONSHIPS = (
+    "grandparent-grandchild",
+    "half-siblings",
+    "first cousins",
+    "great-grandparent",
+)
 BIN_CM = 1.0
 NOISE_SD = 0.005
 """SD of the normal estimator noise added to every realized kinship."""
@@ -61,10 +71,11 @@ class Simulator:
 
     n: int
     rng: np.random.Generator
+    lengths: tuple[float, ...] = CHROMOSOME_CM
     next_label: int = 0
 
     def __post_init__(self) -> None:
-        bins = [round(length / BIN_CM) for length in CHROMOSOME_CM]
+        bins = [round(length / BIN_CM) for length in self.lengths]
         self.bins = bins
         self.recombination = 0.5 * (1 - np.exp(-2 * BIN_CM / 100))
 
@@ -189,12 +200,20 @@ REFERENCE = ("parent-offspring", "full siblings")
 BATCH = 2_500
 
 
-def simulate(name: str, pairs: int, rng: np.random.Generator) -> np.ndarray:
-    """Observed kinship (realized plus noise) of `pairs` pairs of one relationship."""
+def simulate(
+    name: str,
+    pairs: int,
+    rng: np.random.Generator,
+    lengths: tuple[float, ...] = CHROMOSOME_CM,
+) -> np.ndarray:
+    """Observed kinship (realized plus noise) of `pairs` pairs of one relationship.
+
+    Only the chromosomes whose lengths are given are simulated.
+    """
     build = RELATIONSHIPS[name][1]
     parts = []
     for start in range(0, pairs, BATCH):
-        sim = Simulator(min(BATCH, pairs - start), rng)
+        sim = Simulator(min(BATCH, pairs - start), rng, lengths)
         parts.append(kinship(*build(sim)))
     values = np.concatenate(parts)
     return values + rng.normal(0, NOISE_SD, size=values.size)
@@ -206,11 +225,24 @@ def fit_power_law(expected: np.ndarray, sd: np.ndarray) -> tuple[float, float]:
     return float(np.exp(log_a)), float(b)
 
 
-def outside_rate(
-    values: np.ndarray, expected: float, a: float, b: float, z: float
+def margin_for(
+    expected: float, a: float, b: float, z: float, covered_cm: float = GENOME_CM
 ) -> float:
-    """Share of `values` further from `expected` than max(0.03, z * a * expected**b)."""
-    margin = max(KINSHIP_MARGIN, z * a * expected**b)
+    """max(0.03, z * a * expected**b * sqrt(GENOME_CM / covered_cm)), factor >= 1."""
+    scale = max(1.0, np.sqrt(GENOME_CM / covered_cm))
+    return max(KINSHIP_MARGIN, z * a * expected**b * scale)
+
+
+def outside_rate(
+    values: np.ndarray,
+    expected: float,
+    a: float,
+    b: float,
+    z: float,
+    covered_cm: float = GENOME_CM,
+) -> float:
+    """Share of `values` further from `expected` than `margin_for`."""
+    margin = margin_for(expected, a, b, z, covered_cm)
     return float((np.abs(values - expected) > margin).mean())
 
 
@@ -224,6 +256,20 @@ def choose_multiplier(draws: dict[str, np.ndarray], a: float, b: float) -> float
         if max(rates) <= TARGET_RATE:
             return float(z)
     raise SystemExit("no multiplier below 10 reaches the target rate")
+
+
+def subset_lengths(target_cm: float) -> tuple[float, ...]:
+    """The first chromosomes whose lengths add up to just under `target_cm`.
+
+    The check classifies a pair once its markers cover `MIN_SPAN_CM`, so this is
+    the least coverage at which the margin is used.
+    """
+    chosen: list[float] = []
+    for length in CHROMOSOME_CM:
+        if sum(chosen) + length > target_cm:
+            break
+        chosen.append(length)
+    return tuple(chosen)
 
 
 def main() -> None:
@@ -257,12 +303,29 @@ def main() -> None:
     print(table.with_columns(pl.col(pl.Float64).round(4)))
     print(f"\nSD = {a:.4f} * kinship**{b:.3f}  (non-first-degree, noise SD {NOISE_SD})")
     print(f"multiplier z = {z:.2f}; margin = max({KINSHIP_MARGIN}, z * SD(kinship))")
-    print("\nshare of true pairs outside the margin:")
+    print("\nshare of true pairs outside the margin, whole genome")
+    print("(first-degree rows use the strict rule and are left out):")
     for name, v in draws.items():
+        if name in REFERENCE:
+            continue
         k = RELATIONSHIPS[name][0]
-        margin = max(KINSHIP_MARGIN, z * a * k**b)
         print(
-            f"  {name:28s} margin {margin:.4f}  rate {outside_rate(v, k, a, b, z):.5f}"
+            f"  {name:28s} margin {margin_for(k, a, b, z):.4f}"
+            f"  rate {outside_rate(v, k, a, b, z):.5f}"
+        )
+
+    subset = subset_lengths(MIN_SPAN_CM)
+    covered = sum(subset)
+    print(f"\nsubset of the first {len(subset)} chromosomes, {covered:.1f} cM covered:")
+    print("rate outside with and without the sqrt(GENOME_CM / covered) scaling")
+    for name in SUBSET_RELATIONSHIPS:
+        k = RELATIONSHIPS[name][0]
+        v = simulate(name, args.pairs, rng, subset)
+        print(
+            f"  {name:28s} unscaled margin {margin_for(k, a, b, z):.4f}"
+            f" rate {outside_rate(v, k, a, b, z):.5f};"
+            f" scaled margin {margin_for(k, a, b, z, covered):.4f}"
+            f" rate {outside_rate(v, k, a, b, z, covered):.5f}"
         )
 
 

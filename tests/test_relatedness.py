@@ -21,6 +21,7 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
+    GENOME_CM,
     KINSHIP_MARGIN,
     MIN_SPAN_CM,
     Recorded,
@@ -621,7 +622,7 @@ def flagged_at(recorded: float, observed: float, ibs0: float = 0.1) -> bool:
         (0.125, 0.083),
         (0.0156, 0.002),  # second cousins
         (0.0156, -0.005),
-        (0.156, 0.18),  # half-siblings whose mothers are half-sisters
+        (0.156, 0.20),  # half-siblings whose mothers are half-sisters
     ],
 )
 def test_true_distant_relatives_within_the_spread_are_not_flagged(
@@ -671,17 +672,51 @@ def test_distant_pair_margin_never_falls_below_the_kinship_margin() -> None:
     # Act
     spread = spread_margin(expected)
     flagged = flagged_at(expected, 0.046)
+    near = flagged_at(expected, expected + 0.015)
 
     # Assert
     assert spread < KINSHIP_MARGIN
     assert flagged
-    assert not flagged_at(expected, expected + 0.015)
+    assert not near
 
 
 def test_spread_margin_is_safe_for_kinship_at_or_below_zero() -> None:
-    # Arrange, Act, Assert
-    assert spread_margin(0.0) == KINSHIP_MARGIN
-    assert spread_margin(-0.0167) == KINSHIP_MARGIN
+    # Arrange
+    kinships = (0.0, -0.0167)
+
+    # Act
+    margins = [spread_margin(kinship) for kinship in kinships]
+
+    # Assert
+    assert margins == [KINSHIP_MARGIN, KINSHIP_MARGIN]
+
+
+def test_spread_margin_widens_when_coverage_is_partial() -> None:
+    # Arrange
+    kinship = 0.125
+
+    # Act
+    whole = spread_margin(kinship)
+    half = spread_margin(kinship, GENOME_CM / 2)
+    more = spread_margin(kinship, 2 * GENOME_CM)
+
+    # Assert
+    assert half == pytest.approx(whole * 2**0.5)
+    assert more == whole
+
+
+def test_grandparent_pair_at_partial_coverage_uses_the_wider_margin() -> None:
+    # Arrange
+    pedigree_pair = distant(0.125)
+    label = observed_label(0.05, 0.1, 100_000, 1_800)
+
+    # Act
+    whole_genome = is_flagged(pedigree_pair, 0.05, 0.1, label)
+    partial = is_flagged(pedigree_pair, 0.05, 0.1, label, 1_800)
+
+    # Assert
+    assert whole_genome
+    assert not partial
 
 
 def test_distant_pair_of_an_inbred_individual_does_not_raise() -> None:
@@ -753,15 +788,29 @@ def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
     assert frozenset(("SB", "K1")) in flagged
 
 
-def test_swap_among_typed_cousins_only_is_flagged() -> None:
+def test_swap_among_typed_grandparent_and_grandchild_only_is_flagged() -> None:
     # Arrange
     sim = simulate(FAMILY)
 
     # Act
-    result = check(FAMILY, sim, sources={"K1": "SB"}, genotyped=["S1", "K1"])
+    result = check(FAMILY, sim, sources={"S1": "SB"}, genotyped=["GF", "S1"])
 
     # Assert
-    assert frozenset(("S1", "K1")) in flagged_pairs(result)
+    assert frozenset(("GF", "S1")) in flagged_pairs(result)
+
+
+def test_cousin_swap_is_flagged_at_whole_genome_coverage_only() -> None:
+    # Arrange
+    cousins = distant(0.0625)
+    label = observed_label(0.0, 0.1, 100_000, 3_500)
+
+    # Act
+    whole_genome = is_flagged(cousins, 0.0, 0.1, label, 3_500)
+    partial = is_flagged(cousins, 0.0, 0.1, label, 2_000)
+
+    # Assert
+    assert whole_genome
+    assert not partial
 
 
 def test_swap_among_typed_distant_relatives_only_is_flagged() -> None:

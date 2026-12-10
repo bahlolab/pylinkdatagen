@@ -89,11 +89,20 @@ Haldane meioses over the autosomes with estimator noise of SD 0.005
 SPREAD_Z = 4.0
 """Standard deviations of that spread allowed before a distant pair is flagged.
 
-In the simulation, with the margin `max(KINSHIP_MARGIN, spread_margin(k))`, at most
-about 0.1% of true pairs of any simulated relationship fall outside: grandparent
-and grandchild 0.054%, great-grandparent 0.096%, half first cousins 0.033%, and
-under 0.01% for half-siblings, avuncular, first cousins, first cousins once
-removed and second cousins.
+In the simulation of whole-genome coverage, with the margin
+`max(KINSHIP_MARGIN, spread_margin(k))`, at most about 0.1% of true pairs of any
+simulated relationship fall outside: grandparent and grandchild 0.054%,
+great-grandparent 0.096%, half first cousins 0.033%, and under 0.01% for
+half-siblings, avuncular, first cousins, first cousins once removed and second
+cousins. With 1,744 cM covered and the widening in `spread_margin`, the shares are
+0.05% for grandparent and grandchild, 0.13% for great-grandparent and 0.001% for
+half-siblings and first cousins.
+"""
+GENOME_CM = 3_545
+"""Autosomal genetic length, in cM, that the spread was fitted on.
+
+A pair whose markers cover less has a wider spread, which grows roughly as
+`sqrt(GENOME_CM / span_cm)`, so `spread_margin` scales by that factor.
 """
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
@@ -381,16 +390,20 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
-def spread_margin(kinship: float) -> float:
+def spread_margin(kinship: float, span_cm: float = GENOME_CM) -> float:
     """How far a true relative's kinship may fall from its expected value.
 
     `SPREAD_Z` standard deviations of the fitted spread of realized kinship, which
-    is a function of the pedigree kinship. For a kinship of 0 or less (the fit
-    does not cover it) the result is `KINSHIP_MARGIN`.
+    is a function of the pedigree kinship of outbred relatives (inbred pairs use
+    their pedigree kinship too). The spread widens when the markers cover only
+    `span_cm` of the genome, so it is multiplied by `sqrt(GENOME_CM / span_cm)`,
+    never by less than 1. For a kinship of 0 or less (the fit does not cover it)
+    the result is `KINSHIP_MARGIN`.
     """
     if kinship <= 0:
         return KINSHIP_MARGIN
-    return SPREAD_Z * SPREAD_SCALE * kinship**SPREAD_EXPONENT
+    widening = max(1.0, (GENOME_CM / max(span_cm, 1.0)) ** 0.5)
+    return SPREAD_Z * SPREAD_SCALE * kinship**SPREAD_EXPONENT * widening
 
 
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
@@ -407,8 +420,17 @@ def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> s
     return label
 
 
-def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> bool:
+def is_flagged(
+    recorded: Recorded,
+    kinship: float,
+    ibs0: float,
+    label: str,
+    span_cm: float = GENOME_CM,
+) -> bool:
     """Whether an observed pair disagrees with the pedigree.
+
+    `span_cm` is the autosomal length the pair's shared markers cover; it widens
+    the margin for distant relatives when it is below `GENOME_CM`.
 
     Across families only a duplicate is flagged. Within a family the rule is
     chosen by the expected KING value, not the pedigree degree. A pair recorded
@@ -441,7 +463,7 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
         return _is_flagged_close(recorded, kinship, ibs0, label)
     if label in (PARENT_OFFSPRING, DUPLICATE):
         return True
-    margin = max(KINSHIP_MARGIN, spread_margin(recorded.kinship))
+    margin = max(KINSHIP_MARGIN, spread_margin(recorded.kinship, span_cm))
     differs = degree_label(kinship) != degree_label(recorded.king)
     return differs and abs(kinship - recorded.king) > margin
 
@@ -511,7 +533,7 @@ def relatedness_check(
                 n,
                 span,
                 label,
-                is_flagged(recorded, kin, ibs0, label),
+                is_flagged(recorded, kin, ibs0, label, span),
             )
         )
     no_het = tuple(ids[i] for i in np.flatnonzero(observed.heterozygous == 0))

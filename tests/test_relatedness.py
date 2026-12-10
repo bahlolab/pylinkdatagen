@@ -27,8 +27,8 @@ from pylinkdatagen.relatedness import (
     Recorded,
     RelatednessCheck,
     RelatednessWarning,
+    _degree_steps,
     covered_cm,
-    degree_steps,
     enforce_relatedness_check,
     is_flagged,
     king_expectation,
@@ -679,9 +679,9 @@ def test_first_degree_rules_are_unchanged() -> None:
 
 def test_degree_steps_counts_along_the_scale() -> None:
     # Arrange, Act
-    one = degree_steps("second degree", "third degree")
-    two = degree_steps("second degree", UNRELATED)
-    across = degree_steps(FIRST_DEGREE, "third degree")
+    one = _degree_steps("second degree", "third degree")
+    two = _degree_steps("second degree", UNRELATED)
+    across = _degree_steps(FIRST_DEGREE, "third degree")
 
     # Assert
     assert (one, two, across) == (1, 2, 2)
@@ -698,3 +698,56 @@ def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
     flagged = flagged_pairs(result)
     assert frozenset(("A", "S2")) in flagged
     assert frozenset(("SB", "K1")) in flagged
+
+
+def test_third_degree_pair_seen_as_unrelated_is_flagged_by_the_swap_fraction() -> None:
+    # Arrange
+    cousins = distant(0.0625)
+    flagged = []
+
+    # Act
+    for observed in (0.0, -0.01, 0.03, 0.022):
+        label = observed_label(observed, 0.1, 100_000, 2_800)
+        flagged.append(is_flagged(cousins, observed, 0.1, label))
+
+    # Assert
+    assert flagged == [True, True, False, False]
+
+
+def test_half_siblings_through_half_sisters_seen_as_first_degree_are_not_flagged() -> (
+    None
+):
+    # Arrange
+    cousin_half_siblings = distant(0.156)
+    label = observed_label(0.18, 0.02, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(cousin_half_siblings, 0.18, 0.02, label)
+
+    # Assert
+    assert label == "full siblings"
+    assert not flagged
+
+
+def test_swap_among_typed_cousins_only_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"K1": "SB"}, genotyped=["S1", "K1"])
+
+    # Assert
+    assert frozenset(("S1", "K1")) in flagged_pairs(result)
+
+
+def test_swap_among_typed_distant_relatives_only_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"K1": "SA"}, genotyped=["GF", "S2", "K1"])
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("GF", "K1")) in flagged
+    assert frozenset(("S2", "K1")) in flagged

@@ -32,12 +32,16 @@ Second- and third-degree relatives share a wider range of the genome than the
 KING cut points allow for. A grandparent and grandchild, whose kinship is 0.125,
 can show 0.08 and fall in the third degree, and a great-grandparent pair can
 fall in the unrelated range. So within a family a pair recorded as second
-degree, third degree or unrelated is flagged only when it is two or more steps
-from its recorded degree on the scale duplicate, first, second, third,
-unrelated, or when it looks like a duplicate, parent and child or full siblings.
-A swap with an unrelated person still shows as a gap of two or more steps, or as
-a first-degree pair that the pedigree does not have. Duplicate and first-degree
-pairs keep the strict rule, because their sharing is tightly constrained.
+degree, third degree or unrelated is flagged in two cases, counted from the
+degree of its expected KING value (which differs from the pedigree kinship for
+inbred pairs). The first is when it looks like a duplicate or first-degree pair,
+or is two or more steps from the expected degree on the scale duplicate, first,
+second, third, unrelated, and its kinship also differs from the expected value
+by more than `KINSHIP_MARGIN`. The second is when a pair with an expected value
+above zero shows less than `SWAP_FRACTION` of it, the level an unrelated sample
+shows, which catches a swap among third-degree relatives that is only one step
+away. A one-step difference otherwise passes. Duplicate and first-degree pairs
+keep the strict rule, because their sharing is tightly constrained.
 """
 
 import itertools
@@ -68,6 +72,12 @@ DEGREE_SCALE = (*DEGREE_LABELS, UNRELATED)
 """Degrees from closest to most distant, for counting steps between two degrees."""
 DISTANT_TOLERANCE = 1
 """Steps on `DEGREE_SCALE` by which a distant pair may differ without a flag."""
+SWAP_FRACTION = 0.25
+"""A distant pair showing less than this share of its expected KING value is flagged.
+
+An unrelated sample shows about zero, so a pair far below its expectation holds
+a sample that is not the relative the pedigree names, even one degree away.
+"""
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
 NOT_CLASSIFIED = "NA"
@@ -354,8 +364,11 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
-def degree_steps(first: str, second: str) -> int:
-    """Number of steps between two degrees on `DEGREE_SCALE`."""
+def _degree_steps(first: str, second: str) -> int:
+    """Number of steps between two degrees on `DEGREE_SCALE`.
+
+    Both arguments must be outputs of `degree_label`.
+    """
     return abs(DEGREE_SCALE.index(first) - DEGREE_SCALE.index(second))
 
 
@@ -385,9 +398,12 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
     A pair recorded as second degree, third degree or unrelated gets one degree
     of tolerance, because the share of genome that distant relatives inherit
     varies more than the degree bounds allow (a grandparent pair can look like a
-    third-degree pair). It is flagged when it looks like a duplicate, a parent
-    and child or full siblings, or when its observed degree is at least two
-    steps from the recorded one on `DEGREE_SCALE`.
+    third-degree pair). Steps are counted from the degree of the expected KING
+    value. The pair is flagged when it looks like a duplicate or first degree, or
+    is at least two steps from the expected degree on `DEGREE_SCALE`, and its
+    kinship also differs from the expected value by more than `KINSHIP_MARGIN`.
+    It is also flagged when the expected value is above zero and the kinship is
+    below `SWAP_FRACTION` of it, which is what an unrelated sample shows.
     """
     if label == NOT_CLASSIFIED:
         return False
@@ -400,10 +416,15 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
         or expected in (DUPLICATE, FIRST_DEGREE)
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
-    observed = degree_label(kinship)
-    if observed in (DUPLICATE, FIRST_DEGREE):
+    if recorded.king > 0 and kinship < SWAP_FRACTION * recorded.king:
         return True
-    return degree_steps(observed, expected) > DISTANT_TOLERANCE
+    if abs(kinship - recorded.king) <= KINSHIP_MARGIN:
+        return False
+    observed = degree_label(kinship)
+    return (
+        observed in (DUPLICATE, FIRST_DEGREE)
+        or _degree_steps(observed, expected) > DISTANT_TOLERANCE
+    )
 
 
 def _is_flagged_close(

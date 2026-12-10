@@ -54,7 +54,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 **Likely causes.**
 
 - Both or neither of `--vcf` and `--finalreport` were given, or an option that only reads VCFs came with `--finalreport`.
-- The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv` and `.gz`.
+- The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv`, `.gz` and `.bz2`.
 - The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.
 - Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
 - The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest.

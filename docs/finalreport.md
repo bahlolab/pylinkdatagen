@@ -22,7 +22,7 @@ linkdatagen run \
   --out run
 ```
 
-`--finalreport` takes the place of `--vcf`, and the command stops if you give both or neither. A folder gives every file in it whose name contains `FinalReport`. A prefix, such as `finalreports/batch2_`, gives the files in that folder whose names start with it and contain `FinalReport`, as r997's `-callDir` does. Only files that end in `.txt`, `.tsv` or `.gz` are used. A single file name works too.
+`--finalreport` takes the place of `--vcf`, and the command stops if you give both or neither. A folder gives every file in it whose name contains `FinalReport`. A prefix, such as `finalreports/batch2_`, gives the files in that folder whose names start with it and contain `FinalReport`, as r997's `-callDir` does. Only files that end in `.txt`, `.tsv`, `.gz` or `.bz2` are used. A file without a `[Data]` section is skipped with a warning. A single file name works too.
 
 The options that only read VCFs (`--min-dp`, `--min-gq`, `--keep-filtered`, `--max-ref-mismatch`, `--absent-as-ref`, `--callable` and `--absent-window`) stop the run when they are given with `--finalreport`, because they would do nothing.
 
@@ -32,7 +32,7 @@ The run takes each file's sample name from the `Sample ID` column of its first r
 
 The run prints the same warnings as it does for VCFs, worded for FinalReports: pedigree individuals without a FinalReport, FinalReports of people who are not in the pedigree, affected individuals with no calls, and families with too few typed members. `run.json` records the matching in `sample_matching`.
 
-Two files that hold one sample stop the run when a pedigree individual uses that sample. If no individual uses it, the run warns and leaves those files out. A file that holds the calls of more than one sample stops the run. Export one FinalReport per sample. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
+Two files that hold one sample stop the run when a pedigree individual uses that sample. If no individual uses it, the run warns and leaves those files out. A file that holds the calls of more than one sample stops the run when a pedigree individual uses it, and is left out with a warning otherwise. Export one FinalReport per sample. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
 
 ## What is read
 

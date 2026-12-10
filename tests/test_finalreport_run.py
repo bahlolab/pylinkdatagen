@@ -727,3 +727,91 @@ def test_compressed_reports_with_upper_case_suffixes_are_found(
     # Assert
     assert result.exit_code == 0, result.output
     assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_a_file_that_is_not_a_finalreport_is_skipped_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    (inputs["reports"] / "notes.FinalReport.txt").write_text("just some notes\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "notes.FinalReport.txt is not a readable FinalReport" in flat(result.stderr)
+    assert "no [Data] section" in flat(result.stderr)
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    (inputs["reports"] / "P1.FinalReport.txt").write_text("truncated\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "P1.FinalReport.txt is not a readable FinalReport" in str(result.exception)
+    assert "no [Data] section" in str(result.exception)
+
+
+def test_a_file_with_several_samples_that_nobody_uses_is_left_out_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    calls = trio_genotypes()["C1"]
+    ids = ["Z1"] * (SNPS // 2) + ["Z2"] * (SNPS - SNPS // 2)
+    write_final_report(inputs["reports"] / "Z.FinalReport.txt", "Z1", calls, (), ids)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    stderr = flat(result.stderr)
+    assert result.exit_code == 0, result.output
+    assert "Z.FinalReport.txt has calls for more than one sample (Z1, Z2" in stderr
+    assert "not in the pedigree and are not used" not in stderr
+    assert "not in the pedigree and is not used" not in stderr
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_a_repeated_sample_nobody_uses_is_warned_of_once(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    for name in ("one", "two"):
+        write_final_report(
+            inputs["reports"] / f"{name}.FinalReport.txt",
+            "X7",
+            trio_genotypes()["C1"],
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert flat(result.stderr).count("X7") == 1
+
+
+def test_common_snps_with_no_shared_snp_says_so(inputs: dict[str, Path]) -> None:
+    # Arrange: each sample reports its own SNP names.
+    for sample in ("P1", "P2", "C1"):
+        write_final_report(
+            inputs["reports"] / f"{sample}.FinalReport.txt",
+            sample,
+            [],
+            ((f"rs90{sample[-1]}", "AG"),),
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, "--common-snps"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "no SNP is reported by every sample" in str(result.exception)

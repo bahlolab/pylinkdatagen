@@ -8,7 +8,7 @@ that stop a run on the wrong build or on files that do not belong together.
 
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import polars as pl
@@ -25,6 +25,8 @@ from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
     final_report_sample,
+    leading_sample_ids,
+    name_from_file,
     read_final_report,
 )
 from pylinkdatagen.match import intersect, recode_illumina
@@ -38,7 +40,7 @@ from pylinkdatagen.model import (
 ARRAY_BUILD = "GRCh37"
 """Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
 MIN_POSITIONS_COMPARED = 100
-"""Fewest SNPs whose positions must be comparable before the build check can stop."""
+"""Fewest SNPs whose positions must be comparable before the build check can warn."""
 MIN_POSITION_AGREEMENT = 0.5
 """Smallest share of compared SNPs at the annotation's position."""
 
@@ -100,38 +102,86 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     return markers, header
 
 
-def sample_files(
-    paths: Sequence[Path],
-) -> tuple[dict[str, Path], dict[str, list[Path]]]:
-    """Each FinalReport's file by the sample ID inside it, in the order given, and
-    the files of each sample that more than one file holds (left out of the first).
+@dataclass(frozen=True)
+class FinalReportFiles:
+    """The FinalReports given to a run, sorted by what each holds."""
+
+    files: dict[str, Path] = field(default_factory=dict)
+    """File of each sample that one file holds."""
+    repeated: dict[str, list[Path]] = field(default_factory=dict)
+    """Files of each sample that several files hold."""
+    several: dict[str, tuple[Path, frozenset[str]]] = field(default_factory=dict)
+    """Files with calls for more than one sample, by their first sample, with the
+    sample IDs found."""
+    unreadable: dict[str, tuple[Path, str]] = field(default_factory=dict)
+    """Files that are not FinalReports, by the sample name their file name gives,
+    with the reason."""
+
+    def left_out(self) -> set[str]:
+        """Sample names whose files cannot be used, which the run reports itself."""
+        return set(self.repeated) | set(self.several) | set(self.unreadable)
+
+
+def sample_files(paths: Sequence[Path]) -> FinalReportFiles:
+    """Sort FinalReports by the sample ID inside each, in the order given.
+
+    A file without a `[Data]` section, or one that cannot be read, is set aside
+    with its reason, so that one stray file in a folder does not stop the run.
     """
     files: dict[str, Path] = {}
     repeated: dict[str, list[Path]] = {}
+    several: dict[str, tuple[Path, frozenset[str]]] = {}
+    unreadable: dict[str, tuple[Path, str]] = {}
     for path in paths:
-        sample = final_report_sample(path)
+        try:
+            sample = final_report_sample(path)
+            ids = leading_sample_ids(path)
+        except (InputError, OSError, EOFError, UnicodeDecodeError) as error:
+            reason = str(error).removeprefix(f"{path}: ")
+            unreadable[name_from_file(path)] = (path, reason)
+            continue
+        if len(ids) > 1:
+            several[sample] = (path, ids)
         if sample in repeated:
             repeated[sample].append(path)
         elif sample in files:
             repeated[sample] = [files.pop(sample), path]
         else:
             files[sample] = path
-    return files, repeated
+    return FinalReportFiles(files, repeated, several, unreadable)
 
 
-def check_repeated_samples(
-    repeated: dict[str, list[Path]], used: Sequence[str]
-) -> None:
-    """Stop when the pedigree uses a sample that several files hold, and warn of the
-    other repeated samples, whose files are left out."""
+def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
+    """Stop when the pedigree uses a sample whose file cannot be used, and warn of
+    each other such file, which the run leaves out."""
     for sample in used:
-        if sample in repeated:
-            files = " and ".join(str(p) for p in repeated[sample])
+        if sample in found.repeated:
+            files = " and ".join(str(p) for p in found.repeated[sample])
             raise InputError(f"{files} are all FinalReports of sample {sample}")
-    for sample, files in repeated.items():
+        if sample in found.unreadable:
+            path, reason = found.unreadable[sample]
+            raise InputError(f"{path} is not a readable FinalReport: {reason}")
+        if sample in found.several:
+            path, ids = found.several[sample]
+            check_one_sample(path, sample, ids)
+    for sample, files in found.repeated.items():
         warnings.warn(
             f"{len(files)} FinalReports hold sample {sample} ({', '.join(map(str, files))}); "
             "none is used because no pedigree individual has that name",
+            FinalReportWarning,
+            stacklevel=2,
+        )
+    for sample, (path, ids) in found.several.items():
+        warnings.warn(
+            f"{path} has calls for more than one sample ({', '.join(sorted(ids))}, ...) "
+            "and is left out because no pedigree individual is named "
+            f"{sample}; export one FinalReport for each sample",
+            FinalReportWarning,
+            stacklevel=2,
+        )
+    for path, reason in found.unreadable.values():
+        warnings.warn(
+            f"{path} is not a readable FinalReport and was skipped: {reason}",
             FinalReportWarning,
             stacklevel=2,
         )

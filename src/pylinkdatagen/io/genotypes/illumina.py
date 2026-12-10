@@ -26,6 +26,9 @@ SNP_COLUMN = "SNP Name"
 SAMPLE_COLUMN = "Sample ID"
 CHROM_COLUMN = "Chr"
 POSITION_COLUMN = "Position"
+SAMPLE_SCAN_ROWS = 1_000_000
+"""Data rows read to look for a second sample in a FinalReport (a chip of up to a
+million SNPs lists every SNP of the first sample before the second)."""
 FINAL_REPORT_SUFFIXES = (".txt", ".tsv", ".gz", ".bz2")
 COMPRESSION_SUFFIX = re.compile(r"\.(gz|bz2)$", re.IGNORECASE)
 FINAL_REPORT_WORD = re.compile(r"final_?report", re.IGNORECASE)
@@ -153,14 +156,47 @@ def peek_final_report(path: Path) -> tuple[list[str], list[str]]:
     return header, first
 
 
+def name_from_file(path: Path) -> str:
+    """A FinalReport's file name without the compression suffix, the extension and
+    the `FinalReport` part."""
+    stem = COMPRESSION_SUFFIX.sub("", path.name).rsplit(".", 1)[0]
+    return FINAL_REPORT_NAME.sub("", stem) or stem
+
+
 def final_report_sample(path: Path) -> str:
     """The sample a FinalReport holds: the `Sample ID` of its first row, else its
     file name without the extension and the `FinalReport` part."""
     header, first = peek_final_report(path)
     if SAMPLE_COLUMN in header and header.index(SAMPLE_COLUMN) < len(first):
         return first[header.index(SAMPLE_COLUMN)]
-    stem = COMPRESSION_SUFFIX.sub("", path.name).rsplit(".", 1)[0]
-    return FINAL_REPORT_NAME.sub("", stem) or stem
+    return name_from_file(path)
+
+
+def leading_sample_ids(path: Path, limit: int = SAMPLE_SCAN_ROWS) -> frozenset[str]:
+    """The `Sample ID` values in the first `limit` data rows, up to two of them.
+
+    A FinalReport with calls for several samples lists them one after the other, so
+    a second ID shows within the first SNPs' worth of rows. Empty when the file has
+    no `Sample ID` column.
+    """
+    found: set[str] = set()
+    with open_text(path) as handle:
+        for line in handle:
+            if line.startswith("[Dat"):
+                break
+        header = handle.readline().rstrip("\n").split("\t")
+        if SAMPLE_COLUMN not in header:
+            return frozenset()
+        column = header.index(SAMPLE_COLUMN)
+        for row, line in enumerate(handle):
+            if row >= limit:
+                break
+            fields = line.split("\t", column + 1)
+            if len(fields) > column + 1:
+                found.add(fields[column])
+                if len(found) > 1:
+                    break
+    return frozenset(found)
 
 
 def find_final_reports(spec: str) -> list[Path]:
@@ -201,7 +237,9 @@ def combine_final_reports(
     """Merge per-sample reports into one SNP-by-sample matrix of allele pairs.
 
     `override_hint` ends the stop on differing SNP sets, for callers without
-    `-removeAIS`.
+    `-removeAIS`. The returned tallies are r997's: rows counted per file as read,
+    before the SNPs that an indel in another sample drops, and before `remove_ais`
+    leaves out the SNPs that not every sample reports. The run does not use them.
     """
     # A SNP with an insertion or deletion call in any sample is an indel everywhere,
     # so a `--` at it in another sample does not make the SNP sets differ.
@@ -221,6 +259,8 @@ def combine_final_reports(
                 f"{override_hint}."
             )
         every = {snp: None for snp in every if snp in common}
+        if not every:
+            raise InputError("no SNP is reported by every sample")
     ids = pl.Series("id", list(every), dtype=pl.String)
     calls = np.array([[r.calls[snp] for r in reports] for snp in every], dtype="<U2")
     tallies = CallTallies(

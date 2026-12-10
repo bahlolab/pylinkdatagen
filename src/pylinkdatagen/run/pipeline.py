@@ -8,6 +8,7 @@ stage is a pure function. `run_pipeline` chains them and returns everything the
 writers need. Nothing here writes files.
 """
 
+import dataclasses
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -81,9 +82,10 @@ from pylinkdatagen.relatedness import (
 )
 from pylinkdatagen.run.complexity import family_bits
 from pylinkdatagen.run.finalreport import (
+    FinalReportFiles,
     FinalReportReport,
     array_annotation,
-    check_repeated_samples,
+    check_left_out_files,
     sample_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -142,9 +144,9 @@ class RunConfig:
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()
+    """Illumina FinalReports, one per sample, read instead of `vcfs`."""
     common_snps: bool = False
     """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
-    """Illumina FinalReports, one per sample, read instead of `vcfs`."""
 
     @property
     def genotype_kind(self) -> str:
@@ -455,10 +457,8 @@ class GenotypeSource:
     """Sample names in the files' headers (VCF) or `Sample ID` columns (FinalReport)."""
     handles: list[VCF | None] = field(default_factory=list)
     """VCF handles that must stay open (see `peek_vcfs`)."""
-    final_reports: dict[str, Path] = field(default_factory=dict)
-    """FinalReport file of each sample that one file holds."""
-    repeated: dict[str, list[Path]] = field(default_factory=dict)
-    """Files of each sample that several files hold."""
+    found: FinalReportFiles = field(default_factory=FinalReportFiles)
+    """The FinalReports, sorted by what each holds."""
 
 
 @dataclass(frozen=True)
@@ -474,12 +474,9 @@ class GenotypeRead:
 def open_source(config: RunConfig, stack: ExitStack) -> GenotypeSource:
     """Open the VCFs or find the FinalReports' samples, whichever the run reads."""
     if config.final_reports:
-        files, repeated = sample_files(config.final_reports)
+        found = sample_files(config.final_reports)
         return GenotypeSource(
-            FINAL_REPORT_KIND,
-            set(files) | set(repeated),
-            final_reports=files,
-            repeated=repeated,
+            FINAL_REPORT_KIND, set(found.files) | found.left_out(), found=found
         )
     names, handles = peek_vcfs(config.vcfs, stack)
     return GenotypeSource(VCF_KIND, names, handles)
@@ -494,7 +491,7 @@ def read_genotypes(
 ) -> GenotypeRead:
     """Genotypes of the matched individuals at the annotation `markers`."""
     if source.kind == FINAL_REPORT_KIND:
-        files = [source.final_reports[name] for name in inputs.vcf_names]
+        files = [source.found.files[name] for name in inputs.vcf_names]
         sites, genotypes, report = read_final_reports(
             files, inputs.vcf_names, inputs.sample_ids, markers, config.common_snps
         )
@@ -529,8 +526,14 @@ def run_pipeline(
             raw.pedigree, raw.vcf_samples, config.sample_names, source.kind
         )
         if on_matching:
-            on_matching(inputs.matching)
-        check_repeated_samples(source.repeated, inputs.vcf_names)
+            # The left-out files get their own warning, with the files named.
+            unused = tuple(
+                s
+                for s in inputs.matching.unused_vcf_samples
+                if s not in source.found.left_out()
+            )
+            on_matching(dataclasses.replace(inputs.matching, unused_vcf_samples=unused))
+        check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
         usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         require_markers(usable.frame)

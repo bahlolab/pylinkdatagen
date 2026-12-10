@@ -125,9 +125,9 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.matched` | integer | Markers in both the FinalReports and the annotation. Markers that no sample has a call at are dropped later, and counted in `markers.called`. |
 | `finalreport.unrecoded_calls` | integer | Calls set missing because their alleles are not the two alleles of the annotation SNP (a `--` call is not counted). A run warns when this is not 0. |
 | `finalreport.positions_compared` | integer | SNPs compared in the file with the lowest `finalreport.position_agreement`: their position in the FinalReport against the annotation's. 0 when no file has `Chr` and `Position` columns with at least 100 comparable SNPs. |
-| `finalreport.indel_snps` | integer | SNPs left out for every sample because one sample has an insertion or deletion call at them. A run warns when this is not 0. |
+| `finalreport.indel_snps` | integer | Annotation markers left out for every sample because one sample has an insertion or deletion call at them. SNPs that are not annotation markers are not counted. A run warns when this is not 0. |
 | `finalreport.repeated_samples` | object | Samples that several files hold and no pedigree individual uses, each with its files. The run does not use those files. |
-| `finalreport.unreadable_files` | object | Files that are not readable FinalReports (no `[Data]` section or no data rows), each with the reason. The run skips them. |
+| `finalreport.unreadable_files` | object | Files that are not readable FinalReports (no `[Data]` section, no data rows, a `[Data]` section that is not tab-separated, missing `SNP Name` or Top-strand allele columns, a SNP name repeated for one sample, or a decompression or decoding error), each with the reason. The run skips them. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |
 | `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |

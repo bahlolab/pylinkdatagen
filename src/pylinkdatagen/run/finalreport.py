@@ -152,11 +152,21 @@ def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
     if not off_build:
         return
     path, (compared, share) = min(off_build.items(), key=lambda item: item[1][1])
+    detail = f"{path} with {share:.0%} of {compared} SNPs"
+    if len(off_build) == 1:
+        head = (
+            f"{path} has under {MIN_POSITION_AGREEMENT:.0%} of its SNPs at the "
+            "annotation's position, so it is probably on another build than the "
+            f"annotation (build 37); {detail[len(str(path)) + 1 :]}"
+        )
+    else:
+        head = (
+            f"{len(off_build)} FinalReports have under {MIN_POSITION_AGREEMENT:.0%} "
+            "of their SNPs at the annotation's position, so they are probably on "
+            f"another build than the annotation (build 37); the lowest is {detail}"
+        )
     warnings.warn(
-        f"{len(off_build)} FinalReports have under {MIN_POSITION_AGREEMENT:.0%} of "
-        f"their SNPs at the annotation's position, so they are probably on another "
-        f"build than the annotation (build 37); the lowest is {path} with {share:.0%} "
-        f"of {compared} SNPs. Calls are matched by SNP name and positions are taken "
+        f"{head}. Calls are matched by SNP name and positions are taken "
         "from the annotation, so the run goes on",
         FinalReportWarning,
         stacklevel=3,
@@ -270,9 +280,11 @@ def left_out_record(
     return repeated, {str(p): reason for p, reason in found.unreadable.items()}
 
 
-def indel_snps(reports: Sequence[FinalReport]) -> int:
-    """SNPs left out because some report has an insertion or deletion call at them."""
-    return len(set().union(*(r.indels for r in reports)))
+def indel_snps(reports: Sequence[FinalReport], markers: Markers) -> int:
+    """Annotation markers left out because some report has an insertion or deletion
+    call at them."""
+    indels = set().union(*(r.indels for r in reports))
+    return len(indels.intersection(markers.frame["id"].to_list()))
 
 
 def read_genotypes(
@@ -294,11 +306,10 @@ def read_genotypes(
     for name, report in zip(names, reports, strict=True):
         if not report.calls and not report.indels:
             raise InputError(
-                f"{found.files[name][0]}: none of the SNP names of sample {name} match "
-                "the annotation (the reader keeps names like rs123); check that the "
-                "file is a FinalReport of the chip and that the annotation fits it"
+                f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
+                "(the reader keeps only rs names)"
             )
-    in_indels = indel_snps(reports)
+    in_indels = indel_snps(reports, markers)
     if in_indels:
         warnings.warn(
             f"{in_indels} SNPs have an insertion or deletion call in some sample "

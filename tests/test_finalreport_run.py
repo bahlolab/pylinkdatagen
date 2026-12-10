@@ -888,9 +888,8 @@ def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
     # Assert
     assert isinstance(result.exception, InputError)
     assert "P1.FinalReport.txt" in str(result.exception)
-    assert "none of the SNP names of sample P1 match the annotation" in str(
-        result.exception
-    )
+    assert "sample P1 in " in str(result.exception)
+    assert "has no SNP names like rs123" in str(result.exception)
 
 
 def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_skipped(
@@ -947,14 +946,16 @@ def test_samples_nobody_wants_are_named_but_their_calls_are_not_kept(
 def test_snps_dropped_for_an_indel_in_another_sample_are_counted_and_warned(
     inputs: dict[str, Path],
 ) -> None:
-    # Arrange: rs999 is an indel call in P1 and `--` in the others.
+    # Arrange: rs50 is an indel call in P1 and `--` in the others; rs999 is an indel
+    # call in P1 that the annotation does not have, so it is not counted.
     for sample, pair in (("P1", "ID"), ("P2", "--"), ("C1", "--")):
-        extra = (("rs999", pair),)
+        calls = trio_genotypes()[sample]
+        calls[49] = pair
         write_final_report(
             inputs["reports"] / f"{sample}.FinalReport.txt",
             sample,
-            trio_genotypes()[sample],
-            extra,
+            calls,
+            (("rs999", "ID" if sample == "P1" else "--"),),
         )
 
     # Act
@@ -1076,3 +1077,60 @@ def test_a_sample_name_from_a_file_name_keeps_one_separator(
 
     # Assert
     assert sample == expected
+
+
+def test_a_project_file_without_sample_ids_named_after_a_sample_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: three samples in P1.FinalReport.txt and no Sample ID column.
+    rows = [
+        f"{snp_name(i)}\t{pair[0]}\t{pair[1]}"
+        for calls in trio_genotypes().values()
+        for i, pair in enumerate(calls)
+    ]
+    (inputs["reports"] / "P1.FinalReport.txt").write_text(
+        "[Data]\nSNP Name\tAllele1 - Top\tAllele2 - Top\n" + "\n".join(rows) + "\n"
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "P1.FinalReport.txt is not a readable FinalReport" in message
+    assert "appears more than once for sample P1" in message
+    assert "without a Sample ID column" in message
+
+
+def test_a_sample_name_keeps_a_dot_that_is_not_an_extension() -> None:
+    # Arrange
+    path = Path("NA12878.1_FinalReport.gz")
+
+    # Act
+    sample = name_from_file(path)
+
+    # Assert
+    assert sample == "NA12878.1"
+
+
+def test_one_file_on_another_build_gets_a_singular_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    positioned(inputs, shift=250_000)
+    for sample in ("P2", "C1"):
+        write_final_report(
+            inputs["reports"] / f"{sample}.FinalReport.txt",
+            sample,
+            trio_genotypes()[sample],
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    stderr = flat(result.stderr)
+    assert result.exit_code == 0, result.output
+    assert "1 FinalReports" not in stderr
+    assert "so it is probably on another build" in stderr

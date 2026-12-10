@@ -100,16 +100,20 @@ class _Calls:
     het: int = 0
     miss: int = 0
 
-    def add(self, snp: str, a1: str, a2: str) -> None:
+    def add(self, snp: str, a1: str, a2: str) -> bool:
+        """Add one row; False when the SNP was already seen for this sample (the
+        row still replaces the earlier call, as in r997)."""
         pair = a1 + a2
+        repeated = snp in self.calls or snp in self.indels
         if "I" in pair or "D" in pair:
             self.indels.add(snp)
-            return
+            return not repeated
         self.rows += 1
         self.miss += pair == "--"
         self.hom += a1 != "-" and a1 == a2
         self.het += a1 != a2
         self.calls[snp] = pair
+        return not repeated
 
     def freeze(self) -> FinalReport:
         return FinalReport(
@@ -198,7 +202,13 @@ def parse_final_report(
                         parsed.compared += 1
                         parsed.agreeing += known[1] == int(parsed_position)
             if kept:
-                accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
+                new = accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
+                if by_sample and not new:
+                    raise InputError(
+                        f"{path}: SNP {snp} appears more than once for sample "
+                        f"{sample}; the file may hold several samples without a "
+                        "Sample ID column"
+                    )
     parsed.samples = {name: calls.freeze() for name, calls in accumulated.items()}
     parsed.names = tuple(names)
     return parsed
@@ -217,7 +227,9 @@ def name_from_file(path: Path) -> str:
     one separator, trimmed at the ends: `Proj_FinalReport_1.txt` gives `Proj_1` and
     `P1.FinalReport.txt` gives `P1`.
     """
-    stem = COMPRESSION_SUFFIX.sub("", path.name).rsplit(".", 1)[0]
+    stem = COMPRESSION_SUFFIX.sub("", path.name)
+    if Path(stem).suffix.lower() in FINAL_REPORT_SUFFIXES:
+        stem = stem.rsplit(".", 1)[0]
     return FINAL_REPORT_NAME.sub("_", stem).strip("._-") or stem
 
 

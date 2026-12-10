@@ -1,6 +1,6 @@
 # Linkage from Illumina FinalReports
 
-This page describes how to prepare Illumina SNP array genotypes for `linkdatagen run`. The array data come as GenomeStudio FinalReports, one text file per sample, and the run reads them in place of VCFs. It reads FinalReports as r997 does with `-data i`, and then runs the same checks, Mendel handling, marker selection and writers as a run on VCFs.
+This page describes how to prepare Illumina SNP array genotypes for `linkdatagen run`. The array data come as GenomeStudio FinalReports, one text file per sample or one file for several samples, and the run reads them in place of VCFs. It reads FinalReports as r997 does with `-data i`, and then runs the same checks, Mendel handling, marker selection and writers as a run on VCFs.
 
 ## What you need
 

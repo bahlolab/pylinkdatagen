@@ -126,6 +126,64 @@ def annot_build(
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
+@annot_app.command("convert-legacy")
+def annot_convert_legacy(
+    source: Annotated[
+        Path,
+        typer.Argument(
+            help="Original LINKDATAGEN Illumina annotation (annot610.txt and the like).",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
+    ],
+    keep_ambiguous: Annotated[
+        bool,
+        typer.Option(
+            "--keep-ambiguous",
+            help="Keep strand-ambiguous A/T and C/G SNPs, which r997 drops by default.",
+        ),
+    ] = False,
+) -> None:
+    """Convert an original LINKDATAGEN Illumina annotation (GRCh37) to version 2."""
+    from pylinkdatagen.annot.legacy import convert_legacy
+    from pylinkdatagen.annot.output import require_gzip_name, write_legacy_conversion
+    from pylinkdatagen.errors import InputError
+
+    folder = out.resolve().parent
+    if not folder.is_dir():
+        raise typer.BadParameter(
+            f"the folder {folder} does not exist", param_hint="--out"
+        )
+    if out.is_dir():
+        raise typer.BadParameter("it is a folder, not a file", param_hint="--out")
+    if out.exists() and out.samefile(source):
+        raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
+    try:
+        require_gzip_name(out)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    try:
+        conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="SOURCE") from error
+    try:
+        write_legacy_conversion(out, conversion)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    for count, reason in (
+        (conversion.dropped.no_position, "without a chromosome or position"),
+        (conversion.dropped.no_alleles, "without two different SNP_type alleles"),
+        (conversion.dropped.no_rs_id, "without an rs-like ID"),
+        (conversion.dropped.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
+    ):
+        if count:
+            typer.echo(f"Left out {count} markers {reason}.")
+    typer.echo(f"Wrote {conversion.annotation.height} markers to {out}")
+
+
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:

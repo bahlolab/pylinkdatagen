@@ -162,16 +162,22 @@ def test_unplaced_rows_with_chromosome_or_position_zero_are_left_out(
     assert conversion.no_position == 2
 
 
-def test_a_marker_without_an_id_is_an_input_error(tmp_path: Path) -> None:
+def test_a_marker_without_an_id_is_left_out(tmp_path: Path) -> None:
     # Arrange
     path = write_legacy(
         tmp_path / "annotNoId.txt",
-        [legacy_row("", "1", "0.1", "5", "A/G", "0.5", "0.5")],
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("", "1", "0.2", "9", "A/G", "0.5", "0.5"),
+        ],
     )
 
-    # Act / Assert
-    with pytest.raises(InputError, match="no ID"):
-        convert_legacy(path)
+    # Act
+    conversion = convert_legacy(path)
+
+    # Assert
+    assert conversion.annotation["id"].to_list() == ["rs1"]
+    assert conversion.no_rs_id == 1
 
 
 def test_a_converted_file_with_tied_positions_passes_the_map_check_of_run(
@@ -545,3 +551,34 @@ def test_cli_refuses_an_output_name_without_gz(
     # Assert
     assert result.exit_code != 0
     assert ".gz" in result.output
+
+
+def test_a_frequency_outside_zero_to_one_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotFreq.txt",
+        [legacy_row("rs1", "1", "0.1", "5", "A/G", "1.5", "0.5")],
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="rs1 in CEU"):
+        convert_legacy(path)
+
+
+def test_rows_with_non_rs_ids_are_left_out_and_counted(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotCnv.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("cnvi0001", "1", "0.2", "9", "A/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    conversion = convert_legacy(path)
+
+    # Assert
+    assert conversion.annotation["id"].to_list() == ["rs1"]
+    assert conversion.no_rs_id == 1
+    assert conversion.meta["non_rs_dropped"] == "1"

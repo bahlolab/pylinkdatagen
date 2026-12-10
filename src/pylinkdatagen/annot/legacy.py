@@ -23,7 +23,12 @@ from pylinkdatagen.chromosomes import (
     pseudoautosomal_regions,
 )
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation import read_annotation, region_mask, sniff_format
+from pylinkdatagen.io.annotation import (
+    has_rs_id,
+    read_annotation,
+    region_mask,
+    sniff_format,
+)
 from pylinkdatagen.io.annotation_v2 import COLUMNS
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
@@ -43,6 +48,8 @@ class LegacyConversion:
     """Rows without a chromosome or position."""
     no_alleles: int
     """Rows whose `SNP_type` is not two different bases, such as insertion/deletion SNPs or `G/G`."""
+    no_rs_id: int
+    """Rows whose ID r997 would not keep (not rs-like), such as `cnvi` probes."""
     ambiguous: int
     """Strand-ambiguous A/T and C/G rows left out; 0 when they are kept."""
 
@@ -76,7 +83,7 @@ def is_ambiguous() -> pl.Expr:
 
 def convert_markers(
     markers: Markers, *, keep_ambiguous: bool = False
-) -> tuple[pl.DataFrame, int, int, int]:
+) -> tuple[pl.DataFrame, int, int, int, int]:
     """Version-2 rows from legacy Illumina markers, with counts of rows dropped.
 
     Returns the rows, then the counts of rows without a position, without two
@@ -100,7 +107,8 @@ def convert_markers(
         & pl.col("allele_b").is_not_null()
         & (pl.col("allele_a") != pl.col("allele_b"))
     )
-    kept = typed if keep_ambiguous else typed.filter(~is_ambiguous())
+    named = typed.filter(has_rs_id())
+    kept = named if keep_ambiguous else named.filter(~is_ambiguous())
     # The order `run` and `annot build` write: chromosome, position, then ID. Other
     # chromosomes are sorted by name so that each stays in one block.
     ordered = kept.sort(
@@ -110,11 +118,12 @@ def convert_markers(
         ordered,
         rows.height - positioned.height,
         positioned.height - typed.height,
-        typed.height - kept.height,
+        typed.height - named.height,
+        named.height - kept.height,
     )
 
 
-def header_lines(path: Path, *, keep_ambiguous: bool) -> dict[str, str]:
+def header_lines(path: Path, *, keep_ambiguous: bool, no_rs_id: int) -> dict[str, str]:
     """Provenance of a converted file: build, maps, source name and checksum."""
     info = BuildInfo(
         build=LEGACY_BUILD,
@@ -130,6 +139,7 @@ def header_lines(path: Path, *, keep_ambiguous: bool) -> dict[str, str]:
             meta["source"] = path.name
             meta["source_sha256"] = file_sha256(path)
             meta["ambiguous"] = "kept" if keep_ambiguous else "dropped"
+            meta["non_rs_dropped"] = str(no_rs_id)
     return meta
 
 
@@ -155,7 +165,19 @@ def check_converted(annotation: pl.DataFrame, source: str) -> None:
         repeated := Markers(annotation, AnnotationFormat.LINKDATAGEN).duplicate_id()
     ) is not None:
         raise InputError(f"{source}: marker ID {repeated} repeats")
+    check_frequencies(annotation, source)
     require_map_order(run_rows(annotation), source)
+
+
+def check_frequencies(annotation: pl.DataFrame, source: str) -> None:
+    """Stop on a frequency outside 0 to 1, as r997's legacy reader does."""
+    for pop in HAPMAP_POPULATIONS:
+        bad = annotation.filter(~pl.col(pop).is_between(0, 1))
+        if bad.height:
+            raise InputError(
+                f"{source}: allele frequency out of 0 to 1 range for marker "
+                f"{bad['id'][0]} in {pop}. Possible error with annotation file."
+            )
 
 
 def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
@@ -170,7 +192,7 @@ def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
     """Read a legacy Illumina annotation and convert it to version 2."""
-    annotation, no_position, no_alleles, ambiguous = convert_markers(
+    annotation, no_position, no_alleles, no_rs_id, ambiguous = convert_markers(
         read_legacy(path), keep_ambiguous=keep_ambiguous
     )
     if annotation.is_empty():
@@ -178,8 +200,9 @@ def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConvers
     check_converted(annotation, str(path))
     return LegacyConversion(
         annotation=annotation,
-        meta=header_lines(path, keep_ambiguous=keep_ambiguous),
+        meta=header_lines(path, keep_ambiguous=keep_ambiguous, no_rs_id=no_rs_id),
         no_position=no_position,
         no_alleles=no_alleles,
+        no_rs_id=no_rs_id,
         ambiguous=ambiguous,
     )

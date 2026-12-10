@@ -15,24 +15,30 @@ The four files in the public `annotIllumina` download, `annot1m.txt`, `annot610.
 - `id` is the SNP name that a FinalReport reports in `SNP Name`, and `rsid` is the first column of the source file. They are equal in the four public files.
 - `allele_a` and `allele_b` are the Top-strand alleles, in alphabetical order. They come from `SNP_type`, complemented when its two alleles are out of alphabetical order, the same rule r997 applies when it recodes Top-strand FinalReport calls. The legacy frequency is that of allele A, so the converted frequencies are `1 - p`, as version 2 gives the frequency of allele B.
 - `ref` and `alt` are `NA`, because an array annotation has no reference allele.
-- `cm` is the HapMap II position as read, `NA` where the source has none (all of chromosome Y in the public files). Frequencies are `NA` where the source has none. Markers are sorted by chromosome (1 to 22, X, then others by name) and position.
+- `cm` is the HapMap II position, `NA` where the source has none (all of chromosome Y in the public files). Frequencies are `NA` where the source has none. `cm` and the frequencies are written rounded to 6 decimals. Markers are sorted by chromosome (1 to 22, X, then others by name), position and ID, the order `linkdatagen run` uses.
 - The 11 HapMap populations are all written to `##populations`, including those with few frequencies.
 
-Three header lines are an extension of version 2, and readers that do not know them ignore them: `##source` names the legacy file, `##source_sha256` holds the SHA-256 of its bytes, and `##ambiguous` says whether strand-ambiguous SNPs were dropped or kept. `linkdatagen run` copies all three into `annotation` in `run.json`.
+Four header lines are an extension of version 2, and readers that do not know them ignore them: `##source` names the legacy file, `##source_sha256` holds the SHA-256 of its bytes, `##ambiguous` says whether strand-ambiguous SNPs were dropped or kept, and `##non_rs_dropped` counts the rows left out because their ID is not an rs-like name. `linkdatagen run` copies all of them into `annotation` in `run.json`.
 
 ## Checks at conversion
 
-The command stops when a marker ID repeats or when the HapMap cM position is missing or decreases along a chromosome. The cM check covers the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, outside the X pseudoautosomal regions, with a frequency in at least one population. Rows with no frequency at all, and chromosome Y and other chromosomes, are not checked. It is the check `run` makes, so a bad source file fails here and not in a later run. Rows are written in the order `linkdatagen run` uses (chromosome, position, then ID), and the map check leaves out the X pseudoautosomal markers, as `run` does. The command also refuses an `--out` in a folder that does not exist, or equal to the source file.
+A bad source file fails here and not in a later run. The command stops when
+
+- a marker ID is empty or repeats;
+- a frequency is outside 0 to 1, naming the marker and population, as r997 does;
+- the HapMap cM position is missing or decreases along a chromosome. This check covers the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, with the X pseudoautosomal regions left out (`run` drops them), and a frequency in at least one population. Rows with no frequency at all, chromosome Y and other chromosomes are not checked.
+
+The command also refuses an `--out` that does not end in `.gz`, is in a folder that does not exist, is a folder, or is the source file.
 
 ## Markers that are left out
 
-Rows without a chromosome or position, and rows whose `SNP_type` is not two different bases (insertion and deletion SNPs, or the same base twice), are left out and counted on the terminal. The four public files have no such rows.
+Rows without a chromosome or position (chromosome or position 0 counts as none), and rows whose `SNP_type` is not two different bases (insertion and deletion SNPs, or the same base twice), are left out and counted on the terminal. Rows whose ID is not an rs-like name, such as `cnvi` copy-number probes, are left out too, by the same rule r997 uses to read a legacy file, and counted in `##non_rs_dropped`. The four public files have no such rows, so `##non_rs_dropped=0` in each.
 
 Strand-ambiguous SNPs, those whose two alleles are each other's complement (A/T and C/G), are dropped by default, as r997 does. Their Top-strand alleles do not show which strand the HapMap frequency was counted on, so the frequency could belong to either allele. Use `--keep-ambiguous` to keep them, for example to compare the file with the source marker by marker. The header line `##ambiguous=dropped` or `##ambiguous=kept` records the choice. The legacy r997 recode cannot handle C/G SNPs at all.
 
 ## Input type
 
-A converted file has no reference alleles, so it works with FinalReport input only. `linkdatagen run --vcf` stops at once with an error when the annotation has no REF alleles, because a VCF's REF bases could not be checked against it.
+A converted file has no reference alleles, so it works with FinalReport input only. `linkdatagen run --vcf` with it stops when it reads genotypes, with an error that the annotation has no REF alleles, because a VCF's REF bases could not be checked against it.
 
 Chromosome Y markers have no cM position. `linkdatagen run` ignores them.
 

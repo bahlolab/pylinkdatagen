@@ -286,6 +286,11 @@ def check_hapmap2_population(path: Path, pop: str) -> None:
         )
 
 
+def has_rs_id() -> pl.Expr:
+    """Legacy Illumina rows r997 keeps: an `id` with an `r` or `s` before a digit."""
+    return pl.col("id").str.contains(r"[rs]\d")
+
+
 def usable(markers: Markers, pop: str) -> Markers:
     """Keep rows r997 accepts for population `pop`, by its per-layout rule.
 
@@ -299,7 +304,7 @@ def usable(markers: Markers, pop: str) -> Markers:
         case AnnotationFormat.AFFY:
             keep &= pl.all_horizontal(pl.col("chrom", "cm", "pos").is_not_null())
         case AnnotationFormat.ILLUMINA_LEGACY:
-            keep &= pl.col("id").str.contains(r"[rs]\d")
+            keep &= has_rs_id()
         case AnnotationFormat.UNIVERSAL:
             reverse = frame.filter(keep & (pl.col("strand") == "-")).height
             if reverse:

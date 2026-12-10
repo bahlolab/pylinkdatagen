@@ -176,6 +176,7 @@ def annot_convert_legacy(
     for count, reason in (
         (conversion.no_position, "without a chromosome or position"),
         (conversion.no_alleles, "without two different SNP_type alleles"),
+        (conversion.no_rs_id, "without an rs-like ID"),
         (conversion.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
     ):
         if count:

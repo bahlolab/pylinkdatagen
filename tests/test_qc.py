@@ -153,6 +153,7 @@ def test_male_x_heterozygotes_are_wiped_and_counted():
     assert check.sample_errors.tolist() == [1, 0, 2]
 
 
+@pytest.mark.divergence(38)
 def test_unknown_sex_x_heterozygotes_count_but_are_kept():
     # Arrange
     pedigree = make_pedigree([("F", "a", "0", "0", "0", "1")])

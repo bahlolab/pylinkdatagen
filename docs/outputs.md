@@ -279,7 +279,7 @@ Mendel errors per pedigree individual.
 | Column | Meaning |
 | --- | --- |
 | `FID`, `IID` | Individual. |
-| `ME_Freq` | Number of calls of this individual that are Mendel errors. For individuals not recorded as female, heterozygous X calls are added. |
+| `ME_Freq` | Number of calls of this individual that are Mendel errors. For individuals not recorded as female, heterozygous X calls are added, as in r997. Under the default `--sex-check warn` the X calls of an individual of unknown sex are missing, so none are added (entry 38 of [Differences from the Perl](divergences.md)). |
 | `ME_Rate` | `ME_Freq` divided by the individual's called genotypes on autosomes and X, in scientific notation. For a male checked on X only, divided by his X calls. |
 | `Checks_Conducted` | Which checks were possible, described below. |
 

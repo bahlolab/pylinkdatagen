@@ -50,7 +50,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
-- The warning `<k> FinalReports have under 50% of their SNPs at the annotation's position, so they are probably on another build than the annotation (build 37)`, which names the file with the lowest share. The run goes on.
+- The warning `<file> is probably not on the annotation's build (37): <p>% of <n> SNPs agree with the annotation's positions`, or `<k> FinalReports are probably not on the annotation's build`, which names the file with the lowest share. The run goes on.
 - `<annotation> is a version-2 annotation, which --finalreport does not read yet`, or `<annotation> is not an Illumina annotation from the original LINKDATAGEN`
 - The warning `<n> FinalReport calls have alleles other than the annotation SNP's two and were set missing`, and the warnings for individuals without a FinalReport or FinalReports of people who are not in the pedigree.
 

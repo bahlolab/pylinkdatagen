@@ -134,7 +134,7 @@ def position_share(compared: int, agreeing: int) -> float | None:
     return agreeing / compared
 
 
-def reference_positions(markers: Markers) -> dict[str, tuple[str, int]]:
+def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
     """Chromosome and position of each annotation marker, by SNP name."""
     frame = markers.frame
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
@@ -146,18 +146,16 @@ def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
     if not off_build:
         return
     path, (compared, share) = min(off_build.items(), key=lambda item: item[1][1])
-    detail = f"{path} with {share:.0%} of {compared} SNPs"
     if len(off_build) == 1:
         head = (
-            f"{path} has under {MIN_POSITION_AGREEMENT:.0%} of its SNPs at the "
-            "annotation's position, so it is probably on another build than the "
-            f"annotation (build 37); {detail[len(str(path)) + 1 :]}"
+            f"{path} is probably not on the annotation's build (37): "
+            f"{share:.0%} of {compared} SNPs agree with the annotation's positions"
         )
     else:
         head = (
-            f"{len(off_build)} FinalReports have under {MIN_POSITION_AGREEMENT:.0%} "
-            "of their SNPs at the annotation's position, so they are probably on "
-            f"another build than the annotation (build 37); the lowest is {detail}"
+            f"{len(off_build)} FinalReports are probably not on the annotation's "
+            f"build (37); the lowest is {path}, where {share:.0%} of {compared} "
+            "SNPs agree with the annotation's positions"
         )
     warnings.warn(
         f"{head}. Calls are matched by SNP name and positions are taken "
@@ -173,8 +171,8 @@ def read_files(
     """Read each FinalReport once, in full, and sort its samples.
 
     Calls are kept for the `wanted` samples only; the names of the others are kept
-    for the matching report. A file that cannot be read is set aside with its reason,
-    so that one stray file in a folder does not stop the run.
+    for the matching report. Files that cannot be read are collected with their
+    reasons, and the run stops after the last file, so that one message names them all.
     """
     reference = reference_positions(markers)
     files: dict[str, list[Path]] = {}

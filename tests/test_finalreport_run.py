@@ -503,8 +503,10 @@ def test_report_positions_on_another_build_warn_and_the_run_goes_on(
 
     # Assert
     assert result.exit_code == 0, result.output
-    assert "3 FinalReports have under 50% of their SNPs" in flat(result.stderr)
-    assert "with 0% of 120 SNPs" in flat(result.stderr)
+    assert "3 FinalReports are probably not on the annotation's build" in flat(
+        result.stderr
+    )
+    assert "where 0% of 120 SNPs agree" in flat(result.stderr)
     report = run_json(inputs)["finalreport"]
     assert report["position_agreement"] == 0.0
     assert report["matched"] == SNPS
@@ -1130,7 +1132,7 @@ def test_one_file_on_another_build_gets_a_singular_warning(
     stderr = flat(result.stderr)
     assert result.exit_code == 0, result.output
     assert "1 FinalReports" not in stderr
-    assert "so it is probably on another build" in stderr
+    assert "P1.FinalReport.txt is probably not on the annotation's build" in stderr
 
 
 def test_a_link_to_a_report_is_read_once_and_recorded(inputs: dict[str, Path]) -> None:

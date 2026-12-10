@@ -128,7 +128,7 @@ class _Calls:
 
 def compare_position(
     parsed: ParsedFinalReport,
-    reference: Mapping[str, tuple[str, int]],
+    reference: Mapping[str, tuple[str, int | None]],
     snp: str,
     fields: list[str],
     place: list[int],
@@ -139,7 +139,9 @@ def compare_position(
     `place` holds the `Chr` and `Position` column numbers.
     """
     known = reference.get(snp)
-    if known is None or len(fields) <= max(place) or not fields[place[1]].isdigit():
+    if known is None or known[1] is None:
+        return
+    if len(fields) <= max(place) or not fields[place[1]].isdigit():
         return
     if fields[place[0]].removeprefix("chr") == known[0]:
         parsed.compared += 1
@@ -149,7 +151,7 @@ def compare_position(
 def parse_final_report(
     path: Path,
     wanted: Collection[str] | None = None,
-    reference: Mapping[str, tuple[str, int]] | None = None,
+    reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
 ) -> ParsedFinalReport:
     """Read a FinalReport once, keeping rs-named SNPs that are not insertions or
@@ -317,7 +319,7 @@ def combine_final_reports(
                 f"{override_hint}."
             )
         every = {snp: None for snp in every if snp in common}
-        if not every:
+        if drop_indels and not every:
             raise InputError("no SNP is reported by every sample")
     ids = pl.Series("id", list(every), dtype=pl.String)
     calls = np.array([[r.calls[snp] for r in reports] for snp in every], dtype="<U2")

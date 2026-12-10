@@ -263,3 +263,31 @@ def test_r997_path_stops_when_an_indel_in_one_sample_is_called_in_another(
     # Act and assert
     with pytest.raises(InputError, match="different sets of SNPs"):
         illumina.combine_final_reports(reports, (("F", "A"), ("F", "B")))
+
+
+def test_r997_path_goes_on_with_no_common_snp_under_remove_ais() -> None:
+    # Arrange: no SNP is shared, as on origin/main.
+    a = illumina.FinalReport({"rs1": "AA"}, 1, 1, 0, 0)
+    b = illumina.FinalReport({"rs2": "GG"}, 1, 1, 0, 0)
+
+    # Act
+    calls, _ = illumina.combine_final_reports([a, b], IDS, remove_ais=True)
+
+    # Assert
+    assert len(calls.marker_ids) == 0
+
+
+def test_a_position_that_the_annotation_lacks_is_not_compared(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "S.FinalReport.txt"
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\tChr\tPosition\n"
+        "S\trs1\tA\tA\t1\t100\nS\trs2\tA\tA\t1\t200\n"
+    )
+    reference = {"rs1": ("1", 100), "rs2": ("1", None)}
+
+    # Act
+    parsed = illumina.parse_final_report(path, None, reference)
+
+    # Assert
+    assert (parsed.compared, parsed.agreeing) == (1, 1)

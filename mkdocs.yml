@@ -15,6 +15,7 @@ hooks:
 nav:
   - pylinkdatagen: index.md
   - Tutorial: tutorial.md
+  - Running your own model: models.md
   - Commands:
       - linkdatagen run: cli/run.md
       - linkdatagen annot: cli/annot.md

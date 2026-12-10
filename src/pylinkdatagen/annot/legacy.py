@@ -17,9 +17,13 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, chromosome_rank
+from pylinkdatagen.chromosomes import (
+    AUTOSOMES_AND_X,
+    chromosome_rank,
+    pseudoautosomal_regions,
+)
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation import read_annotation, sniff_format
+from pylinkdatagen.io.annotation import read_annotation, region_mask, sniff_format
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
@@ -97,8 +101,10 @@ def convert_markers(
         & (pl.col("allele_a") != pl.col("allele_b"))
     )
     kept = typed if keep_ambiguous else typed.filter(~is_ambiguous())
+    # The order `run` and `annot build` write: chromosome, position, then ID. Other
+    # chromosomes are sorted by name so that each stays in one block.
     ordered = kept.sort(
-        chromosome_rank(pl.col("chrom")), "chrom", "pos", maintain_order=True
+        chromosome_rank(pl.col("chrom")), "chrom", "pos", "id", maintain_order=True
     )
     return (
         ordered,
@@ -149,9 +155,13 @@ def check_converted(annotation: pl.DataFrame, source: str) -> None:
         repeated := Markers(annotation, AnnotationFormat.LINKDATAGEN).duplicate_id()
     ) is not None:
         raise InputError(f"{source}: marker ID {repeated} repeats")
-    # Without `id`, ties keep the order the file is written in.
-    ordered = annotation.select("chrom", "pos", "cm")
-    require_map_order(ordered.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X)), source)
+    require_map_order(run_rows(annotation), source)
+
+
+def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
+    """The rows `linkdatagen run` checks: autosomes and X outside the X PARs."""
+    par = region_mask({"X": list(pseudoautosomal_regions(LEGACY_BUILD))})
+    return annotation.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X) & ~par)
 
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:

@@ -17,6 +17,7 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
+from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import HAPMAP_POPULATIONS, Markers
 
 ILLUMINA_DIR = ILLUMINA_610.parent
@@ -176,8 +177,10 @@ def test_a_marker_without_an_id_is_an_input_error(tmp_path: Path) -> None:
         convert_legacy(path)
 
 
-def test_equal_cm_rows_in_source_order_pass_the_map_check(tmp_path: Path) -> None:
-    # Arrange: rs9 sorts after rs2 by ID, but the file writes it first.
+def test_a_converted_file_with_tied_positions_passes_the_map_check_of_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs9 comes before rs2 in the source but after it by ID.
     path = write_legacy(
         tmp_path / "annotOrder2.txt",
         [
@@ -186,12 +189,33 @@ def test_equal_cm_rows_in_source_order_pass_the_map_check(tmp_path: Path) -> Non
             legacy_row("rs2", "1", "0.3", "9", "A/C", "0.5", "0.5"),
         ],
     )
+    out = tmp_path / "v2.tsv.gz"
+
+    # Act
+    write_legacy_conversion(out, convert_legacy(path))
+    markers, _ = read_annotation_v2(out)
+
+    # Assert
+    require_map_order(markers.frame, str(out))
+    assert markers.frame["id"].to_list() == ["rs1", "rs2", "rs9"]
+
+
+def test_x_pseudoautosomal_rows_are_left_out_of_the_map_check(tmp_path: Path) -> None:
+    # Arrange: the PAR1 row has a cM value that breaks order, as run never sees it.
+    path = write_legacy(
+        tmp_path / "annotPar.txt",
+        [
+            legacy_row("rs1", "X", "5.0", "100000", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "X", "1.0", "3000000", "A/G", "0.5", "0.5"),
+            legacy_row("rs3", "X", "2.0", "4000000", "A/G", "0.5", "0.5"),
+        ],
+    )
 
     # Act
     ids = convert_legacy(path).annotation["id"].to_list()
 
     # Assert
-    assert ids == ["rs1", "rs9", "rs2"]
+    assert ids == ["rs1", "rs2", "rs3"]
 
 
 def test_rows_without_position_or_alleles_are_counted(legacy_file: Path) -> None:
@@ -397,7 +421,7 @@ def test_a_decreasing_genetic_position_is_an_input_error(tmp_path: Path) -> None
         convert_legacy(path)
 
 
-def test_rows_tied_on_position_keep_source_order(tmp_path: Path) -> None:
+def test_rows_tied_on_position_are_in_id_order(tmp_path: Path) -> None:
     # Arrange
     path = write_legacy(
         tmp_path / "annotTie.txt",
@@ -411,7 +435,7 @@ def test_rows_tied_on_position_keep_source_order(tmp_path: Path) -> None:
     ids = convert_legacy(path).annotation["id"].to_list()
 
     # Assert
-    assert ids == ["rs9", "rs2"]
+    assert ids == ["rs2", "rs9"]
 
 
 def test_cli_names_a_missing_output_folder(legacy_file: Path, tmp_path: Path) -> None:

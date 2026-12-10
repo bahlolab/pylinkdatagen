@@ -30,11 +30,17 @@ The command prints `linkdatagen` and its version number. If the shell cannot fin
 
 ### MERLIN
 
-`linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. MERLIN may not be redistributed, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`. The repository has a script that downloads the source from the University of Michigan, checks its SHA-256 and builds it into a folder that you choose. Clone the repository at your tag, which also gives you the example scripts used below, and build into a folder such as `~/merlin`:
+`linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. MERLIN may not be redistributed, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`. The repository has a script that downloads the source from the University of Michigan, checks its SHA-256 and builds it into a folder that you choose. Clone the repository at your tag, which also gives you the example scripts used below, and build into a folder such as `~/merlin`. The build script needs `bash`, `curl`, `tar`, a C++ compiler (`c++`, or the one named in `CXX`), `make`, and network access to download the MERLIN source. On macOS, `xcode-select --install` provides the compiler and `make`. If you signed in with `gh auth login`, clone over HTTPS:
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 --branch vX.Y.Z git@github.com:bahlolab/pylinkdatagen.git
+gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch vX.Y.Z
+```
+
+`git clone --depth 1 --branch vX.Y.Z https://github.com/bahlolab/pylinkdatagen.git` does the same with a git credential or a personal access token. The SSH form, `git clone --depth 1 --branch vX.Y.Z git@github.com:bahlolab/pylinkdatagen.git`, works only if an SSH key is added to your GitHub account. Without one it fails with `Permission denied (publickey)`. Then build and put the programs on your `PATH`:
+
+<!-- tutorial: skip-network -->
+```sh
 bash pylinkdatagen/scripts/build_merlin.sh ~/merlin
 export PATH="$HOME/merlin:$PATH"
 ```
@@ -76,11 +82,12 @@ curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ASSET_ID
 ```
 
-Then compare the file's SHA-256 with the value on the release page. The two must be identical. If they differ, download the file again.
+Then compare the file's SHA-256 with the value given for the release. The release build writes the checksum to a `.sha256` file next to the annotation, so look for it in the release notes or among the release's assets. If the release gives no checksum, ask the person who sent you the release. The two values must be identical. If they differ, download the file again. Linux has `sha256sum`. macOS does not, so use `shasum -a 256` there:
 
 <!-- tutorial: skip-network -->
 ```sh
 sha256sum ANNOTATION_FILE.tsv.gz
+shasum -a 256 ANNOTATION_FILE.tsv.gz   # macOS
 ```
 
 You pass the file to `linkdatagen run` with `--annot`. Choose `--pop` from the population names in the annotation's `##populations` header line. The example below uses a synthetic annotation with one population, `ALL`.
@@ -133,7 +140,7 @@ linkdatagen run \
   --out run
 ```
 
-The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line:
+The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line. Each warning is a single line that starts with `Warning:`, with no file path or source line after it:
 
 ```text
 1800 sites called, 1800 after Mendel checks, 600 selected. Outputs in run

@@ -16,8 +16,6 @@ from typer.testing import CliRunner
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.genotypes import vcf as vcf_io
-from pylinkdatagen.qc import SexCheckWarning
-from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
@@ -747,13 +745,15 @@ def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> No
     inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
 
     # Act
-    with pytest.warns(RelatednessWarning) as warned:
-        result = CliRunner().invoke(app, run_args(inputs))
+    result = CliRunner().invoke(app, run_args(inputs))
 
     # Assert
     assert result.exit_code == 0, result.output
-    assert len(warned) == 3
-    assert any("F P1 and F C1" in str(w.message) for w in warned)
+    lines = [x for x in result.stderr.splitlines() if "F P1 and F C1" in x]
+    assert len(lines) == 1
+    assert lines[0].startswith("Warning: ")
+    assert ".py" not in result.stderr
+    assert "warnings.warn" not in result.stderr
     summary = json.loads((inputs["out"] / "run.json").read_text())
     flagged = summary["relatedness"]["flagged"]
     observed = {(row["iid1"], row["iid2"]): row["observed"] for row in flagged}
@@ -995,11 +995,12 @@ def test_a_masked_individual_left_with_no_calls_is_named_in_a_warning(
     args = run_args(inputs, "--regions", "chrX", "--binsize", "0")
 
     # Act
-    with pytest.warns(SexCheckWarning, match="No calls are left for F C1"):
-        result = CliRunner().invoke(app, args)
+    result = CliRunner().invoke(app, args)
 
     # Assert
     assert result.exit_code == 0, result.output
+    assert "Warning: No calls are left for F C1" in result.stderr
+    assert ".py:" not in result.stderr
 
 
 def split_by_chromosome(vcf: Path) -> list[Path]:

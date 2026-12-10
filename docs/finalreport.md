@@ -28,7 +28,7 @@ The options that only read VCFs (`--min-dp`, `--min-gq`, `--keep-filtered`, `--m
 
 ## How samples are matched
 
-The run takes each file's sample name from the `Sample ID` column of its first row. If the file has no such column, it uses the file name without its extension and without the `FinalReport` part, so `P1.FinalReport.txt` and `P1_FinalReport.txt` both give `P1`. A pedigree individual is genotyped when its IID is one of these names. If the names differ, give `--sample-names` with lines of `IID name` or `FID IID name`, exactly as for VCF samples (see [Matching pedigree individuals to samples](troubleshooting.md#no-pedigree-individual-matches-a-vcf-sample)).
+The run takes each file's sample name from the `Sample ID` column of its first row. If the file has no such column, it uses the file name without its extension and without the word `FinalReport` and the separators around it, so `P1.FinalReport.txt` and `FinalReport_P1.txt` both give `P1`, and r997's numbered `fam_FinalReport1.txt` gives `fam1`. The first row is the first data line that is not blank or short. A pedigree individual is genotyped when its IID is one of these names. If the names differ, give `--sample-names` with lines of `IID name` or `FID IID name`, exactly as for VCF samples (see [Matching pedigree individuals to samples](troubleshooting.md#no-pedigree-individual-matches-a-vcf-sample)).
 
 The run prints the same warnings as it does for VCFs, worded for FinalReports: pedigree individuals without a FinalReport, FinalReports of people who are not in the pedigree, affected individuals with no calls, and families with too few typed members. `run.json` records the matching in `sample_matching`.
 
@@ -44,7 +44,7 @@ The annotation is filtered as r997 filters it for `-data i`: markers without a f
 
 ## The genome build
 
-The original Illumina annotations are on build 37, and `run.json` records `annotation.build` as `GRCh37`. A FinalReport carries no build, so the run cannot always tell which build a file was exported on. If the first file has `Chr` and `Position` columns, the run compares each SNP's position with the annotation's. It stops when fewer than half of at least 100 compared SNPs agree, because the file was probably exported on another build. Without those columns the run takes it on trust that the data are on build 37, so check the export settings in GenomeStudio. A hg38 export needs an annotation on hg38, which the original files are not.
+The original Illumina annotations are on build 37, and `run.json` records `annotation.build` as `GRCh37`. Calls join the annotation by SNP name, the Top alleles do not depend on the build, and every position in the outputs comes from the annotation. A FinalReport exported on build 36, 37 or 38 therefore works, as long as its SNP names match the chip annotation, as with r997. If a file has `Chr` and `Position` columns, the run compares each SNP's position with the annotation's. It warns when fewer than half of at least 100 compared SNPs agree, because the file is then on another build, and the run goes on. `finalreport.position_agreement` in `run.json` gives the lowest share over the files.
 
 ## Everything after the genotypes
 

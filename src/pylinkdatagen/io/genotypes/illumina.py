@@ -27,7 +27,7 @@ CHROM_COLUMN = "Chr"
 POSITION_COLUMN = "Position"
 FINAL_REPORT_SUFFIXES = (".txt", ".tsv", ".gz")
 FINAL_REPORT_WORD = re.compile(r"final_?report", re.IGNORECASE)
-FINAL_REPORT_NAME = re.compile(r"[._-]*final_?report.*$", re.IGNORECASE)
+FINAL_REPORT_NAME = re.compile(r"[._-]*final_?report[._-]*", re.IGNORECASE)
 ALLELE_COLUMNS = ("Allele1 - Top", "Allele2 - Top")
 FALLBACK_COLUMNS = (1, 3, 4)
 RS_ID = re.compile(r"rs\d+")
@@ -122,8 +122,13 @@ def peek_final_report(path: Path) -> tuple[list[str], list[str]]:
         else:
             raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
         header = handle.readline().rstrip("\n").split("\t")
-        first = handle.readline().rstrip("\n").split("\t")
-    return header, [] if first == [""] else first
+        first: list[str] = []
+        for line in handle:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) >= len(header):
+                first = fields
+                break
+    return header, first
 
 
 def final_report_sample(path: Path) -> str:

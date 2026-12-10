@@ -244,9 +244,9 @@ class RunSummary:
     vcfs: list[str]
     duplicate_vcfs: list[str]
     samples: list[str]
-    filters: VcfFilters
+    filters: VcfFilters | None
     absent_as_ref: bool
-    absent_window: int
+    absent_window: int | None
     callable: dict[str, str]
     vcf: VcfReport | None
     """Counts from reading VCFs; None for a FinalReport run."""
@@ -603,9 +603,9 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         vcfs=[str(p) for p in config.vcfs],
         duplicate_vcfs=[str(p) for p in config.duplicate_vcfs],
         samples=list(result.inputs.vcf_names),
-        filters=config.filters,
+        filters=None if config.final_reports else config.filters,
         absent_as_ref=config.absent_as_ref,
-        absent_window=config.absent_window,
+        absent_window=None if config.final_reports else config.absent_window,
         callable={s: str(p) for s, p in fill.beds.items()} if fill else {},
         vcf=result.vcf_report,
         input_type=config.genotype_kind,

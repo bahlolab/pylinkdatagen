@@ -58,8 +58,10 @@ class FinalReportReport:
     unrecoded_calls: int
     """Calls whose alleles are not the annotation SNP's two (not `--`); set missing."""
     positions_compared: int
-    """SNPs whose FinalReport position was compared with the annotation's, or 0 when
-    the first file has no `Chr` and `Position` columns."""
+    """SNPs compared in the file with the lowest `position_agreement`, or 0 when no
+    file has `Chr` and `Position` columns with enough comparable SNPs."""
+    position_agreement: float | None
+    """Lowest share, over the files, of compared SNPs at the annotation's position."""
 
 
 def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
@@ -115,24 +117,52 @@ def sample_files(paths: Sequence[Path]) -> dict[str, Path]:
 
 
 def check_one_sample(path: Path, sample: str, sample_ids: frozenset[str]) -> None:
-    """Stop when a FinalReport holds calls of other samples than `sample`."""
+    """Stop when a FinalReport holds calls of other samples than `sample`, the one
+    the run took its name from."""
     if sample_ids - {sample}:
         raise InputError(
-            f"{path} has calls for {len(sample_ids)} samples; export one FinalReport "
-            "for each sample"
+            f"{path} has calls for {len(sample_ids)} samples "
+            f"({', '.join(sorted(sample_ids))}) but the run uses it as sample "
+            f"{sample}; export one FinalReport for each sample"
         )
 
 
-def check_build(path: Path, markers: Markers) -> int:
-    """Stop when the FinalReport's SNP positions disagree with the annotation's.
+def check_positions(
+    files: Sequence[Path], markers: Markers
+) -> tuple[int, float | None]:
+    """Compare each file's positions with the annotation's and warn for a file that
+    disagrees. Returns the compared count and share of the file with the lowest share
+    (0 and None when no file has enough positions)."""
+    lowest: tuple[int, float | None] = (0, None)
+    for path in files:
+        count, share = position_share(path, markers)
+        if share is None:
+            continue
+        if share < MIN_POSITION_AGREEMENT:
+            warnings.warn(
+                f"{path}: only {share:.0%} of {count} SNPs are at the annotation's "
+                "position, so the file is probably on another build than the "
+                "annotation (build 37). Calls are matched by SNP name and positions "
+                "are taken from the annotation, so the run goes on",
+                FinalReportWarning,
+                stacklevel=2,
+            )
+        if lowest[1] is None or share < lowest[1]:
+            lowest = (count, share)
+    return lowest
 
-    FinalReports usually have no positions; when the file has `Chr` and `Position`
-    columns, the share of SNPs at the annotation's position tells whether both are on
-    one build. Returns how many SNPs were compared (0 when the file has no positions).
+
+def position_share(path: Path, markers: Markers) -> tuple[int, float | None]:
+    """How many SNPs of a FinalReport can be compared with the annotation's
+    positions, and the share at the same position.
+
+    The share is None without positions in the file or with fewer than
+    `MIN_POSITIONS_COMPARED` comparable SNPs. Calls join the annotation by SNP name
+    and positions come from the annotation, so a low share never changes the result.
     """
     positions = final_report_positions(path)
     if not positions:
-        return 0
+        return 0, None
     reported = pl.DataFrame(
         {
             "id": list(positions),
@@ -146,16 +176,9 @@ def check_build(path: Path, markers: Markers) -> int:
         pl.col("chrom") == pl.col("report_chrom").str.strip_prefix("chr")
     )
     if compared.height < MIN_POSITIONS_COMPARED:
-        return compared.height
+        return compared.height, None
     agreeing = int((compared["pos"] == compared["report_pos"]).sum())
-    agreement = agreeing / compared.height
-    if agreement < MIN_POSITION_AGREEMENT:
-        raise InputError(
-            f"{path}: only {agreement:.0%} of {compared.height} SNPs have the "
-            f"annotation's position; the annotation is on build 37 (hg19), so "
-            "the FinalReports were probably exported on another build"
-        )
-    return compared.height
+    return compared.height, agreeing / compared.height
 
 
 def read_genotypes(
@@ -171,7 +194,7 @@ def read_genotypes(
     Calls are recoded to copies of allele B; the returned markers are those present
     in the reports.
     """
-    compared = check_build(files[0], markers)
+    compared, share = check_positions(files, markers)
     reports = [read_final_report(path) for path in files]
     for path, report, name in zip(files, reports, names, strict=True):
         check_one_sample(path, name, report.sample_ids)
@@ -198,5 +221,6 @@ def read_genotypes(
         matched=match.matched,
         unrecoded_calls=unrecoded,
         positions_compared=compared,
+        position_agreement=share,
     )
     return recoded, genotypes, report

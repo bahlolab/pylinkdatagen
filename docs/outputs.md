@@ -93,13 +93,13 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `final_reports` | list of text | The FinalReport files that `--finalreport` found, sorted by name. Empty in a `--vcf` run. |
 | `duplicate_vcfs` | list of text | `--vcf` paths that name a file already given, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `samples` | list of text | VCF sample names, or FinalReport `Sample ID` values, of the genotyped pedigree individuals, in pedigree order. |
-| `filters` | object | The call filters. |
+| `filters` | object | The call filters. `null` in a `--finalreport` run, which has none. |
 | `filters.min_dp` | integer | `--min-dp`: lowest `FORMAT/DP` of a usable call. |
 | `filters.min_gq` | integer | `--min-gq`: lowest `FORMAT/GQ` of a usable call. |
 | `filters.pass_only` | true or false | True unless `--keep-filtered` was given. When true, only records with FILTER `PASS`, `.` or `RefCall` are used. |
 | `filters.max_ref_mismatch` | number | `--max-ref-mismatch`: the largest fraction of compared records whose REF base can differ from the annotation before the run stops. The default is 0.01. |
 | `absent_as_ref` | true or false | Whether `--absent-as-ref` was given. |
-| `absent_window` | integer, bp | `--absent-window`. Used only with `--absent-as-ref` and only for samples without a callable BED. |
+| `absent_window` | integer, bp | Left out of a `--finalreport` run. `--absent-window`. Used only with `--absent-as-ref` and only for samples without a callable BED. |
 | `callable` | object | With `--absent-as-ref`, the callable BED used for each VCF sample, keyed by sample name. Empty otherwise. |
 | `vcf` | object | Counts gathered while reading the VCFs, described below. `null` in a `--finalreport` run. |
 | `vcf.records` | integer | Records read, on annotation chromosomes when the file is indexed, otherwise all records. |
@@ -120,11 +120,12 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf.unknown_build_files` | list of text | Files whose `##contig` lengths match neither GRCh37 nor GRCh38, or that have no contig lengths. The run reads them, but it cannot make sure that they are on the annotation's build. |
 | `finalreport` | object | Counts gathered while reading the FinalReports, described below. `null` in a `--vcf` run. |
 | `finalreport.snps_in_reports` | integer | SNPs the FinalReports report: rs-named rows that are not insertions or deletions. Every sample reports the same SNPs. |
-| `finalreport.absent_from_annotation` | integer | Reported SNPs that are not in the annotation, or that the annotation filters left out. They are not used. |
-| `finalreport.absent_from_reports` | integer | Annotation markers that the FinalReports do not report. They are not used. |
+| `finalreport.absent_from_annotation` | integer | Reported SNPs that are not among the annotation markers the run kept. Those markers exclude SNPs without a frequency for `--pop`, indels, strand-ambiguous SNPs, markers outside `--regions` and X pseudoautosomal markers, so a SNP that the annotation holds can be counted here. They are not used. |
+| `finalreport.absent_from_reports` | integer | Kept annotation markers that the FinalReports do not report. They are not used. |
 | `finalreport.matched` | integer | Markers in both the FinalReports and the annotation. Markers that no sample has a call at are dropped later, and counted in `markers.called`. |
 | `finalreport.unrecoded_calls` | integer | Calls set missing because their alleles are not the two alleles of the annotation SNP (a `--` call is not counted). A run warns when this is not 0. |
-| `finalreport.positions_compared` | integer | SNPs whose position in the first FinalReport was compared with the annotation's, to check that both are on build 37. 0 when the file has no `Chr` and `Position` columns. |
+| `finalreport.positions_compared` | integer | SNPs compared in the file with the lowest `finalreport.position_agreement`: their position in the FinalReport against the annotation's. 0 when no file has `Chr` and `Position` columns with at least 100 comparable SNPs. |
+| `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |
 | `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
 | `markers.called` | integer | Annotation markers with a call in at least one sample. Markers no one was called at are dropped here. |

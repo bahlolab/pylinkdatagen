@@ -47,7 +47,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `Samples have different sets of SNPs. Check before proceeding.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
-- `<file>: only <n>% of <m> SNPs have the annotation's position; the annotation is on build 37 (hg19), so the FinalReports were probably exported on another build`
+- The warning `<file>: only <n>% of <m> SNPs are at the annotation's position, so the file is probably on another build than the annotation (build 37)`. The run goes on.
 - `<annotation> is a version-2 annotation, which --finalreport does not read yet`, or `<annotation> is not an Illumina annotation from the original LINKDATAGEN`
 - The warning `<n> FinalReport calls have alleles other than the annotation SNP's two and were set missing`, and the warnings for individuals without a FinalReport or FinalReports of people who are not in the pedigree.
 
@@ -59,10 +59,10 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
 - The files come from different chips or exports, so they report different SNPs.
 - The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
-- The FinalReports were exported on another build than 37. The original Illumina annotations are on build 37.
+- A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
 - The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.
 
-**How to tell them apart.** Read `sample_matching` and `finalreport` in `run.json`, after a run that gets as far as writing it. `sample_matching.unmatched_individuals` shows the names that the run looked for, and `sample_matching.unused_vcf_samples` shows the FinalReport samples that no individual used. For a build problem, `finalreport.positions_compared` is 0 when the export has no `Chr` and `Position` columns, so the build was not checked, and a high `finalreport.absent_from_annotation` or `finalreport.unrecoded_calls` points at the wrong annotation or strand. Open the first data lines of a file to see its `Sample ID` and alleles.
+**How to tell them apart.** Read `sample_matching` and `finalreport` in `run.json`, after a run that gets as far as writing it. `sample_matching.unmatched_individuals` shows the names that the run looked for, and `sample_matching.unused_vcf_samples` shows the FinalReport samples that no individual used. For a build problem, `finalreport.position_agreement` is `null` when no file has `Chr` and `Position` columns, so the build was not compared, and a high `finalreport.absent_from_annotation` (which also counts SNPs that `--pop`, `--regions` or the filters left out of the annotation) or `finalreport.unrecoded_calls` points at the wrong annotation or strand. Open the first data lines of a file to see its `Sample ID` and alleles.
 
 **What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export one FinalReport per sample from the same project, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip). Re-export the files on build 37 if the build is wrong.
 

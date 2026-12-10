@@ -379,8 +379,9 @@ def test_a_file_with_several_samples_is_a_stop(inputs: dict[str, Path]) -> None:
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "has calls for 2 samples; export one FinalReport for each sample" in str(
-        result.exception
+    assert (
+        "has calls for 2 samples (P1, P2) but the run uses it as sample P1; export one FinalReport for each sample"
+        in str(result.exception)
     )
 
 
@@ -450,7 +451,7 @@ def test_report_positions_that_agree_with_the_annotation_run(
     assert run_json(inputs)["finalreport"]["positions_compared"] == SNPS
 
 
-def test_report_positions_on_another_build_stop_the_run(
+def test_report_positions_on_another_build_warn_and_the_run_goes_on(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange
@@ -460,8 +461,88 @@ def test_report_positions_on_another_build_stop_the_run(
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert isinstance(result.exception, InputError)
-    assert "only 0% of 120 SNPs have the annotation's position" in str(result.exception)
+    assert result.exit_code == 0, result.output
+    assert "only 0% of 120 SNPs are at the annotation's position" in result.stderr
+    report = run_json(inputs)["finalreport"]
+    assert report["position_agreement"] == 0.0
+    assert report["matched"] == SNPS
+
+
+def test_the_lowest_position_agreement_over_all_files_is_recorded(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: only C1 is on another build.
+    positioned(inputs, shift=0)
+    path = inputs["reports"] / "C1.FinalReport.txt"
+    lines = path.read_text().splitlines()
+    head = lines.index("[Data]") + 2
+    shifted = [f"{line.rsplit(chr(9), 1)[0]}\t1" for line in lines[head:]]
+    shifted = [f"{line}\t{999_999 + i}" for i, line in enumerate(shifted)]
+    path.write_text("\n".join(lines[:head] + shifted) + "\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["position_agreement"] == 0.0
+
+
+def test_a_finalreport_run_has_no_filters_or_absent_window_in_run_json(
+    inputs: dict[str, Path],
+) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = run_json(inputs)
+    assert summary["filters"] is None
+    assert "absent_window" not in summary
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (("fam_FinalReport1.txt", "fam_FinalReport2.txt", "fam_FinalReport3.txt"),
+         ["fam1", "fam2", "fam3"]),
+        (("FinalReport_P1.txt", "FinalReport_P2.txt", "FinalReport_C1.txt"),
+         ["P1", "P2", "C1"]),
+    ],
+)  # fmt: skip
+def test_names_from_files_without_a_sample_id_keep_what_is_not_the_word(
+    inputs: dict[str, Path], names: tuple[str, ...], expected: list[str]
+) -> None:
+    # Arrange: no Sample ID column, one file per sample.
+    for old, new in zip(("P1", "P2", "C1"), names, strict=True):
+        path = inputs["reports"] / f"{old}.FinalReport.txt"
+        lines = path.read_text().splitlines()
+        body = [line.split("\t", 1)[1] if "\t" in line else line for line in lines]
+        path.unlink()
+        (inputs["reports"] / new).write_text("\n".join(body) + "\n")
+    inputs["ped"].write_text("\n".join(f"F {s} 0 0 1 1" for s in expected) + "\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == expected
+
+
+def test_a_blank_line_after_the_data_header_is_skipped(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text().replace(f"{HEADER}\n", f"{HEADER}\n\n"))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
 
 
 def test_a_version_2_annotation_is_not_read_with_finalreport_yet(

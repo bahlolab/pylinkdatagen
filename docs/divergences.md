@@ -31,6 +31,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 17 | Heterozygous male genotypes in the pseudoautosomal regions count as errors. | The pseudoautosomal regions are treated as autosomal. | Planned |
 | 36 | `-removeWFHBS` counts a family with no genotyped member as homozygous by state at every SNP, so the default union removes every SNP. | Only families with a genotyped member are tested. | Done |
 | 37 | The Mendel check treats a genotyped individual of unknown sex (0) as a female on X, so a male's hemizygous calls count as errors against his father and the markers are removed. | Under the default `--sex-check warn`, `linkdatagen run` warns and sets that individual's X calls to missing in every output before the Mendel check, which can change which markers are removed and selected. `--sex-check off` keeps the r997 behaviour. | Done |
+| 38 | The per-individual error count in `MendelErrorsPerSample.txt` adds the heterozygous X calls of every individual not recorded as female. A male's heterozygous X calls are also removed as errors, but those of an individual of unknown sex are kept, so they raise the count without being errors at any marker. | The count follows r997's rule, so the number is the same under `--sex-check off`. Under the default `warn` the X calls of an individual of unknown sex are already missing (entry 37), so they add nothing. The rule is kept because it only affects this table and flags the individual whose sex needs fixing. | Done |
 
 ## Reading inputs
 
@@ -53,16 +54,23 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 
 These entries cover `vcf2linkdatagen.pl` in r997 and features that exist only on the unreleased `devel` branch of the Perl, which is the reference for multi-sample VCF and PLINK input.
 
+Two options of the port have no Perl counterpart and so have no entry: `--absent-as-ref`, which calls homozygous reference where a sample has no record, and its refusal to run on a gVCF, because a gap between gVCF records means no coverage. Without `--absent-as-ref` an absent record is a missing call, as in the Perl.
+
 | # | Perl | pylinkdatagen | Status |
 | --- | --- | --- | --- |
 | 20 | vcf2linkdatagen recodes alleles with a table left over from a previous site. | Each site is recoded from its own alleles. | Planned |
 | 21 | samtools mpileup sites with `FQ == 0` are still called. | Skipped. | Planned |
-| 22 | `devel` drops chromosome X from VCF input. | Kept. | Planned |
-| 23 | `devel` in practice needs `-rs_index`. | Matching by position works. | Planned |
-| 24 | `devel` discards a site when one sample fails a filter. | Only that sample is set to missing. | Planned |
+| 22 | `devel` drops chromosome X from VCF input. | Kept. | Done |
+| 23 | `devel` in practice needs `-rs_index`. | Matching by position works. | Done |
+| 24 | `devel` discards a site when one sample fails a filter. | Only that sample is set to missing. | Done |
 | 25 | `devel` divides missingness by the number of files rather than samples. | Divides by the number of samples. | Planned |
 | 27 | A multi-allelic or haploid `GT` stops the run. | Haploid calls count as homozygous; at a multi-allelic record the site's own ALT is counted and carriers of other alleles are set missing. | Done |
 | 35 | Records are looked up only by the site's own position and indel records are skipped, so a deletion that starts upstream and spans the site is never seen, and a carrier keeps the call from the site's record. | A sample whose passing call carries a deletion, MNP or complex allele, or a symbolic `<DEL>` or `<CN0>`, that removes the site is set missing there, overriding the site's own record, a gVCF reference block and `--absent-as-ref` (see [Call filters](wgs.md#call-filters)). | Done |
+| 39 | The FILTER column is never read, so every record is used whatever its FILTER value. | A record whose FILTER is not `PASS` (or `.`) is unused by default, and its sites count in `vcf.failed_filter`. DeepVariant's `RefCall` is accepted as a valid reference call, and `--keep-filtered` uses every record. | Done |
+| 40 | With `-vc mpileup` a record is skipped on INFO values: `MQ` below `-min_MQ`, `FQ` below `-min_FQ`, depth from `DP4` below `-mindepth`, the `PV4` p-values below their thresholds, or the `INDEL` flag. With `-vc ug`, and with `hc` on `devel`, a record without `MQ` in INFO is skipped, as a missing `MQ` reads as 0. | No INFO field is tested. A call is filtered on its own `FORMAT/DP` and `FORMAT/GQ` only (`--min-dp`, `--min-gq`). Indel records are still not used as calls. | Done |
+| 41 | gVCF records are not understood. A record whose ALT has several alleles, which includes every `<NON_REF>` ALT such as `G,<NON_REF>`, is skipped whole, so a variant in a gVCF is lost. A reference block with a `<NON_REF>` ALT is skipped too, and one with ALT `.` gives a call only at its first position. | A `<NON_REF>` or `<*>` ALT is read as an extra allele with no base, so the variant is called. A reference block gives homozygous reference calls at every annotation site it covers, where the sample's call passes the filters (see [Call filters](wgs.md#call-filters)). | Done |
+| 42 | With `-vc ug` the depth filter reads `FORMAT/DP` only, and a record without it is skipped. | A sample's depth is its `FORMAT/DP`, or its `FORMAT/MIN_DP` where `DP` is absent or missing, so DeepVariant reference blocks, which carry only `MIN_DP`, are filtered on it. | Done |
+| 43 | The REF base is never compared with the annotation. A genotype is built from the record's own bases and recoded by the annotation's alleles A and B in either order, so a record with REF and ALT swapped from the annotation is still called, and no run is stopped however many records disagree. A genotype that fits neither allele pair is set missing with a message. | The record's REF must equal the annotation's REF, compared without regard to case. A record that differs is counted in `vcf.ref_mismatch` and not called. When more than `--max-ref-mismatch` (default 1%) of at least 1,000 SNP records at annotation sites differ, the run stops, as that points to a different genome build. | Done |
 
 ## Reproducing an entry
 

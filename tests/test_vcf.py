@@ -770,6 +770,7 @@ def read_one_record(tmp_path: Path, header: str, record: str) -> np.ndarray:
     return genotypes.calls[1]
 
 
+@pytest.mark.divergence(42)
 def test_deepvariant_block_without_dp_is_filtered_on_min_dp(tmp_path: Path) -> None:
     # Arrange: DeepVariant declares DP for variant records but blocks carry MIN_DP
     header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
@@ -975,6 +976,7 @@ def many_sites(n: int) -> Markers:
     )
 
 
+@pytest.mark.divergence(43)
 def test_a_file_stops_once_its_mismatches_pass_the_limit(tmp_path: Path) -> None:
     # Arrange: mismatches first, then enough matches that the whole file would pass
     bad, good = vcf_io.MIN_REF_COMPARED, vcf_io.MIN_REF_COMPARED + 100
@@ -1125,3 +1127,116 @@ def test_absent_as_ref_still_runs_on_a_variant_only_vcf_with_a_star_allele(
 
     # Assert
     assert genotypes.calls[0, 0] == 1
+
+
+SAMPLE_CALLS = "GT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+SHALLOW_S2 = "GT:DP:GQ\t0/1:30:99\t1/1:5:99\t0/0:30:99"
+HOM_REF = "GT:DP:GQ\t0/0:30:99\t0/0:30:99\t0/0:30:99"
+
+
+def read_records(tmp_path: Path, records: list[str]) -> tuple[np.ndarray, VcfReport]:
+    """Read the three-sample VCF of `records`: the calls and the report."""
+    path = write_vcf(tmp_path / "records.vcf", records)
+    genotypes, report = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+    return genotypes.calls, report
+
+
+@pytest.mark.divergence(22)
+def test_chromosome_x_records_are_kept(tmp_path: Path) -> None:
+    # Arrange
+    record = f"chrX\t50\t.\tT\tC\t50\tPASS\t.\t{SAMPLE_CALLS}"
+
+    # Act
+    calls, _ = read_records(tmp_path, [record])
+
+    # Assert
+    assert calls[4].tolist() == [1, 0, 2]
+
+
+@pytest.mark.divergence(23)
+def test_sites_are_matched_by_position_not_by_the_id_column(tmp_path: Path) -> None:
+    # Arrange: the ID column names a SNP the annotation does not know
+    record = f"chr1\t100\trs0000001\tG\tA\t50\tPASS\t.\t{SAMPLE_CALLS}"
+
+    # Act
+    calls, _ = read_records(tmp_path, [record])
+
+    # Assert
+    assert calls[0].tolist() == [1, 0, 2]
+
+
+@pytest.mark.divergence(24)
+def test_a_sample_failing_a_filter_is_missing_alone(tmp_path: Path) -> None:
+    # Arrange: S2 is too shallow, S1 and S3 pass
+    record = f"chr1\t100\t.\tG\tA\t50\tPASS\t.\t{SHALLOW_S2}"
+
+    # Act
+    calls, report = read_records(tmp_path, [record])
+
+    # Assert
+    assert calls[0].tolist() == [1, MISSING, 2]
+    assert report.failed_calls == 1
+
+
+@pytest.mark.divergence(39)
+def test_a_record_failing_filter_is_unused_but_refcall_is_a_valid_call(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a LowQual SNP at 100 and a DeepVariant RefCall at 400
+    low_qual = f"chr1\t100\t.\tG\tA\t50\tLowQual\t.\t{SAMPLE_CALLS}"
+    ref_call = f"chr1\t400\t.\tC\tT\t0\tRefCall\t.\t{HOM_REF}"
+
+    # Act
+    calls, report = read_records(tmp_path, [low_qual, ref_call])
+
+    # Assert
+    assert calls[0].tolist() == [MISSING] * 3
+    assert calls[2].tolist() == [0, 0, 0]
+    assert report.failed_filter == 1
+
+
+@pytest.mark.divergence(40)
+def test_info_quality_fields_do_not_filter_a_call(tmp_path: Path) -> None:
+    # Arrange: samtools-style INFO values that fail r997's thresholds
+    info = "DP=26;DP4=0,0,1,1;MQ=5;FQ=0;PV4=0,0,0,0"
+    record = f"chr1\t100\t.\tG\tA\t50\tPASS\t{info}\t{SAMPLE_CALLS}"
+
+    # Act
+    calls, report = read_records(tmp_path, [record])
+
+    # Assert
+    assert calls[0].tolist() == [1, 0, 2]
+    assert report.failed_calls == 0
+
+
+@pytest.mark.divergence(41)
+def test_gvcf_blocks_call_reference_and_non_ref_alt_records_are_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a variant record with a <NON_REF> ALT, then a block over 300
+    variant = f"chr1\t100\t.\tG\tA,<NON_REF>\t50\t.\t.\t{SAMPLE_CALLS}"
+    block = f"chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\t{HOM_REF}"
+
+    # Act
+    calls, report = read_records(tmp_path, [variant, block])
+
+    # Assert
+    assert calls[0].tolist() == [1, 0, 2]
+    assert calls[1].tolist() == [0, 0, 0]  # site 300, inside the block
+    assert calls[3].tolist() == [MISSING] * 3  # site 360, past the block
+    assert report.block_sites == 1
+
+
+@pytest.mark.divergence(43)
+def test_a_record_with_ref_and_alt_swapped_from_the_annotation_is_not_called(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the annotation has REF G and ALT A at 100
+    swapped = f"chr1\t100\t.\tA\tG\t50\tPASS\t.\t{SAMPLE_CALLS}"
+
+    # Act
+    calls, report = read_records(tmp_path, [swapped])
+
+    # Assert
+    assert calls[0].tolist() == [MISSING] * 3
+    assert report.ref_mismatch == 1

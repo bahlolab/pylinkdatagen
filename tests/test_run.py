@@ -1193,3 +1193,21 @@ def test_a_stream_is_opened_exactly_once(
     # Assert
     assert result.returncode == 0, result.stderr
     assert log.read_text().splitlines() == [str(fifo)]
+
+
+def sample_error_count(out: Path, iid: str) -> str:
+    """The ME_Freq field of `MendelErrorsPerSample.txt` for one individual."""
+    rows = (out / "MendelErrorsPerSample.txt").read_text().splitlines()
+    return next(r.split("\t")[2] for r in rows if r.split("\t")[1] == iid)
+
+
+@pytest.mark.divergence(38)
+def test_masked_x_calls_add_nothing_to_the_individuals_error_count(
+    tmp_path: Path,
+) -> None:
+    # Act
+    _, warned = run_unknown_sex(tmp_path / "warn", "warn")
+    _, kept = run_unknown_sex(tmp_path / "off", "off")
+
+    # Assert: under off, C1's X heterozygotes are counted as r997 does
+    assert int(sample_error_count(kept, "C1")) > int(sample_error_count(warned, "C1"))

@@ -597,11 +597,39 @@ def test_plan_overrides_and_new_scenarios_keep_earlier_rows(tmp_path: Path) -> N
 
 
 def test_default_cost_is_under_the_budget() -> None:
-    # Arrange, Act
-    plan = gd.build_plan()
+    # Arrange: minutes per unit from the Cost section of docs/testing.md. A dom4g
+    # null unit is one chromosome of a 5 hour genome-wide replicate.
+    minutes = {"alt": 10.0, "null": 3.5, "fault": 20.0}
+    dom4g = {"alt": 13.0, "null": 5 * 60 / 23}
+    scenarios = {s.name: s for s in gd.SCENARIOS}
 
-    # Assert: about 0.05 to 0.15 CPU hours a unit, so the budget is not near.
-    assert plan.height * 0.15 < 2000
+    # Act
+    plan = gd.build_plan()
+    hours = (
+        sum(
+            (dom4g if scenarios[name].family == "dom4g" else minutes)[
+                scenarios[name].kind
+            ]
+            for name in plan["scenario"]
+        )
+        / 60
+    )
+
+    # Assert: the doc's total is about 1,450 CPU hours, under the 2,000 budget.
+    assert 1300 < hours < 1600
+    assert hours < 2000
+
+
+def test_a_result_file_appears_only_when_complete(tmp_path: Path) -> None:
+    # Arrange
+    target = tmp_path / "s" / "rep0000_chr1.linkage.tsv"
+
+    # Act
+    gd.write_rows(target, [linkage_rows()])
+
+    # Assert: no partial file is left, and the result reads back.
+    assert [p.name for p in target.parent.iterdir()] == [target.name]
+    assert pl.read_csv(target, separator="\t").height == 1
 
 
 # --- run checks ---------------------------------------------------------------------
@@ -1064,7 +1092,7 @@ def test_unreadable_replicates_are_counted_and_fail_a_scenario_without_data() ->
     # Arrange
     rows = pl.DataFrame(
         [linkage_rows(rep=i, lod_at_locus=None) for i in range(3)]
-        + [linkage_rows(scenario="t", rep=i, lod_at_locus=1.0) for i in range(3)]
+        + [linkage_rows(scenario="t", rep=i, lod_at_locus=2.0) for i in range(3)]
         + [linkage_rows(scenario="t", rep=3, lod_at_locus=None)]
     )
 
@@ -1075,3 +1103,5 @@ def test_unreadable_replicates_are_counted_and_fail_a_scenario_without_data() ->
     empty, partial = table.row(0, named=True), table.row(1, named=True)
     assert empty["unread"] == 3 and empty["pass"] is False
     assert partial["unread"] == 1 and partial["pass"] is True
+    assert partial["power_1.5"] == 0.75  # unread counts as not reaching it
+    assert partial["false_exclusion"] == 0.0  # over the three readable

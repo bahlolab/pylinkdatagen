@@ -16,8 +16,8 @@ Planted traits follow the usual gene-drop design. One founder haplotype carries 
 disease allele; affection follows from the copies a member carries and the
 penetrances (`phenocopy` for none, `penetrance` for the genotypes that cause the
 trait). A replicate is kept only when enough typed members are affected
-(ascertainment). Phenocopy is the chance that a member without the disease allele is
-affected. Null replicates draw the inheritance with no trait and give the members a
+(ascertainment). Phenocopy is the chance that a member without the trait-causing genotype
+(no copy if dominant, fewer than two if recessive) is affected. Null replicates draw the inheritance with no trait and give the members a
 fixed affection pattern.
 """
 
@@ -188,7 +188,7 @@ DOMINANT_4GEN = Family(
     sex_error="18",
     simulate=False,
 )
-"""20 members over four generations, 16 typed (the great-grandparents, one of their
+"""20 members over four generations, 16 typed (the two great-grandparents, one of their
 sons and his wife are untyped). Six founders (two grandparents and four married in)
 all have children, so MERLIN's bit count 2n - f is 2 * 14 - 6 = 22, just under the
 default limit of 24."""

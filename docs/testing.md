@@ -156,7 +156,7 @@ The checks above use real families with a known answer. They show that a true lo
 
 Founders are unrelated samples of one population (CEU by default) from the phased 1000 Genomes 30x panel, read at the sites of the GRCh38 annotation only. Each founder gets two haplotypes drawn without repeats from that pool. The haplotypes are passed down the pedigree with crossovers at one per Morgan on the deCODE maps. The paternal meiosis uses the male map, the maternal one the female map, and the X chromosome uses the female map with no recombination in male meioses. The simulation draws the locus first: it chooses which parental haplotype each meiosis passes on at the locus, and then draws crossovers outwards from it, which is exact for a process without interference.
 
-There are three pedigrees (`scripts/gene_drop_sim.py`):
+There are four pedigrees (`scripts/gene_drop_sim.py`):
 
 | Family | Members | Typed | Shape |
 | --- | --- | --- | --- |
@@ -209,7 +209,7 @@ The tests (`tests/test_gene_drop.py`) check the gene-drop on a small synthetic p
 
 ### What it reports and when it passes
 
-`report/report.md` and `report/summary.tsv` give, for each alternative scenario and each analysis, the median LOD at the true locus, the share of replicates with a LOD below -2 there (false exclusion), power at LOD 1.5 and 3, and the null rates from `merlin --simulate`. For each null family they give the share of replicates whose genome-wide maximum LOD exceeds 3 and exceeds 1.5. For the fault scenario they give how many replicates each check caught. Rates come with the upper end of a 95 percent Wilson interval.
+`report/report.md` and `report/summary.tsv` give, for each alternative scenario and each analysis, the median LOD at the true locus, the share of readable replicates with a LOD below -2 there (false exclusion; replicates with no grid point near the locus are shown as `unread` and left out of its denominator), power at LOD 1.5 and 3 (the share of all replicates that exceed it, so an unread replicate counts as not reaching it), and the null rates from `merlin --simulate`. For each null family they give the share of replicates whose genome-wide maximum LOD exceeds 3 and exceeds 1.5. For the fault scenario they give how many replicates each check caught. Rates come with the upper end of a 95 percent Wilson interval.
 
 The run passes when, for the true model, false exclusion is under 1 percent in every alternative scenario; when the genome-wide maximum LOD is above 3 in under 5 percent of the null replicates of each family, for the true and the fully penetrant model; and when every planted swap and sex error is caught by the relatedness or sex check, the Mendel counts or MERLIN's error check. The report says INCOMPLETE, and exits non-zero, when any planned scenario, null family or fault design has fewer finished units than planned, and it shows planned and finished counts for each. The verdict uses point estimates, as the issue does. With 200 replicates and no events the Wilson upper bound is near 2 percent, so a pass says that the rate is not above the target in this sample, not that it is proved below it.
 

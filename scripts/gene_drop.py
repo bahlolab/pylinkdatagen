@@ -30,6 +30,7 @@ import argparse
 import gzip
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -743,7 +744,11 @@ def check_outcome(
         new = pairs - (flagged_pairs(control) if control else set())
         caught = any(p & set(family.swap) for p in new)
     elif condition == "sex":
-        before = [s["iid"] for s in control["sex"] if s["flag"]] if control else []
+        before = (
+            [s["iid"] for s in control["sex"] if s["flag"] is not None]
+            if control
+            else []
+        )
         caught = family.sex_error in sex_flags and family.sex_error not in before
     else:
         caught = bool(pairs or sex_flags)
@@ -883,8 +888,12 @@ def thin_annotation(data: Path, chroms: list[ChromData], out: Path) -> None:
 
 
 def write_rows(path: Path, rows: list[dict]) -> None:
+    """Write the rows to a temporary name, then rename, so a killed task leaves no
+    file that counts as finished."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    pl.DataFrame(rows, infer_schema_length=None).write_csv(path, separator="\t")
+    partial = path.with_name(f".{path.name}.part")
+    pl.DataFrame(rows, infer_schema_length=None).write_csv(partial, separator="\t")
+    os.replace(partial, path)
 
 
 def run_rows(args: argparse.Namespace) -> int:

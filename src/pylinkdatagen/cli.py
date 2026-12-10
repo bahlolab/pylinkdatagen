@@ -1,8 +1,10 @@
 """linkdatagen command line interface."""
 
 import warnings
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, TextIO
 
 import typer
 
@@ -199,6 +201,36 @@ def parse_callable(specs: list[str]) -> "CallableBeds":
     return CallableBeds(shared, per_sample)
 
 
+@contextmanager
+def clean_warnings() -> Generator[None]:
+    """Print the package's warnings as `Warning: <message>` lines when raised.
+
+    The package's own warnings report data quality, so they are always shown, every
+    time. Other categories go to the original `showwarning`, under the user's filters.
+    """
+    from pylinkdatagen.errors import LinkdatagenWarning
+
+    with warnings.catch_warnings():
+        original = warnings.showwarning
+
+        def show(
+            message: Warning | str,
+            category: type[Warning],
+            filename: str,
+            lineno: int,
+            file: TextIO | None = None,
+            line: str | None = None,
+        ) -> None:
+            if issubclass(category, LinkdatagenWarning):
+                typer.echo(f"Warning: {message}", err=True)
+            else:
+                original(message, category, filename, lineno, file, line)
+
+        warnings.simplefilter("always", LinkdatagenWarning)
+        warnings.showwarning = show  # ty: ignore[invalid-assignment]
+        yield
+
+
 @app.command("run")
 def run(
     ped: Annotated[
@@ -367,14 +399,12 @@ def run(
         for warning in matching_warnings(matching):
             typer.echo(f"Warning: {warning}", err=True)
 
-    with warnings.catch_warnings(record=True) as caught:
+    with clean_warnings():
         result = run_pipeline(
             config,
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
         )
-    for item in caught:
-        typer.echo(f"Warning: {item.message}", err=True)
     if uncovered := result.vcf_report.uncovered_chromosomes:
         typer.echo(
             f"Warning: no VCF has records on chromosomes {', '.join(uncovered)}",

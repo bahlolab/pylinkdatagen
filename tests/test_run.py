@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -13,10 +15,14 @@ import pytest
 from builders import vcf_header
 from typer.testing import CliRunner
 
-from pylinkdatagen.cli import app
+from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation import parse_regions
 from pylinkdatagen.io.genotypes import vcf as vcf_io
+from pylinkdatagen.qc import SexCheckWarning
+from pylinkdatagen.relatedness import RelatednessWarning
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
 
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\nF C2 P1 P2 2 2\n"
 SAMPLES = ("P1", "P2", "C1", "C2")
@@ -752,6 +758,8 @@ def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> No
     lines = [x for x in result.stderr.splitlines() if "F P1 and F C1" in x]
     assert len(lines) == 1
     assert lines[0].startswith("Warning: ")
+    warning_lines = [x for x in result.stderr.splitlines() if x.startswith("Warning: ")]
+    assert len(warning_lines) == 3
     assert ".py" not in result.stderr
     assert "warnings.warn" not in result.stderr
     summary = json.loads((inputs["out"] / "run.json").read_text())
@@ -1086,7 +1094,8 @@ CHILD = "from pylinkdatagen.cli import app; app()"
 # the stream, the second argument.
 COUNTING_CHILD = """
 import sys
-from pylinkdatagen.cli import app
+import warnings
+from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 
 log, stream, *args = sys.argv[1:]
@@ -1194,3 +1203,67 @@ def test_a_stream_is_opened_exactly_once(
     # Assert
     assert result.returncode == 0, result.stderr
     assert log.read_text().splitlines() == [str(fifo)]
+
+
+def pipeline_config(inputs: dict[str, Path], **options: Any) -> RunConfig:
+    return RunConfig(
+        ped=inputs["ped"],
+        vcfs=(inputs["vcf"],),
+        annotation=inputs["annot"],
+        pop="ALL",
+        **options,
+    )
+
+
+def test_pipeline_issues_a_relatedness_warning_for_each_flagged_pair(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=WRONG_PEDIGREE)
+
+    # Act
+    with pytest.warns(RelatednessWarning) as warned:
+        run_pipeline(pipeline_config(inputs))
+
+    # Assert
+    assert len(warned) == 3
+    assert any("F P1 and F C1" in str(w.message) for w in warned)
+
+
+def test_pipeline_issues_a_sex_check_warning_for_a_masked_individual(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=sex_unknown_pedigree("C1"))
+    config = pipeline_config(inputs, regions=parse_regions("chrX"), binsize=0.0)
+
+    # Act and assert
+    with pytest.warns(SexCheckWarning, match="No calls are left for F C1"):
+        run_pipeline(config)
+
+
+def test_a_warning_is_printed_when_a_later_stage_stops_the_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange: C1 has no recorded sex, which warns, then the wrong pedigree stops the run
+    pedigree = WRONG_PEDIGREE.replace("F C1 0 0 1 2", "F C1 0 0 0 2")
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+    args = run_args(inputs, "--relatedness-check", "fail")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Warning: Individual F C1 " in result.stderr
+    assert ".py:" not in result.stderr
+
+
+def test_other_warnings_keep_their_category_and_origin() -> None:
+    # Act
+    with pytest.warns(FutureWarning, match="stand-in") as warned, clean_warnings():
+        warnings.warn("stand-in", FutureWarning, stacklevel=1)
+
+    # Assert
+    assert warned[0].category is FutureWarning
+    assert warned[0].filename == __file__

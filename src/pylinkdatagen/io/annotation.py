@@ -17,7 +17,7 @@ from pathlib import Path
 
 import polars as pl
 
-from pylinkdatagen.errors import InputError
+from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation_v2 import MAGIC
 from pylinkdatagen.io.compressed import open_text, read_text, read_tsv
 from pylinkdatagen.model import (
@@ -305,6 +305,7 @@ def usable(markers: Markers, pop: str) -> Markers:
             if reverse:
                 warnings.warn(
                     f"Dropped {reverse} annotation SNPs on the reverse strand.",
+                    LinkdatagenWarning,
                     stacklevel=2,
                 )
             keep &= pl.col("strand") != "-"

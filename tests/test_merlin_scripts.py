@@ -14,6 +14,7 @@ docs/testing.md says how to build them.
 import json
 import shutil
 import subprocess
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +44,9 @@ from typer.testing import CliRunner, Result
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.options import SexCheckPolicy
+from pylinkdatagen.qc import SexCheckWarning
+from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
 
 needs_merlin = pytest.mark.skipif(
     any(shutil.which(tool) is None for tool in ("merlin", "minx", "pedwipe")),
@@ -454,3 +458,49 @@ def test_warn_reports_a_female_of_unknown_sex_the_same_way(
     message = next(x for x in result.stderr.splitlines() if "suggests female" in x)
     assert f"Warning: Individual {FAMILY} {UNKNOWN_FEMALE} " in message
     assert summary(out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_FEMALE}]
+
+
+def pipeline_warnings(
+    directory: Path, sim: Simulation, pedigree: str
+) -> list[warnings.WarningMessage]:
+    """The warnings that the pipeline issues on the simulation with `pedigree`."""
+    directory.mkdir()
+    ped = directory / "family.ped"
+    ped.write_text(pedigree)
+    config = RunConfig(
+        ped=ped,
+        vcfs=(sim.vcf,),
+        annotation=sim.annot,
+        pop="ALL",
+        sex_check=SexCheckPolicy.WARN,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run_pipeline(config)
+    return [w for w in caught if issubclass(w.category, SexCheckWarning)]
+
+
+def test_pipeline_warns_for_a_male_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_MALE: 0})
+
+    # Act
+    caught = pipeline_warnings(tmp_path / "warn", simulation, pedigree)
+
+    # Assert
+    assert any(f"Individual {FAMILY} {UNKNOWN_MALE} " in str(w.message) for w in caught)
+
+
+def test_pipeline_warns_for_a_female_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_FEMALE: 0})
+
+    # Act
+    caught = pipeline_warnings(tmp_path / "warn", simulation, pedigree)
+
+    # Assert
+    assert any("suggests female" in str(w.message) for w in caught)

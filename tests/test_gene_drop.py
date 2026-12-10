@@ -349,11 +349,14 @@ def test_error_model_rates_and_directions() -> None:
     codes = np.repeat(np.array([0, 1, 2], dtype=np.int8), 100_000)
 
     # Act
-    out = sim.add_errors_and_missing(rng, codes, False, 0.1, 0.05)
-    again = sim.add_errors_and_missing(
-        np.random.default_rng(11), codes, False, 0.1, 0.05
-    )
-    clean = sim.add_errors_and_missing(rng, codes, False, 0.0, 0.0)
+    def noisy(r: np.random.Generator, error: float, missing: float) -> np.ndarray:
+        return sim.add_missing_calls(
+            r, sim.add_genotype_errors(r, codes, False, error), missing
+        )
+
+    out = noisy(rng, 0.1, 0.05)
+    again = noisy(np.random.default_rng(11), 0.1, 0.05)
+    clean = noisy(rng, 0.0, 0.0)
 
     # Assert
     missing = out == -1
@@ -374,7 +377,7 @@ def test_haploid_errors_flip_the_call() -> None:
     codes = np.zeros(10_000, dtype=np.int8)
 
     # Act
-    out = sim.add_errors_and_missing(np.random.default_rng(1), codes, True, 0.2, 0.0)
+    out = sim.add_genotype_errors(np.random.default_rng(1), codes, True, 0.2)
 
     # Assert
     assert set(out.tolist()) == {0, 1}
@@ -469,7 +472,11 @@ def test_linkage_row_runs_merlin_end_to_end(prepared: Path, tmp_path: Path) -> N
     # Assert
     analyses = {r["analysis"] for r in rows}
     assert {"parametric_true", "parametric_full", "npl_pairs"} <= analyses
-    assert "merlin_sim_true" in analyses
+    for model in ("true", "full"):
+        (row,) = (r for r in rows if r["analysis"] == f"merlin_sim_{model}")
+        assert row["n_reruns"] == args.reruns
+    npl = next(r for r in rows if r["analysis"] == "npl_pairs")
+    assert npl["lod_at_locus"] is not None
 
 
 def test_model_table_has_the_true_and_full_penetrance_models() -> None:
@@ -499,8 +506,9 @@ def test_merlin_tables_are_read_with_infinite_lods(tmp_path: Path) -> None:
     (tmp_path / "n.tbl").write_text(
         "CHR\tPOS\tLABEL\tANALYSIS\tZSCORE\tDELTA\tLOD\tPVALUE\tExDELTA\tExLOD\tPVALUE\n"
         "na\tna\tna\tdisease [Pairs]\t-1\t0\t0\t0.5\t0\t0\t0.5\n"
-        "1\t10.0\t10.0\tdisease [Pairs]\t1.0\t0.1\t0.4\t0.1\t0\t0\t0.1\n"
-        "1\t10.0\t10.0\tdisease [ALL]\t3.0\t0.1\t9.9\t0.1\t0\t0\t0.1\n"
+        "1\t10.000\t10.000\tdisease [Pairs]\t1.0\t0.1\t0.4\t0.1\t0\t0\t0.1\n"
+        "1\t10.300\t10.300\tdisease [Pairs]\t1.5\t0.1\t0.6\t0.1\t0\t0\t0.1\n"
+        "1\t10.300\t10.300\tdisease [ALL]\t3.0\t0.1\t9.9\t0.1\t0\t0\t0.1\n"
     )
 
     # Act
@@ -513,7 +521,11 @@ def test_merlin_tables_are_read_with_infinite_lods(tmp_path: Path) -> None:
     assert at_start["lod_at_locus"] == float("-inf")
     assert at_start["max_lod"] == 1.5 and at_start["max_cm"] == pytest.approx(10.3)
     assert far["lod_at_locus"] is None
-    assert npl["lod"].to_list() == [0.4]
+    # The NPL table's POS is in cM already, the parametric table's in Morgans.
+    assert npl["lod"].to_list() == [0.4, 0.6]
+    at_locus = gd.curve_summary(npl, 10.3)
+    assert at_locus["lod_at_locus"] == 0.6 and at_locus["max_cm"] == 10.3
+    assert at_start["max_cm"] == pytest.approx(npl["cm"].max())
 
 
 # --- plan ---------------------------------------------------------------------------
@@ -738,7 +750,7 @@ def test_run_rows_counts_a_failed_unit_and_goes_on(
 ) -> None:
     # Arrange
     def broken(*_: object) -> list[dict]:
-        raise FileNotFoundError("merlin")
+        raise pl.exceptions.NoDataError("empty table")
 
     monkeypatch.setattr(gd, "run_linkage_row", broken)
     gd.build_plan(reps={s.name: 1 for s in gd.SCENARIOS}).write_csv(
@@ -777,3 +789,90 @@ def test_fault_row_flags_a_sex_error_and_not_the_control(
     assert set(by) == {"none", "swap", "sex"}
     assert by["sex"]["run_flag"] and not by["none"]["run_flag"]
     assert all(isinstance(r["merlin_errors"], int) for r in rows)
+
+
+def eagle_map(path: Path, chroms: list[str], rate: float) -> None:
+    lines = ["chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)"]
+    for c in chroms:
+        lines += [f"chr{c} 1 {rate} 0.0", f"chr{c} 200000000 {rate} {200 * rate}"]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_prepare_with_maps_reads_only_the_maternal_map_on_x(
+    prepared: Path, tmp_path: Path
+) -> None:
+    # Arrange: the paternal deCODE map has no X.
+    root = prepared.parent
+    eagle_map(tmp_path / "mat.txt", ["1", "X"], 1.2)
+    eagle_map(tmp_path / "pat.txt", ["1"], 0.8)
+    args = argparse.Namespace(
+        chrom="X",
+        panel_template=str(root / "panel.chr{chrom}.vcf"),
+        samples=root / "samples.txt",
+        population="CEU",
+        max_samples=100,
+        annotation=root / "annot.tsv.gz",
+        map_mat=tmp_path / "mat.txt",
+        map_pat=tmp_path / "pat.txt",
+        out=tmp_path / "data",
+    )
+
+    # Act
+    gd.prepare(args)
+    args.chrom = "1"
+    gd.prepare(args)
+
+    # Assert
+    x, one = (
+        gd.load_chrom(tmp_path / "data", "X"),
+        gd.load_chrom(tmp_path / "data", "1"),
+    )
+    assert x.maps.female[-1] > x.maps.average[-1] * 0.9
+    assert one.maps.male[-1] < one.maps.female[-1]
+
+
+def test_swap_ignores_pairs_the_fault_free_run_already_flagged() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    swap = family.swap or ("", "")
+    control = run_json([(swap[0], "9")], {})
+    run = run_json([(swap[0], "9")], {})
+    both = run_json([(swap[0], "9"), (swap[1], "3")], {})
+
+    # Act
+    old = gd.check_outcome("swap", family, run, control)
+    new = gd.check_outcome("swap", family, both, control)
+
+    # Assert
+    assert not old["run_flag"] and new["run_flag"]
+
+
+def test_founder_rows_never_repeat_a_haplotype_even_with_a_tight_panel() -> None:
+    # Arrange: dom3g on X uses 6 labels (two male founders have one).
+    family = sim.DOMINANT_3GEN
+
+    # Act
+    drawn = [
+        sim.founder_rows(np.random.default_rng(s), family, "X", 6) for s in range(20)
+    ]
+
+    # Assert
+    used = [0, 2, 3, 4, 5, 6]  # founder 1 male, 2 female, 4 female, 6 male
+    assert all(len(set(r[used])) == 6 for r in drawn)
+
+
+def test_unreadable_replicates_are_counted_and_fail_a_scenario_without_data() -> None:
+    # Arrange
+    rows = pl.DataFrame(
+        [linkage_rows(rep=i, lod_at_locus=None) for i in range(3)]
+        + [linkage_rows(scenario="t", rep=i, lod_at_locus=1.0) for i in range(3)]
+        + [linkage_rows(scenario="t", rep=3, lod_at_locus=None)]
+    )
+
+    # Act
+    table = rep.exclusion_table(rows).sort("scenario")
+
+    # Assert
+    empty, partial = table.row(0, named=True), table.row(1, named=True)
+    assert empty["unread"] == 3 and empty["pass"] is False
+    assert partial["unread"] == 1 and partial["pass"] is True

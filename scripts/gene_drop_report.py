@@ -85,10 +85,16 @@ def exclusion_table(rows: pl.DataFrame) -> pl.DataFrame:
     table = with_interval(table, "excluded", "read", "false_exclusion")
     for t in LOD_THRESHOLDS:
         table = with_interval(table, f"above_{t:g}", "read", f"power_{t:g}")
+    # A replicate with no grid point near the locus has no LOD to judge. Those are
+    # shown as `unread`, and a scenario with none readable fails instead of passing
+    # or failing by NaN.
     return table.with_columns(
-        pass_=pl.when(pl.col("analysis") == "parametric_true")
-        .then(pl.col("false_exclusion") < MAX_FALSE_EXCLUSION)
-        .otherwise(None)
+        unread=pl.col("reps") - pl.col("read"),
+        pass_=pl.when(pl.col("analysis") != "parametric_true")
+        .then(None)
+        .when(pl.col("read") == 0)
+        .then(False)
+        .otherwise(pl.col("false_exclusion") < MAX_FALSE_EXCLUSION),
     ).rename({"pass_": "pass"})
 
 
@@ -286,7 +292,9 @@ def report(results: Path, plan_path: Path, out: Path) -> int:
             "False exclusion and power at the true locus. `false_exclusion` is the "
             "share of replicates with a LOD below -2 at the locus; `power_*` is the "
             "share above 1.5 or 3. `_upper` is the upper end of a 95 percent Wilson "
-            "interval. `pass` is for the true model only."
+            "interval. `unread` counts replicates with no LOD near the locus; they "
+            "are left out of the rates, and a scenario with none readable fails. "
+            "`pass` is for the true model only."
         ),
         "merlin_simulate": (
             "`merlin --simulate` draws genotypes under no linkage with the same "

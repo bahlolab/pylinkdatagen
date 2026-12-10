@@ -169,18 +169,10 @@ def penetrances(mode: Mode, penetrance: float, phenocopy: float) -> tuple[float,
 
 @dataclass(frozen=True)
 class Trait:
-    """The planted trait of a replicate; `None` in a null replicate."""
+    """The planted trait of an alternative replicate."""
 
     penetrance: float
     phenocopy: float
-
-
-@dataclass(frozen=True)
-class Transmission:
-    """One meiosis: which parental haplotype is passed on at the locus."""
-
-    bit: int
-    """0 passes the parent's first haplotype, 1 the second."""
 
 
 HapSet = list[np.ndarray]
@@ -342,13 +334,22 @@ def drop_chromosome(
 def founder_rows(
     rng: np.random.Generator, family: Family, chrom: str, n_panel: int
 ) -> np.ndarray:
-    """Panel haplotype (row) for each founder label, without repeats."""
-    labels = sum(n_haplotypes(family.by_id()[f], chrom) for f in family.founders())
-    # Labels are 2k and 2k + 1 even for a male X, whose odd label is never used.
-    size = 2 * len(family.founders())
-    if n_panel < labels:
-        raise ValueError(f"the panel has {n_panel} haplotypes, {labels} are needed")
-    return rng.choice(n_panel, size=size, replace=n_panel < size)
+    """Panel haplotype (row) for each founder label, without repeats.
+
+    Labels are 2k and 2k + 1 for founder k. A male X uses only 2k, and the unused
+    labels get row 0, which nothing reads.
+    """
+    founders = family.founders()
+    used = [
+        2 * k + j
+        for k, f in enumerate(founders)
+        for j in range(n_haplotypes(family.by_id()[f], chrom))
+    ]
+    if n_panel < len(used):
+        raise ValueError(f"the panel has {n_panel} haplotypes, {len(used)} are needed")
+    rows = np.zeros(2 * len(founders), dtype=np.int64)
+    rows[used] = rng.choice(n_panel, size=len(used), replace=False)
+    return rows
 
 
 def alt_alleles(
@@ -364,14 +365,19 @@ def genotype_codes(alleles: list[np.ndarray]) -> np.ndarray:
     return np.sum(alleles, axis=0).astype(np.int8)
 
 
-def add_errors_and_missing(
-    rng: np.random.Generator,
-    codes: np.ndarray,
-    haploid: bool,
-    error_rate: float,
-    missing_rate: float,
+def add_missing_calls(
+    rng: np.random.Generator, codes: np.ndarray, missing_rate: float
 ) -> np.ndarray:
-    """Apply genotype errors, then missing calls (-1), to one member's codes.
+    """Set each call missing (-1) with probability `missing_rate`."""
+    out = codes.copy()
+    out[rng.random(out.size) < missing_rate] = -1
+    return out
+
+
+def add_genotype_errors(
+    rng: np.random.Generator, codes: np.ndarray, haploid: bool, error_rate: float
+) -> np.ndarray:
+    """Replace each call with another genotype with probability `error_rate`.
 
     An error replaces a call with another genotype. A diploid homozygote becomes a
     heterozygote nine times in ten and the other homozygote otherwise; a
@@ -388,7 +394,6 @@ def add_errors_and_missing(
         out_other = np.where(out == 0, 2, 0).astype(np.int8)
         new = np.where(het, np.where(pick < 0.5, 0, 2), np.where(to_het, 1, out_other))
         out = np.where(wrong, new, out).astype(np.int8)
-    out[rng.random(out.size) < missing_rate] = -1
     return out
 
 

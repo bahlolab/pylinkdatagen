@@ -58,7 +58,7 @@ LOCUS_FRACTION = (0.1, 0.9)
 """A planted locus lies in this fraction of the chromosome's genetic length."""
 NEAR_LOCUS_CM = 1.0
 """A LOD at the locus is read from a grid point within this many cM of it."""
-MIN_PAIRS_FOR_NPL = "Pairs"
+NPL_ANALYSIS = "Pairs"
 THIN = 10
 """Fault runs keep every THIN-th annotation site, to keep a genome-wide run short."""
 BASE_ERRORS = (3e-4, 0.01)
@@ -251,7 +251,7 @@ def site_maps(
 
 
 def read_panel_haplotypes(
-    path: Path, samples: list[str], sites: dict[tuple[int, str, str], int], n_sites: int
+    path: Path, samples: list[str], sites: dict[tuple[int, str, str], int]
 ) -> tuple[np.ndarray, np.ndarray, list[str]]:
     """Alternate-allele haplotypes at the annotation sites the panel has.
 
@@ -288,6 +288,24 @@ def drop_pseudoautosomal(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.filter(keep)
 
 
+def explicit_maps(
+    args: argparse.Namespace, chrom: str
+) -> tuple[pl.DataFrame | None, pl.DataFrame | None]:
+    """The maternal and paternal maps of one chromosome, when both are given.
+
+    The paternal deCODE map has no X and a male X does not recombine, so X reads
+    only the maternal map.
+    """
+    if not (args.map_mat and args.map_pat):
+        return None, None
+    from pylinkdatagen.resources.build import read_eagle_map
+
+    def one(path: Path) -> pl.DataFrame:
+        return read_eagle_map(path).filter(pl.col("chrom") == chrom)
+
+    return one(args.map_mat), None if chrom == "X" else one(args.map_pat)
+
+
 def prepare(args: argparse.Namespace) -> None:
     """Write one chromosome's founder haplotypes and annotation subset."""
     chrom = args.chrom
@@ -307,18 +325,10 @@ def prepare(args: argparse.Namespace) -> None:
             range(frame.height), frame["pos"], frame["ref"], frame["alt"]
         )
     }
-    path = Path(str(args.panel_template).format(chrom=chrom if chrom != "X" else "X"))
-    haps, found, used = read_panel_haplotypes(path, samples, sites, frame.height)
+    path = Path(str(args.panel_template).format(chrom=chrom))
+    haps, found, used = read_panel_haplotypes(path, samples, sites)
     frame = frame[found]
-    mat = pat = None
-    if args.map_mat and args.map_pat:
-        from pylinkdatagen.resources.build import read_eagle_map
-
-        mat, pat = (
-            m.filter(pl.col("chrom") == chrom)
-            for m in (read_eagle_map(args.map_mat), read_eagle_map(args.map_pat))
-        )
-    maps = site_maps(frame, mat, pat)
+    maps = site_maps(frame, *explicit_maps(args, chrom))
     out = args.out
     (out / "hap").mkdir(parents=True, exist_ok=True)
     (out / "annot").mkdir(exist_ok=True)
@@ -413,9 +423,8 @@ def simulate_replicate(
             continue
         true = sim.genotype_codes(sim.alt_alleles(haps, rows, data.panel, m.iid))
         haploid = sim.n_haplotypes(m, chrom) == 1
-        codes[m.iid] = sim.add_errors_and_missing(
-            rng, true, haploid, scenario.error_rate, scenario.missing_rate
-        )
+        noisy = sim.add_genotype_errors(rng, true, haploid, scenario.error_rate)
+        codes[m.iid] = sim.add_missing_calls(rng, noisy, scenario.missing_rate)
     return Replicate(codes, status, locus_at, crossovers)
 
 
@@ -524,10 +533,14 @@ def read_parametric(path: Path) -> pl.DataFrame:
 
 
 def read_npl(path: Path) -> pl.DataFrame:
-    """The NPL pairs LOD from MERLIN's nonparametric table, as `cm` and `lod`."""
+    """The NPL pairs LOD from MERLIN's nonparametric table, as `cm` and `lod`.
+
+    Unlike the parametric table, whose POS is in Morgans, this table's POS is
+    already in cM and equals LABEL (checked against MERLIN 1.1.2 output).
+    """
     frame = pl.read_csv(path, separator="\t", infer_schema=False)
     return (
-        frame.filter(pl.col("ANALYSIS").str.contains(MIN_PAIRS_FOR_NPL))
+        frame.filter(pl.col("ANALYSIS").str.contains(NPL_ANALYSIS))
         .select(
             cm=pl.col("POS").cast(pl.Float64, strict=False),
             lod=pl.col("LOD").cast(pl.Float64, strict=False),
@@ -617,7 +630,14 @@ def merlin_simulation_rows(
             cmd, cwd=sim_dir, stdout=log, stderr=subprocess.STDOUT, check=True
         )
     maxima: dict[str, list[float]] = {"true": [], "full": []}
-    for table in sorted(sim_dir.glob("*-parametric.tbl")):
+    # MERLIN 1.1.2 writes one table per rerun (merlin-<seed>-<rerun>-parametric.tbl
+    # from two reruns, merlin-parametric.tbl for one), each with every model.
+    tables = sorted(sim_dir.glob("*-parametric.tbl"))
+    if len(tables) != reruns:
+        raise ValueError(
+            f"merlin --simulate wrote {len(tables)} tables for {reruns} reruns"
+        )
+    for table in tables:
         curve = read_parametric(table)
         for model, values in maxima.items():
             top = curve.filter(pl.col("model") == model)["lod"].drop_nans().max()
@@ -673,19 +693,27 @@ def run_linkage_row(
 CONDITIONS = ("none", "swap", "sex")
 
 
-def check_outcome(condition: str, family: sim.Family, run: dict) -> dict:
+def flagged_pairs(run: dict) -> set[frozenset[str]]:
+    """The relatedness pairs a run flagged."""
+    return {frozenset((f["iid1"], f["iid2"])) for f in run["relatedness"]["flagged"]}
+
+
+def check_outcome(
+    condition: str, family: sim.Family, run: dict, control: dict | None = None
+) -> dict:
     """What `linkdatagen run` flagged, and whether that catches the planted fault.
 
     `run_flag` is true when the fault is caught (swap: a flagged relatedness pair
-    holds a swapped member; sex: the member's sex check fails) and, for `none`,
-    when anything is flagged, which is a false alarm.
+    holds a swapped member and was not already flagged in the fault-free `control`
+    run; sex: the member's sex check fails) and, for `none`, when anything is
+    flagged, which is a false alarm.
     """
-    flagged = run["relatedness"]["flagged"]
-    pairs = [(f["iid1"], f["iid2"]) for f in flagged]
+    pairs = flagged_pairs(run)
     sex_flags = [s["iid"] for s in run["sex"] if s["flag"] is not None]
     if condition == "swap":
         assert family.swap is not None
-        caught = any(set(p) & set(family.swap) for p in pairs)
+        new = pairs - (flagged_pairs(control) if control else set())
+        caught = any(p & set(family.swap) for p in new)
     elif condition == "sex":
         caught = family.sex_error in sex_flags
     else:
@@ -731,6 +759,7 @@ def run_fault_row(scenario: Scenario, rep: int, args: argparse.Namespace) -> lis
     annotation = work / "annot.tsv.gz"
     thin_annotation(args.data, [d for d, _ in blocks], annotation)
     status = blocks[0][1].status
+    control: dict | None = None
     rows = []
     for condition in CONDITIONS:
         folder = work / condition
@@ -743,7 +772,8 @@ def run_fault_row(scenario: Scenario, rep: int, args: argparse.Namespace) -> lis
             ped, vcf, annotation, args.pop, folder / "run", regions=None, checks=True
         )
         vcf.unlink()
-        outcome = check_outcome(condition, family, run)
+        control = run if condition == "none" else control
+        outcome = check_outcome(condition, family, run, control)
         errors = merlin_error_count(
             folder / "run" / "merlin", folder / "error_check", chroms
         )
@@ -798,9 +828,10 @@ def run_rows(args: argparse.Namespace) -> int:
                 if scenario.kind == "fault"
                 else run_linkage_row(scenario, rep, chrom, args)
             )
-        except (subprocess.CalledProcessError, ValueError, OSError) as error:
+        except Exception as error:  # noqa: BLE001  one bad unit must not end the bundle
             print(
-                f"FAILED {scenario.name} rep {rep} chr {chrom}: {error}",
+                f"FAILED {scenario.name} rep {rep} chr {chrom}: "
+                f"{type(error).__name__}: {error}",
                 file=sys.stderr,
             )
             failed += 1

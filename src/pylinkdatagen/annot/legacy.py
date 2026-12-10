@@ -38,7 +38,7 @@ class LegacyConversion:
     no_position: int
     """Rows without a chromosome or position."""
     no_alleles: int
-    """Rows whose `SNP_type` is not two bases, such as insertion/deletion SNPs."""
+    """Rows whose `SNP_type` is not two different bases, such as insertion/deletion SNPs or `G/G`."""
     ambiguous: int
     """Strand-ambiguous A/T and C/G rows left out; 0 when they are kept."""
 
@@ -89,7 +89,9 @@ def convert_markers(
         pl.col("chrom").is_not_null() & pl.col("pos").is_not_null()
     )
     typed = positioned.filter(
-        pl.col("allele_a").is_not_null() & pl.col("allele_b").is_not_null()
+        pl.col("allele_a").is_not_null()
+        & pl.col("allele_b").is_not_null()
+        & (pl.col("allele_a") != pl.col("allele_b"))
     )
     kept = typed if keep_ambiguous else typed.filter(~is_ambiguous())
     ordered = kept.sort(
@@ -124,11 +126,11 @@ def header_lines(path: Path, *, keep_ambiguous: bool) -> dict[str, str]:
 
 def read_legacy(path: Path) -> Markers:
     """Read a legacy annotation, turning parse failures into `InputError`."""
-    if sniff_format(path) is AnnotationFormat.LINKDATAGEN:
-        raise InputError(f"{path} is already a version-2 annotation.")
     try:
+        if sniff_format(path) is AnnotationFormat.LINKDATAGEN:
+            raise InputError(f"{path} is already a version-2 annotation.")
         markers, _ = read_annotation(path)
-    except pl.exceptions.PolarsError as error:
+    except (pl.exceptions.PolarsError, UnicodeDecodeError, OSError) as error:
         raise InputError(
             f"{path}: cannot read as a legacy annotation: {error}"
         ) from error

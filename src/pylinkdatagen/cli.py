@@ -156,7 +156,9 @@ def annot_convert_legacy(
         raise typer.BadParameter(
             f"the folder {folder} does not exist", param_hint="--out"
         )
-    if out.resolve() == source.resolve():
+    if out.is_dir():
+        raise typer.BadParameter("it is a folder, not a file", param_hint="--out")
+    if out.exists() and out.samefile(source):
         raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
     try:
         conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
@@ -165,7 +167,7 @@ def annot_convert_legacy(
     write_legacy_conversion(out, conversion)
     for count, reason in (
         (conversion.no_position, "without a chromosome or position"),
-        (conversion.no_alleles, "without two SNP_type alleles"),
+        (conversion.no_alleles, "without two different SNP_type alleles"),
         (conversion.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
     ):
         if count:

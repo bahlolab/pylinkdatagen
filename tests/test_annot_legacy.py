@@ -5,7 +5,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from oracle_support import DATA
+from oracle_support import ILLUMINA_610
 from typer.testing import CliRunner
 
 from pylinkdatagen.annot.legacy import (
@@ -19,7 +19,7 @@ from pylinkdatagen.io.annotation import read_annotation
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.model import HAPMAP_POPULATIONS, Markers
 
-ILLUMINA_DIR = DATA / "annot" / "annotIllumina"
+ILLUMINA_DIR = ILLUMINA_610.parent
 CHIPS = ("annot1m", "annot610", "annotCyto12", "annotOmniEx")
 
 HEADER = (
@@ -140,19 +140,47 @@ def test_ambiguous_snps_are_dropped_by_default(legacy_file: Path) -> None:
     assert kept.ambiguous == 0
 
 
-def test_conversion_gives_the_same_bytes_each_time(
-    legacy_file: Path, tmp_path: Path
+def test_converting_twice_gives_the_same_bytes(
+    legacy_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    conversion = convert_legacy(legacy_file)
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1700000000")
     first, second = tmp_path / "a.tsv.gz", tmp_path / "b.tsv.gz"
 
     # Act
-    write_legacy_conversion(first, conversion)
-    write_legacy_conversion(second, conversion)
+    write_legacy_conversion(first, convert_legacy(legacy_file))
+    write_legacy_conversion(second, convert_legacy(legacy_file))
 
     # Assert
     assert first.read_bytes() == second.read_bytes()
+
+
+def test_a_snp_type_with_one_base_twice_is_left_out(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotSame.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "1", "0.2", "9", "G/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    conversion = convert_legacy(path)
+
+    # Assert
+    assert conversion.annotation["id"].to_list() == ["rs1"]
+    assert conversion.no_alleles == 1
+
+
+def test_an_unreadable_file_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "annotBinary.txt"
+    path.write_bytes(b"\xff\xfe\x00\x80" * 50)
+
+    # Act / Assert
+    with pytest.raises(InputError):
+        convert_legacy(path)
 
 
 def test_source_checksum_is_the_sha256_of_the_file(legacy_file: Path) -> None:
@@ -217,7 +245,7 @@ def test_cli_reports_what_it_left_out(legacy_file: Path, tmp_path: Path) -> None
     # Assert
     assert result.exit_code == 0, result.output
     assert "Left out 1 markers without a chromosome or position." in result.output
-    assert "Left out 1 markers without two SNP_type alleles." in result.output
+    assert "Left out 1 markers without two different SNP_type alleles." in result.output
     assert "Left out 1 markers that are strand-ambiguous" in result.output
     assert "Wrote 4 markers" in result.output
 
@@ -234,6 +262,17 @@ def test_cli_writes_the_file(legacy_file: Path, tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 0, result.output
     assert out.exists()
+
+
+def test_cli_refuses_a_folder_as_the_output(legacy_file: Path, tmp_path: Path) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app, ["annot", "convert-legacy", str(legacy_file), "--out", str(tmp_path)]
+    )
+
+    # Assert
+    assert result.exit_code != 0
+    assert "folder" in result.output
 
 
 def test_cli_refuses_to_overwrite_the_source(legacy_file: Path) -> None:
@@ -341,6 +380,7 @@ def check_same_as_legacy(source: Path, converted: Path) -> None:
         )
 
 
+@pytest.mark.oracle
 @pytest.mark.parametrize("chip", CHIPS)
 def test_public_illumina_annotation_round_trips(chip: str, tmp_path: Path) -> None:
     # Arrange

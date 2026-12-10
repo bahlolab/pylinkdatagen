@@ -26,7 +26,7 @@ The command stops when a marker ID repeats or when the HapMap cM position is mis
 
 ## Markers that are left out
 
-Rows without a chromosome or position, and rows whose `SNP_type` is not two bases (insertion and deletion SNPs), are left out and counted on the terminal. The four public files have no such rows.
+Rows without a chromosome or position, and rows whose `SNP_type` is not two different bases (insertion and deletion SNPs, or the same base twice), are left out and counted on the terminal. The four public files have no such rows.
 
 Strand-ambiguous SNPs, those whose two alleles are each other's complement (A/T and C/G), are dropped by default, as r997 does. Their Top-strand alleles do not show which strand the HapMap frequency was counted on, so the frequency could belong to either allele. Use `--keep-ambiguous` to keep them, for example to compare the file with the source marker by marker. The header line `##ambiguous=dropped` or `##ambiguous=kept` records the choice. The legacy r997 recode cannot handle C/G SNPs at all.
 

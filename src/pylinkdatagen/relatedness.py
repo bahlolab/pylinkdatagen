@@ -31,18 +31,20 @@ So across families only a duplicate is flagged; other relatives are reported.
 Second- and third-degree relatives share a wider range of the genome than the
 KING cut points allow for. A grandparent and grandchild, whose kinship is 0.125,
 can show 0.08 and fall in the third degree, and a great-grandparent pair can
-fall in the unrelated range. So within a family a pair recorded as second
-degree, third degree or unrelated is flagged in two cases, counted from the
-degree of its expected KING value (which differs from the pedigree kinship for
-inbred pairs). The first is when it looks like a duplicate or first-degree pair,
-or is two or more steps from the expected degree on the scale duplicate, first,
-second, third, unrelated, and its kinship also differs from the expected value
-by more than `KINSHIP_MARGIN`. The second is when a pair whose expected degree
-is third or closer shows less than `SWAP_FRACTION` of the expected value, the
-level an unrelated sample shows, and also differs by more than the margin. This
-catches a swap among third-degree relatives that is only one step away. It does
-not apply to more distant relatives, whose correct pairs can show near zero. A one-step difference otherwise passes. Duplicate and first-degree pairs
-keep the strict rule, because their sharing is tightly constrained.
+fall in the unrelated range.
+
+The rule within a family is chosen by the degree of the expected KING value (which
+differs from the pedigree degree for inbred pairs), except that pairs recorded as
+parent and child or full siblings always get the strict rule. The strict rule
+applies to expected duplicate, first-degree and unrelated pairs: flag when the
+observed degree differs and the kinships differ by more than `KINSHIP_MARGIN`.
+Unrelated people share no genome by descent, so the spread argument does not apply
+and undeclared consanguinity still gives a flag. Only expected second- and
+third-degree pairs get one degree of tolerance. Past the margin they are flagged
+when the expected degree is third or closer and the kinship is below
+`SWAP_FRACTION` of the expected value (the level an unrelated sample shows), or
+when the observed pair looks like a duplicate or first degree, or is two or more
+steps away on the scale duplicate, first, second, third, unrelated.
 """
 
 import itertools
@@ -390,23 +392,23 @@ def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> s
 def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> bool:
     """Whether an observed pair disagrees with the pedigree.
 
-    Across families only a duplicate is flagged. Within a family a pair recorded
-    as a duplicate or first degree is flagged when a recorded parent and child
-    have IBS0 above the limit, when a first-degree pair that is not parent and
-    child looks like one, or when the degrees differ and the kinships are further
-    apart than `KINSHIP_MARGIN`.
+    Across families only a duplicate is flagged. Within a family the rule is
+    chosen by the degree of the expected KING value, not the pedigree degree.
+    A pair recorded as parent and child or full siblings, or expected to be a
+    duplicate, first degree or unrelated, gets the strict rule: flagged when a
+    recorded parent and child have IBS0 above the limit, when a first-degree pair
+    that is not parent and child looks like one, or when the degrees differ and
+    the kinships are further apart than `KINSHIP_MARGIN`. Unrelated people share
+    no genome by descent, so undeclared consanguinity between them is flagged.
 
-    A pair recorded as second degree, third degree or unrelated gets one degree
-    of tolerance, because the share of genome that distant relatives inherit
-    varies more than the degree bounds allow (a grandparent pair can look like a
-    third-degree pair). Steps are counted from the degree of the expected KING
-    value. The pair is flagged when it looks like a duplicate or first degree, or
-    is at least two steps from the expected degree on `DEGREE_SCALE`, and its
-    kinship also differs from the expected value by more than `KINSHIP_MARGIN`.
-    It is also flagged, past the same margin, when the expected degree is third
-    or closer and the kinship is below `SWAP_FRACTION` of the expected value,
-    which is what an unrelated sample shows. More distant relatives such as
-    second cousins are excluded, because a correct pair can show near zero.
+    A pair expected to be second or third degree gets one degree of tolerance,
+    because the share of genome that distant relatives inherit varies more than
+    the degree bounds allow (a grandparent pair can look like a third-degree
+    pair). Past `KINSHIP_MARGIN` of the expected value it is flagged when the
+    expected degree is third or closer and the kinship is below `SWAP_FRACTION`
+    of the expected value (what an unrelated sample shows), when it looks like a
+    duplicate or first degree, or when it is two or more steps from the expected
+    degree on `DEGREE_SCALE`.
     """
     if label == NOT_CLASSIFIED:
         return False
@@ -416,12 +418,12 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
     if (
         recorded.parent_offspring
         or recorded.full_siblings
-        or expected in (DUPLICATE, FIRST_DEGREE)
+        or expected in (DUPLICATE, FIRST_DEGREE, UNRELATED)
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
     if abs(kinship - recorded.king) <= KINSHIP_MARGIN:
         return False
-    if expected != UNRELATED and kinship < SWAP_FRACTION * recorded.king:
+    if kinship < SWAP_FRACTION * recorded.king:
         return True
     observed = degree_label(kinship)
     return (
@@ -433,7 +435,8 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
 def _is_flagged_close(
     recorded: Recorded, kinship: float, ibs0: float, label: str
 ) -> bool:
-    """The strict rule for a pair recorded as a duplicate or first degree."""
+    """The strict rule: parent-offspring, full siblings, or expected duplicate,
+    first degree or unrelated."""
     if recorded.parent_offspring:
         if ibs0 > PARENT_IBS0_LIMIT:
             return True

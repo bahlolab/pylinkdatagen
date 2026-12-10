@@ -650,17 +650,20 @@ def test_distant_relatives_far_from_the_pedigree_are_flagged(
     assert flagged
 
 
-def test_unrelated_pair_seen_as_third_degree_is_not_flagged() -> None:
+def test_unrelated_pair_seen_as_related_is_flagged_past_the_margin() -> None:
     # Arrange
-    pedigree_pair = distant(0.0)
-    label = observed_label(0.05, 0.1, 100_000, 2_800)
+    spouses = distant(0.0)
+    label = observed_label(0.06, 0.1, 100_000, 2_800)
+    near_label = observed_label(0.025, 0.1, 100_000, 2_800)
 
     # Act
-    flagged = is_flagged(pedigree_pair, 0.05, 0.1, label)
+    flagged = is_flagged(spouses, 0.06, 0.1, label)
+    near = is_flagged(spouses, 0.025, 0.1, near_label)
 
     # Assert
     assert label == "third degree"
-    assert not flagged
+    assert flagged
+    assert not near
 
 
 def test_first_degree_rules_are_unchanged() -> None:

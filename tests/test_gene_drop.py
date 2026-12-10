@@ -289,7 +289,7 @@ def test_same_key_reproduces_and_other_keys_differ(prepared: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("name", ["dom3g", "nuc", "cousin"])
+@pytest.mark.parametrize("name", ["dom3g", "nuc", "cousin", "dom4g"])
 def test_planted_trait_is_ascertained_and_follows_carriers(name: str) -> None:
     # Arrange
     family = sim.FAMILIES[name]
@@ -310,6 +310,26 @@ def test_planted_trait_is_ascertained_and_follows_carriers(name: str) -> None:
         sum(s == 2 for i, s in status.items() if i in typed)
         >= family.min_affected_typed
     )
+
+
+def test_four_generation_family_is_20_members_with_22_bits() -> None:
+    # Arrange
+    family = sim.DOMINANT_4GEN
+    depth = {}
+    for m in family.members:
+        depth[m.iid] = (
+            0 if m.father is None else 1 + max(depth[m.father], depth[m.mother or ""])
+        )
+    founders = [m for m in family.members if m.father is None]
+
+    # Act
+    bits = sim.merlin_bits(family)
+
+    # Assert: four generations, 6 founders, and under MERLIN's limit of 24 bits.
+    assert len(family.members) == 20 and len(founders) == 6
+    assert max(depth.values()) == 3 and bits == 22
+    assert sim.merlin_bits(sim.DOMINANT_3GEN) == 14
+    assert {m.iid for m in family.members if not m.typed} == {"1", "2", "3", "6"}
 
 
 def test_phenocopies_make_non_carriers_affected() -> None:
@@ -553,6 +573,27 @@ def test_plan_units_and_seeds() -> None:
     null_one = plan.filter((pl.col("scenario") == null[0].name) & (pl.col("rep") == 0))
     assert null_one["chrom"].to_list() == [*map(str, range(1, 23)), "X"]
     assert plan.filter(pl.col("chrom") == "all").height == 3
+
+
+def test_plan_overrides_and_new_scenarios_keep_earlier_rows(tmp_path: Path) -> None:
+    # Arrange
+    before = [s for s in gd.SCENARIOS if s.family != "dom4g"]
+
+    # Act
+    full = gd.build_plan()
+    old = gd.build_plan(before)
+    exit_code = gd.main(
+        ["plan", "--out", str(tmp_path / "p.tsv"), "--reps", "null_dom4g=2"]
+    )
+    small = pl.read_csv(
+        tmp_path / "p.tsv", separator="\t", schema_overrides={"chrom": pl.String}
+    )
+
+    # Assert: dom4g rows come last, so the first rows are unchanged.
+    assert full.head(old.height).equals(old)
+    assert exit_code == 0
+    assert small.filter(pl.col("scenario") == "null_dom4g")["rep"].n_unique() == 2
+    assert not sim.DOMINANT_4GEN.simulate and sim.DOMINANT_3GEN.simulate
 
 
 def test_default_cost_is_under_the_budget() -> None:

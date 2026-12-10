@@ -112,6 +112,12 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("null_nuc", "nuc", "null", 0.9, 0.01, *BASE_ERRORS, NULL_REPS),
     Scenario("null_cousin", "cousin", "null", 0.9, 0.01, *BASE_ERRORS, NULL_REPS),
     Scenario("fault_dom3g", "dom3g", "fault", 0.9, 0.01, *BASE_ERRORS, FAULT_REPS),
+    # Appended last so that the plan rows of the scenarios above keep their order.
+    _alt("dom4g", 0.9, 0.01, False, ALT_REPS),
+    _alt("dom4g", 0.9, 0.05, False, ALT_REPS),
+    _alt("dom4g", 0.7, 0.01, False, ALT_REPS),
+    _alt("dom4g", 0.7, 0.05, False, ALT_REPS),
+    Scenario("null_dom4g", "dom4g", "null", 0.9, 0.01, *BASE_ERRORS, NULL_REPS),
 )
 """Scenarios. A null scenario is analysed under the model of the alt scenario with
 the same family and penetrance 0.9 with phenocopy 0.01."""
@@ -705,7 +711,7 @@ def run_linkage_row(
         None if replicate.locus is None else float(data.maps.average[replicate.locus])
     )
     rows = analysis_rows(scenario, rep, chrom, folder, locus_cm)
-    if scenario.kind == "alt":
+    if scenario.kind == "alt" and family.simulate:
         rows += merlin_simulation_rows(scenario, rep, chrom, folder, args.reruns)
     return rows
 
@@ -944,6 +950,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--alt-reps", type=int)
     p.add_argument("--null-reps", type=int)
     p.add_argument("--fault-reps", type=int)
+    p.add_argument(
+        "--reps", action="append", default=[], metavar="SCENARIO=N",
+        help="replicates of one scenario; overrides the counts above",
+    )  # fmt: skip
 
     p = sub.add_parser("run", help="run plan rows")
     p.add_argument("--data", type=Path, required=True, help="the prepare output")
@@ -973,6 +983,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             for kind in ("alt", "null", "fault")
         }
         reps = {s.name: counts[s.kind] for s in SCENARIOS if counts[s.kind] is not None}
+        reps |= {k: int(v) for k, v in (r.split("=") for r in args.reps)}
+        unknown = set(reps) - set(BY_NAME)
+        if unknown:
+            raise SystemExit(f"unknown scenarios in --reps: {sorted(unknown)}")
         plan = build_plan(reps=reps)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         plan.write_csv(args.out, separator="\t")

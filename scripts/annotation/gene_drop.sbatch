@@ -31,12 +31,13 @@
 #               and its average cm otherwise. Give both or neither. The paternal map has
 #               no X, so X reads the maternal map only.
 #   POP         run: the annotation population for allele frequencies (default EUR).
-#   BUNDLE      run: plan rows per array task (default 12).
+#   BUNDLE      run: plan rows per array task (default 14).
 #   RERUNS      run: merlin --simulate reruns per alternative replicate (default 25).
 #   THIN        run: fault runs keep every THIN-th annotation site (default 10).
 #   KEEP_WORK   run: set to 1 to keep each unit's folder under $OUT/work.
 #   ALT_REPS, NULL_REPS, FAULT_REPS   plan: replicates per alternative scenario, per
 #               null family and per fault design (defaults 200, 100 and 30).
+#   REPS        plan: space-separated SCENARIO=N overrides, e.g. null_dom4g=40.
 #
 # MERLIN 1.1.2 (merlin, minx and pedwipe) must be on PATH or in ~/bin
 # (scripts/build_merlin.sh). Submit, with `jid=$(sbatch --parsable ...)`:
@@ -47,15 +48,15 @@
 #     scripts/annotation/gene_drop.sbatch)
 #   q=$(sbatch --parsable --dependency=afterok:$p --export=$E,MODE=plan \
 #     scripts/annotation/gene_drop.sbatch)
-#   # rows = the plan's row count; with the defaults it is 9,130, so 761 tasks of 12
-#   sbatch --dependency=afterok:$q --array=0-760%100 --export=$E,MODE=run,POP=EUR \
+#   # rows = the plan's row count; with the defaults it is 12,230, so 874 tasks of 14
+#   sbatch --dependency=afterok:$q --array=0-873%100 --export=$E,MODE=run,POP=EUR \
 #     scripts/annotation/gene_drop.sbatch
 #   sbatch --dependency=afterany:<run job id> --export=$E,MODE=report \
 #     scripts/annotation/gene_drop.sbatch
 #SBATCH --job-name=gene_drop
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=16G
-#SBATCH --time=06:00:00
+#SBATCH --time=08:00:00
 #SBATCH --output=%x_%A_%a.log
 
 set -euo pipefail
@@ -87,14 +88,15 @@ plan)
     [ -n "${ALT_REPS:-}" ] && reps+=(--alt-reps "$ALT_REPS")
     [ -n "${NULL_REPS:-}" ] && reps+=(--null-reps "$NULL_REPS")
     [ -n "${FAULT_REPS:-}" ] && reps+=(--fault-reps "$FAULT_REPS")
+    for r in ${REPS:-}; do reps+=(--reps "$r"); done
     gd plan --out "$OUT/plan.tsv" "${reps[@]}"
     rows=$(($(wc -l < "$OUT/plan.tsv") - 1))
-    bundle=${BUNDLE:-12}
+    bundle=${BUNDLE:-14}
     echo "$rows rows; use --array=0-$(((rows + bundle - 1) / bundle - 1)) with BUNDLE=$bundle"
     ;;
 run)
     command -v merlin minx pedwipe > /dev/null
-    bundle=${BUNDLE:-12}
+    bundle=${BUNDLE:-14}
     first=$((${SLURM_ARRAY_TASK_ID:?run as an array} * bundle))
     keep=()
     [ "${KEEP_WORK:-0}" = 1 ] && keep+=(--keep-work)

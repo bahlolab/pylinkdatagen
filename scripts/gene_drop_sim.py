@@ -64,6 +64,9 @@ class Family:
     """Two typed members whose VCF columns are exchanged in a sample-swap run."""
     sex_error: str | None = None
     """A typed member whose recorded sex is flipped in a sex-error run."""
+    simulate: bool = True
+    """Whether alternative replicates also run `merlin --simulate`. It is off for a
+    family so large that one rerun takes minutes."""
 
     def by_id(self) -> dict[str, Member]:
         return {m.iid: m for m in self.members}
@@ -151,7 +154,57 @@ FIRST_COUSINS = Family(
 )
 """Children of first cousins (7 and 8); the shared grandparents are untyped."""
 
-FAMILIES = {f.name: f for f in (DOMINANT_3GEN, NUCLEAR_AFFECTED_SIBS, FIRST_COUSINS)}
+DOMINANT_4GEN = Family(
+    name="dom4g",
+    members=_members(
+        [
+            ("1", None, None, 1, False),
+            ("2", None, None, 2, False),
+            ("3", "1", "2", 1, False),
+            ("4", "1", "2", 2, True),
+            ("5", "1", "2", 1, True),
+            ("6", None, None, 2, False),
+            ("7", None, None, 1, True),
+            ("13", None, None, 2, True),
+            ("8", "3", "6", 1, True),
+            ("9", "3", "6", 2, True),
+            ("10", "3", "6", 1, True),
+            ("11", "7", "4", 2, True),
+            ("12", "7", "4", 1, True),
+            ("14", "5", "13", 1, True),
+            ("20", "5", "13", 2, True),
+            ("15", None, None, 2, True),
+            ("16", "8", "15", 2, True),
+            ("17", "8", "15", 1, True),
+            ("18", "8", "15", 2, True),
+            ("19", "8", "15", 1, True),
+        ]
+    ),
+    mode="dominant",
+    planted_founder="1",
+    template_affected=frozenset({"1", "3", "8", "10", "17", "19"}),
+    min_affected_typed=5,
+    swap=("9", "11"),
+    sex_error="18",
+    simulate=False,
+)
+"""20 members over four generations, 16 typed (the great-grandparents, one of their
+sons and his wife are untyped). Six founders (two grandparents and four married in)
+all have children, so MERLIN's bit count 2n - f is 2 * 14 - 6 = 22, just under the
+default limit of 24."""
+
+FAMILIES = {
+    f.name: f
+    for f in (DOMINANT_3GEN, NUCLEAR_AFFECTED_SIBS, FIRST_COUSINS, DOMINANT_4GEN)
+}
+
+
+def merlin_bits(family: Family) -> int:
+    """MERLIN's bit complexity 2n - f: n non-founders, f founders with a child."""
+    parents = {p for m in family.members for p in (m.father, m.mother) if p}
+    n = sum(1 for m in family.members if m.father is not None)
+    f = sum(1 for m in family.members if m.father is None and m.iid in parents)
+    return 2 * n - f
 
 
 def seed_sequence(*key: str | int) -> np.random.SeedSequence:

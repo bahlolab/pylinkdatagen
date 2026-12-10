@@ -146,6 +146,8 @@ class RunConfig:
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()
     """Illumina FinalReports, each with one sample or several, read instead of `vcfs`."""
+    duplicate_final_reports: tuple[Path, ...] = ()
+    """Repeats of files in `final_reports`, dropped before the run."""
     common_snps: bool = False
     """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
 
@@ -512,6 +514,9 @@ def read_genotypes(
             inputs.sample_ids,
             markers,
             config.common_snps,
+        )
+        report = dataclasses.replace(
+            report, duplicate_files=[str(p) for p in config.duplicate_final_reports]
         )
         return GenotypeRead(sites, genotypes, final_report=report)
     genotypes, report = read_vcf(

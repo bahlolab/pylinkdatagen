@@ -34,6 +34,7 @@ from pylinkdatagen.model import (
     Genotypes,
     Markers,
 )
+from pylinkdatagen.run.samples import counted
 
 ARRAY_BUILD = "GRCh37"
 """Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
@@ -70,6 +71,8 @@ class FinalReportReport:
     """Files of each sample that several files hold, when no individual uses it."""
     unreadable_files: dict[str, str] = field(default_factory=dict)
     """Files that are not readable FinalReports, with the reason, left out."""
+    duplicate_files: list[str] = field(default_factory=list)
+    """Paths that named a file already given, for example through a link; not read."""
 
 
 def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
@@ -241,10 +244,13 @@ def check_unreadable_files(found: FinalReportFiles) -> None:
         if len(missing) > SHOWN_MISSING
         else ""
     )
+    names = counted(
+        len(missing), "pedigree sample name has", "pedigree sample names have"
+    )
     for path, reason in found.unreadable.items():
         warnings.warn(
             f"{path} is not a readable FinalReport and was skipped: {reason}. "
-            f"{len(missing)} pedigree individuals have no FinalReport sample"
+            f"{names} no FinalReport sample"
             f"{f' ({shown}{more})' if missing else ''}",
             FinalReportWarning,
             stacklevel=2,
@@ -322,6 +328,7 @@ def read_genotypes(
         sample_ids,
         remove_ais=common_snps,
         override_hint=", or give --common-snps to keep the SNPs that every sample reports",
+        drop_indels=True,
     )
     reported = set().union(*(r.calls for r in reports))
     reported.difference_update(*(r.indels for r in reports))

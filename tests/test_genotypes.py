@@ -247,3 +247,19 @@ def test_read_final_report_without_a_data_section_is_empty_as_in_r997(
     # Assert
     assert report.calls == {}
     assert report.rows == 0
+
+
+def test_r997_path_stops_when_an_indel_in_one_sample_is_called_in_another(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1 is `II` in sample A and `AG` in sample B.
+    header = "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+    first = tmp_path / "A.FinalReport.txt"
+    first.write_text(header + "A\trs1\tI\tI\nA\trs2\tA\tA\n")
+    second = tmp_path / "B.FinalReport.txt"
+    second.write_text(header + "B\trs1\tA\tG\nB\trs2\tA\tA\n")
+    reports = [illumina.read_final_report(first), illumina.read_final_report(second)]
+
+    # Act and assert
+    with pytest.raises(InputError, match="different sets of SNPs"):
+        illumina.combine_final_reports(reports, (("F", "A"), ("F", "B")))

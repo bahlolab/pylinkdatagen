@@ -254,11 +254,8 @@ def given_on_command_line(ctx: typer.Context, name: str) -> bool:
     return source is not None and source.name == "COMMANDLINE"
 
 
-def require_one_genotype_input(
-    ctx: typer.Context, vcf: list[Path] | None, finalreport: str | None
-) -> None:
-    """Stop unless exactly one of `--vcf` and `--finalreport` is given, and with
-    `--finalreport` unless no VCF-only option was given on the command line."""
+def require_one_genotype_input(vcf: list[Path] | None, finalreport: str | None) -> None:
+    """Stop unless exactly one of `--vcf` and `--finalreport` is given."""
     if vcf and finalreport:
         raise typer.BadParameter(
             "give --vcf or --finalreport, not both", param_hint="--vcf/--finalreport"
@@ -269,16 +266,20 @@ def require_one_genotype_input(
             "FinalReports",
             param_hint="--vcf/--finalreport",
         )
-    if not finalreport:
-        return
+
+
+def reject_vcf_only_options(ctx: typer.Context) -> None:
+    """Stop when a VCF-only option was given on the command line (with
+    `--finalreport`)."""
     given = [
         flag
         for name, flag in VCF_ONLY_OPTIONS.items()
         if given_on_command_line(ctx, name)
     ]
     if given:
+        verb = "applies" if len(given) == 1 else "apply"
         raise typer.BadParameter(
-            f"{', '.join(given)} only apply to --vcf", param_hint="--finalreport"
+            f"{', '.join(given)} only {verb} to --vcf", param_hint="--finalreport"
         )
 
 
@@ -439,7 +440,9 @@ def run(
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
-    require_one_genotype_input(ctx, vcf, finalreport)
+    require_one_genotype_input(vcf, finalreport)
+    if finalreport:
+        reject_vcf_only_options(ctx)
     if common_snps and not finalreport:
         raise typer.BadParameter(
             "only applies with --finalreport", param_hint="--common-snps"
@@ -449,15 +452,17 @@ def run(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
         )
     vcfs, repeats = unique_files(vcf) if vcf else ([], [])
-    for repeat, first in repeats:
+    found = find_final_reports(finalreport) if finalreport else []
+    reports, report_repeats = unique_files(found)
+    for repeat, first in [*repeats, *report_repeats]:
         typer.echo(
             f"Warning: {repeat} is the same file as {first}; reading it once", err=True
         )
-    reports = find_final_reports(finalreport) if finalreport else []
     config = RunConfig(
         ped=ped,
         vcfs=tuple(vcfs),
         final_reports=tuple(reports),
+        duplicate_final_reports=tuple(repeat for repeat, _ in report_repeats),
         common_snps=common_snps,
         annotation=annot,
         pop=pop,

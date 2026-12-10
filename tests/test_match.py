@@ -197,3 +197,15 @@ def test_allele_b_frequencies_flips_allele_a_frequencies() -> None:
         [1 - p for p in markers.frame["CEU"].to_list()]
     )
     assert allele_b_frequencies(flipped, ("CEU",)) is flipped
+
+
+def test_allele_b_frequencies_drops_the_text_of_the_flipped_columns() -> None:
+    # Arrange
+    markers = markers_from("annot_illumina_legacy.txt")
+    assert "CEU_text" in markers.frame.columns
+
+    # Act
+    flipped = allele_b_frequencies(markers, ("CEU",))
+
+    # Assert
+    assert "CEU_text" not in flipped.frame.columns

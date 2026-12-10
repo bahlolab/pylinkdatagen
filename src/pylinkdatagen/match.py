@@ -14,6 +14,7 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     MISSING,
+    TEXT_SUFFIX,
     AlleleCalls,
     AnnotationFormat,
     Genotypes,
@@ -136,6 +137,10 @@ def allele_b_frequencies(markers: Markers, populations: tuple[str, ...]) -> Mark
         return markers
     frame = markers.frame.with_columns(
         (1 - pl.col(pop)).alias(pop) for pop in populations
+    ).drop(
+        f"{pop}{TEXT_SUFFIX}"
+        for pop in populations
+        if f"{pop}{TEXT_SUFFIX}" in markers.frame.columns
     )
     return dataclasses.replace(markers.with_frame(frame), freq_allele="B")
 

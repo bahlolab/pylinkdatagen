@@ -101,8 +101,12 @@ class _Calls:
     miss: int = 0
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
-        """Add one row; False when the SNP was already seen for this sample (the
-        row still replaces the earlier call, as in r997)."""
+        """Add one row; False when the SNP was already seen for this sample, as a
+        call or an indel.
+
+        As in r997, a call row replaces an earlier call, and an indel row after a call
+        leaves the call in place. The run stops on any repeat, so it never uses that.
+        """
         pair = a1 + a2
         repeated = snp in self.calls or snp in self.indels
         if "I" in pair or "D" in pair:
@@ -119,6 +123,26 @@ class _Calls:
         return FinalReport(
             self.calls, self.rows, self.hom, self.het, self.miss, frozenset(self.indels)
         )
+
+
+def compare_position(
+    parsed: ParsedFinalReport,
+    reference: Mapping[str, tuple[str, int]],
+    snp: str,
+    fields: list[str],
+    place: list[int],
+) -> None:
+    """Count one row in `parsed.compared`, and in `parsed.agreeing` when its position
+    is the reference's, if the SNP is in `reference` on the same chromosome.
+
+    `place` holds the `Chr` and `Position` column numbers.
+    """
+    known = reference.get(snp)
+    if known is None or len(fields) <= max(place) or not fields[place[1]].isdigit():
+        return
+    if fields[place[0]].removeprefix("chr") == known[0]:
+        parsed.compared += 1
+        parsed.agreeing += known[1] == int(fields[place[1]])
 
 
 def parse_final_report(
@@ -193,14 +217,8 @@ def parse_final_report(
             if RS_ID.fullmatch(snp) is None:
                 continue
             first = sample if first is None else first
-            if compare and sample == first and len(fields) > max(place):
-                parsed_position = fields[place[1]]
-                known = reference.get(snp) if reference is not None else None
-                if known and parsed_position.isdigit():
-                    chrom = fields[place[0]].removeprefix("chr")
-                    if chrom == known[0]:
-                        parsed.compared += 1
-                        parsed.agreeing += known[1] == int(parsed_position)
+            if compare and reference is not None and sample == first:
+                compare_position(parsed, reference, snp, fields, place)
             if kept:
                 new = accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
                 if by_sample and not new:
@@ -267,23 +285,26 @@ def combine_final_reports(
     sample_ids: tuple[tuple[str, str], ...],
     remove_ais: bool = False,
     override_hint: str = ", and consider using -removeAIS to override this issue",
+    drop_indels: bool = False,
 ) -> tuple[AlleleCalls, CallTallies]:
     """Merge per-sample reports into one SNP-by-sample matrix of allele pairs.
 
     `override_hint` ends the stop on differing SNP sets, for callers without
-    `-removeAIS`. The returned tallies are r997's: rows counted per file as read,
-    before the SNPs that an indel in another sample drops, and before `remove_ais`
-    leaves out the SNPs that not every sample reports. The run does not use them.
+    `-removeAIS`. With `drop_indels`, a SNP with an insertion or deletion call in any
+    sample is an indel everywhere, so a `--` at it in another sample does not make the
+    SNP sets differ; r997 does not do this, and stops. The returned tallies are
+    r997's: rows counted per file as read, before the SNPs that `drop_indels` drops
+    and before `remove_ais` leaves out the SNPs that not every sample reports. The run
+    does not use them.
     """
-    # A SNP with an insertion or deletion call in any sample is an indel everywhere,
-    # so a `--` at it in another sample does not make the SNP sets differ.
-    indels = frozenset().union(*(r.indels for r in reports))
-    reports = [
-        dataclasses.replace(
-            r, calls={s: c for s, c in r.calls.items() if s not in indels}
-        )
-        for r in reports
-    ]
+    if drop_indels:
+        indels = frozenset().union(*(r.indels for r in reports))
+        reports = [
+            dataclasses.replace(
+                r, calls={s: c for s, c in r.calls.items() if s not in indels}
+            )
+            for r in reports
+        ]
     common = set(reports[0].calls).intersection(*(r.calls for r in reports[1:]))
     every = dict.fromkeys(snp for r in reports for snp in r.calls)
     if len(common) != len(every):

@@ -672,7 +672,7 @@ def test_absent_window_with_finalreport_names_the_vcf_only_options(
 
     # Assert
     assert result.exit_code == 2
-    assert "only apply to --vcf" in flat(result.output)
+    assert "only applies to --vcf" in flat(result.output)
 
 
 def test_an_indel_in_one_sample_is_dropped_for_every_sample(
@@ -839,7 +839,7 @@ def test_a_stray_unreadable_file_warns_and_names_the_samples_without_a_file(
     stderr = flat(result.stderr)
     assert result.exit_code == 0, result.output
     assert "QC_FinalReport.txt is not a readable FinalReport" in stderr
-    assert "1 pedigree individuals have no FinalReport sample (X1)" in stderr
+    assert "1 pedigree sample name has no FinalReport sample (X1)" in stderr
 
 
 def test_a_corrupt_gzip_file_is_skipped_not_a_traceback(
@@ -1134,3 +1134,19 @@ def test_one_file_on_another_build_gets_a_singular_warning(
     assert result.exit_code == 0, result.output
     assert "1 FinalReports" not in stderr
     assert "so it is probably on another build" in stderr
+
+
+def test_a_link_to_a_report_is_read_once_and_recorded(inputs: dict[str, Path]) -> None:
+    # Arrange
+    (inputs["reports"] / "P1_link.FinalReport.txt").symlink_to(
+        inputs["reports"] / "P1.FinalReport.txt"
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "reading it once" in result.stderr
+    assert len(run_json(inputs)["finalreport"]["duplicate_files"]) == 1
+    assert len(run_json(inputs)["final_reports"]) == 3

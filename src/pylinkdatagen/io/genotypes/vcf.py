@@ -36,6 +36,12 @@ from pylinkdatagen.options import MAX_REF_MISMATCH
 
 REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
 """ALT entries that carry no alternative base: gVCF and all-sites placeholders."""
+GVCF_ALTS = frozenset({"<NON_REF>", "<*>"})
+"""Reference-only ALTs that only a gVCF writes (a lone `*` can be in any VCF).
+
+Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not mark a gVCF:
+joint-called variant-only VCFs from GATK and every `bcftools call` file keep them.
+"""
 SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
 """Prefixes of symbolic ALT alleles that remove the reference bases they span."""
 PASSING_FILTERS = frozenset({"RefCall"})
@@ -544,6 +550,32 @@ def is_indexed(path: Path) -> bool:
     return any(Path(f"{path}{suffix}").exists() for suffix in INDEX_SUFFIXES)
 
 
+def is_gvcf_record(variant: Variant) -> bool:
+    """Whether a record only a gVCF writes: a `<NON_REF>` or `<*>` ALT, or a block.
+
+    A block is a reference-only record whose `INFO/END` passes its position, as in
+    Strelka2 genome VCFs and gVCFs trimmed with `bcftools view -a` (ALT `.`).
+    """
+    alts = variant.ALT
+    if not GVCF_ALTS.isdisjoint(alts):
+        return True
+    return (
+        classify_record(variant.REF, alts) is RecordKind.BLOCK
+        and variant.INFO.get("END") is not None
+        and variant.end > variant.POS
+    )
+
+
+def gvcf_error(path: Path) -> InputError:
+    """The error for a gVCF read with `--absent-as-ref`."""
+    return InputError(
+        f"{path}: this is a gVCF (a record has a <NON_REF> or <*> ALT, or is a "
+        "reference block with INFO/END), so --absent-as-ref cannot be used with it. "
+        "A gap between gVCF records means no coverage, so it cannot be filled as "
+        "reference. Run without --absent-as-ref, which reads the reference blocks."
+    )
+
+
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
     """The file's records, only on annotation chromosomes when the file is indexed."""
     if not is_indexed(path):
@@ -715,6 +747,8 @@ def read_file(
             sites = index.get(chrom)
             if sites is None:
                 continue
+            if evidence and is_gvcf_record(variant):
+                raise gvcf_error(path)
             chroms.add(chrom)
             read_record(variant, sites, columns, out, usable, matrix)
             guard.see()

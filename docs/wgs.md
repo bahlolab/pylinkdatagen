@@ -96,7 +96,7 @@ If only a variant-only VCF is available, annotation sites without a record are m
 
 Relatives share alleles, so the true values for a family are somewhat higher. In a VCF called for one family, most absent sites really are homozygous reference and `--absent-as-ref` is mostly right. In a cohort VCF of more than a few dozen samples, almost every absent panel site is a coverage gap or a filtered record, and the option fills in reference calls that were never observed. Do not use it there; re-genotype instead.
 
-Use `--absent-as-ref` only for a variant-only VCF joint-called for the family alone or a few families, never with gVCFs (a gap between gVCF records is a region without usable coverage). The run warns when a file used with the option has more than 100 samples.
+Use `--absent-as-ref` only for a variant-only VCF joint-called for the family alone or a few families, never with gVCFs. A gap between gVCF records is a region without usable coverage, so the run stops when a file used with the option is a gVCF, recognised by a record with a `<NON_REF>` or `<*>` ALT allele or by a reference block with `INFO/END`. Give gVCFs without the option instead. The run warns when a file used with the option has more than 100 samples.
 
 Even in a family VCF, an absent site is called reference only where there is evidence that the sample could have been called there, and only for the samples of a file with records on that chromosome. The evidence comes from one of two places.
 

@@ -276,7 +276,9 @@ def run(
             help="Call a sample homozygous reference at annotation sites its VCF has "
             "no record at, inside its --callable BED or, without one, within "
             "--absent-window of its own usable calls. Only for VCFs joint-called "
-            "for one or a few families; prefer gVCFs or calling at the panel sites."
+            "for one or a few families; prefer gVCFs or calling at the panel sites. "
+            "The run stops if a file has gVCF records (<NON_REF> or <*> ALTs, or "
+            "reference blocks with INFO/END)."
         ),
     ] = False,
     callable_beds: Annotated[

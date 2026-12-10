@@ -47,7 +47,7 @@ def legacy_file(tmp_path: Path) -> Path:
         [
             legacy_row("rs3", "2", "0.5", "300", "T/G", "0.25", "0.5"),
             legacy_row("rs1", "1", "0.1", "100", "A/G", "0.8", "0.1"),
-            legacy_row("rs2", "1", "0.2", "200", "G/A", "0.3", "NA"),
+            legacy_row("rs2", "1", "0.2", "200", "T/C", "0.3", "NA"),
             legacy_row("rs4", "X", "0.9", "400", "T/A", "0.6", "0.6"),
             legacy_row("rs5", "1", "0.3", "250", "D/I", "0.5", "0.5"),
             legacy_row("rs6", "Y", "NA", "600", "A/C", "0.4", "0.4"),
@@ -79,7 +79,7 @@ def test_top_strand_alleles_are_complemented_when_out_of_order(
 
     # Assert
     assert markers.frame["id"].to_list() == ["rs1", "rs2", "rs3", "rs4", "rs6"]
-    assert found == {"rs1": ["A", "G"], "rs2": ["C", "T"], "rs3": ["A", "C"]}
+    assert found == {"rs1": ["A", "G"], "rs2": ["A", "G"], "rs3": ["A", "C"]}
 
 
 def test_frequencies_are_those_of_allele_b_with_missing_kept(
@@ -159,7 +159,7 @@ def test_unplaced_rows_with_chromosome_or_position_zero_are_left_out(
 
     # Assert
     assert conversion.annotation["id"].to_list() == ["rs1"]
-    assert conversion.no_position == 2
+    assert conversion.dropped.no_position == 2
 
 
 def test_a_marker_without_an_id_is_left_out(tmp_path: Path) -> None:
@@ -177,7 +177,7 @@ def test_a_marker_without_an_id_is_left_out(tmp_path: Path) -> None:
 
     # Assert
     assert conversion.annotation["id"].to_list() == ["rs1"]
-    assert conversion.no_rs_id == 1
+    assert conversion.dropped.no_rs_id == 1
 
 
 def test_a_converted_file_with_tied_positions_passes_the_map_check_of_run(
@@ -226,7 +226,7 @@ def test_rows_without_position_or_alleles_are_counted(legacy_file: Path) -> None
     conversion = convert_legacy(legacy_file)
 
     # Assert
-    assert (conversion.no_position, conversion.no_alleles) == (1, 1)
+    assert (conversion.dropped.no_position, conversion.dropped.no_alleles) == (1, 1)
 
 
 def test_ambiguous_snps_are_dropped_by_default(legacy_file: Path) -> None:
@@ -235,7 +235,7 @@ def test_ambiguous_snps_are_dropped_by_default(legacy_file: Path) -> None:
 
     # Assert
     assert "rs4" not in default.annotation["id"].to_list()
-    assert default.ambiguous == 1
+    assert default.dropped.ambiguous == 1
     assert default.meta["ambiguous"] == "dropped"
 
 
@@ -245,7 +245,7 @@ def test_keep_ambiguous_keeps_a_t_and_c_g_snps(legacy_file: Path) -> None:
 
     # Assert
     assert "rs4" in kept.annotation["id"].to_list()
-    assert kept.ambiguous == 0
+    assert kept.dropped.ambiguous == 0
 
 
 def test_converting_twice_gives_the_same_bytes(
@@ -278,7 +278,7 @@ def test_a_snp_type_with_one_base_twice_is_left_out(tmp_path: Path) -> None:
 
     # Assert
     assert conversion.annotation["id"].to_list() == ["rs1"]
-    assert conversion.no_alleles == 1
+    assert conversion.dropped.no_alleles == 1
 
 
 def test_an_unreadable_file_is_an_input_error(tmp_path: Path) -> None:
@@ -580,5 +580,19 @@ def test_rows_with_non_rs_ids_are_left_out_and_counted(tmp_path: Path) -> None:
 
     # Assert
     assert conversion.annotation["id"].to_list() == ["rs1"]
-    assert conversion.no_rs_id == 1
+    assert conversion.dropped.no_rs_id == 1
     assert conversion.meta["non_rs_dropped"] == "1"
+
+
+def test_an_unambiguous_snp_without_a_first_allele_a_stops_the_conversion(
+    tmp_path: Path,
+) -> None:
+    # Arrange: G/A is C/T on the Top strand, which r997 stops on.
+    path = write_legacy(
+        tmp_path / "annotTop.txt",
+        [legacy_row("rs2", "1", "0.2", "200", "G/A", "0.3", "0.5")],
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"rs2 \(G/A\).*first"):
+        convert_legacy(path)

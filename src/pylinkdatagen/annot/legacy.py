@@ -58,14 +58,7 @@ class LegacyConversion:
 
     annotation: pl.DataFrame
     meta: dict[str, str]
-    no_position: int
-    """Rows without a chromosome or position."""
-    no_alleles: int
-    """Rows whose `SNP_type` is not two different bases, such as insertion/deletion SNPs or `G/G`."""
-    no_rs_id: int
-    """Rows whose ID r997 would not keep (not rs-like), such as `cnvi` probes."""
-    ambiguous: int
-    """Strand-ambiguous A/T and C/G rows left out; 0 when they are kept."""
+    dropped: Dropped
 
 
 def file_sha256(path: Path) -> str:
@@ -87,7 +80,25 @@ def version2_rows(markers: Markers) -> pl.DataFrame:
         pl.lit(None, pl.String).alias("ref"),
         pl.lit(None, pl.String).alias("alt"),
         *((1 - pl.col(p)).alias(p) for p in HAPMAP_POPULATIONS),
-    ).select(*COLUMNS, *HAPMAP_POPULATIONS)
+    ).select(*COLUMNS, "snp_type", *HAPMAP_POPULATIONS)
+
+
+def require_a_first(rows: pl.DataFrame) -> None:
+    """Stop on an unambiguous SNP whose first Top-strand allele is not A.
+
+    Illumina's Top strand puts A first for A/C and A/G SNPs, and r997 stops on a legacy
+    SNP that breaks this, since a FinalReport's Top call could never match it
+    (`match.check_unambiguous`). Strand-ambiguous SNPs are not checked: r997 drops them
+    by default, and the rule does not say which strand they are on.
+    """
+    broken = rows.filter(~is_ambiguous() & (pl.col("allele_a") != "A"))
+    if broken.height:
+        snp, snp_type = broken.select("id", "snp_type").row(0)
+        raise InputError(
+            f"Legacy Illumina SNP {snp} ({snp_type}) does not have A as its first "
+            "Top-strand allele, so a FinalReport call could not be matched to it. "
+            "Check the annotation file."
+        )
 
 
 def is_ambiguous() -> pl.Expr:
@@ -120,10 +131,11 @@ def convert_markers(
         & (pl.col("allele_a") != pl.col("allele_b"))
     )
     named = typed.filter(has_rs_id())
+    require_a_first(named)
     kept = named if keep_ambiguous else named.filter(~is_ambiguous())
     # The order `run` and `annot build` write: chromosome, position, then ID. Other
     # chromosomes are sorted by name so that each stays in one block.
-    ordered = kept.sort(
+    ordered = kept.drop("snp_type").sort(
         chromosome_rank(pl.col("chrom")), "chrom", "pos", "id", maintain_order=True
     )
     dropped = Dropped(
@@ -135,7 +147,9 @@ def convert_markers(
     return ordered, dropped
 
 
-def header_lines(path: Path, *, keep_ambiguous: bool, no_rs_id: int) -> dict[str, str]:
+def header_lines(
+    path: Path, *, sha256: str, keep_ambiguous: bool, no_rs_id: int
+) -> dict[str, str]:
     """Provenance of a converted file: build, maps, source name and checksum."""
     info = BuildInfo(
         build=LEGACY_BUILD,
@@ -149,7 +163,7 @@ def header_lines(path: Path, *, keep_ambiguous: bool, no_rs_id: int) -> dict[str
         meta[key] = value
         if key == "panel":
             meta["source"] = path.name
-            meta["source_sha256"] = file_sha256(path)
+            meta["source_sha256"] = sha256
             meta["ambiguous"] = "kept" if keep_ambiguous else "dropped"
             meta["non_rs_dropped"] = str(no_rs_id)
     return meta
@@ -201,6 +215,7 @@ def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
     """Read a legacy Illumina annotation and convert it to version 2."""
+    sha256 = file_sha256(path)
     annotation, dropped = convert_markers(
         read_legacy(path), keep_ambiguous=keep_ambiguous
     )
@@ -210,10 +225,10 @@ def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConvers
     return LegacyConversion(
         annotation=annotation,
         meta=header_lines(
-            path, keep_ambiguous=keep_ambiguous, no_rs_id=dropped.no_rs_id
+            path,
+            sha256=sha256,
+            keep_ambiguous=keep_ambiguous,
+            no_rs_id=dropped.no_rs_id,
         ),
-        no_position=dropped.no_position,
-        no_alleles=dropped.no_alleles,
-        no_rs_id=dropped.no_rs_id,
-        ambiguous=dropped.ambiguous,
+        dropped=dropped,
     )

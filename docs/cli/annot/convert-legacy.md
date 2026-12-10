@@ -26,6 +26,7 @@ A bad source file fails here and not in a later run. The command stops when
 
 - a marker ID repeats;
 - a frequency is outside 0 to 1, naming the marker and population, as r997 does;
+- an unambiguous SNP does not have A as its first Top-strand allele (for example `SNP_type` `G/A`, which is C/T on the Top strand), naming the marker and its `SNP_type`. Illumina's Top strand puts A first for A/C and A/G SNPs, so a FinalReport call could not match such a row, and r997 stops on it too. None of the four public files has one;
 - the HapMap cM position is missing or decreases along a chromosome. This check covers the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, with the X pseudoautosomal regions left out (`run` drops them), and a frequency in at least one population. Rows with no frequency at all, chromosome Y and other chromosomes are not checked.
 
 The command also refuses an `--out` that does not end in `.gz`, is in a folder that does not exist, is a folder, or is the source file.

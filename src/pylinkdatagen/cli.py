@@ -174,10 +174,10 @@ def annot_convert_legacy(
     except OSError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
     for count, reason in (
-        (conversion.no_position, "without a chromosome or position"),
-        (conversion.no_alleles, "without two different SNP_type alleles"),
-        (conversion.no_rs_id, "without an rs-like ID"),
-        (conversion.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
+        (conversion.dropped.no_position, "without a chromosome or position"),
+        (conversion.dropped.no_alleles, "without two different SNP_type alleles"),
+        (conversion.dropped.no_rs_id, "without an rs-like ID"),
+        (conversion.dropped.ambiguous, "that are strand-ambiguous (A/T or C/G)"),
     ):
         if count:
             typer.echo(f"Left out {count} markers {reason}.")

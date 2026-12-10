@@ -121,6 +121,7 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
                 annotation=root / "annot.tsv.gz",
                 map_mat=None,
                 map_pat=None,
+                panel_x=root / "panel.chrX.vcf",
                 out=root / "data",
             )
         )
@@ -650,6 +651,7 @@ def test_fault_table_compares_merlin_with_the_fault_free_run() -> None:
         return {
             "scenario": "f", "rep": r, "condition": condition, "run_flag": flag,
             "relatedness_pairs": 0, "sex_flags": 0, "merlin_errors": errors,
+            "mendel_flag": False, "mendel_target": 0, "mendel_control": 0,
         }  # fmt: skip
 
     faults = pl.DataFrame(
@@ -665,7 +667,7 @@ def test_fault_table_compares_merlin_with_the_fault_free_run() -> None:
     by = {r["condition"]: r for r in table.iter_rows(named=True)}
 
     # Assert
-    assert by["swap"]["run_checks"] == 1 and by["swap"]["merlin"] == 1
+    assert by["swap"]["relatedness_or_sex"] == 1 and by["swap"]["merlin"] == 1
     assert by["swap"]["either"] == 2 and by["swap"]["pass"] is True
     assert by["sex"]["either"] == 1 and by["sex"]["pass"] is False
     assert by["none"]["pass"] is None
@@ -702,7 +704,7 @@ def test_report_writes_markdown_and_tsv(tmp_path: Path) -> None:
     ]
     pl.DataFrame(rows).write_csv(results / "rep0000_chr1.linkage.tsv", separator="\t")
     plan = pl.DataFrame(
-        {"scenario": ["dom3g_p09_f01"] * 6, "rep": [*range(5), 5], "chrom": ["1"] * 6}
+        {"scenario": ["dom3g_p09_f01"] * 5, "rep": [*range(5)], "chrom": ["1"] * 5}
     )
     plan.write_csv(tmp_path / "plan.tsv", separator="\t")
 
@@ -712,9 +714,120 @@ def test_report_writes_markdown_and_tsv(tmp_path: Path) -> None:
     # Assert
     text = (tmp_path / "out" / "report.md").read_text()
     assert status == 0 and "Overall: PASS" in text
-    assert "| dom3g_p09_f01 | 6 | 5 |" in text
+    assert "| dom3g_p09_f01 | 5 | 5 | PASS |" in text
     summary = pl.read_csv(tmp_path / "out" / "summary.tsv", separator="\t")
     assert {"section", "scenario", "metric", "value"} <= set(summary.columns)
+
+
+def test_report_is_incomplete_when_a_planned_design_has_no_results(
+    tmp_path: Path,
+) -> None:
+    # Arrange: passing alternative results, but a fault design that never ran.
+    results = tmp_path / "results" / "dom3g_p09_f01"
+    results.mkdir(parents=True)
+    rows = [linkage_rows(scenario="dom3g_p09_f01", rep=i) for i in range(3)]
+    pl.DataFrame(rows).write_csv(results / "all.linkage.tsv", separator="\t")
+    plan = pl.DataFrame(
+        {
+            "scenario": ["dom3g_p09_f01"] * 3 + ["fault_dom3g"] * 2,
+            "rep": [0, 1, 2, 0, 1],
+            "chrom": ["1"] * 3 + ["all"] * 2,
+        }
+    )
+    plan.write_csv(tmp_path / "plan.tsv", separator="\t")
+
+    # Act
+    status = rep.report(tmp_path / "results", tmp_path / "plan.tsv", tmp_path / "out")
+
+    # Assert
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert status == 1 and "Overall: INCOMPLETE" in text
+    assert "| fault_dom3g | 2 | 0 | FAIL |" in text
+    assert (
+        rep.overall(True, False) == "INCOMPLETE" and rep.overall(True, True) == "PASS"
+    )
+
+
+def test_wilson_upper_matches_known_values() -> None:
+    # Arrange, Act, Assert: 0 of 200 has an upper bound of about 1.9 percent.
+    assert rep.wilson_upper(0, 200) == pytest.approx(0.0189, abs=0.0005)
+    assert rep.wilson_upper(5, 10) == pytest.approx(0.7634, abs=0.001)
+
+
+def test_mendel_route_needs_a_count_that_stands_out_from_the_control() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    control = {"8": 2, "11": 3, "9": 1}
+
+    # Act
+    swap = gd.mendel_outcome("swap", family, {"8": 400, "11": 3}, control)
+    weak = gd.mendel_outcome("swap", family, {"8": 15, "11": 3}, control)
+    noisy = gd.mendel_outcome("swap", family, {"8": 30, "11": 3}, {"8": 10})
+    sex = gd.mendel_outcome("sex", family, {"9": 90}, control)
+    none = gd.mendel_outcome("none", family, {"9": 900}, control)
+
+    # Assert
+    assert swap == {"mendel_flag": True, "mendel_target": 400, "mendel_control": 2}
+    assert not weak["mendel_flag"] and not noisy["mendel_flag"]
+    assert sex["mendel_flag"] and not none["mendel_flag"]
+
+
+def test_mendel_counts_read_na_as_zero(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "MendelErrorsPerSample.txt").write_text(
+        "FID\tIID\tME_Freq\tME_Rate\tChecks_Conducted\n"
+        "F\t3\tna\tna\tnone\nF\t8\t41\t1e-2\tautosome\n"
+    )
+
+    # Act
+    counts = gd.read_mendel_counts(tmp_path)
+
+    # Assert
+    assert counts == {"3": 0, "8": 41}
+
+
+def test_panel_x_has_its_own_path_and_maps_come_in_pairs(tmp_path: Path) -> None:
+    # Arrange
+    args = argparse.Namespace(
+        panel_template="/p/chr{chrom}.vcf.gz",
+        panel_x=None,
+        map_mat=tmp_path / "m",
+        map_pat=None,
+    )
+
+    # Act, Assert
+    assert gd.panel_path(args, "7") == Path("/p/chr7.vcf.gz")
+    with pytest.raises(SystemExit, match="--panel-x"):
+        gd.panel_path(args, "X")
+    args.panel_x = Path("/p/chrX.v2.vcf.gz")
+    assert gd.panel_path(args, "X") == Path("/p/chrX.v2.vcf.gz")
+    with pytest.raises(SystemExit, match="both"):
+        gd.explicit_maps(args, "1")
+
+
+def test_a_failed_unit_leaves_no_work_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def broken(
+        s: gd.Scenario, r: int, chrom: str, args: argparse.Namespace
+    ) -> list[dict]:
+        gd.work_folder(args, s, r, chrom).mkdir(parents=True)
+        raise KeyError("boom")
+
+    monkeypatch.setattr(gd, "run_linkage_row", broken)
+    gd.build_plan(reps={s.name: 1 for s in gd.SCENARIOS}).write_csv(
+        tmp_path / "plan.tsv", separator="\t"
+    )
+    args = argparse.Namespace(
+        plan=tmp_path / "plan.tsv", first=0, count=1, out=tmp_path, keep_work=False
+    )
+
+    # Act
+    failed = gd.run_rows(args)
+
+    # Assert
+    assert failed == 1 and not list((tmp_path / "work").glob("*/*"))
 
 
 def test_run_rows_writes_results_and_skips_finished_units(
@@ -733,7 +846,7 @@ def test_run_rows_writes_results_and_skips_finished_units(
     plan = gd.build_plan(reps={s.name: 2 for s in gd.SCENARIOS})
     plan.write_csv(tmp_path / "plan.tsv", separator="\t")
     args = argparse.Namespace(
-        plan=tmp_path / "plan.tsv", first=0, count=3, out=tmp_path
+        plan=tmp_path / "plan.tsv", first=0, count=3, out=tmp_path, keep_work=False
     )
 
     # Act
@@ -757,7 +870,7 @@ def test_run_rows_counts_a_failed_unit_and_goes_on(
         tmp_path / "plan.tsv", separator="\t"
     )
     args = argparse.Namespace(
-        plan=tmp_path / "plan.tsv", first=0, count=2, out=tmp_path
+        plan=tmp_path / "plan.tsv", first=0, count=2, out=tmp_path, keep_work=False
     )
 
     # Act
@@ -813,6 +926,7 @@ def test_prepare_with_maps_reads_only_the_maternal_map_on_x(
         max_samples=100,
         annotation=root / "annot.tsv.gz",
         map_mat=tmp_path / "mat.txt",
+        panel_x=root / "panel.chrX.vcf",
         map_pat=tmp_path / "pat.txt",
         out=tmp_path / "data",
     )

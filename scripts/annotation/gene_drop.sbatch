@@ -19,14 +19,17 @@
 #   MODE        prepare, plan, run or report (required).
 #   PANEL       prepare: phased panel path with {chrom} for the chromosome name, e.g.
 #               /path/1kGP_high_coverage_Illumina.chr{chrom}.filtered.SNV_INDEL_SV_phased_panel.vcf.gz
-#               (chrom is 1 to 22 or X; the file's own `chr` prefix goes in the template).
+#               (chrom is 1 to 22; the file's own `chr` prefix goes in the template).
+#   PANEL_X     prepare: the chromosome X panel file, whose name differs (the real file
+#               is ...chrX.filtered.SNV_INDEL_SV_phased_panel.v2.vcf.gz). Required.
 #   SAMPLES     prepare: sample table with population labels (1000 Genomes style).
 #   ANNOT       prepare: the genome-wide version-2 GRCh38 annotation (.tsv.gz).
 #   POPULATION  prepare: sample population for the founders (default CEU).
 #   MAP_MAT, MAP_PAT  prepare: optional deCODE maternal and paternal maps
 #               (decode2019_mat_hg38.txt.gz, decode2019_pat_hg38.txt.gz). Without them
 #               the annotation's cm_male and cm_female columns are used if it has them,
-#               and its average cm otherwise.
+#               and its average cm otherwise. Give both or neither. The paternal map has
+#               no X, so X reads the maternal map only.
 #   POP         run: the annotation population for allele frequencies (default EUR).
 #   BUNDLE      run: plan rows per array task (default 12).
 #   RERUNS      run: merlin --simulate reruns per alternative replicate (default 25).
@@ -40,7 +43,7 @@
 #
 #   E=ALL,OUT=<out>,SRC=<checkout>
 #   p=$(sbatch --parsable --array=1-23 --mem=24G --time=04:00:00 \
-#     --export=$E,MODE=prepare,PANEL=<panel template>,SAMPLES=<table>,ANNOT=<annotation> \
+#     --export=$E,MODE=prepare,PANEL=<panel template>,PANEL_X=<chrX panel>,SAMPLES=<table>,ANNOT=<annotation> \
 #     scripts/annotation/gene_drop.sbatch)
 #   q=$(sbatch --parsable --dependency=afterok:$p --export=$E,MODE=plan \
 #     scripts/annotation/gene_drop.sbatch)
@@ -67,12 +70,15 @@ gd() { uv run "$SRC/scripts/gene_drop.py" "$@"; }
 
 case "$MODE" in
 prepare)
-    : "${PANEL:?set PANEL}" "${SAMPLES:?set SAMPLES}" "${ANNOT:?set ANNOT}"
+    : "${PANEL:?set PANEL}" "${PANEL_X:?set PANEL_X}" "${SAMPLES:?set SAMPLES}" "${ANNOT:?set ANNOT}"
     chrom=${SLURM_ARRAY_TASK_ID:?run as an array 1-23}
     [ "$chrom" = 23 ] && chrom=X
     maps=()
-    [ -n "${MAP_MAT:-}" ] && maps+=(--map-mat "$MAP_MAT" --map-pat "${MAP_PAT:?set MAP_PAT too}")
-    gd prepare --chrom "$chrom" --panel-template "$PANEL" --samples "$SAMPLES" \
+    if [ -n "${MAP_MAT:-}" ] || [ -n "${MAP_PAT:-}" ]; then
+        maps=(--map-mat "${MAP_MAT:?set MAP_MAT too}" --map-pat "${MAP_PAT:?set MAP_PAT too}")
+    fi
+    gd prepare --chrom "$chrom" --panel-template "$PANEL" --panel-x "$PANEL_X" \
+        --samples "$SAMPLES" \
         --population "${POPULATION:-CEU}" --annotation "$ANNOT" "${maps[@]}" \
         --out "$OUT/data"
     ;;

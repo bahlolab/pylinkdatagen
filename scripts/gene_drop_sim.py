@@ -475,13 +475,3 @@ def swapped(samples: list[str], pair: tuple[str, str]) -> list[str]:
     """Which sample's calls go in each column once `pair` is exchanged."""
     a, b = pair
     return [b if s == a else a if s == b else s for s in samples]
-
-
-def wilson_upper(events: int, n: int, z: float = 1.96) -> float:
-    """Upper end of the Wilson score interval for a proportion."""
-    if n == 0:
-        return float("nan")
-    p = events / n
-    centre = p + z * z / (2 * n)
-    spread = z * ((p * (1 - p) + z * z / (4 * n)) / n) ** 0.5
-    return (centre + spread) / (1 + z * z / n)

@@ -17,7 +17,7 @@ Pass criteria (issue 78), applied to the true model and no planted faults:
 from pathlib import Path
 
 import polars as pl
-from gene_drop_sim import wilson_upper
+from scipy.stats import binomtest
 
 EXCLUSION_LOD = -2.0
 LOD_THRESHOLDS = (1.5, 3.0)
@@ -52,8 +52,22 @@ def read_faults(results: Path) -> pl.DataFrame:
     return pl.concat(frames).with_columns(
         pl.col("rep").cast(pl.Int64),
         pl.col("run_flag").str.to_lowercase() == "true",
-        pl.col("relatedness_pairs", "sex_flags", "merlin_errors").cast(pl.Int64),
+        pl.col("mendel_flag").str.to_lowercase() == "true",
+        pl.col(
+            "relatedness_pairs",
+            "sex_flags",
+            "merlin_errors",
+            "mendel_target",
+            "mendel_control",
+        ).cast(pl.Int64),
     )
+
+
+def wilson_upper(events: int, n: int) -> float:
+    """Upper end of the 95 percent Wilson interval for a proportion (NaN for n = 0)."""
+    if n == 0:
+        return float("nan")
+    return binomtest(events, n).proportion_ci(method="wilson").high
 
 
 def with_interval(frame: pl.DataFrame, events: str, n: str, name: str) -> pl.DataFrame:
@@ -152,9 +166,11 @@ def null_table(rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def fault_table(faults: pl.DataFrame) -> pl.DataFrame:
-    """Per fault condition: caught by the run checks, by MERLIN, or by either.
+    """Per fault condition: caught by each route, or by any.
 
-    MERLIN catches a fault when `--error` flags more unlikely genotypes than in the
+    The routes are the relatedness and sex checks, the run's own Mendel counts (see
+    `gene_drop.mendel_outcome`) and MERLIN's error check, reported separately.
+    MERLIN sees only the genotypes left after the run removes Mendel-error SNPs. It catches a fault when `--error` flags more unlikely genotypes than in the
     fault-free run of the same replicate. For the `none` condition the run-check
     column is the false-alarm rate.
     """
@@ -168,9 +184,14 @@ def fault_table(faults: pl.DataFrame) -> pl.DataFrame:
     )
     table = joined.group_by("scenario", "condition", maintain_order=True).agg(
         pl.len().alias("reps"),
-        pl.col("run_flag").sum().alias("run_checks"),
+        pl.col("run_flag").sum().alias("relatedness_or_sex"),
+        pl.col("mendel_flag").sum().alias("mendel"),
         pl.col("merlin_flag").sum().alias("merlin"),
-        (pl.col("run_flag") | pl.col("merlin_flag")).sum().alias("either"),
+        (pl.col("run_flag") | pl.col("mendel_flag") | pl.col("merlin_flag"))
+        .sum()
+        .alias("either"),
+        pl.col("mendel_target").median().alias("median_mendel_target"),
+        pl.col("mendel_control").median().alias("median_mendel_control"),
         pl.col("merlin_errors").median().alias("median_merlin_errors"),
     )
     return table.with_columns(
@@ -204,9 +225,10 @@ def completeness(
         )
     )
     joined = plan.join(finished, on=["scenario", "rep", "chrom"], how="left")
-    return joined.group_by("scenario", maintain_order=True).agg(
+    table = joined.group_by("scenario", maintain_order=True).agg(
         pl.len().alias("planned"), pl.col("done").is_not_null().sum().alias("finished")
     )
+    return table.with_columns(complete=pl.col("finished") == pl.col("planned"))
 
 
 def verdict(*tables: pl.DataFrame) -> bool | None:
@@ -219,6 +241,13 @@ def verdict(*tables: pl.DataFrame) -> bool | None:
         if f is not None
     ]
     return all(flags) if flags else None
+
+
+def overall(outcome: bool | None, complete: bool) -> str:
+    """PASS only when every planned unit finished and every criterion passed."""
+    if not complete:
+        return "INCOMPLETE (FAIL as well)" if outcome is False else "INCOMPLETE"
+    return {True: "PASS", False: "FAIL", None: "no checks ran"}[outcome]
 
 
 def markdown_table(frame: pl.DataFrame, floats: int = 3) -> str:
@@ -279,14 +308,12 @@ def report(results: Path, plan_path: Path, out: Path) -> int:
         "completeness": completeness(plan, rows, faults),
     }
     outcome = verdict(sections["exclusion"], sections["null"], sections["faults"])
+    complete = bool(sections["completeness"]["complete"].all())
     out.mkdir(parents=True, exist_ok=True)
     long_summary(sections).write_csv(out / "summary.tsv", separator="\t")
     text = ["# Gene-drop simulation\n"]
-    text.append(
-        "Overall: "
-        + {True: "PASS", False: "FAIL", None: "no checks ran"}[outcome]
-        + ".\n"
-    )
+    status = overall(outcome, complete)
+    text.append(f"Overall: {status}.\n")
     notes = {
         "exclusion": (
             "False exclusion and power at the true locus. `false_exclusion` is the "
@@ -305,16 +332,23 @@ def report(results: Path, plan_path: Path, out: Path) -> int:
             "`pass` is for the parametric models: under 5 percent above 3."
         ),
         "faults": (
-            "Planted faults. `run_checks` counts replicates caught by the relatedness "
-            "or sex check, `merlin` by MERLIN's error check (more unlikely genotypes "
-            "than the fault-free run), `either` by at least one. For `none` the run "
-            "checks column is the false-alarm count."
+            "Planted faults. `relatedness_or_sex` counts replicates caught by the "
+            "relatedness or sex check, `mendel` by the run's own Mendel error count "
+            "for the faulted member (at least 20 and at least 5 times the member's "
+            "count in the fault-free run), `merlin` by MERLIN's error check (more "
+            "unlikely genotypes than the fault-free run), `either` by any route. "
+            "The median counts are shown so that the rule can be judged. MERLIN sees "
+            "only the genotypes left after `linkdatagen run` has removed Mendel "
+            "error SNPs. For `none` the first column is the false-alarm count."
         ),
-        "completeness": "Units of work planned and finished.",
+        "completeness": (
+            "Units of work planned and finished. Any scenario with fewer finished "
+            "units than planned makes the report INCOMPLETE, never PASS."
+        ),
     }
     for name, table in sections.items():
         text.append(f"\n## {name.replace('_', ' ').capitalize()}\n\n{notes[name]}\n\n")
         text.append(markdown_table(table))
     (out / "report.md").write_text("".join(text))
     print("".join(text))
-    return 0 if outcome is not False else 1
+    return 0 if status == "PASS" else 1

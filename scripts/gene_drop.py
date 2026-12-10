@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2", "polars>=1", "cyvcf2>=0.30", "pylinkdatagen"]
+# dependencies = ["numpy>=2", "polars>=1", "cyvcf2>=0.30", "scipy>=1.11", "pylinkdatagen"]
 #
 # [tool.uv.sources]
 # pylinkdatagen = { path = "..", editable = true }
@@ -288,6 +288,15 @@ def drop_pseudoautosomal(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.filter(keep)
 
 
+def panel_path(args: argparse.Namespace, chrom: str) -> Path:
+    """The panel file of a chromosome; X has its own path (its name differs)."""
+    if chrom == "X":
+        if not args.panel_x:
+            raise SystemExit("chromosome X needs --panel-x (its file name differs)")
+        return Path(args.panel_x)
+    return Path(str(args.panel_template).format(chrom=chrom))
+
+
 def explicit_maps(
     args: argparse.Namespace, chrom: str
 ) -> tuple[pl.DataFrame | None, pl.DataFrame | None]:
@@ -296,6 +305,8 @@ def explicit_maps(
     The paternal deCODE map has no X and a male X does not recombine, so X reads
     only the maternal map.
     """
+    if bool(args.map_mat) != bool(args.map_pat):
+        raise SystemExit("give both --map-mat and --map-pat, or neither")
     if not (args.map_mat and args.map_pat):
         return None, None
     from pylinkdatagen.resources.build import read_eagle_map
@@ -325,7 +336,7 @@ def prepare(args: argparse.Namespace) -> None:
             range(frame.height), frame["pos"], frame["ref"], frame["alt"]
         )
     }
-    path = Path(str(args.panel_template).format(chrom=chrom))
+    path = panel_path(args, chrom)
     haps, found, used = read_panel_haplotypes(path, samples, sites)
     frame = frame[found]
     maps = site_maps(frame, *explicit_maps(args, chrom))
@@ -656,6 +667,14 @@ def merlin_simulation_rows(
     return rows
 
 
+def work_folder(
+    args: argparse.Namespace, scenario: Scenario, rep: int, chrom: str
+) -> Path:
+    """The scratch folder of one unit, `repNNNN` for a genome-wide fault unit."""
+    suffix = "" if chrom == "all" else f"_chr{chrom}"
+    return args.out / "work" / scenario.name / f"rep{rep:04d}{suffix}"
+
+
 def run_linkage_row(
     scenario: Scenario, rep: int, chrom: str, args: argparse.Namespace
 ) -> list[dict]:
@@ -663,7 +682,7 @@ def run_linkage_row(
     family = sim.FAMILIES[scenario.family]
     data = load_chrom(args.data, chrom)
     replicate = simulate_replicate(scenario, rep, data)
-    work = args.out / "work" / scenario.name / f"rep{rep:04d}_chr{chrom}"
+    work = work_folder(args, scenario, rep, chrom)
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     ped = work / f"{STEM}.ped"
@@ -683,8 +702,6 @@ def run_linkage_row(
     rows = analysis_rows(scenario, rep, chrom, folder, locus_cm)
     if scenario.kind == "alt":
         rows += merlin_simulation_rows(scenario, rep, chrom, folder, args.reruns)
-    if not args.keep_work:
-        shutil.rmtree(work)
     return rows
 
 
@@ -725,6 +742,52 @@ def check_outcome(
     }
 
 
+MENDEL_MIN_ERRORS = 20
+MENDEL_FOLD = 5
+"""A faulted member is caught by Mendel counts at this many errors and this many
+times the same member's count in the fault-free run of the replicate."""
+
+
+def read_mendel_counts(run_dir: Path) -> dict[str, int]:
+    """Mendel errors per individual, from `MendelErrorsPerSample.txt`."""
+    table = pl.read_csv(
+        run_dir / "MendelErrorsPerSample.txt", separator="\t", infer_schema=False
+    )
+    # `na` marks an individual no Mendel check could cover, such as a founder.
+    return {
+        iid: int(n) if n.isdigit() else 0
+        for iid, n in zip(table["IID"], table["ME_Freq"])
+    }
+
+
+def mendel_outcome(
+    condition: str,
+    family: sim.Family,
+    counts: dict[str, int],
+    control: dict[str, int],
+) -> dict:
+    """Whether the run's own Mendel counts expose the faulted members.
+
+    The targets are the swapped pair or the member with the wrong sex. The fault is
+    caught when a target has at least `MENDEL_MIN_ERRORS` errors and at least
+    `MENDEL_FOLD` times its count in the fault-free run. The raw counts (the highest
+    target, and the same member in the control) are returned for the report.
+    """
+    targets = {
+        "swap": list(family.swap or ()),
+        "sex": [family.sex_error] if family.sex_error else [],
+    }.get(condition, [])
+    if not targets:
+        return {"mendel_flag": False, "mendel_target": 0, "mendel_control": 0}
+    worst = max(targets, key=lambda i: counts.get(i, 0))
+    n, base = counts.get(worst, 0), control.get(worst, 0)
+    return {
+        "mendel_flag": n >= MENDEL_MIN_ERRORS and n >= MENDEL_FOLD * max(base, 1),
+        "mendel_target": n,
+        "mendel_control": base,
+    }
+
+
 def merlin_error_count(
     merlin_dir: Path, work: Path, chroms: Sequence[str] = AUTOSOMES_AND_X
 ) -> int:
@@ -753,13 +816,14 @@ def run_fault_row(scenario: Scenario, rep: int, args: argparse.Namespace) -> lis
     for chrom in chroms:
         data = load_chrom(args.data, chrom).thinned(args.thin)
         blocks.append((data, simulate_replicate(scenario, rep, data)))
-    work = args.out / "work" / scenario.name / f"rep{rep:04d}"
+    work = work_folder(args, scenario, rep, "all")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     annotation = work / "annot.tsv.gz"
     thin_annotation(args.data, [d for d, _ in blocks], annotation)
     status = blocks[0][1].status
     control: dict | None = None
+    control_counts: dict[str, int] = {}
     rows = []
     for condition in CONDITIONS:
         folder = work / condition
@@ -772,8 +836,11 @@ def run_fault_row(scenario: Scenario, rep: int, args: argparse.Namespace) -> lis
             ped, vcf, annotation, args.pop, folder / "run", regions=None, checks=True
         )
         vcf.unlink()
-        control = run if condition == "none" else control
+        counts = read_mendel_counts(folder / "run")
+        if condition == "none":
+            control, control_counts = run, counts
         outcome = check_outcome(condition, family, run, control)
+        outcome |= mendel_outcome(condition, family, counts, control_counts)
         errors = merlin_error_count(
             folder / "run" / "merlin", folder / "error_check", chroms
         )
@@ -781,8 +848,6 @@ def run_fault_row(scenario: Scenario, rep: int, args: argparse.Namespace) -> lis
             {"scenario": scenario.name, "rep": rep, "condition": condition,
              **outcome, "merlin_errors": errors}
         )  # fmt: skip
-    if not args.keep_work:
-        shutil.rmtree(work)
     return rows
 
 
@@ -836,6 +901,11 @@ def run_rows(args: argparse.Namespace) -> int:
             )
             failed += 1
             continue
+        finally:
+            if not args.keep_work:
+                shutil.rmtree(
+                    work_folder(args, scenario, rep, chrom), ignore_errors=True
+                )
         write_rows(target, rows)
     return failed
 
@@ -854,6 +924,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--panel-template", required=True,
         help="panel path with {chrom} for the chromosome, e.g. chr1 files use chr{chrom}",
     )  # fmt: skip
+    p.add_argument("--panel-x", type=Path, help="the chromosome X panel file")
     p.add_argument("--samples", type=Path, required=True)
     p.add_argument("--population", default="CEU")
     p.add_argument("--max-samples", type=int, default=100)

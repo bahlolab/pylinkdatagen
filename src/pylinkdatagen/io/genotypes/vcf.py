@@ -29,7 +29,7 @@ import numpy as np
 from cyvcf2 import VCF, Variant
 
 from pylinkdatagen.chromosomes import bare_chrom, canonical_build, contig_build
-from pylinkdatagen.errors import InputError
+from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
 from pylinkdatagen.model import MISSING, Genotypes, Markers
 from pylinkdatagen.options import MAX_REF_MISMATCH
@@ -858,7 +858,7 @@ def check_build(vcf: VCF, path: Path, build: str | None, report: VcfReport) -> N
         report.unknown_build_files.append(str(path))
 
 
-class RefMismatchWarning(UserWarning):
+class RefMismatchWarning(LinkdatagenWarning):
     """Many REF mismatches, but over too few records to stop the run."""
 
 

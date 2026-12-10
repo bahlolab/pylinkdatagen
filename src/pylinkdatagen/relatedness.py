@@ -39,7 +39,7 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.chromosomes import AUTOSOMES
-from pylinkdatagen.errors import InputError
+from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
@@ -85,7 +85,7 @@ PARENT_IBS0_LIMIT = 0.005
 """Highest IBS0 of a parent and child; full siblings are usually near 0.02 or more."""
 
 
-class RelatednessWarning(UserWarning):
+class RelatednessWarning(LinkdatagenWarning):
     """A pair's observed relatedness differs from its pedigree relationship."""
 
 

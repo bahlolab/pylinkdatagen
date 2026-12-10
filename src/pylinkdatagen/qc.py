@@ -25,7 +25,7 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.chromosomes import AUTOSOMES
-from pylinkdatagen.errors import InputError
+from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.model import (
     MISSING,
     Genotypes,
@@ -98,7 +98,7 @@ NO_SLOT = -1
 """Slot of chromosomes r997 does not count (Y, MT and others)."""
 
 
-class SexCheckWarning(UserWarning):
+class SexCheckWarning(LinkdatagenWarning):
     """An individual's X heterozygosity is unlikely for the recorded sex."""
 
 

@@ -14,6 +14,7 @@ docs/testing.md says how to build them.
 import json
 import shutil
 import subprocess
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,7 +44,9 @@ from typer.testing import CliRunner, Result
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.options import SexCheckPolicy
 from pylinkdatagen.qc import SexCheckWarning
+from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
 
 needs_merlin = pytest.mark.skipif(
     any(shutil.which(tool) is None for tool in ("merlin", "minx", "pedwipe")),
@@ -403,8 +406,7 @@ def test_warn_matches_a_run_without_the_x_calls_of_a_male_of_unknown_sex(
     absent_vcf = without_x_calls(simulation.vcf, UNKNOWN_MALE, tmp_path / "absent.vcf")
 
     # Act
-    with pytest.warns(SexCheckWarning, match=f"Individual {FAMILY} {UNKNOWN_MALE} "):
-        warned, warned_out = run_family(tmp_path / "warn", simulation, unknown, "warn")
+    warned, warned_out = run_family(tmp_path / "warn", simulation, unknown, "warn")
     absent, absent_out = run_family(
         tmp_path / "absent", simulation, known, "warn", absent_vcf
     )
@@ -412,6 +414,7 @@ def test_warn_matches_a_run_without_the_x_calls_of_a_male_of_unknown_sex(
 
     # Assert
     assert warned.exit_code == 0, warned.output
+    assert f"Warning: Individual {FAMILY} {UNKNOWN_MALE} " in warned.stderr
     assert absent.exit_code == 0, absent.output
     assert off.exit_code == 0, off.output
     counts = ("called", "after_mendel", "selected")
@@ -448,13 +451,56 @@ def test_warn_reports_a_female_of_unknown_sex_the_same_way(
     pedigree = x_recessive_pedigree(simulation, {UNKNOWN_FEMALE: 0})
 
     # Act
-    with pytest.warns(SexCheckWarning, match="suggests female") as warned:
-        result, out = run_family(tmp_path / "warn", simulation, pedigree, "warn")
+    result, out = run_family(tmp_path / "warn", simulation, pedigree, "warn")
 
     # Assert
     assert result.exit_code == 0, result.output
-    message = next(
-        str(w.message) for w in warned if "suggests female" in str(w.message)
-    )
-    assert f"Individual {FAMILY} {UNKNOWN_FEMALE} " in message
+    message = next(x for x in result.stderr.splitlines() if "suggests female" in x)
+    assert f"Warning: Individual {FAMILY} {UNKNOWN_FEMALE} " in message
     assert summary(out)["x_masked"] == [{"fid": FAMILY, "iid": UNKNOWN_FEMALE}]
+
+
+def pipeline_warnings(
+    directory: Path, sim: Simulation, pedigree: str
+) -> list[warnings.WarningMessage]:
+    """The warnings that the pipeline issues on the simulation with `pedigree`."""
+    directory.mkdir()
+    ped = directory / "family.ped"
+    ped.write_text(pedigree)
+    config = RunConfig(
+        ped=ped,
+        vcfs=(sim.vcf,),
+        annotation=sim.annot,
+        pop="ALL",
+        sex_check=SexCheckPolicy.WARN,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run_pipeline(config)
+    return [w for w in caught if issubclass(w.category, SexCheckWarning)]
+
+
+def test_pipeline_warns_for_a_male_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_MALE: 0})
+
+    # Act
+    caught = pipeline_warnings(tmp_path / "warn", simulation, pedigree)
+
+    # Assert
+    assert any(f"Individual {FAMILY} {UNKNOWN_MALE} " in str(w.message) for w in caught)
+
+
+def test_pipeline_warns_for_a_female_of_unknown_sex(
+    tmp_path: Path, simulation: Simulation
+) -> None:
+    # Arrange
+    pedigree = x_recessive_pedigree(simulation, {UNKNOWN_FEMALE: 0})
+
+    # Act
+    caught = pipeline_warnings(tmp_path / "warn", simulation, pedigree)
+
+    # Assert
+    assert any("suggests female" in str(w.message) for w in caught)

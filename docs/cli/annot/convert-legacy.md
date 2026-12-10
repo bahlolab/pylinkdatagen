@@ -22,7 +22,7 @@ Three header lines are an extension of version 2, and readers that do not know t
 
 ## Checks at conversion
 
-The command stops when a marker ID repeats or when the HapMap cM position is missing or decreases along an autosome or X, the same check `linkdatagen run` makes, so a bad source file fails here and not in a later run. Rows are written in the order `linkdatagen run` uses (chromosome, position, then ID), and the map check leaves out the X pseudoautosomal markers, as `run` does. The command also refuses an `--out` in a folder that does not exist, or equal to the source file.
+The command stops when a marker ID repeats or when the HapMap cM position is missing or decreases along a chromosome. The cM check covers the rows `linkdatagen run` can use: chromosomes 1 to 22 and X, outside the X pseudoautosomal regions, with a frequency in at least one population. Rows with no frequency at all, and chromosome Y and other chromosomes, are not checked. It is the check `run` makes, so a bad source file fails here and not in a later run. Rows are written in the order `linkdatagen run` uses (chromosome, position, then ID), and the map check leaves out the X pseudoautosomal markers, as `run` does. The command also refuses an `--out` in a folder that does not exist, or equal to the source file.
 
 ## Markers that are left out
 

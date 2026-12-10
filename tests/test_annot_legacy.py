@@ -8,11 +8,8 @@ import pytest
 from oracle_support import ILLUMINA_610
 from typer.testing import CliRunner
 
-from pylinkdatagen.annot.legacy import (
-    convert_legacy,
-    file_sha256,
-    write_legacy_conversion,
-)
+from pylinkdatagen.annot.legacy import convert_legacy, file_sha256
+from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation
@@ -499,3 +496,52 @@ def test_public_illumina_annotation_round_trips(chip: str, tmp_path: Path) -> No
 
     # Assert
     check_same_as_legacy(source, out)
+
+
+def test_a_row_without_frequencies_may_have_a_decreasing_cm(tmp_path: Path) -> None:
+    # Arrange
+    none = "\t".join(["NA"] * 11)
+    path = write_legacy(
+        tmp_path / "annotNoFreq.txt",
+        [
+            legacy_row("rs1", "1", "0.5", "5", "A/G", "0.5", "0.5"),
+            f"rs2\trs2\t1\t*\t0.1\t9\tA/G\t{none}",
+        ],
+    )
+
+    # Act
+    ids = convert_legacy(path).annotation["id"].to_list()
+
+    # Assert
+    assert ids == ["rs1", "rs2"]
+
+
+def test_an_output_name_without_gz_is_an_input_error(
+    legacy_file: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    conversion = convert_legacy(legacy_file)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"\.gz"):
+        write_legacy_conversion(tmp_path / "v2.tsv", conversion)
+
+
+def test_cli_refuses_an_output_name_without_gz(
+    legacy_file: Path, tmp_path: Path
+) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot",
+            "convert-legacy",
+            str(legacy_file),
+            "--out",
+            str(tmp_path / "v2.tsv"),
+        ],
+    )
+
+    # Assert
+    assert result.exit_code != 0
+    assert ".gz" in result.output

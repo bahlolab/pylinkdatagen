@@ -148,7 +148,8 @@ def annot_convert_legacy(
     ] = False,
 ) -> None:
     """Convert an original LINKDATAGEN Illumina annotation (GRCh37) to version 2."""
-    from pylinkdatagen.annot.legacy import convert_legacy, write_legacy_conversion
+    from pylinkdatagen.annot.legacy import convert_legacy
+    from pylinkdatagen.annot.output import require_gzip_name, write_legacy_conversion
     from pylinkdatagen.errors import InputError
 
     folder = out.resolve().parent
@@ -160,6 +161,10 @@ def annot_convert_legacy(
         raise typer.BadParameter("it is a folder, not a file", param_hint="--out")
     if out.exists() and out.samefile(source):
         raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
+    try:
+        require_gzip_name(out)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
     try:
         conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
     except InputError as error:

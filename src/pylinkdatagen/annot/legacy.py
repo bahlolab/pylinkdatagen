@@ -24,7 +24,7 @@ from pylinkdatagen.chromosomes import (
 )
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation, region_mask, sniff_format
-from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
+from pylinkdatagen.io.annotation_v2 import COLUMNS
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
 from pylinkdatagen.model import HAPMAP_POPULATIONS, AnnotationFormat, Markers
@@ -159,9 +159,13 @@ def check_converted(annotation: pl.DataFrame, source: str) -> None:
 
 
 def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
-    """The rows `linkdatagen run` checks: autosomes and X outside the X PARs."""
+    """The rows `linkdatagen run` can check: autosomes and X outside the X PARs, with a
+    frequency in at least one population (`run` keeps only rows with one in `--pop`)."""
     par = region_mask({"X": list(pseudoautosomal_regions(LEGACY_BUILD))})
-    return annotation.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X) & ~par)
+    has_frequency = pl.any_horizontal(pl.col(HAPMAP_POPULATIONS).is_not_null())
+    return annotation.filter(
+        pl.col("chrom").is_in(AUTOSOMES_AND_X) & ~par & has_frequency
+    )
 
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
@@ -179,8 +183,3 @@ def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConvers
         no_alleles=no_alleles,
         ambiguous=ambiguous,
     )
-
-
-def write_legacy_conversion(path: Path, conversion: LegacyConversion) -> None:
-    """Write the converted annotation as deterministic gzip."""
-    write_annotation_v2(path, conversion.annotation, conversion.meta)

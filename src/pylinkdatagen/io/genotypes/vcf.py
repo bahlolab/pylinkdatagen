@@ -1016,6 +1016,8 @@ def clash_error(
 def require_reference_alleles(markers: Markers) -> None:
     """Stop when the annotation has no REF alleles, as an array annotation has none."""
     frame = markers.frame
+    if frame.is_empty():
+        return
     if "ref" not in frame.columns or frame["ref"].null_count() == frame.height:
         raise InputError(
             "the annotation has no REF alleles, so VCF genotypes cannot be matched to "

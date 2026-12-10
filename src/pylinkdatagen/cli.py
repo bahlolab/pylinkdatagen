@@ -164,7 +164,10 @@ def annot_convert_legacy(
         conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="SOURCE") from error
-    write_legacy_conversion(out, conversion)
+    try:
+        write_legacy_conversion(out, conversion)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
     for count, reason in (
         (conversion.no_position, "without a chromosome or position"),
         (conversion.no_alleles, "without two different SNP_type alleles"),

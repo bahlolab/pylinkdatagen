@@ -86,7 +86,10 @@ def convert_markers(
         )
     rows = version2_rows(markers)
     positioned = rows.filter(
-        pl.col("chrom").is_not_null() & pl.col("pos").is_not_null()
+        pl.col("chrom").is_not_null()
+        & (pl.col("chrom") != "0")
+        & pl.col("pos").is_not_null()
+        & (pl.col("pos") != 0)
     )
     typed = positioned.filter(
         pl.col("allele_a").is_not_null()
@@ -140,10 +143,15 @@ def read_legacy(path: Path) -> Markers:
 def check_converted(annotation: pl.DataFrame, source: str) -> None:
     """Stop on a repeated ID, or a genetic map that fails on autosomes and X."""
     ids = annotation["id"]
-    if ids.is_duplicated().any():
-        repeated = ids.filter(ids.is_duplicated())[0]
+    if ids.is_null().any() or (ids.str.strip_chars() == "").any():
+        raise InputError(f"{source}: a marker has no ID")
+    if (
+        repeated := Markers(annotation, AnnotationFormat.LINKDATAGEN).duplicate_id()
+    ) is not None:
         raise InputError(f"{source}: marker ID {repeated} repeats")
-    require_map_order(annotation.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X)), source)
+    # Without `id`, ties keep the order the file is written in.
+    ordered = annotation.select("chrom", "pos", "cm")
+    require_map_order(ordered.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X)), source)
 
 
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:

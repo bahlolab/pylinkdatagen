@@ -102,8 +102,8 @@ def test_frequencies_are_those_of_allele_b_with_missing_kept(
     assert rows["rs1"]["rsid"] == "rs1"
 
 
-def test_header_records_build_source_checksum_and_ambiguity(
-    legacy_file: Path, converted: tuple[Markers, AnnotationHeader]
+def test_header_records_build_and_populations(
+    converted: tuple[Markers, AnnotationHeader],
 ) -> None:
     # Arrange
     _, header = converted
@@ -113,10 +113,85 @@ def test_header_records_build_source_checksum_and_ambiguity(
 
     # Assert
     assert meta["build"] == "GRCh37"
+    assert header.populations == HAPMAP_POPULATIONS
+
+
+def test_header_records_source_name_and_checksum(
+    legacy_file: Path, converted: tuple[Markers, AnnotationHeader]
+) -> None:
+    # Arrange
+    _, header = converted
+
+    # Act
+    meta = header.meta
+
+    # Assert
     assert meta["source"] == "annotTiny.txt"
     assert meta["source_sha256"] == hashlib.sha256(legacy_file.read_bytes()).hexdigest()
-    assert meta["ambiguous"] == "kept"
-    assert header.populations == HAPMAP_POPULATIONS
+
+
+def test_header_records_that_ambiguous_snps_were_kept(
+    converted: tuple[Markers, AnnotationHeader],
+) -> None:
+    # Arrange
+    _, header = converted
+
+    # Act
+    value = header.meta["ambiguous"]
+
+    # Assert
+    assert value == "kept"
+
+
+def test_unplaced_rows_with_chromosome_or_position_zero_are_left_out(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotZero.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "0", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs3", "2", "0.1", "0", "A/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    conversion = convert_legacy(path)
+
+    # Assert
+    assert conversion.annotation["id"].to_list() == ["rs1"]
+    assert conversion.no_position == 2
+
+
+def test_a_marker_without_an_id_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotNoId.txt",
+        [legacy_row("", "1", "0.1", "5", "A/G", "0.5", "0.5")],
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="no ID"):
+        convert_legacy(path)
+
+
+def test_equal_cm_rows_in_source_order_pass_the_map_check(tmp_path: Path) -> None:
+    # Arrange: rs9 sorts after rs2 by ID, but the file writes it first.
+    path = write_legacy(
+        tmp_path / "annotOrder2.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs9", "1", "0.3", "9", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "1", "0.3", "9", "A/C", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    ids = convert_legacy(path).annotation["id"].to_list()
+
+    # Assert
+    assert ids == ["rs1", "rs9", "rs2"]
 
 
 def test_rows_without_position_or_alleles_are_counted(legacy_file: Path) -> None:
@@ -130,12 +205,18 @@ def test_rows_without_position_or_alleles_are_counted(legacy_file: Path) -> None
 def test_ambiguous_snps_are_dropped_by_default(legacy_file: Path) -> None:
     # Act
     default = convert_legacy(legacy_file)
-    kept = convert_legacy(legacy_file, keep_ambiguous=True)
 
     # Assert
     assert "rs4" not in default.annotation["id"].to_list()
     assert default.ambiguous == 1
     assert default.meta["ambiguous"] == "dropped"
+
+
+def test_keep_ambiguous_keeps_a_t_and_c_g_snps(legacy_file: Path) -> None:
+    # Act
+    kept = convert_legacy(legacy_file, keep_ambiguous=True)
+
+    # Assert
     assert "rs4" in kept.annotation["id"].to_list()
     assert kept.ambiguous == 0
 

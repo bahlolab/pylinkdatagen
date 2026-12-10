@@ -206,7 +206,8 @@ def clean_warnings() -> Generator[None]:
     """Print the package's warnings as `Warning: <message>` lines when raised.
 
     The package's own warnings report data quality, so they are always shown, every
-    time. Other categories go to the original `showwarning`, under the user's filters.
+    time. Other categories go to the original `showwarning`, under the user's filters;
+    while the block is active they lose the tracemalloc `source` detail.
     """
     from pylinkdatagen.errors import LinkdatagenWarning
 

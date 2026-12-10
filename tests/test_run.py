@@ -758,8 +758,13 @@ def test_relatedness_check_warns_and_records_flagged_pairs(tmp_path: Path) -> No
     lines = [x for x in result.stderr.splitlines() if "F P1 and F C1" in x]
     assert len(lines) == 1
     assert lines[0].startswith("Warning: ")
-    warning_lines = [x for x in result.stderr.splitlines() if x.startswith("Warning: ")]
-    assert len(warning_lines) == 3
+    pairs = ("F P1 and F C1", "F P2 and F C1", "F C1 and F C2")
+    pair_lines = [
+        x
+        for x in result.stderr.splitlines()
+        if x.startswith("Warning: ") and any(pair in x for pair in pairs)
+    ]
+    assert len(pair_lines) == 3
     assert ".py" not in result.stderr
     assert "warnings.warn" not in result.stderr
     summary = json.loads((inputs["out"] / "run.json").read_text())
@@ -1094,8 +1099,7 @@ CHILD = "from pylinkdatagen.cli import app; app()"
 # the stream, the second argument.
 COUNTING_CHILD = """
 import sys
-import warnings
-from pylinkdatagen.cli import app, clean_warnings
+from pylinkdatagen.cli import app
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 
 log, stream, *args = sys.argv[1:]

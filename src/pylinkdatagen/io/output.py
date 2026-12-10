@@ -5,13 +5,35 @@ truncated outputs.
 """
 
 import gzip
-from collections.abc import Iterable
+import io
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TextIO
 
 
 def part_path(path: Path) -> Path:
     """Where a file is written before it is renamed into place."""
     return path.with_name(f"{path.name}.part")
+
+
+@contextmanager
+def open_text(path: Path, *, compress: bool) -> Generator[TextIO]:
+    """Open `path` for text, as gzip if `compress`.
+
+    The gzip header holds no time stamp and no file name, so the same text always
+    gives the same bytes, and a published checksum can be reproduced.
+    """
+    if not compress:
+        with path.open("w") as handle:
+            yield handle
+        return
+    with (
+        path.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed,
+        io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as handle,
+    ):
+        yield handle
 
 
 def write_lines(
@@ -27,7 +49,7 @@ def write_lines(
     With `terminator=""` lines are written as given. `compress` writes gzip.
     """
     part = part_path(path)
-    with gzip.open(part, "wt") if compress else part.open("w") as handle:
+    with open_text(part, compress=compress) as handle:
         if header is not None:
             handle.write(header + terminator)
         handle.writelines(line + terminator for line in lines)

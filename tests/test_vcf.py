@@ -90,11 +90,15 @@ def test_reads_snvs_blocks_and_haploid_calls_as_allele_b_copies(vcf_path: Path) 
 def test_absent_as_ref_calls_uncovered_sites_homozygous_reference(
     vcf_path: Path,
 ) -> None:
-    # Arrange
+    # Arrange: the reference block is dropped, as --absent-as-ref stops on a gVCF
     samples = ["S1", "S2", "S3"]
+    variant_only = vcf_path.with_name("variants.vcf")
+    variant_only.write_text(HEADER + "\n".join(RECORDS[:1] + RECORDS[2:]) + "\n")
 
     # Act
-    genotypes, _ = read_vcf([vcf_path], markers(), samples, ids(), absent=AbsentFill())
+    genotypes, _ = read_vcf(
+        [variant_only], markers(), samples, ids(), absent=AbsentFill()
+    )
 
     # Assert
     np.testing.assert_array_equal(genotypes.calls[3], [0, 0, 0])  # ref A is allele A
@@ -247,9 +251,10 @@ def test_allele_columns_drop_the_phase_flag(gt: list, expected: list) -> None:
 def test_absent_as_ref_never_fills_an_observed_unusable_record(
     tmp_path: Path, record: str
 ) -> None:
-    # Arrange
+    # Arrange: no reference block, as --absent-as-ref stops on a gVCF
+    records = RECORDS[:1] + RECORDS[2:3] + [record] + RECORDS[3:]
     path = tmp_path / "unusable.vcf"
-    path.write_text(HEADER + "\n".join(RECORDS[:3] + [record] + RECORDS[3:]) + "\n")
+    path.write_text(HEADER + "\n".join(records) + "\n")
 
     # Act
     genotypes, report = read_vcf(
@@ -806,32 +811,6 @@ def test_gatk_block_with_dp_and_min_dp_is_filtered_on_dp(tmp_path: Path) -> None
     np.testing.assert_array_equal(calls, [0, MISSING, 0])
 
 
-def test_shallow_deepvariant_block_gives_no_absent_fill_evidence(
-    tmp_path: Path,
-) -> None:
-    # Arrange: S1's block near site 1,000 is too shallow; S2 and S3 pass
-    header = vcf_header(
-        ["S1", "S2", "S3"],
-        contigs=(("chr1", 100_000), ("chrX", 100_000)),
-        extra=(*GVCF_LINES, MIN_DP_LINE),
-    )
-    path = tmp_path / "joint.g.vcf"
-    block = "chr1\t1990\t.\tA\t<*>\t0\t.\tEND=2010\tGT:GQ:MIN_DP\t0/0:30:5\t0/0:30:20\t0/0:30:20"
-    path.write_text(header + block + "\n" + SPREAD_RECORDS[1] + "\n")
-
-    # Act
-    genotypes, _ = read_vcf(
-        [path],
-        spread_markers(),
-        ["S1", "S2", "S3"],
-        ids(),
-        absent=AbsentFill(window=10_000),
-    )
-
-    # Assert
-    np.testing.assert_array_equal(genotypes.calls[0], [MISSING, 0, 0])
-
-
 def test_merged_block_uses_min_dp_for_samples_without_dp(tmp_path: Path) -> None:
     # Arrange: as from `bcftools merge -g`, S1 has DP, S2 only MIN_DP, S3 neither
     header = vcf_header(["S1", "S2", "S3"], extra=(*GVCF_LINES, MIN_DP_LINE))
@@ -1011,3 +990,138 @@ def test_a_file_stops_once_its_mismatches_pass_the_limit(tmp_path: Path) -> None
     message = rf"wrong_build\.vcf.*{bad} of {bad} "
     with pytest.raises(InputError, match=message):
         read_vcf([path], many_sites(bad + good), ["S1"], (("F", "S1"),), filters)
+
+
+GVCF_BLOCK = "chr1\t150\t.\tA\t<NON_REF>\t.\t.\tEND=350\tGT:DP:GQ\t0/0:30:99"
+GVCF_VARIANT = "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99"
+
+
+def gvcf_header(declaration: str) -> str:
+    return vcf_header(["S1"], extra=(*GVCF_LINES, declaration))
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        '##ALT=<ID=NON_REF,Description="Any non-reference allele">',
+        "##GVCFBlock0-1=minGQ=0(inclusive),maxGQ=1(exclusive)",
+        '##ALT=<ID=*,Description="Represents allele(s) other than observed.">',
+    ],
+)
+def test_absent_as_ref_runs_on_a_joint_vcf_with_gvcf_header_lines(
+    tmp_path: Path, declaration: str
+) -> None:
+    # Arrange: GATK joint calls and `bcftools call` keep these lines with no blocks
+    path = tmp_path / "S1.vcf"
+    path.write_text(gvcf_header(declaration) + GVCF_VARIANT + "\n")
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 1
+
+
+def test_absent_as_ref_stops_on_a_gvcf_found_from_its_records(tmp_path: Path) -> None:
+    # Arrange: no gVCF line in the header, but a record has a <NON_REF> ALT
+    path = tmp_path / "S1.g.vcf"
+    path.write_text(single_sample_header("S1") + GVCF_BLOCK + "\n")
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill())
+
+    # Assert
+    assert str(path) in str(stop.value)
+    assert "cannot be filled as reference" in str(stop.value)
+
+
+def test_absent_as_ref_stops_on_a_reference_block_with_alt_dot(
+    tmp_path: Path,
+) -> None:
+    # Arrange: Strelka2 and `bcftools view -a` write blocks as ALT `.` with END
+    path = tmp_path / "S1.genome.vcf"
+    block = "chr1\t150\t.\tA\t.\t.\tPASS\tEND=350\tGT:DP:GQ\t0/0:30:99"
+    path.write_text(gvcf_header("##source=strelka2") + block + "\n")
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill())
+
+    # Assert
+    assert "reference block with INFO/END" in str(stop.value)
+
+
+def test_absent_as_ref_ignores_gvcf_records_off_the_annotation(
+    tmp_path: Path,
+) -> None:
+    # Arrange: an indexed copy would never read chrM, so the plain file must not stop
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        vcf_header(["S1"], contigs=(("chr1", 100_000), ("chrM", 16_569)))
+        + GVCF_VARIANT
+        + "\nchrM\t1\t.\tG\t<NON_REF>\t.\t.\tEND=500\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 1
+
+
+def test_a_gvcf_reads_without_absent_as_ref(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "S1.g.vcf"
+    path.write_text(
+        gvcf_header('##ALT=<ID=NON_REF,Description="Any">') + GVCF_BLOCK + "\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[1, 0] == 0
+    assert report.block_sites == 1
+
+
+def test_absent_as_ref_runs_on_bcftools_all_sites_records(tmp_path: Path) -> None:
+    # Arrange: `bcftools call -m` writes a homozygous reference site with ALT `.`
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        gvcf_header(
+            '##ALT=<ID=*,Description="Represents allele(s) other than observed.">'
+        )
+        + "chr1\t100\t.\tG\t.\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+
+
+def test_absent_as_ref_still_runs_on_a_variant_only_vcf_with_a_star_allele(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a lone `*` ALT is a spanning deletion, not a gVCF marker
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t100\t.\tG\tA,*\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf(
+        [path], markers(), ["S1"], (("F", "S1"),), absent=AbsentFill()
+    )
+
+    # Assert
+    assert genotypes.calls[0, 0] == 1

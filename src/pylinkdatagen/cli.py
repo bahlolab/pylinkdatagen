@@ -276,7 +276,9 @@ def run(
             help="Call a sample homozygous reference at annotation sites its VCF has "
             "no record at, inside its --callable BED or, without one, within "
             "--absent-window of its own usable calls. Only for VCFs joint-called "
-            "for one or a few families; prefer gVCFs or calling at the panel sites."
+            "for one or a few families; prefer gVCFs or calling at the panel sites. "
+            "The run stops if a file has gVCF records (<NON_REF> or <*> ALTs, or "
+            "reference blocks with INFO/END)."
         ),
     ] = False,
     callable_beds: Annotated[
@@ -312,6 +314,7 @@ def run(
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF genotypes and a version-2 annotation."""
+    from pylinkdatagen.chromosomes import X_CHROMOSOME
     from pylinkdatagen.io.genotypes.vcf import (
         COHORT_SAMPLES,
         VcfFilters,
@@ -319,6 +322,7 @@ def run(
     )
     from pylinkdatagen.io.pedigree import read_sample_names
     from pylinkdatagen.population_fit import fit_warning
+    from pylinkdatagen.run.complexity import bit_warnings
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
@@ -382,6 +386,10 @@ def run(
     if fit_message := fit_warning(result.population_fit):
         typer.echo(f"Warning: {fit_message}", err=True)
     summary = summarise(result, config)
+    autosomes = any(slot != X_CHROMOSOME for slot in result.linkage.chromosomes)
+    if Program.MERLIN in programs and autosomes:
+        for warning in bit_warnings(summary.merlin_bits):
+            typer.echo(f"Warning: {warning}", err=True)
     write_run(out, result, config, summary, programs)
     counts = summary.markers
     wfhbs_note = (

@@ -122,6 +122,21 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
+## `--absent-as-ref` is used with a gVCF
+
+**Symptom.** The run stops with `<file>: this is a gVCF (a record has a <NON_REF> or <*> ALT, or is a reference block with INFO/END), so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference. Run without --absent-as-ref, which reads the reference blocks.`
+
+**Likely causes.**
+
+- A per-sample gVCF, such as GATK `-ERC GVCF`, DeepVariant `--output_gvcf`, DRAGEN output or a Strelka2 `genome.vcf`, was given with `--vcf` while `--absent-as-ref` was on.
+- Several gVCFs were merged (GATK `CombineGVCFs` or `bcftools merge -g`) but not genotyped, so the merged file still has reference blocks.
+
+**How to tell them apart.** The run recognises a gVCF from its records only: a record with a `<NON_REF>` or `<*>` ALT allele, or a reference-only record (ALT `.`) with an `INFO/END` past its position. Header lines such as `##GVCFBlock` or `##ALT=<ID=NON_REF>` do not count, because joint-genotyped VCFs and `bcftools call` output keep them. Find the first such record with `bcftools view -H -i 'ALT="<NON_REF>" || ALT="<*>" || (ALT="." && INFO/END>POS)' file.vcf.gz | head -n 1`. Only records on the annotation's chromosomes count.
+
+The check does not catch an all-sites VCF without blocks, such as `bcftools call -m` output without `-v`, which writes ALT `.` at each covered site. A site without a record in such a file was not covered either, so do not use `--absent-as-ref` with it.
+
+**What to do.** Rerun without `--absent-as-ref`. A gVCF has reference blocks over the covered regions, so a site without a record is left missing because it was not covered, which is the correct result. Use `--absent-as-ref` only for a variant-only VCF joint-called for the family.
+
 ## Few markers called with a variant-only VCF
 
 **Symptom.** `markers.called` is far below the number of annotation sites on the chromosomes analysed. In `genotypeCallRateHomHetMiss.txt`, `Miss` is high and `Het` is higher than expected for every sample.
@@ -207,7 +222,9 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **Likely cause.** MERLIN computes exact likelihoods over every pattern of gene flow in the pedigree. The work grows roughly as 2<sup>2*n* − *f*</sup>, where *n* is the number of non-founders and *f* the number of founders. 2*n* − *f* is called the bit complexity. Founder-couple symmetries reduce it slightly. Each extra non-founder adds two bits, so it multiplies the work and the memory by about four. Most computers handle pedigrees up to about 20 to 25 bits. MERLIN skips families above 24 bits by default, and `--bits:<n>` sets another limit. MINX counts fewer bits for the same pedigree, because a father passes his only X to every daughter.
 
-**How to tell.** Count the founders and non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
+`linkdatagen run` always records the count of every family under `merlin_bits` in `run.json`, and prints `Warning: family <id> needs up to <n> bits` for each family above 24 bits when MERLIN output is requested. The count is 2*n* − *f* on the autosomal pedigree, where *f* counts only founders who have a child in the family, because MERLIN does not subtract a bit for a childless founder. It is an upper bound. In a family of more than two generations, MERLIN 1.1.2 reports one bit fewer for each founder couple, so a family a few bits above 24 by this count can still run. The warning is printed only when the run writes MERLIN files for an autosome, and it does not allow for MINX counting fewer bits on X.
+
+**How to tell.** Look for the run's warning, or read `merlin_bits` in `run.json`. To count by hand, count the founders who have children and the non-founders of each family in `pedigree.txt`, including ungenotyped individuals, and work out 2*n* − *f*. For each family it skips, MERLIN prints a line such as `Family: T6 - Founders: 8 - Descendants: 18 - Bits: 27` with the bit count it used.
 
 **What to do.** Try these steps in order.
 

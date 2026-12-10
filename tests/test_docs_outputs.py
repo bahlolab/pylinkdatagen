@@ -15,8 +15,9 @@ KEYED_BY_SAMPLE = {
     "callable",
     "vcf.imputed_ref_per_sample",
     "population_fit.coverage",
+    "merlin_bits",
 }
-"""run.json objects keyed by VCF sample or by individual, documented as a whole."""
+"""run.json objects keyed by VCF sample, by individual or by family, documented as a whole."""
 
 GENERIC_NAMES = [
     (re.compile(r"^merlin_\d+_fam\."), "merlin_<chr>_<stem>."),

@@ -1,0 +1,779 @@
+"""scripts/gene_drop*.py: the gene-drop, error model, plan, run checks and report.
+
+The tests build a small phased panel, annotation and map in a temporary folder. MERLIN
+is run only when it is on PATH.
+"""
+
+import argparse
+import json
+import shutil
+from dataclasses import replace
+from pathlib import Path
+
+import gene_drop as gd
+import gene_drop_report as rep
+import gene_drop_sim as sim
+import numpy as np
+import polars as pl
+import pytest
+
+from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+
+N_SITES = 1100
+SPACING = 100_000
+N_SAMPLES = 20
+FIRST = {"1": 1_000_000, "X": 3_000_000}
+"""First site on each chromosome; X starts beyond the pseudoautosomal region."""
+
+
+def panel_vcf(path: Path, chrom: str, rng: np.random.Generator) -> None:
+    samples = [f"S{i}" for i in range(N_SAMPLES)]
+    lines = [
+        "##fileformat=VCFv4.2",
+        f"##contig=<ID=chr{chrom},length=200000000>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "\t".join(
+            ["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT"]
+            + samples
+        ),
+    ]
+    for i in range(N_SITES):
+        gts = [f"{rng.integers(2)}|{rng.integers(2)}" for _ in range(N_SAMPLES)]
+        lines.append(
+            "\t".join(
+                [
+                    f"chr{chrom}",
+                    str(FIRST[chrom] + SPACING * i),
+                    ".",
+                    "A",
+                    "G",
+                    "50",
+                    "PASS",
+                    ".",
+                    "GT",
+                ]
+                + gts
+            )
+        )
+    path.write_text("\n".join(lines) + "\n")
+
+
+def sample_table(path: Path) -> None:
+    rows = ["FamilyID\tSampleID\tFatherID\tMotherID\tSex\tPopulation\tSuperpopulation"]
+    for i in range(N_SAMPLES):
+        related = i >= N_SAMPLES - 2
+        rows.append(
+            f"F{i}\tS{i}\t{'S0' if related else 0}\t{'S1' if related else 0}\t"
+            f"{1 + i % 2}\tCEU\tEUR"
+        )
+    rows.append("Fx\tSz\t0\t0\t2\tCHS\tEAS")
+    path.write_text("\n".join(rows) + "\n")
+
+
+def genetic_map(rate: float) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "chrom": ["1", "1", "X", "X"],
+            "pos": [0, 200_000_000] * 2,
+            "cm": [0.0, 200.0 * rate] * 2,
+        }
+    )
+
+
+@pytest.fixture(scope="module")
+def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A prepared data folder for chromosomes 1 and X on synthetic inputs."""
+    root = tmp_path_factory.mktemp("gene_drop")
+    rng = np.random.default_rng(5)
+    sites = pl.concat(
+        pl.DataFrame(
+            {
+                "chrom": f"chr{c}",
+                "pos": first + SPACING * np.arange(N_SITES),
+                "id": ".",
+                "ref": "A",
+                "alt": "G",
+                "EUR": rng.uniform(0.2, 0.8, N_SITES),
+            }
+        )
+        for c, first in FIRST.items()
+    )
+    annotation = build_annotation(
+        sites,
+        genetic_map(1.0),
+        {"cm_male": genetic_map(0.8), "cm_female": genetic_map(1.2)},
+    )
+    write_annotation(
+        root / "annot.tsv.gz",
+        annotation,
+        BuildInfo("GRCh38", "simulated", "simulated", "simulated", "test"),
+    )
+    sample_table(root / "samples.txt")
+    for chrom in FIRST:
+        panel_vcf(root / f"panel.chr{chrom}.vcf", chrom, rng)
+        gd.prepare(
+            argparse.Namespace(
+                chrom=chrom,
+                panel_template=str(root / "panel.chr{chrom}.vcf"),
+                samples=root / "samples.txt",
+                population="CEU",
+                max_samples=100,
+                annotation=root / "annot.tsv.gz",
+                map_mat=None,
+                map_pat=None,
+                out=root / "data",
+            )
+        )
+    return root / "data"
+
+
+def scenario(name: str = "dom3g_p09_f01", **changes: float) -> gd.Scenario:
+    base = gd.BY_NAME[name]
+    return replace(base, **changes)
+
+
+# --- prepare ------------------------------------------------------------------------
+
+
+def test_sample_table_keeps_unrelated_samples_of_one_population(tmp_path: Path) -> None:
+    # Arrange
+    sample_table(tmp_path / "s.txt")
+
+    # Act
+    autosomal = gd.read_sample_table(tmp_path / "s.txt", "CEU")
+    female = gd.read_sample_table(tmp_path / "s.txt", "CEU", females_only=True)
+
+    # Assert
+    assert len(autosomal) == N_SAMPLES - 2
+    assert "S18" not in autosomal and "Sz" not in autosomal
+    assert female == [s for s in autosomal if int(s[1:]) % 2 == 1]
+
+
+def test_prepare_writes_haplotypes_and_maps(prepared: Path) -> None:
+    # Arrange, Act
+    data = gd.load_chrom(prepared, "1")
+    x = gd.load_chrom(prepared, "X")
+
+    # Assert
+    assert data.pos.size == N_SITES
+    assert data.panel.shape == (2 * (N_SAMPLES - 2), N_SITES)
+    assert x.panel.shape[0] == 2 * (N_SAMPLES - 2) // 2  # females only
+    assert np.all(data.maps.male < data.maps.average)
+    assert np.all(data.maps.average < data.maps.female)
+    assert (prepared / "annot" / "chr1.tsv.gz").exists()
+
+
+def test_prepare_drops_pseudoautosomal_sites(tmp_path: Path) -> None:
+    # Arrange
+    frame = pl.DataFrame({"pos": ["20000", "3000000"]})
+
+    # Act
+    kept = gd.drop_pseudoautosomal(frame)
+
+    # Assert
+    assert kept["pos"].to_list() == ["3000000"]
+
+
+# --- gene-drop ----------------------------------------------------------------------
+
+
+def dense_maps(n: int = 5000, length_cm: float = 100.0) -> sim.Maps:
+    cm = np.linspace(0, length_cm, n)
+    return sim.Maps(cm, cm, cm)
+
+
+def test_meiosis_recombination_count_matches_expectation() -> None:
+    # Arrange
+    rng = np.random.default_rng(1)
+    maps = dense_maps()
+    parent = [np.zeros(5000, dtype=np.int16), np.ones(5000, dtype=np.int16)]
+
+    # Act
+    results = [sim.meiosis(rng, parent, maps.average, 2500, 0) for _ in range(400)]
+    counted = np.array([n for _, n in results])
+    observed = np.array([np.abs(np.diff(h)).sum() for h, _ in results])
+
+    # Assert: 100 cM is one expected crossover (Haldane), and the labels show them.
+    assert counted.mean() == pytest.approx(1.0, abs=0.15)
+    assert np.array_equal(counted, observed)
+
+
+def test_meiosis_passes_the_chosen_haplotype_at_the_locus() -> None:
+    # Arrange
+    rng = np.random.default_rng(2)
+    cm = dense_maps().average
+    parent = [np.zeros(5000, dtype=np.int16), np.ones(5000, dtype=np.int16)]
+
+    # Act
+    picked = [sim.meiosis(rng, parent, cm, 1234, bit)[0][1234] for bit in (0, 1) * 50]
+
+    # Assert
+    assert picked == [0, 1] * 50
+
+
+def test_gene_drop_is_mendelian_on_autosomes_and_x(prepared: Path) -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    rng = np.random.default_rng(3)
+    for chrom, x_son in (("1", False), ("X", True)):
+        data = gd.load_chrom(prepared, chrom)
+        bits = sim.draw_bits(rng, family, chrom)
+
+        # Act
+        haps, _ = sim.drop_chromosome(rng, family, chrom, data.maps, 300, bits)
+
+        # Assert
+        for m in family.members:
+            if m.father is None or m.mother is None:
+                continue
+            father, mother = haps[m.father], haps[m.mother]
+            if sim.n_haplotypes(m, chrom) == 1:
+                assert x_son and m.sex == 1
+                assert np.isin(haps[m.iid][0], np.concatenate(mother)).all()
+                from_either = (haps[m.iid][0] == mother[0]) | (
+                    haps[m.iid][0] == mother[1]
+                )
+                assert from_either.all()
+                continue
+            paternal, maternal = haps[m.iid]
+            assert ((paternal == father[0]) | (paternal == father[-1])).all()
+            assert ((maternal == mother[0]) | (maternal == mother[1])).all()
+            if chrom == "X":
+                assert np.array_equal(
+                    paternal, father[0]
+                )  # no recombination in a male X
+
+
+def test_genotypes_have_no_mendel_errors_without_noise(prepared: Path) -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    quiet = scenario("null_dom3g", error_rate=0.0, missing_rate=0.0)
+    data = gd.load_chrom(prepared, "1")
+
+    # Act
+    codes = gd.simulate_replicate(quiet, 0, data).codes
+
+    # Assert
+    def alleles(code: np.ndarray) -> list[set[int]]:
+        table = {0: {0}, 1: {0, 1}, 2: {1}}
+        return [table[int(c)] for c in code]
+
+    for m in family.members:
+        if m.iid in ("8", "9", "10", "11", "12", "13"):
+            f, mo = alleles(codes[m.father or ""]), alleles(codes[m.mother or ""])
+            ok = [
+                int(c) in {a + b for a in fa for b in ma}
+                for c, fa, ma in zip(codes[m.iid], f, mo)
+            ]
+            assert all(ok), m.iid
+
+
+def test_same_key_reproduces_and_other_keys_differ(prepared: Path) -> None:
+    # Arrange
+    data = gd.load_chrom(prepared, "1")
+    s = gd.BY_NAME["dom3g_p09_f01"]
+
+    # Act
+    a, b = gd.simulate_replicate(s, 4, data), gd.simulate_replicate(s, 4, data)
+    other = gd.simulate_replicate(s, 5, data)
+
+    # Assert
+    assert all(np.array_equal(a.codes[i], b.codes[i]) for i in a.codes)
+    assert a.status == b.status and a.locus == b.locus
+    assert a.locus != other.locus or any(
+        not np.array_equal(a.codes[i], other.codes[i]) for i in a.codes
+    )
+
+
+@pytest.mark.parametrize("name", ["dom3g", "nuc", "cousin"])
+def test_planted_trait_is_ascertained_and_follows_carriers(name: str) -> None:
+    # Arrange
+    family = sim.FAMILIES[name]
+    trait = sim.Trait(penetrance=1.0, phenocopy=0.0)
+    rng = np.random.default_rng(9)
+
+    # Act
+    bits, status = sim.draw_planted_locus(rng, family, trait)
+
+    # Assert: with full penetrance and no phenocopies, affection is the genotype.
+    labels = sim.locus_labels(family, "1", bits)
+    need = 1 if family.mode == "dominant" else 2
+    for m in family.members:
+        copies = labels[m.iid].count(sim.disease_label(family))
+        assert (status[m.iid] == 2) == (copies >= need)
+    typed = set(family.typed_ids())
+    assert (
+        sum(s == 2 for i, s in status.items() if i in typed)
+        >= family.min_affected_typed
+    )
+
+
+def test_phenocopies_make_non_carriers_affected() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    labels = {m.iid: [2, 3] for m in family.members}  # nobody carries the allele
+    rng = np.random.default_rng(10)
+
+    # Act
+    status = sim.draw_affection(rng, family, labels, sim.Trait(0.9, 1.0))
+    none = sim.draw_affection(rng, family, labels, sim.Trait(0.9, 0.0))
+
+    # Assert
+    assert set(status.values()) == {2}
+    assert set(none.values()) == {1}
+
+
+def test_null_replicate_keeps_the_template_and_planted_has_a_locus(
+    prepared: Path,
+) -> None:
+    # Arrange
+    data = gd.load_chrom(prepared, "1")
+
+    # Act
+    null = gd.simulate_replicate(gd.BY_NAME["null_dom3g"], 0, data)
+    alt = gd.simulate_replicate(gd.BY_NAME["dom3g_p09_f01"], 0, data)
+
+    # Assert
+    template = sim.DOMINANT_3GEN.template_affected
+    assert {i for i, s in null.status.items() if s == 2} == template
+    assert null.locus is None
+    assert alt.locus is not None and 0 < alt.locus < data.pos.size
+
+
+# --- errors and missing calls -------------------------------------------------------
+
+
+def test_error_model_rates_and_directions() -> None:
+    # Arrange
+    rng = np.random.default_rng(11)
+    codes = np.repeat(np.array([0, 1, 2], dtype=np.int8), 100_000)
+
+    # Act
+    out = sim.add_errors_and_missing(rng, codes, False, 0.1, 0.05)
+    again = sim.add_errors_and_missing(
+        np.random.default_rng(11), codes, False, 0.1, 0.05
+    )
+    clean = sim.add_errors_and_missing(rng, codes, False, 0.0, 0.0)
+
+    # Assert
+    missing = out == -1
+    assert missing.mean() == pytest.approx(0.05, abs=0.005)
+    changed = (out != codes) & ~missing
+    assert changed.mean() == pytest.approx(0.1 * 0.95, abs=0.005)
+    hom = codes[:100_000]
+    assert (out[:100_000][changed[:100_000]] == 1).mean() == pytest.approx(
+        0.9, abs=0.01
+    )
+    assert hom.size == 100_000
+    assert np.array_equal(out, again)
+    assert np.array_equal(clean, codes)
+
+
+def test_haploid_errors_flip_the_call() -> None:
+    # Arrange
+    codes = np.zeros(10_000, dtype=np.int8)
+
+    # Act
+    out = sim.add_errors_and_missing(np.random.default_rng(1), codes, True, 0.2, 0.0)
+
+    # Assert
+    assert set(out.tolist()) == {0, 1}
+    assert out.mean() == pytest.approx(0.2, abs=0.02)
+
+
+# --- VCF and pedigree ---------------------------------------------------------------
+
+
+def test_vcf_holds_typed_members_and_swap_exchanges_columns(
+    prepared: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    data = gd.load_chrom(prepared, "1")
+    replicate = gd.simulate_replicate(
+        scenario("null_dom3g", error_rate=0.0, missing_rate=0.0), 0, data
+    )
+    assert family.swap is not None
+
+    # Act
+    gd.write_vcf(tmp_path / "a.vcf", family, [(data, replicate)])
+    gd.write_vcf(tmp_path / "b.vcf", family, [(data, replicate)], swap=True)
+
+    # Assert
+    a, b = (
+        [ln.split("\t") for ln in (tmp_path / n).read_text().splitlines()]
+        for n in ("a.vcf", "b.vcf")
+    )
+    header_a = next(r for r in a if r[0] == "#CHROM")
+    assert header_a[9:] == family.typed_ids()
+    records_a = [r for r in a if not r[0].startswith("#")]
+    records_b = [r for r in b if not r[0].startswith("#")]
+    assert len(records_a) == N_SITES
+    i, j = (header_a.index(x) - 9 for x in family.swap)
+    assert [r[9 + i] for r in records_a] == [r[9 + j] for r in records_b]
+    assert [r[9 + j] for r in records_a] == [r[9 + i] for r in records_b]
+
+
+def test_pedigree_text_flips_the_recorded_sex_only_for_a_sex_error() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    status = {m.iid: 1 for m in family.members}
+
+    # Act
+    plain = sim.pedigree_text(family, status).splitlines()
+    flipped = sim.pedigree_text(family, status, sex_error=True).splitlines()
+
+    # Assert
+    changed = [(p, f) for p, f in zip(plain, flipped) if p != f]
+    assert len(changed) == 1
+    assert changed[0][0].split()[1] == family.sex_error
+    assert changed[0][0].split()[4] != changed[0][1].split()[4]
+
+
+# --- run ----------------------------------------------------------------------------
+
+
+def test_linkdatagen_run_on_a_simulated_replicate(
+    prepared: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    data = gd.load_chrom(prepared, "1")
+    s = gd.BY_NAME["dom3g_p09_f01"]
+    replicate = gd.simulate_replicate(s, 0, data)
+    family = sim.FAMILIES[s.family]
+    (tmp_path / "gd.ped").write_text(sim.pedigree_text(family, replicate.status))
+    gd.write_vcf(tmp_path / "gd.vcf", family, [(data, replicate)])
+
+    # Act
+    run = gd.run_linkdatagen(
+        tmp_path / "gd.ped", tmp_path / "gd.vcf", prepared / "annot" / "chr1.tsv.gz",
+        "EUR", tmp_path / "run", regions="1", checks=False,
+    )  # fmt: skip
+
+    # Assert
+    assert run["markers"]["called"] > 0.9 * N_SITES
+    assert (tmp_path / "run" / "merlin" / "merlin_1_gd.in").exists()
+
+
+@pytest.mark.skipif(shutil.which("merlin") is None, reason="MERLIN is not on PATH")
+def test_linkage_row_runs_merlin_end_to_end(prepared: Path, tmp_path: Path) -> None:
+    # Arrange
+    args = argparse.Namespace(
+        data=prepared, out=tmp_path, pop="EUR", reruns=3, keep_work=False
+    )
+    s = gd.BY_NAME["dom3g_p09_f01"]
+
+    # Act
+    rows = gd.run_linkage_row(s, 0, "1", args)
+
+    # Assert
+    analyses = {r["analysis"] for r in rows}
+    assert {"parametric_true", "parametric_full", "npl_pairs"} <= analyses
+    assert "merlin_sim_true" in analyses
+
+
+def test_model_table_has_the_true_and_full_penetrance_models() -> None:
+    # Arrange
+    dominant = scenario("dom3g_p07_f05")
+    recessive = gd.BY_NAME["cousin_p09_f01"]
+
+    # Act, Assert
+    assert gd.model_table(dominant).splitlines() == [
+        "Disease\t0.001\t0.05,0.7,0.7\ttrue",
+        "Disease\t0.001\t0.0001,1,1\tfull",
+    ]
+    assert gd.model_table(recessive).splitlines() == [
+        "Disease\t0.001\t0.01,0.01,0.9\ttrue",
+        "Disease\t0.001\t0.0001,0.0001,1\tfull",
+    ]
+
+
+def test_merlin_tables_are_read_with_infinite_lods(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "p.tbl").write_text(
+        "CHR\tPOS\tLABEL\tMODEL\tLOD\tALPHA\tHLOD\n"
+        "1\t0.100\t10.0\ttrue\t-INF\t1\t0\n"
+        "1\t0.103\t10.3\ttrue\t1.5\t1\t0\n"
+        "1\t0.103\t10.3\tfull\t2.5\t1\t0\n"
+    )
+    (tmp_path / "n.tbl").write_text(
+        "CHR\tPOS\tLABEL\tANALYSIS\tZSCORE\tDELTA\tLOD\tPVALUE\tExDELTA\tExLOD\tPVALUE\n"
+        "na\tna\tna\tdisease [Pairs]\t-1\t0\t0\t0.5\t0\t0\t0.5\n"
+        "1\t10.0\t10.0\tdisease [Pairs]\t1.0\t0.1\t0.4\t0.1\t0\t0\t0.1\n"
+        "1\t10.0\t10.0\tdisease [ALL]\t3.0\t0.1\t9.9\t0.1\t0\t0\t0.1\n"
+    )
+
+    # Act
+    parametric = gd.read_parametric(tmp_path / "p.tbl")
+    npl = gd.read_npl(tmp_path / "n.tbl")
+    at_start = gd.curve_summary(parametric.filter(pl.col("model") == "true"), 10.0)
+    far = gd.curve_summary(parametric.filter(pl.col("model") == "true"), 50.0)
+
+    # Assert
+    assert at_start["lod_at_locus"] == float("-inf")
+    assert at_start["max_lod"] == 1.5 and at_start["max_cm"] == pytest.approx(10.3)
+    assert far["lod_at_locus"] is None
+    assert npl["lod"].to_list() == [0.4]
+
+
+# --- plan ---------------------------------------------------------------------------
+
+
+def test_plan_units_and_seeds() -> None:
+    # Arrange
+    reps = {s.name: 3 for s in gd.SCENARIOS}
+
+    # Act
+    plan = gd.build_plan(reps=reps)
+    again = gd.build_plan(reps=reps)
+
+    # Assert
+    alt = [s for s in gd.SCENARIOS if s.kind == "alt"]
+    null = [s for s in gd.SCENARIOS if s.kind == "null"]
+    assert plan.height == 3 * len(alt) + 3 * 23 * len(null) + 3
+    assert plan.equals(again)
+    locus_chroms = plan.filter(pl.col("scenario") == alt[0].name)["chrom"].to_list()
+    assert len(set(locus_chroms)) == 3 and "X" not in locus_chroms
+    null_one = plan.filter((pl.col("scenario") == null[0].name) & (pl.col("rep") == 0))
+    assert null_one["chrom"].to_list() == [*map(str, range(1, 23)), "X"]
+    assert plan.filter(pl.col("chrom") == "all").height == 3
+
+
+def test_default_cost_is_under_the_budget() -> None:
+    # Arrange, Act
+    plan = gd.build_plan()
+
+    # Assert: about 0.05 to 0.15 CPU hours a unit, so the budget is not near.
+    assert plan.height * 0.15 < 2000
+
+
+# --- run checks ---------------------------------------------------------------------
+
+
+def run_json(pairs: list[tuple[str, str]], flags: dict[str, str]) -> dict:
+    ids = sim.DOMINANT_3GEN.typed_ids()
+    return {
+        "relatedness": {"flagged": [{"iid1": a, "iid2": b} for a, b in pairs]},
+        "sex": [{"iid": i, "flag": flags.get(i)} for i in ids],
+    }
+
+
+def test_check_outcome_for_each_condition() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    swap_run = run_json([("8", "9"), ("3", "4")], {})
+    sex_run = run_json([], {family.sex_error or "": "recorded female, X looks male"})
+    quiet = run_json([], {})
+
+    # Act
+    swap = gd.check_outcome("swap", family, swap_run)
+    sex = gd.check_outcome("sex", family, sex_run)
+    missed = gd.check_outcome("swap", family, run_json([("3", "4")], {}))
+    alarm = gd.check_outcome("none", family, swap_run)
+    ok = gd.check_outcome("none", family, quiet)
+
+    # Assert
+    assert swap["run_flag"] and sex["run_flag"] and alarm["run_flag"]
+    assert not missed["run_flag"] and not ok["run_flag"]
+    assert sex["sex_flags"] == 1 and swap["relatedness_pairs"] == 2
+    json.dumps(swap)
+
+
+# --- report -------------------------------------------------------------------------
+
+
+def linkage_rows(**fields: object) -> dict:
+    row = {
+        "scenario": "s", "family": "dom3g", "kind": "alt", "rep": 0, "chrom": "1",
+        "analysis": "parametric_true", "locus_cm": 10.0, "lod_at_locus": 1.0,
+        "max_lod": 1.2, "max_cm": 10.0, "n_reruns": None, "n_gt15": None, "n_gt3": None,
+    }  # fmt: skip
+    return {**row, **fields}
+
+
+def test_exclusion_table_counts_false_exclusions_and_power() -> None:
+    # Arrange
+    lods = [-3.0, -2.5, 0.0, 1.6, 3.5, float("-inf"), 2.0, 1.0, 0.5, 0.2]
+    rows = pl.DataFrame(
+        [linkage_rows(rep=i, lod_at_locus=v) for i, v in enumerate(lods)]
+    )
+
+    # Act
+    table = rep.exclusion_table(rows).row(0, named=True)
+
+    # Assert
+    assert table["reps"] == 10 and table["excluded"] == 3
+    assert table["false_exclusion"] == pytest.approx(0.3)
+    assert table["power_1.5"] == pytest.approx(0.3)
+    assert table["power_3"] == pytest.approx(0.1)
+    assert table["pass"] is False
+    assert table["false_exclusion_upper"] > 0.3
+
+
+def test_null_table_pools_chromosomes_and_skips_incomplete_replicates() -> None:
+    # Arrange
+    chroms = [*map(str, range(1, 23)), "X"]
+    rows = []
+    for r in range(4):
+        for c in chroms[: 23 if r < 3 else 10]:
+            peak = 3.2 if (r == 0 and c == "7") else 0.5 + 0.1 * r
+            rows.append(
+                linkage_rows(
+                    kind="null", rep=r, chrom=c, max_lod=peak, lod_at_locus=None
+                )
+            )
+    # Act
+    table = rep.null_table(pl.DataFrame(rows)).row(0, named=True)
+
+    # Assert
+    assert table["started"] == 4 and table["reps"] == 3
+    assert table["above_3"] == 1 and table["above_1.5"] == 1
+    assert table["share_3"] == pytest.approx(1 / 3)
+    assert table["pass"] is False
+
+
+def test_fault_table_compares_merlin_with_the_fault_free_run() -> None:
+    # Arrange
+    def row(r: int, condition: str, flag: bool, errors: int) -> dict:
+        return {
+            "scenario": "f", "rep": r, "condition": condition, "run_flag": flag,
+            "relatedness_pairs": 0, "sex_flags": 0, "merlin_errors": errors,
+        }  # fmt: skip
+
+    faults = pl.DataFrame(
+        [
+            row(0, "none", False, 5), row(1, "none", False, 6),
+            row(0, "swap", True, 5), row(1, "swap", False, 40),
+            row(0, "sex", True, 5), row(1, "sex", False, 6),
+        ]
+    )  # fmt: skip
+
+    # Act
+    table = rep.fault_table(faults).sort("condition")
+    by = {r["condition"]: r for r in table.iter_rows(named=True)}
+
+    # Assert
+    assert by["swap"]["run_checks"] == 1 and by["swap"]["merlin"] == 1
+    assert by["swap"]["either"] == 2 and by["swap"]["pass"] is True
+    assert by["sex"]["either"] == 1 and by["sex"]["pass"] is False
+    assert by["none"]["pass"] is None
+
+
+def test_merlin_simulation_table_and_verdict() -> None:
+    # Arrange
+    rows = pl.DataFrame(
+        [
+            linkage_rows(analysis="merlin_sim_true", n_reruns=25, n_gt15=5, n_gt3=0),
+            linkage_rows(
+                analysis="merlin_sim_true", rep=1, n_reruns=25, n_gt15=0, n_gt3=0
+            ),
+        ]
+    )
+
+    # Act
+    table = rep.merlin_simulation_table(rows).row(0, named=True)
+
+    # Assert
+    assert table["reruns"] == 50 and table["share_above_1.5"] == pytest.approx(0.1)
+    assert rep.verdict(pl.DataFrame({"pass": [True, None]})) is True
+    assert rep.verdict(pl.DataFrame({"pass": [True, False]})) is False
+    assert rep.verdict(pl.DataFrame()) is None
+
+
+def test_report_writes_markdown_and_tsv(tmp_path: Path) -> None:
+    # Arrange
+    results = tmp_path / "results" / "dom3g_p09_f01"
+    results.mkdir(parents=True)
+    rows = [
+        linkage_rows(scenario="dom3g_p09_f01", rep=i, lod_at_locus=1.0 + i)
+        for i in range(5)
+    ]
+    pl.DataFrame(rows).write_csv(results / "rep0000_chr1.linkage.tsv", separator="\t")
+    plan = pl.DataFrame(
+        {"scenario": ["dom3g_p09_f01"] * 6, "rep": [*range(5), 5], "chrom": ["1"] * 6}
+    )
+    plan.write_csv(tmp_path / "plan.tsv", separator="\t")
+
+    # Act
+    status = rep.report(tmp_path / "results", tmp_path / "plan.tsv", tmp_path / "out")
+
+    # Assert
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert status == 0 and "Overall: PASS" in text
+    assert "| dom3g_p09_f01 | 6 | 5 |" in text
+    summary = pl.read_csv(tmp_path / "out" / "summary.tsv", separator="\t")
+    assert {"section", "scenario", "metric", "value"} <= set(summary.columns)
+
+
+def test_run_rows_writes_results_and_skips_finished_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    calls: list[tuple[str, int, str]] = []
+
+    def fake(
+        s: gd.Scenario, r: int, chrom: str, args: argparse.Namespace
+    ) -> list[dict]:
+        calls.append((s.name, r, chrom))
+        return [linkage_rows(scenario=s.name, rep=r, chrom=chrom)]
+
+    monkeypatch.setattr(gd, "run_linkage_row", fake)
+    plan = gd.build_plan(reps={s.name: 2 for s in gd.SCENARIOS})
+    plan.write_csv(tmp_path / "plan.tsv", separator="\t")
+    args = argparse.Namespace(
+        plan=tmp_path / "plan.tsv", first=0, count=3, out=tmp_path
+    )
+
+    # Act
+    failed = gd.run_rows(args)
+    gd.run_rows(args)
+
+    # Assert
+    assert failed == 0 and len(calls) == 3
+    assert len(list((tmp_path / "results").glob("*/*.linkage.tsv"))) == 3
+
+
+def test_run_rows_counts_a_failed_unit_and_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def broken(*_: object) -> list[dict]:
+        raise FileNotFoundError("merlin")
+
+    monkeypatch.setattr(gd, "run_linkage_row", broken)
+    gd.build_plan(reps={s.name: 1 for s in gd.SCENARIOS}).write_csv(
+        tmp_path / "plan.tsv", separator="\t"
+    )
+    args = argparse.Namespace(
+        plan=tmp_path / "plan.tsv", first=0, count=2, out=tmp_path
+    )
+
+    # Act
+    failed = gd.run_rows(args)
+
+    # Assert
+    assert failed == 2
+
+
+@pytest.mark.skipif(shutil.which("merlin") is None, reason="MERLIN is not on PATH")
+def test_fault_row_flags_a_sex_error_and_not_the_control(
+    prepared: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    args = argparse.Namespace(
+        data=prepared,
+        out=tmp_path,
+        pop="EUR",
+        thin=1,
+        keep_work=False,
+        chroms=("1", "X"),
+    )
+
+    # Act
+    rows = gd.run_fault_row(gd.BY_NAME["fault_dom3g"], 0, args)
+
+    # Assert
+    by = {r["condition"]: r for r in rows}
+    assert set(by) == {"none", "swap", "sex"}
+    assert by["sex"]["run_flag"] and not by["none"]["run_flag"]
+    assert all(isinstance(r["merlin_errors"], int) for r in rows)

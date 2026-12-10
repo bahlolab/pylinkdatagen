@@ -1209,5 +1209,7 @@ def test_masked_x_calls_add_nothing_to_the_individuals_error_count(
     _, warned = run_unknown_sex(tmp_path / "warn", "warn")
     _, kept = run_unknown_sex(tmp_path / "off", "off")
 
-    # Assert: under off, C1's X heterozygotes are counted as r997 does
-    assert int(sample_error_count(kept, "C1")) > int(sample_error_count(warned, "C1"))
+    # Assert: under warn only C1's one autosomal error counts; under off, r997's
+    # rule adds its X heterozygotes
+    assert sample_error_count(warned, "C1") == "1"
+    assert int(sample_error_count(kept, "C1")) > 1

@@ -1155,14 +1155,15 @@ def test_chromosome_x_records_are_kept(tmp_path: Path) -> None:
 
 @pytest.mark.divergence(23)
 def test_sites_are_matched_by_position_not_by_the_id_column(tmp_path: Path) -> None:
-    # Arrange: the ID column names a SNP the annotation does not know
-    record = f"chr1\t100\trs0000001\tG\tA\t50\tPASS\t.\t{SAMPLE_CALLS}"
+    # Arrange: the ID column names the annotation SNP at 300, not the one at 100
+    record = f"chr1\t100\t1:300:C:T\tG\tA\t50\tPASS\t.\t{SAMPLE_CALLS}"
 
     # Act
     calls, _ = read_records(tmp_path, [record])
 
     # Assert
     assert calls[0].tolist() == [1, 0, 2]
+    assert calls[1].tolist() == [MISSING] * 3
 
 
 @pytest.mark.divergence(24)

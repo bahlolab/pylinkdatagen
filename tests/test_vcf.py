@@ -1198,8 +1198,8 @@ def test_a_record_failing_filter_is_unused_but_refcall_is_a_valid_call(
 
 @pytest.mark.divergence(40)
 def test_info_quality_fields_do_not_filter_a_call(tmp_path: Path) -> None:
-    # Arrange: samtools-style INFO values that fail r997's thresholds
-    info = "DP=26;DP4=0,0,1,1;MQ=5;FQ=0;PV4=0,0,0,0"
+    # Arrange: INFO text with INDEL and values that fail r997's thresholds, on an SNV
+    info = "INDEL;DP=26;DP4=0,0,1,1;MQ=5;FQ=0;PV4=0,0,0,0"
     record = f"chr1\t100\t.\tG\tA\t50\tPASS\t{info}\t{SAMPLE_CALLS}"
 
     # Act

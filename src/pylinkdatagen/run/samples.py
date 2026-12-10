@@ -19,7 +19,10 @@ AFFECTED = "2"
 SHOWN = 10
 """Names shown in one warning before the rest are left to run.json."""
 NO_MATCH_SHOWN = 5
-"""Names of each kind shown when no individual matches a VCF sample."""
+"""Names of each kind shown when no individual matches a sample."""
+VCF_KIND = "VCF"
+FINAL_REPORT_KIND = "FinalReport"
+"""Kinds of genotype file whose samples are matched, as messages name them."""
 
 
 @dataclass(frozen=True)
@@ -136,11 +139,14 @@ def listing(items: Sequence[object], limit: int = SHOWN) -> str:
     return f"{shown} and {rest} more" if rest > 0 else shown
 
 
-def no_match_message(looked_for: Sequence[str], available: Collection[str]) -> str:
-    """The error when no pedigree individual matches a VCF sample, with examples."""
+def no_match_message(
+    looked_for: Sequence[str], available: Collection[str], kind: str = VCF_KIND
+) -> str:
+    """The error when no pedigree individual matches a sample of the `kind` of
+    genotype file, with examples."""
     return (
-        "no pedigree individual matches a VCF sample name; looked for "
-        f"{listing(looked_for, NO_MATCH_SHOWN)}; the VCFs have "
+        f"no pedigree individual matches a {kind} sample name; looked for "
+        f"{listing(looked_for, NO_MATCH_SHOWN)}; the {kind}s have "
         f"{listing(sorted(available), NO_MATCH_SHOWN)}"
     )
 
@@ -171,31 +177,31 @@ def list_warning(items: Sequence[object], one: str, many: str) -> list[str]:
     return [f"{counted(len(items), one, many)}: {listing(items)}{note}"]
 
 
-def matching_warnings(matching: SampleMatching) -> list[str]:
+def matching_warnings(matching: SampleMatching, kind: str = VCF_KIND) -> list[str]:
     """One line per gap in the matching, for standard error.
 
     Untyped affected individuals get their own warning, so the general one lists
-    only the other unmatched individuals.
+    only the other unmatched individuals. `kind` names the genotype files.
     """
     affected = set(matching.untyped_affected)
     others = [i for i in matching.unmatched_individuals if i not in affected]
     return [
         *list_warning(
             others,
-            "unaffected or unknown pedigree individual has no VCF sample and is "
+            f"unaffected or unknown pedigree individual has no {kind} sample and is "
             "untyped",
-            "unaffected or unknown pedigree individuals have no VCF sample and are "
-            "untyped",
+            f"unaffected or unknown pedigree individuals have no {kind} sample and "
+            "are untyped",
         ),
         *list_warning(
             matching.unused_vcf_samples,
-            "VCF sample is not in the pedigree and is not used",
-            "VCF samples are not in the pedigree and are not used",
+            f"{kind} sample is not in the pedigree and is not used",
+            f"{kind} samples are not in the pedigree and are not used",
         ),
         *list_warning(
             matching.untyped_affected,
-            "affected individual has no VCF sample and is untyped",
-            "affected individuals have no VCF sample and are untyped",
+            f"affected individual has no {kind} sample and is untyped",
+            f"affected individuals have no {kind} sample and are untyped",
         ),
         *(w for family in matching.families for w in family_warnings(family)),
     ]

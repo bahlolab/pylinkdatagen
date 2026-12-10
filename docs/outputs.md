@@ -47,7 +47,7 @@ If `--relatedness-check fail` stops the run, `relatedness.txt` is the only file 
 
 Read the outputs in this order after every run. Each step tells you whether the next one is worth reading.
 
-1. The messages on the terminal. The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error. They name pedigree individuals without a VCF sample, unused VCF samples, families with too few typed members, chromosomes that no VCF covers, and files used with `--absent-as-ref` that hold more than 100 samples. They also name individuals who fail a sex check, individuals of unknown sex left with no calls after their X calls are set missing, pairs who fail the relatedness check, and a `--pop` population that fits the family worse than another.
+1. The messages on the terminal. The last line gives the markers called, the markers left after the Mendel checks and the markers selected. Warnings come before it, on standard error. They name pedigree individuals without a VCF sample, unused VCF samples (a FinalReport run says FinalReport instead of VCF, and also warns about calls that are not the annotation SNP's alleles), families with too few typed members, chromosomes that no VCF covers, and files used with `--absent-as-ref` that hold more than 100 samples. They also name individuals who fail a sex check, individuals of unknown sex left with no calls after their X calls are set missing, pairs who fail the relatedness check, and a `--pop` population that fits the family worse than another.
 2. `run.json`. Read `sample_matching` to make sure that every sequenced individual is typed. Compare `markers.called` with the number of annotation sites on the chromosomes you asked for. Look at `vcf.ref_mismatch`, `vcf.unknown_build_files`, `vcf.failed_calls` and, with `--absent-as-ref`, `vcf.imputed_ref_per_sample`.
 3. `genotypeCallRateHomHetMiss.txt`. Look for a sample whose call rate or heterozygosity differs from its relatives.
 4. `chrX_HetRatioPerSample.txt`. The last column is `ok` for an individual whose X heterozygosity agrees with the recorded sex.
@@ -78,8 +78,9 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `tool` | text | Program name and version, for example `linkdatagen 0.1.0`. |
 | `annotation` | object | The annotation file and the provenance lines from its header. |
 | `annotation.path` | text | The `--annot` file. |
-| `annotation.linkdatagen_annotation` | text | Annotation format version (`2`). |
-| `annotation.build` | text | Genome build of the annotation, for example `GRCh38`. |
+| `annotation.linkdatagen_annotation` | text | Annotation format version (`2`). Absent in a `--finalreport` run, whose annotation is not a version-2 file. |
+| `annotation.format` | text | Present only in a `--finalreport` run: `illumina_legacy`, the original LINKDATAGEN Illumina layout. |
+| `annotation.build` | text | Genome build of the annotation, for example `GRCh38`. A `--finalreport` run always records `GRCh37`, because the original Illumina annotations are on build 37. |
 | `annotation.panel` | text | Description of the marker panel. |
 | `annotation.panel_filter` | text | Filters applied against the full panel when the annotation was built. Present only when the annotation records them. |
 | `annotation.genetic_map` | text | Description of the genetic map. |
@@ -87,9 +88,11 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.populations` | text | Comma-separated populations with frequencies in the annotation. |
 | `annotation.created` | text | Build date and the tool that built the annotation. |
 | `population` | text | The `--pop` population used for allele frequencies and marker selection. |
-| `vcfs` | list of text | The `--vcf` files, in the order given. A file given twice is listed once. |
+| `input_type` | text | The kind of genotype file read: `VCF` or `FinalReport`. |
+| `vcfs` | list of text | The `--vcf` files, in the order given. A file given twice is listed once. Empty in a `--finalreport` run. |
+| `final_reports` | list of text | The FinalReport files that `--finalreport` found, sorted by name. Empty in a `--vcf` run. |
 | `duplicate_vcfs` | list of text | `--vcf` paths that name a file already given, for example through a link. The run reads each file once and prints a warning for each repeat. |
-| `samples` | list of text | VCF sample names of the genotyped pedigree individuals, in pedigree order. |
+| `samples` | list of text | VCF sample names, or FinalReport `Sample ID` values, of the genotyped pedigree individuals, in pedigree order. |
 | `filters` | object | The call filters. |
 | `filters.min_dp` | integer | `--min-dp`: lowest `FORMAT/DP` of a usable call. |
 | `filters.min_gq` | integer | `--min-gq`: lowest `FORMAT/GQ` of a usable call. |
@@ -98,7 +101,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `absent_as_ref` | true or false | Whether `--absent-as-ref` was given. |
 | `absent_window` | integer, bp | `--absent-window`. Used only with `--absent-as-ref` and only for samples without a callable BED. |
 | `callable` | object | With `--absent-as-ref`, the callable BED used for each VCF sample, keyed by sample name. Empty otherwise. |
-| `vcf` | object | Counts gathered while reading the VCFs, described below. |
+| `vcf` | object | Counts gathered while reading the VCFs, described below. `null` in a `--finalreport` run. |
 | `vcf.records` | integer | Records read, on annotation chromosomes when the file is indexed, otherwise all records. |
 | `vcf.failed_filter` | integer | Records at an annotation site that were not used because of their FILTER value. |
 | `vcf.ref_mismatch` | integer | Records at an annotation site whose REF base differs from the annotation's. These give no call. gVCF reference blocks are not compared. |
@@ -115,6 +118,13 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf.uncovered_chromosomes` | list of text | Annotation chromosomes on which no VCF has a record. |
 | `vcf.cohort_files` | list of text | Files used with `--absent-as-ref` that hold more than 100 samples. |
 | `vcf.unknown_build_files` | list of text | Files whose `##contig` lengths match neither GRCh37 nor GRCh38, or that have no contig lengths. The run reads them, but it cannot make sure that they are on the annotation's build. |
+| `finalreport` | object | Counts gathered while reading the FinalReports, described below. `null` in a `--vcf` run. |
+| `finalreport.snps_in_reports` | integer | SNPs the FinalReports report: rs-named rows that are not insertions or deletions. Every sample reports the same SNPs. |
+| `finalreport.absent_from_annotation` | integer | Reported SNPs that are not in the annotation, or that the annotation filters left out. They are not used. |
+| `finalreport.absent_from_reports` | integer | Annotation markers that the FinalReports do not report. They are not used. |
+| `finalreport.matched` | integer | Markers in both the FinalReports and the annotation. Markers that no sample has a call at are dropped later, and counted in `markers.called`. |
+| `finalreport.unrecoded_calls` | integer | Calls set missing because their alleles are not the two alleles of the annotation SNP (a `--` call is not counted). A run warns when this is not 0. |
+| `finalreport.positions_compared` | integer | SNPs whose position in the first FinalReport was compared with the annotation's, to check that both are on build 37. 0 when the file has no `Chr` and `Position` columns. |
 | `markers` | object | Markers left at each stage. |
 | `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
 | `markers.called` | integer | Annotation markers with a call in at least one sample. Markers no one was called at are dropped here. |

@@ -1,0 +1,462 @@
+"""`linkdatagen run --finalreport` on a synthetic trio of Illumina FinalReports."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from typer.testing import CliRunner
+
+from pylinkdatagen.cli import app
+from pylinkdatagen.errors import InputError
+
+SNPS = 120
+"""Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
+ALLELES = (("A", "G"), ("A", "G"), ("A", "C"), ("A", "C"))
+"""Top-strand allele pair by SNP_type: A/G, T/C, A/C, T/G."""
+SNP_TYPES = ("A/G", "T/C", "A/C", "T/G")
+ERROR_SNP = 5
+"""The child is `BB` at this SNP and both parents are `AA`."""
+PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\n"
+OPTIONS = ("--sex-check", "off", "--relatedness-check", "off")
+HEADER = "Sample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top"
+
+
+def flat(text: str) -> str:
+    """Terminal text on one line, without the box that wraps usage errors."""
+    return " ".join(text.replace("│", " ").split())
+
+
+def snp_name(i: int) -> str:
+    return f"rs{i + 1}"
+
+
+def write_annotation(path: Path, dropped: tuple[int, ...] = ()) -> None:
+    """A legacy Illumina annotation, without the SNPs at indices `dropped`."""
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    rows = [columns]
+    for i in range(SNPS):
+        if i in dropped:
+            continue
+        freq = 0.3 + 0.4 * ((i * 7) % 10) / 10
+        na = "\t".join(["NA"] * 10)
+        rows.append(
+            f"{snp_name(i)}\t{snp_name(i)}\t1\t*\t{0.05 * (i + 1):.2f}\t{1000 * (i + 1)}"
+            f"\t{SNP_TYPES[i % 4]}\t{freq:.2f}\t{na}"
+        )
+    path.write_text("\n".join(rows) + "\n")
+
+
+def trio_genotypes() -> dict[str, list[str]]:
+    """Allele-pair calls per sample and SNP, consistent except at `ERROR_SNP`."""
+    rng = np.random.default_rng(3)
+    calls: dict[str, list[str]] = {"P1": [], "P2": [], "C1": []}
+    for i in range(SNPS):
+        a, b = ALLELES[i % 4]
+        father, mother = rng.integers(0, 2, 2), rng.integers(0, 2, 2)
+        child = (father[rng.integers(0, 2)], mother[rng.integers(0, 2)])
+        if i == ERROR_SNP:
+            father, mother, child = (0, 0), (0, 0), (1, 1)
+        for name, pair in (("P1", father), ("P2", mother), ("C1", child)):
+            calls[name].append("".join((a, b)[x] for x in sorted(pair)))
+    return calls
+
+
+def write_final_report(
+    path: Path,
+    sample: str,
+    calls: list[str],
+    extra: tuple[tuple[str, str], ...] = (),
+    sample_ids: list[str] | None = None,
+) -> None:
+    """A FinalReport of `calls` at rs1.., then `extra` (SNP name, pair) rows."""
+    rows = [(snp_name(i), pair) for i, pair in enumerate(calls)] + list(extra)
+    ids = sample_ids or [sample] * len(rows)
+    body = [
+        f"{who}\t{snp}\t{pair[0]}\t{pair[1]}" for who, (snp, pair) in zip(ids, rows)
+    ]
+    path.write_text(
+        f"[Header]\nNum SNPs\t{len(rows)}\n[Data]\n{HEADER}\n" + "\n".join(body) + "\n"
+    )
+
+
+@pytest.fixture
+def inputs(tmp_path: Path) -> dict[str, Path]:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    for sample, calls in trio_genotypes().items():
+        write_final_report(reports / f"{sample}.FinalReport.txt", sample, calls)
+    annot = tmp_path / "annot.txt"
+    write_annotation(annot)
+    ped = tmp_path / "fam.ped"
+    ped.write_text(PEDIGREE)
+    return {"ped": ped, "annot": annot, "reports": reports, "out": tmp_path / "out"}
+
+
+def run_args(
+    inputs: dict[str, Path], *extra: str, source: str | None = None
+) -> list[str]:
+    return [
+        "run",
+        "--ped", str(inputs["ped"]),
+        "--finalreport", source or f"{inputs['reports']}/",
+        "--annot", str(inputs["annot"]),
+        "--pop", "CEU",
+        "--out", str(inputs["out"]),
+        *extra,
+    ]  # fmt: skip
+
+
+def run_json(inputs: dict[str, Path]) -> dict:
+    return json.loads((inputs["out"] / "run.json").read_text())
+
+
+def test_final_reports_map_to_pedigree_individuals_by_sample_id(inputs) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = run_json(inputs)
+    assert summary["input_type"] == "FinalReport"
+    assert summary["samples"] == ["P1", "P2", "C1"]
+    assert sorted(Path(p).name for p in summary["final_reports"]) == [
+        "C1.FinalReport.txt",
+        "P1.FinalReport.txt",
+        "P2.FinalReport.txt",
+    ]
+    assert summary["vcf"] is None
+    assert summary["annotation"]["build"] == "GRCh37"
+    assert summary["finalreport"]["matched"] == SNPS
+    assert summary["sample_matching"]["unmatched_individuals"] == []
+
+
+def test_the_rest_of_the_pipeline_runs_on_final_report_genotypes(inputs) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = run_json(inputs)
+    assert summary["mendel_errors"] == 1
+    assert summary["markers"]["called"] == SNPS
+    assert summary["markers"]["after_mendel"] == SNPS - 1
+    assert 0 < summary["markers"]["selected"] < SNPS
+    assert (inputs["out"] / "merlin").is_dir()
+    assert (inputs["out"] / "plink" / "plink.ped").is_file()
+    assert (inputs["out"] / "populationFit.txt").is_file()
+
+
+def test_a_file_name_prefix_selects_the_final_reports(inputs) -> None:
+    # Arrange
+    prefix = f"{inputs['reports']}/P"
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, source=prefix))
+
+    # Assert: only P1 and P2 are read, so C1 is untyped.
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2"]
+    assert "Warning: 1 affected individual has no FinalReport sample" in result.stderr
+
+
+def test_unmatched_samples_get_the_vcf_route_warnings(inputs) -> None:
+    # Arrange: C1 has no FinalReport, and X9 has one but is not in the pedigree.
+    reports = inputs["reports"]
+    (reports / "C1.FinalReport.txt").unlink()
+    write_final_report(reports / "X9.FinalReport.txt", "X9", trio_genotypes()["C1"])
+    inputs["ped"].write_text(PEDIGREE + "F C2 P1 P2 2 2\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning: 1 FinalReport sample is not in the pedigree" in result.stderr
+    assert "Warning: 2 affected individuals have no FinalReport sample" in result.stderr
+    matching = run_json(inputs)["sample_matching"]
+    assert matching["unused_vcf_samples"] == ["X9"]
+    assert [i["iid"] for i in matching["unmatched_individuals"]] == ["C1", "C2"]
+
+
+def test_sample_names_rename_a_pedigree_individual_to_a_report_sample(inputs) -> None:
+    # Arrange
+    names = inputs["ped"].parent / "names.txt"
+    names.write_text("C1 P1\nP1 C1\n")
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, *OPTIONS, "--sample-names", str(names))
+    )
+
+    # Assert: the pedigree's C1 reads P1's file and P1 reads C1's.
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["C1", "P2", "P1"]
+
+
+def test_no_pedigree_individual_matching_a_sample_is_a_stop(inputs) -> None:
+    # Arrange
+    inputs["ped"].write_text("F Q1 0 0 1 1\nF Q2 0 0 2 1\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "no pedigree individual matches a FinalReport sample name" in str(
+        result.exception
+    )
+    assert "the FinalReports have C1, P1, P2" in str(result.exception)
+
+
+def test_a_snp_absent_from_the_annotation_is_counted_and_a_missing_one_is_dropped(
+    inputs,
+) -> None:
+    # Arrange: rs999 is in every report but not in the annotation, and rs1 is in
+    # the reports but dropped from the annotation.
+    write_annotation(inputs["annot"], dropped=(0,))
+    reports = inputs["reports"]
+    for sample, calls in trio_genotypes().items():
+        extra = (("rs999", "AG"),)
+        write_final_report(reports / f"{sample}.FinalReport.txt", sample, calls, extra)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    report = run_json(inputs)["finalreport"]
+    assert report["snps_in_reports"] == SNPS + 1
+    assert report["absent_from_annotation"] == 2
+    assert report["absent_from_reports"] == 0
+    assert report["matched"] == SNPS - 1
+
+
+@pytest.mark.divergence(44)
+def test_a_snp_missing_in_every_sample_is_not_a_marker(inputs) -> None:
+    # Arrange: r997 keeps rs11, and its `--` calls, as a marker.
+    reports = inputs["reports"]
+    for sample, calls in trio_genotypes().items():
+        calls[10] = "--"
+        write_final_report(reports / f"{sample}.FinalReport.txt", sample, calls)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, "--binsize", "0"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["markers"]["called"] == SNPS - 1
+    ordered = (inputs["out"] / "orderedSNPs.txt").read_text().splitlines()
+    names = {line.split("\t")[1] for line in ordered[1:] if "\t" in line}
+    assert names and "rs11" not in names
+
+
+@pytest.mark.divergence(45)
+def test_call_rates_count_the_called_annotation_markers(inputs) -> None:
+    # Arrange: P1 has a heterozygous call at a SNP that is not in the annotation;
+    # r997 counts every rs-named row of the FinalReport.
+    reports = inputs["reports"]
+    calls = trio_genotypes()["P1"]
+    for sample, pair in (("P1", "AG"), ("P2", "AA"), ("C1", "AA")):
+        other = trio_genotypes()[sample]
+        extra = (("rs999", pair),)
+        write_final_report(reports / f"{sample}.FinalReport.txt", sample, other, extra)
+    hets = sum(c[0] != c[1] for c in calls)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    table = (inputs["out"] / "genotypeCallRateHomHetMiss.txt").read_text().splitlines()
+    first = table[1].split("\t")
+    assert first[:2] == ["F", "P1"]
+    assert float(first[4]) == pytest.approx(hets / SNPS, abs=1e-4)
+
+
+def test_calls_that_are_not_the_snps_alleles_warn_and_become_missing(inputs) -> None:
+    # Arrange: C at an A/G SNP.
+    reports = inputs["reports"]
+    calls = trio_genotypes()["P1"]
+    calls[0] = "CC"
+    write_final_report(reports / "P1.FinalReport.txt", "P1", calls)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning: 1 FinalReport calls have alleles other than" in result.stderr
+    assert run_json(inputs)["finalreport"]["unrecoded_calls"] == 1
+
+
+def test_vcf_and_finalreport_cannot_be_combined(inputs) -> None:
+    # Arrange
+    vcf = inputs["ped"].parent / "x.vcf"
+    vcf.write_text("##fileformat=VCFv4.2\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--vcf", str(vcf)))
+
+    # Assert
+    assert result.exit_code == 2
+    assert "give --vcf or --finalreport, not both" in flat(result.output)
+
+
+def test_a_run_needs_vcf_or_finalreport(inputs) -> None:
+    # Arrange
+    args = run_args(inputs)
+    del args[args.index("--finalreport") : args.index("--finalreport") + 2]
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert "give the genotypes: --vcf for VCFs or" in flat(result.output)
+
+
+def test_vcf_options_are_refused_with_finalreport(inputs) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--min-dp", "5", "--min-gq", "9"))
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--min-dp, --min-gq only apply to --vcf" in flat(result.output)
+
+
+def test_no_final_reports_at_the_path_is_a_stop(inputs) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, *OPTIONS, source=f"{inputs['reports']}/nothing_")
+    )
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "no FinalReport files found at" in str(result.exception)
+
+
+def test_two_files_for_one_sample_are_a_stop(inputs) -> None:
+    # Arrange: a second file whose Sample ID is P1.
+    write_final_report(
+        inputs["reports"] / "copy.FinalReport.txt", "P1", trio_genotypes()["P1"]
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "are both FinalReports of sample P1" in str(result.exception)
+
+
+def test_a_file_with_several_samples_is_a_stop(inputs) -> None:
+    # Arrange
+    calls = trio_genotypes()["P1"]
+    ids = ["P1"] * (SNPS - 1) + ["P2"]
+    write_final_report(inputs["reports"] / "P1.FinalReport.txt", "P1", calls, (), ids)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "has calls for 2 samples; export one FinalReport for each sample" in str(
+        result.exception
+    )
+
+
+def test_samples_with_different_snps_are_a_stop_without_remove_ais_advice(
+    inputs,
+) -> None:
+    # Arrange
+    calls = trio_genotypes()["P1"]
+    write_final_report(inputs["reports"] / "P1.FinalReport.txt", "P1", calls[:-1])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert str(result.exception) == (
+        "Samples have different sets of SNPs. Check before proceeding."
+    )
+
+
+def test_a_sample_name_comes_from_the_file_name_without_a_sample_id_column(
+    inputs,
+) -> None:
+    # Arrange
+    for sample in ("P1", "P2", "C1"):
+        path = inputs["reports"] / f"{sample}.FinalReport.txt"
+        text = path.read_text().replace("Sample ID\tSNP Name", "SNP Name")
+        lines = text.splitlines()
+        head = lines.index("[Data]")
+        rows = [
+            lines[i] if i <= head + 1 else lines[i].split("\t", 1)[1]
+            for i in range(len(lines))
+        ]
+        path.write_text("\n".join(rows) + "\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def positioned(inputs: dict[str, Path], shift: int) -> None:
+    """Rewrite the reports with `Chr` and `Position` columns, `shift` bp off."""
+    for sample in ("P1", "P2", "C1"):
+        path = inputs["reports"] / f"{sample}.FinalReport.txt"
+        lines = path.read_text().splitlines()
+        head = lines.index("[Data]") + 1
+        out = lines[:head] + [lines[head] + "\tChr\tPosition"]
+        for i, line in enumerate(lines[head + 1 :]):
+            out.append(f"{line}\t1\t{1000 * (i + 1) + shift}")
+        path.write_text("\n".join(out) + "\n")
+
+
+def test_report_positions_that_agree_with_the_annotation_run(inputs) -> None:
+    # Arrange
+    positioned(inputs, shift=0)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["positions_compared"] == SNPS
+
+
+def test_report_positions_on_another_build_stop_the_run(inputs) -> None:
+    # Arrange
+    positioned(inputs, shift=250_000)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "only 0% of 120 SNPs have the annotation's position" in str(result.exception)
+
+
+def test_a_version_2_annotation_is_not_read_with_finalreport_yet(inputs) -> None:
+    # Arrange
+    annot = inputs["annot"].parent / "v2.tsv"
+    annot.write_text("##linkdatagen_annotation=2\n#chrom\tpos\n1\t5\n")
+    inputs["annot"] = annot
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "version-2 annotation, which --finalreport does not read yet" in str(
+        result.exception
+    )

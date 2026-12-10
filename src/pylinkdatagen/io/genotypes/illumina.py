@@ -5,6 +5,9 @@ Calls are kept as allele pairs (`AG`, `--`) on the Top strand until `match` reco
 them against the annotation. Differences from r997: `-callDir` may be a directory or a
 file-name prefix (bug 18), and samples must report the same set of SNPs (r997 compares
 row counts only); `remove_ais` keeps the SNPs common to every sample.
+
+`linkdatagen run` identifies a sample by the `Sample ID` inside its file instead (see
+`find_final_reports` and `final_report_sample`), so file names do not matter there.
 """
 
 import re
@@ -19,6 +22,11 @@ from pylinkdatagen.io.compressed import open_text
 from pylinkdatagen.model import AlleleCalls, CallTallies, SampleMap
 
 SNP_COLUMN = "SNP Name"
+SAMPLE_COLUMN = "Sample ID"
+CHROM_COLUMN = "Chr"
+POSITION_COLUMN = "Position"
+FINAL_REPORT_SUFFIXES = (".txt", ".tsv", ".gz")
+FINAL_REPORT_NAME = re.compile(r"[._-]*final_?report.*$", re.IGNORECASE)
 ALLELE_COLUMNS = ("Allele1 - Top", "Allele2 - Top")
 FALLBACK_COLUMNS = (1, 3, 4)
 RS_ID = re.compile(r"rs\d+")
@@ -33,6 +41,8 @@ class FinalReport:
     hom: int
     het: int
     miss: int
+    sample_ids: frozenset[str] = frozenset()
+    """Distinct values of the `Sample ID` column; empty when the file has none."""
 
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
@@ -63,18 +73,21 @@ def column_indices(header: list[str]) -> tuple[int, int, int]:
 def read_final_report(path: Path) -> FinalReport:
     """Read one FinalReport, keeping rs-named SNPs that are not insertions/deletions."""
     calls: dict[str, str] = {}
+    sample_ids: set[str] = set()
     rows = hom = het = miss = 0
     with open_text(path) as handle:
         for line in handle:
             if line.startswith("[Dat"):
                 break
-        snp_col, a1_col, a2_col = column_indices(
-            handle.readline().rstrip("\n").split("\t")
-        )
+        header = handle.readline().rstrip("\n").split("\t")
+        snp_col, a1_col, a2_col = column_indices(header)
+        sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
         for line in handle:
             fields = line.rstrip("\n").split("\t")
             if len(fields) <= max(snp_col, a1_col, a2_col):
                 continue
+            if sample_col is not None and sample_col < len(fields):
+                sample_ids.add(fields[sample_col])
             if RS_ID.fullmatch(fields[snp_col]) is None:
                 continue
             a1, a2 = fields[a1_col], fields[a2_col]
@@ -86,22 +99,109 @@ def read_final_report(path: Path) -> FinalReport:
             hom += a1 != "-" and a1 == a2
             het += a1 != a2
             calls[fields[snp_col]] = pair
-    return FinalReport(calls=calls, rows=rows, hom=hom, het=het, miss=miss)
+    return FinalReport(
+        calls=calls,
+        rows=rows,
+        hom=hom,
+        het=het,
+        miss=miss,
+        sample_ids=frozenset(sample_ids),
+    )
+
+
+def peek_final_report(path: Path) -> tuple[list[str], list[str]]:
+    """The column names of a FinalReport's data section and its first data row.
+
+    The row is empty when the section has no data.
+    """
+    with open_text(path) as handle:
+        for line in handle:
+            if line.startswith("[Dat"):
+                break
+        else:
+            raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
+        header = handle.readline().rstrip("\n").split("\t")
+        first = handle.readline().rstrip("\n").split("\t")
+    return header, [] if first == [""] else first
+
+
+def final_report_sample(path: Path) -> str:
+    """The sample a FinalReport holds: the `Sample ID` of its first row, else its
+    file name without the extension and the `FinalReport` part."""
+    header, first = peek_final_report(path)
+    if SAMPLE_COLUMN in header and header.index(SAMPLE_COLUMN) < len(first):
+        return first[header.index(SAMPLE_COLUMN)]
+    stem = path.name.removesuffix(".gz").rsplit(".", 1)[0]
+    return FINAL_REPORT_NAME.sub("", stem) or stem
+
+
+def find_final_reports(spec: str) -> list[Path]:
+    """FinalReport files named by a folder, a file, or a file-name prefix.
+
+    A folder gives its files whose names contain `FinalReport`; a prefix, such as
+    `batch1/run3_`, gives the files in its folder that start with it and contain
+    `FinalReport`. Both are sorted by name and leave out hidden files and files
+    with extensions other than `.txt`, `.tsv` and `.gz`.
+    """
+    path = Path(spec)
+    if path.is_file():
+        return [path]
+    folder, prefix = (path, "") if path.is_dir() else (path.parent, path.name)
+    found = sorted(
+        p
+        for p in folder.glob("*")
+        if p.is_file()
+        and p.name.startswith(prefix)
+        and not p.name.startswith(".")
+        and "finalreport" in p.name.lower()
+        and p.suffix in FINAL_REPORT_SUFFIXES
+    )
+    if not found:
+        raise InputError(
+            f"no FinalReport files found at {spec}; give a folder, a file or a "
+            "file-name prefix, for files whose names contain 'FinalReport'"
+        )
+    return found
+
+
+def final_report_positions(path: Path) -> dict[str, tuple[str, int]] | None:
+    """Chromosome and position of each SNP, or None without `Chr` and `Position`."""
+    header, _ = peek_final_report(path)
+    wanted = (SNP_COLUMN, CHROM_COLUMN, POSITION_COLUMN)
+    if not set(wanted) <= set(header):
+        return None
+    snp, chrom, pos = (header.index(c) for c in wanted)
+    positions: dict[str, tuple[str, int]] = {}
+    with open_text(path) as handle:
+        for line in handle:
+            if line.startswith("[Dat"):
+                break
+        handle.readline()
+        for line in handle:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) > max(snp, chrom, pos) and fields[pos].isdigit():
+                positions[fields[snp]] = (fields[chrom], int(fields[pos]))
+    return positions
 
 
 def combine_final_reports(
     reports: list[FinalReport],
     sample_ids: tuple[tuple[str, str], ...],
     remove_ais: bool = False,
+    override_hint: str = ", and consider using -removeAIS to override this issue",
 ) -> tuple[AlleleCalls, CallTallies]:
-    """Merge per-sample reports into one SNP-by-sample matrix of allele pairs."""
+    """Merge per-sample reports into one SNP-by-sample matrix of allele pairs.
+
+    `override_hint` ends the stop on differing SNP sets, for callers without
+    `-removeAIS`.
+    """
     common = set(reports[0].calls).intersection(*(r.calls for r in reports[1:]))
     every = dict.fromkeys(snp for r in reports for snp in r.calls)
     if len(common) != len(every):
         if not remove_ais:
             raise InputError(
-                "Samples have different sets of SNPs. Check before proceeding, and "
-                "consider using -removeAIS to override this issue."
+                f"Samples have different sets of SNPs. Check before proceeding"
+                f"{override_hint}."
             )
         every = {snp: None for snp in every if snp in common}
     ids = pl.Series("id", list(every), dtype=pl.String)

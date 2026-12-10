@@ -1,10 +1,11 @@
 """Computation for `linkdatagen run`, in r997's stage order.
 
-Pedigree, annotation, genotypes (VCF), sex check, Mendel check and action, optional
-WFHBS removal, sorting, marker selection. `read_inputs` reads the pedigree,
-annotation and VCF headers; the genotypes are read once the annotation is
-filtered; every other stage is a pure function. `run_pipeline` chains them and returns everything the writers need.
-Nothing here writes files.
+Pedigree, annotation, genotypes (VCF or Illumina FinalReport), sex check, Mendel
+check and action, optional WFHBS removal, sorting, marker selection. `read_inputs`
+reads the pedigree and annotation, and `open_source` the sample names of the
+genotype files; the genotypes are read once the annotation is filtered; every other
+stage is a pure function. `run_pipeline` chains them and returns everything the
+writers need. Nothing here writes files.
 """
 
 from collections.abc import Callable, Sequence
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import polars as pl
+from cyvcf2 import VCF
 
 from pylinkdatagen import tool_version
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
@@ -30,6 +32,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     read_vcf,
 )
 from pylinkdatagen.map_order import require_map_order
+from pylinkdatagen.match import allele_b_frequencies
 from pylinkdatagen.model import (
     MISSING,
     CallTallies,
@@ -77,7 +80,15 @@ from pylinkdatagen.relatedness import (
     summarise_relatedness,
 )
 from pylinkdatagen.run.complexity import family_bits
+from pylinkdatagen.run.finalreport import (
+    FinalReportReport,
+    array_annotation,
+    sample_files,
+)
+from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
 from pylinkdatagen.run.samples import (
+    FINAL_REPORT_KIND,
+    VCF_KIND,
     SampleMatching,
     check_affection,
     no_match_message,
@@ -129,6 +140,13 @@ class RunConfig:
     duplicate_vcfs: tuple[Path, ...] = ()
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
+    final_reports: tuple[Path, ...] = ()
+    """Illumina FinalReports, one per sample, read instead of `vcfs`."""
+
+    @property
+    def genotype_kind(self) -> str:
+        """What the genotype files are called in messages."""
+        return FINAL_REPORT_KIND if self.final_reports else VCF_KIND
 
     @property
     def region_chromosomes(self) -> tuple[str, ...] | None:
@@ -184,7 +202,10 @@ class RunResult:
     called: Markers
     called_genotypes: Genotypes
     call_tallies: CallTallies
-    vcf_report: VcfReport
+    vcf_report: VcfReport | None
+    """None when the run read FinalReports."""
+    final_report: FinalReportReport | None
+    """None when the run read VCFs."""
     sex: SexCheck
     masked_x: list[MaskedX]
     """Individuals of unknown sex whose X calls were set missing."""
@@ -227,7 +248,13 @@ class RunSummary:
     absent_as_ref: bool
     absent_window: int
     callable: dict[str, str]
-    vcf: VcfReport
+    vcf: VcfReport | None
+    """Counts from reading VCFs; None for a FinalReport run."""
+    input_type: str
+    """`VCF` or `FinalReport`."""
+    final_reports: list[str]
+    finalreport: FinalReportReport | None
+    """Counts from reading FinalReports; None for a VCF run."""
     markers: MarkerCounts
     mendel_action: str
     mendel_errors: int
@@ -245,9 +272,22 @@ class RunSummary:
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
+def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
+    """The annotation's markers and header, by the kind of genotype input.
+
+    This is the one place that chooses the annotation reader. VCFs take a version-2
+    annotation; FinalReports take the original LINKDATAGEN Illumina annotation, as
+    r997 `-data i` does. A version-2 array annotation, once it exists, is read here.
+    """
+    if config.final_reports:
+        return array_annotation(config.annotation, config.pop, config.regions)
+    return read_annotation_v2(config.annotation)
+
+
 def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
-    """Read the pedigree and the annotation, with the VCFs' `file_samples`."""
-    markers, header = read_annotation_v2(config.annotation)
+    """Read the pedigree and the annotation, with the genotype files'
+    `file_samples`."""
+    markers, header = read_run_annotation(config)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
@@ -257,16 +297,20 @@ def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
 
 
 def map_samples(
-    frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
+    frame: pl.DataFrame,
+    available: set[str],
+    renames: ped_io.SampleNames,
+    kind: str = VCF_KIND,
 ) -> tuple[SampleMap, tuple[str, ...]]:
-    """Genotyped pedigree rows and their VCF sample names, in pedigree order.
+    """Genotyped pedigree rows and their sample names, in pedigree order.
 
-    An individual is genotyped when its IID (or its name in `renames`) is a VCF
-    sample. Genotype columns are numbered in pedigree order. Two individuals
-    resolving to the same VCF sample are an error.
+    An individual is genotyped when its IID (or its name in `renames`) is a sample
+    of the `kind` of genotype file (VCF or FinalReport). Genotype columns are
+    numbered in pedigree order. Two individuals resolving to the same sample are an
+    error.
     """
     columns: list[int] = []
-    # Each matched VCF sample name and its individual, in pedigree order.
+    # Each matched sample name and its individual, in pedigree order.
     owner: dict[str, tuple[str, str]] = {}
     for fid, iid in frame.select("fid", "iid").iter_rows():
         name = renames.name(fid, iid)
@@ -276,24 +320,28 @@ def map_samples(
         if name in owner:
             first = " ".join(owner[name])
             raise InputError(
-                f"pedigree individuals {first} and {fid} {iid} both match VCF sample "
-                f"{name}; give 'FID IID name' lines in --sample-names to tell them apart"
+                f"pedigree individuals {first} and {fid} {iid} both match {kind} "
+                f"sample {name}; give 'FID IID name' lines in --sample-names to tell them apart"
             )
         owner[name] = (fid, iid)
         columns.append(len(owner))
     if not owner:
         looked_for = [renames.name(*ids) for ids in frame.select("fid", "iid").rows()]
-        raise InputError(no_match_message(looked_for, available))
+        raise InputError(no_match_message(looked_for, available, kind))
     return SampleMap(columns=tuple(columns)), tuple(owner)
 
 
 def match_pedigree(
-    frame: pl.DataFrame, available: set[str], renames: ped_io.SampleNames
+    frame: pl.DataFrame,
+    available: set[str],
+    renames: ped_io.SampleNames,
+    kind: str = VCF_KIND,
 ) -> PedigreeInput:
-    """Check the pedigree and match its individuals to VCF samples."""
+    """Check the pedigree and match its individuals to the samples of the `kind` of
+    genotype file."""
     built = ped_io.build_pedigree(frame)
     check_affection(frame)
-    samples, names = map_samples(frame, available, renames)
+    samples, names = map_samples(frame, available, renames, kind)
     matching = sample_matching(frame, samples, renames, names, available)
     return PedigreeInput(frame, built, samples, names, matching)
 
@@ -338,11 +386,13 @@ def require_markers(frame: pl.DataFrame) -> None:
         raise InputError("no annotation markers left after filtering")
 
 
-def keep_called(markers: Markers, genotypes: Genotypes) -> tuple[Markers, Genotypes]:
+def keep_called(
+    markers: Markers, genotypes: Genotypes, kind: str = VCF_KIND
+) -> tuple[Markers, Genotypes]:
     """Drop annotation sites with no call in any sample."""
     keep = (genotypes.calls != MISSING).any(axis=1)
     if not keep.any():
-        raise InputError("no annotation site has a genotype call in the VCFs")
+        raise InputError(f"no annotation site has a genotype call in the {kind}s")
     return subset_rows(markers, genotypes, keep)
 
 
@@ -393,6 +443,65 @@ def check_relatedness(
     return check
 
 
+@dataclass(frozen=True)
+class GenotypeSource:
+    """The genotype files of a run, opened far enough to know their samples."""
+
+    kind: str
+    samples: set[str]
+    """Sample names in the files' headers (VCF) or `Sample ID` columns (FinalReport)."""
+    handles: list[VCF | None] = field(default_factory=list)
+    """VCF handles that must stay open (see `peek_vcfs`)."""
+    final_reports: dict[str, Path] = field(default_factory=dict)
+    """FinalReport file of each sample."""
+
+
+@dataclass(frozen=True)
+class GenotypeRead:
+    """Genotypes read from the files, row-aligned with `markers`, and the counts."""
+
+    markers: Markers
+    genotypes: Genotypes
+    vcf: VcfReport | None = None
+    final_report: FinalReportReport | None = None
+
+
+def open_source(config: RunConfig, stack: ExitStack) -> GenotypeSource:
+    """Open the VCFs or find the FinalReports' samples, whichever the run reads."""
+    if config.final_reports:
+        files = sample_files(config.final_reports)
+        return GenotypeSource(FINAL_REPORT_KIND, set(files), final_reports=files)
+    names, handles = peek_vcfs(config.vcfs, stack)
+    return GenotypeSource(VCF_KIND, names, handles)
+
+
+def read_genotypes(
+    config: RunConfig,
+    source: GenotypeSource,
+    inputs: PedigreeInput,
+    markers: Markers,
+    header: AnnotationHeader,
+) -> GenotypeRead:
+    """Genotypes of the matched individuals at the annotation `markers`."""
+    if source.kind == FINAL_REPORT_KIND:
+        files = [source.final_reports[name] for name in inputs.vcf_names]
+        sites, genotypes, report = read_final_reports(
+            files, inputs.vcf_names, inputs.sample_ids, markers
+        )
+        return GenotypeRead(sites, genotypes, final_report=report)
+    genotypes, report = read_vcf(
+        config.vcfs,
+        markers,
+        inputs.vcf_names,
+        inputs.sample_ids,
+        config.filters,
+        config.absent_fill(inputs.vcf_names),
+        build=header.meta.get("build"),
+        handles=source.handles,
+    )
+    return GenotypeRead(markers, genotypes, vcf=report)
+
+
 def run_pipeline(
     config: RunConfig,
     on_matching: Callable[[SampleMatching], None] | None = None,
@@ -404,9 +513,11 @@ def run_pipeline(
     pedigree is matched, before the long stages and whether or not they succeed.
     """
     with ExitStack() as stack:
-        file_samples, vcfs = peek_vcfs(config.vcfs, stack)
-        raw = read_inputs(config, file_samples)
-        inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+        source = open_source(config, stack)
+        raw = read_inputs(config, source.samples)
+        inputs = match_pedigree(
+            raw.pedigree, raw.vcf_samples, config.sample_names, source.kind
+        )
         if on_matching:
             on_matching(inputs.matching)
         check_population(raw.header, config.pop)
@@ -416,18 +527,10 @@ def run_pipeline(
             usable, raw.header.meta.get("build", "")
         )
         require_map_order(markers.frame, str(config.annotation))
-        genotypes, vcf_report = read_vcf(
-            config.vcfs,
-            markers,
-            inputs.vcf_names,
-            inputs.sample_ids,
-            config.filters,
-            config.absent_fill(inputs.vcf_names),
-            build=raw.header.meta.get("build"),
-            handles=vcfs,
-        )
-    check_ref_mismatch(vcf_report, config.filters.max_ref_mismatch)
-    called, called_genotypes = keep_called(markers, genotypes)
+        read = read_genotypes(config, source, inputs, markers, raw.header)
+    if read.vcf is not None:
+        check_ref_mismatch(read.vcf, config.filters.max_ref_mismatch)
+    called, called_genotypes = keep_called(read.markers, read.genotypes, source.kind)
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
@@ -451,8 +554,10 @@ def run_pipeline(
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
     consistent = mendel_keep(mendel, config.mendel)
+    fit_markers, fit_genotypes = subset_rows(called, action_calls, consistent)
     fit = population_fit(
-        *subset_rows(called, action_calls, consistent),
+        allele_b_frequencies(fit_markers, raw.header.populations),
+        fit_genotypes,
         inputs.pedigree,
         inputs.samples,
         raw.header.populations,
@@ -471,7 +576,8 @@ def run_pipeline(
         called=called,
         called_genotypes=called_genotypes,
         call_tallies=tallies,
-        vcf_report=vcf_report,
+        vcf_report=read.vcf,
+        final_report=read.final_report,
         sex=sex,
         masked_x=masked_x,
         mendel=mendel,
@@ -502,6 +608,9 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         absent_window=config.absent_window,
         callable={s: str(p) for s, p in fill.beds.items()} if fill else {},
         vcf=result.vcf_report,
+        input_type=config.genotype_kind,
+        final_reports=[str(p) for p in config.final_reports],
+        finalreport=result.final_report,
         markers=MarkerCounts(
             pseudoautosomal_dropped=result.dropped_par,
             called=result.called.frame.height,

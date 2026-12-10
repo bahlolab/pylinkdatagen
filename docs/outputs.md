@@ -234,7 +234,7 @@ The relatedness check, one row for every pair of genotyped individuals, in the s
 | `Markers` | Markers called in both individuals. |
 | `SpanCM` | Autosomal cM covered by those markers, counted in 5 cM bins. |
 | `Observed` | The relationship from the genotypes, with the same labels as `Expected`. `NA` when the pair shares fewer than 1,000 markers or covers less than 1,750 cM. |
-| `Flagged` | `Yes` when the genotypes disagree with the pedigree, otherwise `No`. Across families, only a duplicate is flagged. Distant relatives within a family get one degree of tolerance, counted from the degree of `ExpectedKING`, which differs from `Expected` for inbred pairs. |
+| `Flagged` | `Yes` when the genotypes disagree with the pedigree, otherwise `No`. Across families, only a duplicate is flagged. Within a family, a pair recorded as parent and child or full siblings, a pair whose `ExpectedKING` degree is duplicate or first degree, and a pair with pedigree kinship 0 are flagged by the strict rule (a different degree and a kinship more than 0.03 from `ExpectedKING`, plus the IBS0 rules). Every other pair is flagged when its kinship is further from `ExpectedKING` than the larger of 0.03 and a margin of 4 standard deviations of the spread of true relatives (0.063 at an expected 0.125, 0.050 at 0.0625). |
 
 Values that cannot be estimated are `NA`. `--relatedness-check` decides what a flagged pair does: `warn` (the default) prints a warning and carries on, and `fail` writes this table and then stops the run.
 

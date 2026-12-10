@@ -28,23 +28,28 @@ Pairs in different families are expected to be unrelated, but a pedigree split
 into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
 So across families only a duplicate is flagged; other relatives are reported.
 
-Second- and third-degree relatives share a wider range of the genome than the
-KING cut points allow for. A grandparent and grandchild, whose kinship is 0.125,
-can show 0.08 and fall in the third degree, and a great-grandparent pair can
-fall in the unrelated range.
+Distant relatives share a wider range of the genome than the KING cut points allow
+for. A grandparent and grandchild, whose kinship is 0.125, can show 0.08 and fall
+in the third degree, and a great-grandparent pair can fall in the unrelated range.
+`scripts/kinship_spread.py` simulates the spread of realized kinship (Haldane
+meioses, estimator noise SD 0.005) and the standard deviation follows
+`SPREAD_SCALE * kinship ** SPREAD_EXPONENT` for relatives beyond the first degree.
 
-The rule within a family is chosen by the degree of the expected KING value (which
-differs from the pedigree degree for inbred pairs), except that pairs recorded as
-parent and child or full siblings always get the strict rule. The strict rule
-applies to expected duplicate, first-degree and unrelated pairs: flag when the
-observed degree differs and the kinships differ by more than `KINSHIP_MARGIN`.
-Unrelated people share no genome by descent, so the spread argument does not apply
-and undeclared consanguinity still gives a flag. Only expected second- and
-third-degree pairs get one degree of tolerance. Past the margin they are flagged
-when the expected degree is third or closer and the kinship is below
-`SWAP_FRACTION` of the expected value (the level an unrelated sample shows), or
-when the observed pair looks like a duplicate or first degree, or is two or more
-steps away on the scale duplicate, first, second, third, unrelated.
+The rule within a family is chosen by the expected KING value, not the pedigree
+degree (the two differ for inbred pairs):
+
+- Pairs recorded as parent and child or full siblings, pairs whose expected KING
+  degree is duplicate or first degree, and pairs with pedigree kinship 0 (spouses
+  and other founders' partners, who share no genome by descent, so undeclared
+  consanguinity must show) get the strict rule: flag when the observed degree
+  differs and the kinships differ by more than `KINSHIP_MARGIN`.
+- Every other pair (pedigree kinship above 0, expected second degree or more
+  distant) is flagged when the observed and expected KING values differ by more
+  than the larger of `KINSHIP_MARGIN` and `spread_margin` of the expected value,
+  which is `SPREAD_Z` standard deviations. In the simulation at most about 0.1%
+  of true pairs of any simulated relationship fall outside it.
+
+Across families only a duplicate is flagged.
 """
 
 import itertools
@@ -71,15 +76,22 @@ DUPLICATE = "duplicate"
 FIRST_DEGREE = "first degree"
 DEGREE_LABELS = (DUPLICATE, FIRST_DEGREE, "second degree", "third degree")
 UNRELATED = "unrelated"
-DEGREE_SCALE = (*DEGREE_LABELS, UNRELATED)
-"""Degrees from closest to most distant, for counting steps between two degrees."""
-DISTANT_TOLERANCE = 1
-"""Steps on `DEGREE_SCALE` by which a distant pair may differ without a flag."""
-SWAP_FRACTION = 0.25
-"""A distant pair showing less than this share of its expected KING value is flagged.
+SPREAD_SCALE = 0.0309
+SPREAD_EXPONENT = 0.323
+"""Standard deviation of observed kinship of true relatives beyond the first degree.
 
-An unrelated sample shows about zero, so a pair far below its expectation holds
-a sample that is not the relative the pedigree names, even one degree away.
+The fit is SD = `SPREAD_SCALE` * kinship ** `SPREAD_EXPONENT` to a simulation of
+Haldane meioses over the autosomes with estimator noise of SD 0.005
+(`scripts/kinship_spread.py`, 100,000 pairs per relationship).
+"""
+SPREAD_Z = 4.0
+"""Standard deviations of that spread allowed before a distant pair is flagged.
+
+In the simulation, with the margin `max(KINSHIP_MARGIN, spread_margin(k))`, at most
+about 0.1% of true pairs of any simulated relationship fall outside: grandparent
+and grandchild 0.054%, great-grandparent 0.096%, half first cousins 0.033%, and
+under 0.01% for half-siblings, avuncular, first cousins, first cousins once
+removed and second cousins.
 """
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
@@ -367,12 +379,12 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
-def _degree_steps(first: str, second: str) -> int:
-    """Number of steps between two degrees on `DEGREE_SCALE`.
+def spread_margin(expected: float) -> float:
+    """How far a true relative's kinship may fall from `expected` before a flag.
 
-    Both arguments must be outputs of `degree_label`.
+    `SPREAD_Z` standard deviations of the fitted spread of realized kinship.
     """
-    return abs(DEGREE_SCALE.index(first) - DEGREE_SCALE.index(second))
+    return SPREAD_Z * SPREAD_SCALE * expected**SPREAD_EXPONENT
 
 
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
@@ -393,50 +405,40 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
     """Whether an observed pair disagrees with the pedigree.
 
     Across families only a duplicate is flagged. Within a family the rule is
-    chosen by the degree of the expected KING value, not the pedigree degree.
-    A pair recorded as parent and child or full siblings, or expected to be a
-    duplicate, first degree or unrelated, gets the strict rule: flagged when a
-    recorded parent and child have IBS0 above the limit, when a first-degree pair
-    that is not parent and child looks like one, or when the degrees differ and
-    the kinships are further apart than `KINSHIP_MARGIN`. Unrelated people share
-    no genome by descent, so undeclared consanguinity between them is flagged.
+    chosen by the expected KING value, not the pedigree degree. A pair recorded
+    as parent and child or full siblings, a pair whose expected KING degree is
+    duplicate or first degree, and a pair with pedigree kinship 0 get the strict
+    rule: flagged when a recorded parent and child have IBS0 above the limit,
+    when a first-degree pair that is not parent and child looks like one, or when
+    the degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
+    Unrelated people share no genome by descent, so undeclared consanguinity
+    between them is flagged.
 
-    A pair expected to be second or third degree gets one degree of tolerance,
-    because the share of genome that distant relatives inherit varies more than
-    the degree bounds allow (a grandparent pair can look like a third-degree
-    pair). Past `KINSHIP_MARGIN` of the expected value it is flagged when the
-    expected degree is third or closer and the kinship is below `SWAP_FRACTION`
-    of the expected value (what an unrelated sample shows), when it looks like a
-    duplicate or first degree, or when it is two or more steps from the expected
-    degree on `DEGREE_SCALE`.
+    Every other pair is a distant relative, whose realized kinship spreads widely
+    around the pedigree value (a grandparent pair can look like a third-degree
+    pair). It is flagged when the observed and expected KING values differ by
+    more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the expected
+    value.
     """
     if label == NOT_CLASSIFIED:
         return False
     if not recorded.same_family:
         return label == DUPLICATE
-    expected = degree_label(recorded.king)
     if (
         recorded.parent_offspring
         or recorded.full_siblings
-        or expected in (DUPLICATE, FIRST_DEGREE, UNRELATED)
+        or recorded.kinship <= 0
+        or degree_label(recorded.king) in (DUPLICATE, FIRST_DEGREE)
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
-    if abs(kinship - recorded.king) <= KINSHIP_MARGIN:
-        return False
-    if kinship < SWAP_FRACTION * recorded.king:
-        return True
-    observed = degree_label(kinship)
-    return (
-        observed in (DUPLICATE, FIRST_DEGREE)
-        or _degree_steps(observed, expected) > DISTANT_TOLERANCE
-    )
+    margin = max(KINSHIP_MARGIN, spread_margin(recorded.king))
+    return abs(kinship - recorded.king) > margin
 
 
 def _is_flagged_close(
     recorded: Recorded, kinship: float, ibs0: float, label: str
 ) -> bool:
-    """The strict rule: parent-offspring, full siblings, or expected duplicate,
-    first degree or unrelated."""
+    """The strict rule, for close relatives and for pairs with pedigree kinship 0."""
     if recorded.parent_offspring:
         if ibs0 > PARENT_IBS0_LIMIT:
             return True

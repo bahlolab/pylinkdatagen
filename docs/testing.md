@@ -219,6 +219,29 @@ A family of this size has a low LOD ceiling. A fully informative, fully penetran
 
 The first three families are cheap and their figures are estimates from the run times of the whole-genome runs above, not measurements. An alternative unit takes about 10 minutes on one CPU, including 25 `merlin --simulate` reruns, a null unit about 3.5 minutes on an average chromosome, and a fault unit about 20 minutes. The `dom4g` family is the expensive one, because MERLIN's time grows about two-fold per bit and it has 22 bits against 14 for `dom3g`. One replicate on a synthetic 110 cM chromosome (366 markers, MERLIN 1.1.2 on one core of a laptop) took 9 minutes: about 2 minutes for the `--error` and `pedwipe` steps and 7 minutes (415 seconds, 2.0 GB at peak) for the analysis the script runs, against about 20 seconds in all for `dom3g`. One `merlin --simulate` rerun took 4.3 minutes, so 25 reruns would take nearly two hours on that chromosome, and the simulation is switched off for `dom4g`. Time scales with the number of markers, so an average autosome of about 160 cM takes about 13 minutes and a whole-genome null replicate of 23 chromosomes about 5 hours. The default plan has 12,230 units: 2,200 alternative, 6,900 null and 30 fault units for the first three families (about 780 CPU hours), and 800 alternative and 2,300 null units for `dom4g` (about 175 and 500 CPU hours). The total is about 1,450 CPU hours. Most of the `dom4g` cost is its null replicates, which `REPS=null_dom4g=40` cuts to about 200 CPU hours (total about 1,150). A task needs 16 GB (a run on chromosome 1 is the largest), and a bundle of 14 units takes up to a few hours, so the script asks for 8 hours. `prepare` reads the panel once per chromosome and needs 24 GB and under 4 hours. `RERUNS` and the replicate counts change the total.
 
+## Spread of kinship between relatives
+
+The relatedness check flags a distant pair when its observed kinship is further from the expected value than a margin taken from the spread of true relatives. `scripts/kinship_spread.py` measures that spread. It drops founder haplotypes down a pedigree with Haldane meioses over the 22 autosomes (1 cM bins, lengths from the public deCODE sex-averaged map), adds normal estimator noise with an SD of 0.005, and reports the mean, SD and the 0.05% and 99.95% quantiles of kinship for 100,000 pairs of each relationship, with a fixed seed. It runs in a few minutes on a laptop:
+
+```sh
+uv run scripts/kinship_spread.py
+```
+
+| Relationship | Expected | Mean | SD | 0.05% | 99.95% |
+| --- | --- | --- | --- | --- | --- |
+| Parent and child | 0.25 | 0.2500 | 0.0050 | 0.2334 | 0.2668 |
+| Full siblings | 0.25 | 0.2501 | 0.0200 | 0.1853 | 0.3150 |
+| Grandparent and grandchild | 0.125 | 0.1251 | 0.0183 | 0.0655 | 0.1838 |
+| Half-siblings | 0.125 | 0.1251 | 0.0146 | 0.0773 | 0.1736 |
+| Avuncular | 0.125 | 0.1251 | 0.0136 | 0.0811 | 0.1697 |
+| Great-grandparent | 0.0625 | 0.0626 | 0.0151 | 0.0185 | 0.1157 |
+| First cousins | 0.0625 | 0.0625 | 0.0119 | 0.0260 | 0.1033 |
+| Half first cousins | 0.0313 | 0.0313 | 0.0105 | 0.0011 | 0.0698 |
+| First cousins once removed | 0.0313 | 0.0312 | 0.0097 | 0.0028 | 0.0658 |
+| Second cousins | 0.0156 | 0.0156 | 0.0077 | -0.0073 | 0.0442 |
+
+Over the relationships beyond the first degree the SD follows 0.0309 * kinship^0.323. The margin is the larger of 0.03 and 4 SDs of that fit, the smallest multiplier on a 0.05 grid at which no relationship has more than 0.1% of its pairs outside. The shares outside are 0.054% for grandparent and grandchild, 0.096% for great-grandparent, 0.033% for half first cousins, and under 0.01% for the others. The first-degree rows are for reference and are not part of the fit. The noise SD is an assumption, not a measurement of the KING-robust estimator.
+
 ## When the Perl changes
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.

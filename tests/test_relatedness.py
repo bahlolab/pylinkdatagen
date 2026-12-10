@@ -21,13 +21,11 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
-    FIRST_DEGREE,
+    KINSHIP_MARGIN,
     MIN_SPAN_CM,
-    UNRELATED,
     Recorded,
     RelatednessCheck,
     RelatednessWarning,
-    _degree_steps,
     covered_cm,
     enforce_relatedness_check,
     is_flagged,
@@ -37,6 +35,7 @@ from pylinkdatagen.relatedness import (
     pair_message,
     relatedness_check,
     span_bins,
+    spread_margin,
     summarise_relatedness,
     write_relatedness,
 )
@@ -609,61 +608,75 @@ def distant(kinship: float) -> Recorded:
     return Recorded(kinship, kinship, False, False, True)
 
 
+def flagged_at(recorded: float, observed: float, ibs0: float = 0.1) -> bool:
+    label = observed_label(observed, ibs0, 100_000, 2_800)
+    return is_flagged(distant(recorded), observed, ibs0, label)
+
+
 @pytest.mark.parametrize(
     ("recorded", "observed"),
-    [(0.125, 0.080), (0.125, 0.083), (0.0625, 0.022), (0.0625, 0.032)],
+    [
+        (0.125, 0.077),  # grandparent and grandchild, public family
+        (0.125, 0.080),
+        (0.125, 0.083),
+        (0.0156, 0.002),  # second cousins
+        (0.0156, -0.005),
+        (0.156, 0.18),  # half-siblings whose mothers are half-sisters
+    ],
 )
-def test_distant_relatives_one_degree_off_are_not_flagged(
+def test_true_distant_relatives_within_the_spread_are_not_flagged(
     recorded: float, observed: float
 ) -> None:
-    # Arrange
-    pedigree_pair = distant(recorded)
-    label = observed_label(observed, 0.1, 100_000, 2_800)
-
-    # Act
-    flagged = is_flagged(pedigree_pair, observed, 0.1, label)
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
 
     # Assert
     assert not flagged
 
 
 @pytest.mark.parametrize(
-    ("recorded", "observed", "ibs0"),
+    ("recorded", "observed"),
     [
-        (0.125, 0.01, 0.1),  # second degree seen as unrelated
-        (0.125, 0.25, 0.0),  # grandparent seen as parent-offspring
-        (0.125, 0.25, 0.03),  # grandparent seen as full siblings
-        (0.0, 0.10, 0.1),  # unrelated spouses seen as second degree
+        (0.0625, 0.0),  # first cousins, swap with an unrelated sample
+        (0.0625, -0.01),
+        (0.0625, 0.125),  # cousins who are really half-siblings
+        (0.125, 0.25),  # grandparent seen as parent and child
+        (0.125, 0.0),  # grandparent swapped with an unrelated sample
     ],
 )
-def test_distant_relatives_far_from_the_pedigree_are_flagged(
-    recorded: float, observed: float, ibs0: float
+def test_distant_relatives_outside_the_spread_are_flagged(
+    recorded: float, observed: float
 ) -> None:
-    # Arrange
-    pedigree_pair = distant(recorded)
-    label = observed_label(observed, ibs0, 100_000, 2_800)
-
-    # Act
-    flagged = is_flagged(pedigree_pair, observed, ibs0, label)
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
 
     # Assert
     assert flagged
 
 
-def test_unrelated_pair_seen_as_related_is_flagged_past_the_margin() -> None:
-    # Arrange
-    spouses = distant(0.0)
-    label = observed_label(0.06, 0.1, 100_000, 2_800)
-    near_label = observed_label(0.025, 0.1, 100_000, 2_800)
-
-    # Act
-    flagged = is_flagged(spouses, 0.06, 0.1, label)
-    near = is_flagged(spouses, 0.025, 0.1, near_label)
+def test_spouses_seen_as_related_are_flagged_by_the_strict_rule() -> None:
+    # Arrange, Act
+    related = flagged_at(0.0, 0.06)
+    near = flagged_at(0.0, 0.025)
 
     # Assert
-    assert label == "third degree"
-    assert flagged
+    assert related
     assert not near
+
+
+def test_distant_pair_margin_never_falls_below_the_kinship_margin() -> None:
+    # Arrange
+    expected = 0.004
+
+    # Act
+    margin = spread_margin(expected)
+    just_inside = flagged_at(expected, expected + KINSHIP_MARGIN - 0.001)
+    just_outside = flagged_at(expected, expected + KINSHIP_MARGIN + 0.001)
+
+    # Assert
+    assert margin < KINSHIP_MARGIN
+    assert not just_inside
+    assert just_outside
 
 
 def test_first_degree_rules_are_unchanged() -> None:
@@ -680,16 +693,6 @@ def test_first_degree_rules_are_unchanged() -> None:
     assert parent_ibs0
 
 
-def test_degree_steps_counts_along_the_scale() -> None:
-    # Arrange, Act
-    one = _degree_steps("second degree", "third degree")
-    two = _degree_steps("second degree", UNRELATED)
-    across = _degree_steps(FIRST_DEGREE, "third degree")
-
-    # Assert
-    assert (one, two, across) == (1, 2, 2)
-
-
 def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
     # Arrange
     sim = simulate(FAMILY)
@@ -701,53 +704,6 @@ def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
     flagged = flagged_pairs(result)
     assert frozenset(("A", "S2")) in flagged
     assert frozenset(("SB", "K1")) in flagged
-
-
-def test_third_degree_pair_seen_as_unrelated_is_flagged_by_the_swap_fraction() -> None:
-    # Arrange
-    cousins = distant(0.0625)
-    flagged = []
-
-    # Act
-    for observed in (0.0, -0.01, 0.03, 0.022):
-        label = observed_label(observed, 0.1, 100_000, 2_800)
-        flagged.append(is_flagged(cousins, observed, 0.1, label))
-
-    # Assert
-    assert flagged == [True, True, False, False]
-
-
-@pytest.mark.parametrize(
-    ("recorded", "observed"),
-    [(0.0156, 0.002), (0.0156, -0.005), (0.031, 0.0)],
-)
-def test_swap_fraction_does_not_apply_to_cousins_beyond_third_degree(
-    recorded: float, observed: float
-) -> None:
-    # Arrange
-    pedigree_pair = distant(recorded)
-    label = observed_label(observed, 0.1, 100_000, 2_800)
-
-    # Act
-    flagged = is_flagged(pedigree_pair, observed, 0.1, label)
-
-    # Assert
-    assert not flagged
-
-
-def test_half_siblings_through_half_sisters_seen_as_first_degree_are_not_flagged() -> (
-    None
-):
-    # Arrange
-    cousin_half_siblings = distant(0.156)
-    label = observed_label(0.18, 0.02, 100_000, 2_800)
-
-    # Act
-    flagged = is_flagged(cousin_half_siblings, 0.18, 0.02, label)
-
-    # Assert
-    assert label == "full siblings"
-    assert not flagged
 
 
 def test_swap_among_typed_cousins_only_is_flagged() -> None:

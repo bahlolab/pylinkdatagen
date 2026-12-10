@@ -1196,6 +1196,7 @@ def test_a_record_failing_filter_is_unused_but_refcall_is_a_valid_call(
     assert report.failed_filter == 1
 
 
+@pytest.mark.divergence(21)
 @pytest.mark.divergence(40)
 def test_info_quality_fields_do_not_filter_a_call(tmp_path: Path) -> None:
     # Arrange: INFO text with INDEL and values that fail r997's thresholds, on an SNV
@@ -1240,4 +1241,20 @@ def test_a_record_with_ref_and_alt_swapped_from_the_annotation_is_not_called(
 
     # Assert
     assert calls[0].tolist() == [MISSING] * 3
+    assert report.ref_mismatch == 1
+
+
+@pytest.mark.divergence(20)
+def test_each_site_is_recoded_from_its_own_alleles(tmp_path: Path) -> None:
+    # Arrange: site 100 is G>A; the record at 300 carries G and A, which would
+    # match a table left over from site 100, but site 300 is C>T
+    first = f"chr1\t100\t.\tG\tA\t50\tPASS\t.\t{SAMPLE_CALLS}"
+    stale = f"chr1\t300\t.\tG\tA\t50\tPASS\t.\t{SAMPLE_CALLS}"
+
+    # Act
+    calls, report = read_records(tmp_path, [first, stale])
+
+    # Assert
+    assert calls[0].tolist() == [1, 0, 2]
+    assert calls[1].tolist() == [MISSING] * 3
     assert report.ref_mismatch == 1

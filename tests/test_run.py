@@ -1271,6 +1271,8 @@ def test_other_warnings_keep_their_category_and_origin() -> None:
     # Assert
     assert warned[0].category is FutureWarning
     assert warned[0].filename == __file__
+
+
 def sample_error_count(out: Path, iid: str) -> str:
     """The ME_Freq field of `MendelErrorsPerSample.txt` for one individual."""
     rows = (out / "MendelErrorsPerSample.txt").read_text().splitlines()

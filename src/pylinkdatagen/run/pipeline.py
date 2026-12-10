@@ -8,6 +8,7 @@ Nothing here writes files.
 """
 
 from collections.abc import Callable, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,8 +26,8 @@ from pylinkdatagen.io.genotypes.vcf import (
     VcfFilters,
     VcfReport,
     check_ref_mismatch,
+    peek_vcfs,
     read_vcf,
-    vcf_samples,
 )
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import (
@@ -244,14 +245,14 @@ class RunSummary:
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
-def read_inputs(config: RunConfig) -> RawInputs:
-    """Read the pedigree, the annotation and the VCF sample names."""
+def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
+    """Read the pedigree and the annotation, with the VCFs' `file_samples`."""
     markers, header = read_annotation_v2(config.annotation)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
-        vcf_samples=vcf_samples(config.vcfs),
+        vcf_samples=file_samples,
     )
 
 
@@ -402,26 +403,29 @@ def run_pipeline(
     `on_matching`, if given, receives the sample matching report as soon as the
     pedigree is matched, before the long stages and whether or not they succeed.
     """
-    raw = read_inputs(config)
-    inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
-    if on_matching:
-        on_matching(inputs.matching)
-    check_population(raw.header, config.pop)
-    usable = filter_chromosomes(raw.markers, config.pop, config.regions)
-    require_markers(usable.frame)
-    markers, dropped_par = drop_pseudoautosomal(
-        usable, raw.header.meta.get("build", "")
-    )
-    require_map_order(markers.frame, str(config.annotation))
-    genotypes, vcf_report = read_vcf(
-        config.vcfs,
-        markers,
-        inputs.vcf_names,
-        inputs.sample_ids,
-        config.filters,
-        config.absent_fill(inputs.vcf_names),
-        build=raw.header.meta.get("build"),
-    )
+    with ExitStack() as stack:
+        file_samples, vcfs = peek_vcfs(config.vcfs, stack)
+        raw = read_inputs(config, file_samples)
+        inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+        if on_matching:
+            on_matching(inputs.matching)
+        check_population(raw.header, config.pop)
+        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
+        require_markers(usable.frame)
+        markers, dropped_par = drop_pseudoautosomal(
+            usable, raw.header.meta.get("build", "")
+        )
+        require_map_order(markers.frame, str(config.annotation))
+        genotypes, vcf_report = read_vcf(
+            config.vcfs,
+            markers,
+            inputs.vcf_names,
+            inputs.sample_ids,
+            config.filters,
+            config.absent_fill(inputs.vcf_names),
+            build=raw.header.meta.get("build"),
+            handles=vcfs,
+        )
     check_ref_mismatch(vcf_report, config.filters.max_ref_mismatch)
     called, called_genotypes = keep_called(markers, genotypes)
     tallies = tally(called_genotypes.calls)

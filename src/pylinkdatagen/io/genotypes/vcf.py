@@ -20,7 +20,7 @@ the sample was callable: inside its callable BED, or else near its own usable ca
 import os
 import warnings
 from collections.abc import Iterator, Sequence
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from pathlib import Path
@@ -707,8 +707,49 @@ class FillTracker:
             self.found = None
 
 
+def open_vcf(path: Path) -> VCF:
+    """Open one VCF/BCF/gVCF for reading. A stream can only be opened this once."""
+    return VCF(str(path), gts012=False, lazy=True, threads=2)
+
+
+def is_stream(path: Path) -> bool:
+    """Whether `path` must be opened only once: not a regular file, or under `/dev/`.
+
+    `/dev/stdin` and `/dev/fd/N` can point at a regular file, but a second open of
+    them shares the first one's offset on some systems, so they count as streams.
+    """
+    spellings = (Path(os.path.abspath(path)), path.resolve())
+    under_dev = any(p.parts[:2] == ("/", "dev") for p in spellings)
+    return under_dev or not path.is_file()
+
+
+def peek_vcfs(
+    paths: Sequence[Path], stack: ExitStack
+) -> tuple[set[str], list[VCF | None]]:
+    """Every sample name in the files' headers, and the handles that must be kept.
+
+    A regular file is opened to read its header and closed again, so one file at a
+    time is open; its handle is `None` and `read_vcf` reopens it. A stream (see
+    `is_stream`) can be opened only once, so its handle stays open until `stack`
+    closes.
+    """
+    names: set[str] = set()
+    handles: list[VCF | None] = []
+    for path in paths:
+        if not is_stream(path):
+            with closing(open_vcf(path)) as vcf:
+                names.update(vcf.samples)
+            handles.append(None)
+        else:
+            kept = stack.enter_context(closing(open_vcf(path)))
+            names.update(kept.samples)
+            handles.append(kept)
+    return names, handles
+
+
 def read_file(
     path: Path,
+    vcf: VCF,
     index: dict[str, SiteIndex],
     samples: Sequence[str],
     filters: VcfFilters,
@@ -716,47 +757,46 @@ def read_file(
     evidence: FillEvidence | None = None,
     build: str | None = None,
 ) -> tuple[set[str], set[str]]:
-    """Read one VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
+    """Read an open VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
-    The file is opened once, so it may be a stream. Its header is checked against
-    the annotation's `build` before its records are read (see `check_build`), and
-    reading stops once its REF mismatches pass the limit (see `RefGuard`).
-    Returns the file's sample names and the annotation chromosomes it has records on.
+    `vcf` is the handle the records are read from; a stream is opened only once (see
+    `peek_vcfs`), so the file may be a stream. The caller closes it. `path` names the
+    file in messages and locates its index. The header is checked against the
+    annotation's `build` before records are read (see `check_build`), and reading
+    stops once its REF mismatches pass the limit (see `RefGuard`). Returns the file's
+    sample names and the annotation chromosomes it has records on.
     """
     chroms: set[str] = set()
-    with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
-        check_build(vcf, path, build, matrix.report)
-        guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
-        names = set(vcf.samples)
-        mapping = sample_columns(vcf.samples, samples)
-        if not mapping:
-            raise InputError(f"{path}: none of the requested samples are in this file")
-        columns = np.fromiter(mapping.keys(), dtype=np.int64)
-        out = np.fromiter(mapping.values(), dtype=np.int64)
-        usable = file_filters(vcf, filters)
-        tracker = (
-            FillTracker(
-                matrix, index, file_fill(evidence, samples, columns, out), usable
-            )
-            if evidence
-            else None
-        )
-        for variant in records(vcf, path, set(index)):
-            matrix.report.records += 1
-            chrom = bare_chrom(variant.CHROM)
-            sites = index.get(chrom)
-            if sites is None:
-                continue
-            if evidence and is_gvcf_record(variant):
-                raise gvcf_error(path)
-            chroms.add(chrom)
-            read_record(variant, sites, columns, out, usable, matrix)
-            guard.see()
-            if tracker:
-                tracker.see(variant, chrom)
-        guard.check()
+    check_build(vcf, path, build, matrix.report)
+    guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
+    names = set(vcf.samples)
+    mapping = sample_columns(vcf.samples, samples)
+    if not mapping:
+        raise InputError(f"{path}: none of the requested samples are in this file")
+    columns = np.fromiter(mapping.keys(), dtype=np.int64)
+    out = np.fromiter(mapping.values(), dtype=np.int64)
+    usable = file_filters(vcf, filters)
+    tracker = (
+        FillTracker(matrix, index, file_fill(evidence, samples, columns, out), usable)
+        if evidence
+        else None
+    )
+    for variant in records(vcf, path, set(index)):
+        matrix.report.records += 1
+        chrom = bare_chrom(variant.CHROM)
+        sites = index.get(chrom)
+        if sites is None:
+            continue
+        if evidence and is_gvcf_record(variant):
+            raise gvcf_error(path)
+        chroms.add(chrom)
+        read_record(variant, sites, columns, out, usable, matrix)
+        guard.see()
         if tracker:
-            tracker.finish()
+            tracker.see(variant, chrom)
+    guard.check()
+    if tracker:
+        tracker.finish()
     return names, chroms
 
 
@@ -920,15 +960,6 @@ class RefGuard:
         require_ref_match(counts, self.max_fraction, str(self.path))
 
 
-def vcf_samples(paths: Sequence[Path]) -> set[str]:
-    """Every sample name in the files' headers."""
-    names: set[str] = set()
-    for path in paths:
-        with closing(VCF(str(path))) as vcf:
-            names.update(vcf.samples)
-    return names
-
-
 def to_allele_b(markers: Markers, alt: np.ndarray) -> np.ndarray:
     """Convert ALT allele counts to copies of allele B, keeping missing calls."""
     alt_is_b = (markers.frame["alt"] == markers.frame["allele_b"]).to_numpy()[:, None]
@@ -990,6 +1021,7 @@ def read_vcf(
     filters: VcfFilters | None = None,
     absent: AbsentFill | None = None,
     build: str | None = None,
+    handles: Sequence[VCF | None] | None = None,
 ) -> tuple[Genotypes, VcfReport]:
     """Genotypes at every annotation site for `samples`, merged across `paths`.
 
@@ -1007,8 +1039,13 @@ def read_vcf(
 
     When `build` (the annotation's) is a known build, each file's contig lengths are
     checked against it just before the file's records are read (see `check_build`).
-    Each file is opened once. A file stops the read once enough of its SNP records
-    are compared and too many REF bases differ (see `RefGuard`).
+    A stream is opened once and a regular file twice (header, then records).
+    `handles` come from `peek_vcfs`: one per path, in
+    order, either a stream already open or `None` for a file opened here. A handle
+    is consumed by the read, so do not pass the same handles to `read_vcf` twice.
+    Files opened here are closed as soon as they are read. A file stops the read
+    once enough of its SNP records are compared and too many REF bases differ (see
+    `RefGuard`).
     """
     filters = filters or VcfFilters()
     if (duplicate := markers.duplicate_id()) is not None:
@@ -1019,12 +1056,19 @@ def read_vcf(
     index = site_index(markers)
     found: set[str] = set()
     chroms: set[str] = set()
-    for number, path in enumerate(paths):
+    files = handles if handles is not None else [None] * len(paths)
+    for number, (path, handle) in enumerate(zip(paths, files, strict=True)):
         matrix.file = number
         try:
-            names, seen_chroms = read_file(
-                path, index, samples, filters, matrix, evidence, expected
-            )
+            with ExitStack() as stack:
+                vcf = (
+                    handle
+                    if handle is not None
+                    else stack.enter_context(closing(open_vcf(path)))
+                )
+                names, seen_chroms = read_file(
+                    path, vcf, index, samples, filters, matrix, evidence, expected
+                )
         except SourceClash as clash:
             raise clash_error(clash, markers, samples, paths) from None
         found |= names

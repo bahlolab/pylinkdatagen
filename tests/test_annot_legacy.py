@@ -227,12 +227,71 @@ def test_cli_writes_the_file(legacy_file: Path, tmp_path: Path) -> None:
     out = tmp_path / "v2.tsv.gz"
 
     # Act
-    CliRunner().invoke(
+    result = CliRunner().invoke(
         app, ["annot", "convert-legacy", str(legacy_file), "--out", str(out)]
     )
 
     # Assert
+    assert result.exit_code == 0, result.output
     assert out.exists()
+
+
+def test_cli_refuses_to_overwrite_the_source(legacy_file: Path) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app, ["annot", "convert-legacy", str(legacy_file), "--out", str(legacy_file)]
+    )
+
+    # Assert
+    assert result.exit_code != 0
+    assert "overwrite" in result.output
+
+
+def test_repeated_marker_ids_are_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotDup.txt",
+        [
+            legacy_row("rs1", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs1", "1", "0.2", "9", "A/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="rs1 repeats"):
+        convert_legacy(path)
+
+
+def test_a_decreasing_genetic_position_is_an_input_error(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotMap.txt",
+        [
+            legacy_row("rs1", "1", "0.5", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "1", "0.2", "9", "A/G", "0.5", "0.5"),
+        ],
+    )
+
+    # Act / Assert
+    with pytest.raises(InputError, match="must not decrease"):
+        convert_legacy(path)
+
+
+def test_rows_tied_on_position_keep_source_order(tmp_path: Path) -> None:
+    # Arrange
+    path = write_legacy(
+        tmp_path / "annotTie.txt",
+        [
+            legacy_row("rs9", "1", "0.1", "5", "A/G", "0.5", "0.5"),
+            legacy_row("rs2", "1", "0.1", "5", "A/C", "0.5", "0.5"),
+        ],
+    )
+
+    # Act
+    ids = convert_legacy(path).annotation["id"].to_list()
+
+    # Assert
+    assert ids == ["rs9", "rs2"]
 
 
 def test_cli_names_a_missing_output_folder(legacy_file: Path, tmp_path: Path) -> None:
@@ -254,8 +313,8 @@ def check_same_as_legacy(source: Path, converted: Path) -> None:
     legacy, _ = read_annotation(source)
     v2, header = read_annotation_v2(converted)
     wanted = legacy.frame.filter(pl.col("chrom").is_not_null())
-    wanted = wanted.sort("chrom", "pos")
-    got = v2.frame.sort("chrom", "pos")
+    wanted = wanted.sort("id")
+    got = v2.frame.sort("id")
     assert got.height == wanted.height
     assert got["id"].to_list() == wanted["id"].to_list()
     assert got["rsid"].to_list() == wanted["rsid"].to_list()
@@ -264,12 +323,16 @@ def check_same_as_legacy(source: Path, converted: Path) -> None:
         wanted["cm"].fill_null(-1).to_list(), abs=1e-6
     )
     # The legacy alleles come from SNP_type, complemented when out of order.
-    for flip, pair in (("A/G", "AG"), ("T/G", "AC"), ("G/A", "CT"), ("C/T", "CT")):
-        same = wanted["snp_type"] == flip
-        assert set(got.filter(same)["allele_a"] + got.filter(same)["allele_b"]) <= {
-            pair,
-            pair[::-1],
-        }
+    complement = {"A": "T", "T": "A", "C": "G", "G": "C"}
+    for snp_type in wanted["snp_type"].unique().to_list():
+        first, second = snp_type.split("/")
+        if first > second:
+            first, second = complement[first], complement[second]
+        same = (wanted["snp_type"] == snp_type).to_list()
+        rows = got.filter(pl.Series(same))
+        assert set(zip(rows["allele_a"], rows["allele_b"], strict=True)) == {
+            (first, second)
+        }, snp_type
     for pop in header.populations:
         old, new = wanted[pop], got[pop]
         assert (old.is_null() == new.is_null()).all()

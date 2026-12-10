@@ -151,15 +151,17 @@ def annot_convert_legacy(
     from pylinkdatagen.annot.legacy import convert_legacy, write_legacy_conversion
     from pylinkdatagen.errors import InputError
 
-    try:
-        conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
-    except InputError as error:
-        raise typer.BadParameter(str(error), param_hint="SOURCE") from error
     folder = out.resolve().parent
     if not folder.is_dir():
         raise typer.BadParameter(
             f"the folder {folder} does not exist", param_hint="--out"
         )
+    if out.resolve() == source.resolve():
+        raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
+    try:
+        conversion = convert_legacy(source, keep_ambiguous=keep_ambiguous)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="SOURCE") from error
     write_legacy_conversion(out, conversion)
     for count, reason in (
         (conversion.no_position, "without a chromosome or position"),

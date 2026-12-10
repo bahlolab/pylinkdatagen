@@ -17,10 +17,11 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.chromosomes import chromosome_rank
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, chromosome_rank
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation, sniff_format
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
+from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
 from pylinkdatagen.model import HAPMAP_POPULATIONS, AnnotationFormat, Markers
 from pylinkdatagen.resources.build import BuildInfo, metadata
@@ -91,7 +92,9 @@ def convert_markers(
         pl.col("allele_a").is_not_null() & pl.col("allele_b").is_not_null()
     )
     kept = typed if keep_ambiguous else typed.filter(~is_ambiguous())
-    ordered = kept.sort(chromosome_rank(pl.col("chrom")), "chrom", "pos")
+    ordered = kept.sort(
+        chromosome_rank(pl.col("chrom")), "chrom", "pos", maintain_order=True
+    )
     return (
         ordered,
         rows.height - positioned.height,
@@ -132,6 +135,15 @@ def read_legacy(path: Path) -> Markers:
     return markers
 
 
+def check_converted(annotation: pl.DataFrame, source: str) -> None:
+    """Stop on a repeated ID, or a genetic map that fails on autosomes and X."""
+    ids = annotation["id"]
+    if ids.is_duplicated().any():
+        repeated = ids.filter(ids.is_duplicated())[0]
+        raise InputError(f"{source}: marker ID {repeated} repeats")
+    require_map_order(annotation.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X)), source)
+
+
 def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConversion:
     """Read a legacy Illumina annotation and convert it to version 2."""
     annotation, no_position, no_alleles, ambiguous = convert_markers(
@@ -139,6 +151,7 @@ def convert_legacy(path: Path, *, keep_ambiguous: bool = False) -> LegacyConvers
     )
     if annotation.is_empty():
         raise InputError(f"{path}: no markers left to convert")
+    check_converted(annotation, str(path))
     return LegacyConversion(
         annotation=annotation,
         meta=header_lines(path, keep_ambiguous=keep_ambiguous),

@@ -18,7 +18,11 @@ The four files in the public `annotIllumina` download, `annot1m.txt`, `annot610.
 - `cm` is the HapMap II position as read, `NA` where the source has none (all of chromosome Y in the public files). Frequencies are `NA` where the source has none. Markers are sorted by chromosome (1 to 22, X, then others by name) and position.
 - The 11 HapMap populations are all written to `##populations`, including those with few frequencies.
 
-Three header lines are an extension of version 2, and readers that do not know them ignore them: `##source` names the legacy file, `##source_sha256` holds the SHA-256 of its bytes, and `##ambiguous` says whether strand-ambiguous SNPs were dropped or kept. `linkdatagen run` copies both into `annotation` in `run.json`.
+Three header lines are an extension of version 2, and readers that do not know them ignore them: `##source` names the legacy file, `##source_sha256` holds the SHA-256 of its bytes, and `##ambiguous` says whether strand-ambiguous SNPs were dropped or kept. `linkdatagen run` copies all three into `annotation` in `run.json`.
+
+## Checks at conversion
+
+The command stops when a marker ID repeats or when the HapMap cM position is missing or decreases along an autosome or X, the same check `linkdatagen run` makes, so a bad source file fails here and not in a later run. Rows tied on chromosome and position keep their order in the source file. The command also refuses an `--out` in a folder that does not exist, or equal to the source file.
 
 ## Markers that are left out
 

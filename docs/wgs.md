@@ -15,7 +15,7 @@ This page describes how to prepare whole-genome sequencing (WGS) calls for `link
 
 Only the GRCh37 and GRCh38 regions are known. On any other build, such as T2T-CHM13, a run that includes X markers stops with an error of the form `genome build 'chm13' has no known X pseudoautosomal regions; the annotation's ##build must be one of ... (or an alias)`.
 
-The dropped markers are absent from every output, including the X files, so the run gives no linkage evidence at the tips of X. A disease locus inside a PAR cannot be found. Separately, MINX treats every X marker as X-linked, so it could not analyse PAR markers correctly even if they were kept. linkdatagen cannot analyse the PARs yet, and no option keeps these markers; issue #7 tracks the work. The run drops these markers because the Perl program counts heterozygous male genotypes there as errors (entry 17 in [Differences from the Perl](divergences.md)). Issue [#7](https://github.com/bahlolab/pylinkdatagen/issues/7) tracks treating the PARs as autosomal instead.
+The dropped markers are absent from every output, including the X files, so the run gives no linkage evidence at the tips of X. A disease locus inside a PAR cannot be found. Separately, MINX treats every X marker as X-linked, so it could not analyse PAR markers correctly even if they were kept. linkdatagen cannot analyse the PARs yet, and no option keeps these markers. The run drops these markers because the Perl program counts heterozygous male genotypes there as errors (entry 17 in [Differences from the Perl](divergences.md)). Issue [#7](https://github.com/bahlolab/pylinkdatagen/issues/7) tracks treating the PARs as autosomal instead.
 
 ## Getting calls at every panel site
 

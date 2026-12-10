@@ -86,6 +86,7 @@ from pylinkdatagen.run.finalreport import (
     FinalReportReport,
     array_annotation,
     check_left_out_files,
+    check_unreadable_files,
     read_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -144,7 +145,7 @@ class RunConfig:
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()
-    """Illumina FinalReports, one per sample, read instead of `vcfs`."""
+    """Illumina FinalReports, each with one sample or several, read instead of `vcfs`."""
     common_snps: bool = False
     """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
 
@@ -484,6 +485,7 @@ def open_source(
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
         found = read_files(config.final_reports, names, raw.markers)
+        check_unreadable_files(found)
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
         return source, dataclasses.replace(raw, vcf_samples=source.samples)
     names, handles = peek_vcfs(config.vcfs, stack)

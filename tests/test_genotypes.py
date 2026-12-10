@@ -232,3 +232,16 @@ def test_genotype_matrix_is_int8():
 
     # Assert
     assert genotypes.calls.dtype == np.int8
+
+
+def test_read_final_report_without_a_data_section_is_empty_as_in_r997(tmp_path):
+    # Arrange
+    path = tmp_path / "S1.FinalReport.txt"
+    path.write_text("[Header]\nNum SNPs\t0\n")
+
+    # Act
+    report = illumina.read_final_report(path)
+
+    # Assert
+    assert report.calls == {}
+    assert report.rows == 0

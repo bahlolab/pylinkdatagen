@@ -23,7 +23,6 @@ from pylinkdatagen.io.annotation_v2 import AnnotationHeader
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
-    name_from_file,
     parse_final_report,
 )
 from pylinkdatagen.match import intersect, recode_illumina
@@ -190,16 +189,25 @@ def read_files(
     )
 
 
+def check_unreadable_files(found: FinalReportFiles) -> None:
+    """Stop when a file cannot be read and a sample the pedigree looks for has no
+    readable file, since the unreadable file may hold it. Names every such file."""
+    missing = found.wanted - set(found.files)
+    if found.unreadable and missing:
+        listed = "; ".join(f"{p}: {reason}" for p, reason in found.unreadable.items())
+        raise InputError(
+            f"{len(found.unreadable)} FinalReports are not readable ({listed}) and "
+            f"{len(missing)} pedigree samples have no readable file"
+        )
+
+
 def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
-    """Stop when the pedigree uses a sample that several files hold, or one whose
-    only file cannot be read, and warn of each other file the run leaves out."""
+    """Stop when the pedigree uses a sample that several files hold, and warn of
+    each other file the run leaves out."""
     for sample in used:
         if sample in found.left_out():
             files = " and ".join(str(p) for p in found.files[sample])
             raise InputError(f"{files} are all FinalReports of sample {sample}")
-    for path, reason in found.unreadable.items():
-        if name_from_file(path) in found.wanted - set(found.files):
-            raise InputError(f"{path} is not a readable FinalReport: {reason}")
     for sample in sorted(found.left_out() - set(used)):
         warnings.warn(
             f"{len(found.files[sample])} FinalReports hold sample {sample} "
@@ -250,6 +258,13 @@ def read_genotypes(
     that every sample reports and warns of the rest.
     """
     reports = [found.reports[(name, found.files[name][0])] for name in names]
+    for name, report in zip(names, reports, strict=True):
+        if not report.calls and not report.indels:
+            raise InputError(
+                f"{found.files[name][0]}: none of the SNP names of sample {name} match "
+                "the annotation (the reader keeps names like rs123); check that the "
+                "file is a FinalReport of the chip and that the annotation fits it"
+            )
     in_indels = indel_snps(reports)
     if in_indels:
         warnings.warn(

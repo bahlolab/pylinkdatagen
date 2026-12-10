@@ -141,7 +141,8 @@ def parse_final_report(
             if line.startswith("[Dat"):
                 break
         else:
-            raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
+            if by_sample:
+                raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
         header = handle.readline().rstrip("\n").split("\t")
         snp_col, a1_col, a2_col = column_indices(header)
         sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
@@ -149,7 +150,9 @@ def parse_final_report(
             header.index(c) for c in (CHROM_COLUMN, POSITION_COLUMN) if c in header
         ]
         compare = reference is not None and len(place) == 2
-        needed = max(snp_col, a1_col, a2_col, sample_col or 0)
+        needed = max(snp_col, a1_col, a2_col)
+        if by_sample and sample_col is not None:
+            needed = max(needed, sample_col)
         first = None
         for line in handle:
             fields = line.rstrip("\n").split("\t")
@@ -161,6 +164,10 @@ def parse_final_report(
                 else sample_default
             )
             names.setdefault(sample)
+            # A wanted sample is kept even when none of its rows are rs-named.
+            kept = wanted is None or sample in wanted
+            if kept:
+                accumulated.setdefault(sample, _Calls())
             snp = fields[snp_col]
             if RS_ID.fullmatch(snp) is None:
                 continue
@@ -173,10 +180,8 @@ def parse_final_report(
                     if chrom == known[0]:
                         parsed.compared += 1
                         parsed.agreeing += known[1] == int(parsed_position)
-            if wanted is None or sample in wanted:
-                accumulated.setdefault(sample, _Calls()).add(
-                    snp, fields[a1_col], fields[a2_col]
-                )
+            if kept:
+                accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
     parsed.samples = {name: calls.freeze() for name, calls in accumulated.items()}
     parsed.names = tuple(names)
     return parsed

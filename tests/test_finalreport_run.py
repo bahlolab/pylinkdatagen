@@ -796,8 +796,50 @@ def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "P1.FinalReport.txt is not a readable FinalReport" in str(result.exception)
-    assert "no [Data] section" in str(result.exception)
+    assert "P1.FinalReport.txt: no [Data] section" in str(result.exception)
+    assert "1 FinalReports are not readable" in str(result.exception)
+
+
+def test_a_truncated_project_file_stops_the_run_and_names_the_file(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: a gzip project file cut in half, holding all three samples.
+    import gzip
+
+    project = tmp_path / "project"
+    project.mkdir()
+    whole = project / "whole.txt"
+    write_project_report(whole, trio_genotypes())
+    packed = gzip.compress(whole.read_bytes())
+    whole.unlink()
+    (project / "Project_FinalReport.txt.gz").write_bytes(packed[: len(packed) // 2])
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, source=f"{project}/"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = str(result.exception)
+    assert "Project_FinalReport.txt.gz" in message
+    assert "3 pedigree samples have no readable file" in message
+
+
+def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text().replace("\trs", "\tGSA-rs"))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "P1.FinalReport.txt" in str(result.exception)
+    assert "none of the SNP names of sample P1 match the annotation" in str(
+        result.exception
+    )
 
 
 def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_skipped(

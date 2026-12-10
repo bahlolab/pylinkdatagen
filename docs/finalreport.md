@@ -32,7 +32,7 @@ The run reads every file once, in full, and takes the sample names from the `Sam
 
 The run prints the same warnings as it does for VCFs, worded for FinalReports: pedigree individuals without a FinalReport, FinalReports of people who are not in the pedigree, affected individuals with no calls, and families with too few typed members. `run.json` records the matching in `sample_matching`.
 
-Each sample that the pedigree uses must come from exactly one file. If two files hold the same sample and a pedigree individual uses it, the run stops. If no individual uses it, the run warns, leaves those files out and records them in `finalreport.repeated_samples`. This differs from r997, which takes one file per sample (divergence 46). A file that cannot be read, such as one without a `[Data]` section, is skipped with a warning and listed in `finalreport.unreadable_files`. The run stops only when a pedigree individual's sample has no readable file. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
+Each sample that the pedigree uses must come from exactly one file. If two files hold the same sample and a pedigree individual uses it, the run stops. If no individual uses it, the run warns, leaves those files out and records them in `finalreport.repeated_samples`. This differs from r997, which takes one file per sample (divergence 46). A file that cannot be read, such as one without a `[Data]` section, is skipped with a warning and listed in `finalreport.unreadable_files`. The run stops, naming every unreadable file and its reason, when some file cannot be read and some pedigree sample has no readable file, because the unreadable file may hold that sample, as a truncated project export would. A sample whose rows have no rs-named SNPs also stops the run. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
 
 ## What is read
 
@@ -60,4 +60,3 @@ Markers that no sample has a call at are dropped, and `genotypeCallRateHomHetMis
 
 - Version-2 annotations with `--finalreport`. A run that gives one stops with a message. The annotation is read by one function in `pylinkdatagen.run.pipeline` (`read_run_annotation`), where support for them will be added.
 - The universal HapMap annotations (`annotHapMap2U.txt`) and the Affymetrix annotations with `--finalreport`.
-- FinalReports with several samples in one file.

@@ -43,7 +43,9 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `no FinalReport files found at <path>; give a folder, a file or a file-name prefix, for files whose names contain 'FinalReport'`
 - `no pedigree individual matches a FinalReport sample name; looked for <names>; the FinalReports have <names>`
 - `<file 1> and <file 2> are all FinalReports of sample <name>`, or the warning `<n> FinalReports hold sample <name> ... none is used`
-- `<file> is not a readable FinalReport: <reason>`. This stops the run when it is the only file of a pedigree individual's sample, and it is a warning for a file that the run skips.
+- `<n> FinalReports are not readable (<file>: <reason>; ...) and <m> pedigree samples have no readable file`. The run stops when some file cannot be read and some pedigree sample has no readable file, because the unreadable file may hold it. When every pedigree sample has a readable file, the same text is a warning for each skipped file.
+- `<file>: none of the SNP names of sample <name> match the annotation`. The file has no rs-named SNPs, as with names like `GSA-rs123`, which the reader does not keep.
+- `no SNP is reported by every sample`. With `--common-snps`, the samples report disjoint sets of SNPs, so the files come from different chips or exports.
 - The warning `<n> SNPs have an insertion or deletion call in some sample and were left out for every sample`
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
@@ -58,7 +60,8 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv`, `.gz` and `.bz2`.
 - The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.
 - Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
-- The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest.
+- The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest. If the samples share no SNP, it stops with `no SNP is reported by every sample`.
+- A project export is truncated or damaged, for example a cut-off `.gz` file. The run stops, because its samples would otherwise be left untyped.
 - The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
 - A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
 - The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.

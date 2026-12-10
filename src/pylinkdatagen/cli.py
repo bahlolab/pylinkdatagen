@@ -126,6 +126,46 @@ def annot_build(
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
+@annot_app.command("convert-legacy")
+def annot_convert_legacy(
+    source: Annotated[
+        Path,
+        typer.Argument(
+            help="Original LINKDATAGEN Illumina annotation (annot610.txt and the like).",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
+    ],
+    drop_ambiguous: Annotated[
+        bool,
+        typer.Option(
+            "--drop-ambiguous",
+            help="Leave out A/T and C/G SNPs, as r997 does unless told otherwise.",
+        ),
+    ] = False,
+) -> None:
+    """Convert an original LINKDATAGEN Illumina annotation (GRCh37) to version 2."""
+    from pylinkdatagen.annot.legacy import convert_legacy, write_legacy_conversion
+    from pylinkdatagen.errors import InputError
+
+    try:
+        conversion = convert_legacy(source, drop_ambiguous=drop_ambiguous)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="SOURCE") from error
+    write_legacy_conversion(out, conversion)
+    for count, reason in (
+        (conversion.no_position, "without a chromosome or position"),
+        (conversion.no_alleles, "without two SNP_type alleles"),
+        (conversion.ambiguous, "A/T or C/G"),
+    ):
+        if count:
+            typer.echo(f"Left out {count} markers {reason}.")
+    typer.echo(f"Wrote {conversion.annotation.height} markers to {out}")
+
+
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:

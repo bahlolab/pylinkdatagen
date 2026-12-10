@@ -82,6 +82,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.build` | text | Genome build of the annotation, for example `GRCh38`. |
 | `annotation.panel` | text | Description of the marker panel. |
 | `annotation.panel_filter` | text | Filters applied against the full panel when the annotation was built. Present only when the annotation records them. |
+| `annotation.source` | text | The legacy file that `linkdatagen annot convert-legacy` converted. Present only when the annotation records it. |
+| `annotation.source_sha256` | text | SHA-256 of that legacy file. Present only when the annotation records it. |
 | `annotation.genetic_map` | text | Description of the genetic map. |
 | `annotation.frequencies` | text | Source of the allele frequencies, and which allele they are for (`allele=B`). |
 | `annotation.populations` | text | Comma-separated populations with frequencies in the annotation. |

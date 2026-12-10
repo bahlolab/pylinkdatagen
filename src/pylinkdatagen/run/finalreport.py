@@ -2,16 +2,15 @@
 
 The file reader and the recode are r997's (`io.genotypes.illumina`, `match`); this
 module adds what a run needs around them: finding each sample's file by the sample
-ID inside it, the legacy Illumina annotation as a run annotation, and the checks
-that stop a run on the wrong build or on files that do not belong together.
+ID inside it (a file may hold several samples), the legacy Illumina annotation as a
+run annotation, and the checks that stop a run on the wrong build or on files that
+do not belong together.
 """
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-
-import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
@@ -24,10 +23,8 @@ from pylinkdatagen.io.annotation_v2 import AnnotationHeader
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
-    final_report_sample,
-    leading_sample_ids,
     name_from_file,
-    read_final_report,
+    parse_final_report,
 )
 from pylinkdatagen.match import intersect, recode_illumina
 from pylinkdatagen.model import (
@@ -64,6 +61,12 @@ class FinalReportReport:
     file has `Chr` and `Position` columns with enough comparable SNPs."""
     position_agreement: float | None
     """Lowest share, over the files, of compared SNPs at the annotation's position."""
+    indel_snps: int = 0
+    """SNPs left out because a sample has an insertion or deletion call at them."""
+    repeated_samples: dict[str, list[str]] = field(default_factory=dict)
+    """Files of each sample that several files hold, when no individual uses it."""
+    unreadable_files: dict[str, str] = field(default_factory=dict)
+    """Files that are not readable FinalReports, with the reason, left out."""
 
 
 def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
@@ -104,82 +107,108 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
 
 @dataclass(frozen=True)
 class FinalReportFiles:
-    """The FinalReports given to a run, sorted by what each holds."""
+    """The FinalReports given to a run, read once each."""
 
-    files: dict[str, Path] = field(default_factory=dict)
-    """File of each sample that one file holds."""
-    repeated: dict[str, list[Path]] = field(default_factory=dict)
-    """Files of each sample that several files hold."""
-    several: dict[str, tuple[Path, frozenset[str]]] = field(default_factory=dict)
-    """Files with calls for more than one sample, by their first sample, with the
-    sample IDs found."""
-    unreadable: dict[str, tuple[Path, str]] = field(default_factory=dict)
-    """Files that are not FinalReports, by the sample name their file name gives,
-    with the reason."""
+    files: dict[str, list[Path]] = field(default_factory=dict)
+    """Files that hold each sample, by sample name, in the order given."""
+    reports: dict[tuple[str, Path], FinalReport] = field(default_factory=dict)
+    """Calls of each wanted sample in each file that holds it."""
+    unreadable: dict[Path, str] = field(default_factory=dict)
+    """Files that are not FinalReports, with the reason."""
+    wanted: frozenset[str] = frozenset()
+    """Sample names the pedigree looks for; calls are kept for these only."""
+    positions_compared: int = 0
+    position_agreement: float | None = None
 
     def left_out(self) -> set[str]:
-        """Sample names whose files cannot be used, which the run reports itself."""
-        return set(self.repeated) | set(self.several) | set(self.unreadable)
+        """Samples that several files hold, which the run reports itself."""
+        return {name for name, paths in self.files.items() if len(paths) > 1}
 
 
-def sample_files(paths: Sequence[Path]) -> FinalReportFiles:
-    """Sort FinalReports by the sample ID inside each, in the order given.
+def position_share(compared: int, agreeing: int) -> float | None:
+    """The share of compared SNPs at the annotation's position, or None when fewer
+    than `MIN_POSITIONS_COMPARED` could be compared.
 
-    A file without a `[Data]` section, or one that cannot be read, is set aside
-    with its reason, so that one stray file in a folder does not stop the run.
+    Calls join the annotation by SNP name and positions come from the annotation,
+    so a low share never changes the result.
     """
-    files: dict[str, Path] = {}
-    repeated: dict[str, list[Path]] = {}
-    several: dict[str, tuple[Path, frozenset[str]]] = {}
-    unreadable: dict[str, tuple[Path, str]] = {}
+    if compared < MIN_POSITIONS_COMPARED:
+        return None
+    return agreeing / compared
+
+
+def reference_positions(markers: Markers) -> dict[str, tuple[str, int]]:
+    """Chromosome and position of each annotation marker, by SNP name."""
+    frame = markers.frame
+    return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
+
+
+def warn_of_build(path: Path, compared: int, share: float | None) -> None:
+    """Warn when a file's positions mostly differ from the annotation's."""
+    if share is not None and share < MIN_POSITION_AGREEMENT:
+        warnings.warn(
+            f"{path}: only {share:.0%} of {compared} SNPs are at the annotation's "
+            "position, so the file is probably on another build than the "
+            "annotation (build 37). Calls are matched by SNP name and positions "
+            "are taken from the annotation, so the run goes on",
+            FinalReportWarning,
+            stacklevel=3,
+        )
+
+
+def read_files(
+    paths: Sequence[Path], wanted: Collection[str], markers: Markers
+) -> FinalReportFiles:
+    """Read each FinalReport once, in full, and sort its samples.
+
+    Calls are kept for the `wanted` samples only; the names of the others are kept
+    for the matching report. A file that cannot be read is set aside with its reason,
+    so that one stray file in a folder does not stop the run.
+    """
+    reference = reference_positions(markers)
+    files: dict[str, list[Path]] = {}
+    reports: dict[tuple[str, Path], FinalReport] = {}
+    unreadable: dict[Path, str] = {}
+    lowest: tuple[int, float | None] = (0, None)
     for path in paths:
         try:
-            sample = final_report_sample(path)
-            ids = leading_sample_ids(path)
+            parsed = parse_final_report(path, wanted, reference)
+            if not parsed.names:
+                raise InputError(f"{path}: no data rows after the [Data] header")
         except (InputError, OSError, EOFError, UnicodeDecodeError) as error:
-            reason = str(error).removeprefix(f"{path}: ")
-            unreadable[name_from_file(path)] = (path, reason)
+            unreadable[path] = str(error).removeprefix(f"{path}: ")
             continue
-        if len(ids) > 1:
-            several[sample] = (path, ids)
-        if sample in repeated:
-            repeated[sample].append(path)
-        elif sample in files:
-            repeated[sample] = [files.pop(sample), path]
-        else:
-            files[sample] = path
-    return FinalReportFiles(files, repeated, several, unreadable)
+        for name in parsed.names:
+            files.setdefault(name, []).append(path)
+        reports |= {(name, path): calls for name, calls in parsed.samples.items()}
+        share = position_share(parsed.compared, parsed.agreeing)
+        warn_of_build(path, parsed.compared, share)
+        if share is not None and (lowest[1] is None or share < lowest[1]):
+            lowest = (parsed.compared, share)
+    return FinalReportFiles(
+        files, reports, unreadable, frozenset(wanted), lowest[0], lowest[1]
+    )
 
 
 def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
-    """Stop when the pedigree uses a sample whose file cannot be used, and warn of
-    each other such file, which the run leaves out."""
+    """Stop when the pedigree uses a sample that several files hold, or one whose
+    only file cannot be read, and warn of each other file the run leaves out."""
     for sample in used:
-        if sample in found.repeated:
-            files = " and ".join(str(p) for p in found.repeated[sample])
+        if sample in found.left_out():
+            files = " and ".join(str(p) for p in found.files[sample])
             raise InputError(f"{files} are all FinalReports of sample {sample}")
-        if sample in found.unreadable:
-            path, reason = found.unreadable[sample]
+    for path, reason in found.unreadable.items():
+        if name_from_file(path) in found.wanted - set(found.files):
             raise InputError(f"{path} is not a readable FinalReport: {reason}")
-        if sample in found.several:
-            path, ids = found.several[sample]
-            check_one_sample(path, sample, ids)
-    for sample, files in found.repeated.items():
+    for sample in sorted(found.left_out() - set(used)):
         warnings.warn(
-            f"{len(files)} FinalReports hold sample {sample} ({', '.join(map(str, files))}); "
-            "none is used because no pedigree individual has that name",
+            f"{len(found.files[sample])} FinalReports hold sample {sample} "
+            f"({', '.join(map(str, found.files[sample]))}); none is used because no "
+            "pedigree individual has that name",
             FinalReportWarning,
             stacklevel=2,
         )
-    for sample, (path, ids) in found.several.items():
-        warnings.warn(
-            f"{path} has calls for more than one sample ({', '.join(sorted(ids))}, ...) "
-            "and is left out because no pedigree individual is named "
-            f"{sample}; export one FinalReport for each sample",
-            FinalReportWarning,
-            stacklevel=2,
-        )
-    for path, reason in found.unreadable.values():
+    for path, reason in found.unreadable.items():
         warnings.warn(
             f"{path} is not a readable FinalReport and was skipped: {reason}",
             FinalReportWarning,
@@ -187,74 +216,26 @@ def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
         )
 
 
-def check_one_sample(path: Path, sample: str, sample_ids: frozenset[str]) -> None:
-    """Stop when a FinalReport holds calls of other samples than `sample`, the one
-    the run took its name from."""
-    if sample_ids - {sample}:
-        raise InputError(
-            f"{path} has calls for {len(sample_ids)} samples "
-            f"({', '.join(sorted(sample_ids))}) but the run uses it as sample "
-            f"{sample}; export one FinalReport for each sample"
-        )
+def left_out_record(
+    found: FinalReportFiles, used: Collection[str]
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """The unused repeated samples with their files, and the unreadable files with
+    their reasons, as run.json records them."""
+    repeated = {
+        sample: [str(p) for p in found.files[sample]]
+        for sample in sorted(found.left_out() - set(used))
+    }
+    return repeated, {str(p): reason for p, reason in found.unreadable.items()}
 
 
-def check_positions(
-    files: Sequence[Path], reports: Sequence[FinalReport], markers: Markers
-) -> tuple[int, float | None]:
-    """Compare each file's positions with the annotation's and warn for a file that
-    disagrees. Returns the compared count and share of the file with the lowest share
-    (0 and None when no file has enough positions)."""
-    lowest: tuple[int, float | None] = (0, None)
-    for path, report in zip(files, reports, strict=True):
-        count, share = position_share(report.positions, markers)
-        if share is None:
-            continue
-        if share < MIN_POSITION_AGREEMENT:
-            warnings.warn(
-                f"{path}: only {share:.0%} of {count} SNPs are at the annotation's "
-                "position, so the file is probably on another build than the "
-                "annotation (build 37). Calls are matched by SNP name and positions "
-                "are taken from the annotation, so the run goes on",
-                FinalReportWarning,
-                stacklevel=2,
-            )
-        if lowest[1] is None or share < lowest[1]:
-            lowest = (count, share)
-    return lowest
-
-
-def position_share(
-    positions: dict[str, tuple[str, int]], markers: Markers
-) -> tuple[int, float | None]:
-    """How many SNPs of a FinalReport can be compared with the annotation's
-    positions, and the share at the same position.
-
-    The share is None without positions in the file or with fewer than
-    `MIN_POSITIONS_COMPARED` comparable SNPs. Calls join the annotation by SNP name
-    and positions come from the annotation, so a low share never changes the result.
-    """
-    if not positions:
-        return 0, None
-    reported = pl.DataFrame(
-        {
-            "id": list(positions),
-            "report_chrom": [c for c, _ in positions.values()],
-            "report_pos": [p for _, p in positions.values()],
-        },
-        schema={"id": pl.String, "report_chrom": pl.String, "report_pos": pl.Int64},
-    )
-    compared = markers.frame.select("id", "chrom", "pos").join(reported, on="id")
-    compared = compared.filter(
-        pl.col("chrom") == pl.col("report_chrom").str.strip_prefix("chr")
-    )
-    if compared.height < MIN_POSITIONS_COMPARED:
-        return compared.height, None
-    agreeing = int((compared["pos"] == compared["report_pos"]).sum())
-    return compared.height, agreeing / compared.height
+def indel_snps(reports: Sequence[FinalReport]) -> int:
+    """SNPs that some report has an insertion or deletion call at and another keeps."""
+    indels = set().union(*(r.indels for r in reports))
+    return len(indels & set().union(*(r.calls for r in reports)))
 
 
 def read_genotypes(
-    files: Sequence[Path],
+    found: FinalReportFiles,
     names: Sequence[str],
     sample_ids: tuple[tuple[str, str], ...],
     markers: Markers,
@@ -263,15 +244,20 @@ def read_genotypes(
     """Genotypes of `sample_ids` from their FinalReports, at the annotation SNPs
     they report, in annotation order.
 
-    `files`, the FinalReport sample `names` and `sample_ids` are in the same order.
-    Calls are recoded to copies of allele B; the returned markers are those present
-    in the reports. Samples must report the same SNPs, unless `common_snps` keeps
-    the SNPs that every sample reports and warns of the rest.
+    `names` are the FinalReport sample names, in the order of `sample_ids`. Calls
+    are recoded to copies of allele B; the returned markers are those present in the
+    reports. Samples must report the same SNPs, unless `common_snps` keeps the SNPs
+    that every sample reports and warns of the rest.
     """
-    reports = [read_final_report(path) for path in files]
-    compared, share = check_positions(files, reports, markers)
-    for path, report, name in zip(files, reports, names, strict=True):
-        check_one_sample(path, name, report.sample_ids)
+    reports = [found.reports[(name, found.files[name][0])] for name in names]
+    in_indels = indel_snps(reports)
+    if in_indels:
+        warnings.warn(
+            f"{in_indels} SNPs have an insertion or deletion call in some sample "
+            "and were left out for every sample",
+            FinalReportWarning,
+            stacklevel=2,
+        )
     allele_calls, _ = combine_final_reports(
         reports,
         sample_ids,
@@ -303,13 +289,17 @@ def read_genotypes(
             FinalReportWarning,
             stacklevel=2,
         )
+    repeated, unreadable = left_out_record(found, names)
     report = FinalReportReport(
         snps_in_reports=match.genotyped,
         absent_from_annotation=match.absent_from_annotation,
         absent_from_reports=match.absent_from_genotypes,
         matched=match.matched,
         unrecoded_calls=unrecoded,
-        positions_compared=compared,
-        position_agreement=share,
+        positions_compared=found.positions_compared,
+        position_agreement=found.position_agreement,
+        indel_snps=in_indels,
+        repeated_samples=repeated,
+        unreadable_files=unreadable,
     )
     return recoded, genotypes, report

@@ -125,6 +125,9 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.matched` | integer | Markers in both the FinalReports and the annotation. Markers that no sample has a call at are dropped later, and counted in `markers.called`. |
 | `finalreport.unrecoded_calls` | integer | Calls set missing because their alleles are not the two alleles of the annotation SNP (a `--` call is not counted). A run warns when this is not 0. |
 | `finalreport.positions_compared` | integer | SNPs compared in the file with the lowest `finalreport.position_agreement`: their position in the FinalReport against the annotation's. 0 when no file has `Chr` and `Position` columns with at least 100 comparable SNPs. |
+| `finalreport.indel_snps` | integer | SNPs left out for every sample because one sample has an insertion or deletion call at them. A run warns when this is not 0. |
+| `finalreport.repeated_samples` | object | Samples that several files hold and no pedigree individual uses, each with its files. The run does not use those files. |
+| `finalreport.unreadable_files` | object | Files that are not readable FinalReports (no `[Data]` section or no data rows), each with the reason. The run skips them. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |
 | `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
@@ -142,7 +145,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `merlin_bits` | object | MERLIN's bit complexity, 2*n* − *f*, of each family in the written pedigree, keyed by family ID, where *n* is the number of non-founders and *f* the number of founders. Only founders with a child in the family count towards *f*, because MERLIN does not subtract a bit for a childless founder, so the count is never below 0. It is the autosomal count and an upper bound on what MERLIN uses. The count is always recorded. When MERLIN output for an autosome is requested, `linkdatagen run` also warns about each family above MERLIN's default limit of 24 bits. See [the troubleshooting entry](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree). |
 | `sample_matching` | object | How pedigree individuals matched VCF samples. |
 | `sample_matching.unmatched_individuals` | list of objects | Pedigree individuals without a VCF sample, in pedigree order. Each object has `fid`, `iid` and `sample`, the VCF sample name that the run looked for. |
-| `sample_matching.unused_vcf_samples` | list of text | VCF samples that no pedigree individual uses. |
+| `sample_matching.unused_vcf_samples` | list of text | VCF or FinalReport samples that no pedigree individual uses. A FinalReport sample that several files hold is in `finalreport.repeated_samples` instead. |
 | `sample_matching.untyped_affected` | list of objects | The affected individuals among `sample_matching.unmatched_individuals`. |
 | `sample_matching.families` | list of objects | One object for each family, in file order, with `family`, `members`, `typed`, `affected` and `typed_affected` (counts of individuals). |
 | `population_fit` | object | How well each annotation population fits the family, as in [`populationFit.txt`](#populationfittxt). |

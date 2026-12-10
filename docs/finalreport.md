@@ -5,7 +5,7 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
 ## What you need
 
 - A pedigree file with six columns (family ID, individual ID, father, mother, sex, affection status).
-- One FinalReport for each genotyped individual, exported from GenomeStudio with the `Sample ID`, `SNP Name`, `Allele1 - Top` and `Allele2 - Top` columns. Each file holds one sample. The calls must be on the Top strand, which is the strand that the original LINKDATAGEN annotations use.
+- FinalReports of the genotyped individuals, exported from GenomeStudio with the `Sample ID`, `SNP Name`, `Allele1 - Top` and `Allele2 - Top` columns. A file may hold one sample or several, as a project export does. The calls must be on the Top strand, which is the strand that the original LINKDATAGEN annotations use.
 - An Illumina annotation from the original LINKDATAGEN (`annotIllumina/annot610.txt` and its siblings) that matches the chip. These files are on genome build 37 (hg19), and they carry HapMap II genetic positions and frequencies for eleven HapMap populations.
 - A population for the allele frequencies, such as `CEU`. The annotation must have frequencies for it.
 
@@ -28,11 +28,11 @@ The options that only read VCFs (`--min-dp`, `--min-gq`, `--keep-filtered`, `--m
 
 ## How samples are matched
 
-The run takes each file's sample name from the `Sample ID` column of its first row. If the file has no such column, it uses the file name without its extension and without the word `FinalReport` and the separators around it, so `P1.FinalReport.txt` and `FinalReport_P1.txt` both give `P1`, and r997's numbered `fam_FinalReport1.txt` gives `fam1`. The first row is the first data line that is not blank or short. A pedigree individual is genotyped when its IID is one of these names. If the names differ, give `--sample-names` with lines of `IID name` or `FID IID name`, exactly as for VCF samples (see [Matching pedigree individuals to samples](troubleshooting.md#no-pedigree-individual-matches-a-vcf-sample)).
+The run reads every file once, in full, and takes the sample names from the `Sample ID` column, wherever it is. A file may hold several samples, one after the other. If a file has no such column, it is one sample, named from the file name without its extension and without the word `FinalReport` and the separators around it, so `P1.FinalReport.txt` and `FinalReport_P1.txt` both give `P1`, and r997's numbered `fam_FinalReport1.txt` gives `fam1`. The run keeps the calls only of the samples that the pedigree names, so a project file with many other samples costs little memory. A pedigree individual is genotyped when its IID is one of these names. If the names differ, give `--sample-names` with lines of `IID name` or `FID IID name`, exactly as for VCF samples (see [Matching pedigree individuals to samples](troubleshooting.md#no-pedigree-individual-matches-a-vcf-sample)).
 
 The run prints the same warnings as it does for VCFs, worded for FinalReports: pedigree individuals without a FinalReport, FinalReports of people who are not in the pedigree, affected individuals with no calls, and families with too few typed members. `run.json` records the matching in `sample_matching`.
 
-Two files that hold one sample stop the run when a pedigree individual uses that sample. If no individual uses it, the run warns and leaves those files out. A file that holds the calls of more than one sample stops the run when a pedigree individual uses it, and is left out with a warning otherwise. Export one FinalReport per sample. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
+Each sample that the pedigree uses must come from exactly one file. If two files hold the same sample and a pedigree individual uses it, the run stops. If no individual uses it, the run warns, leaves those files out and records them in `finalreport.repeated_samples`. This differs from r997, which takes one file per sample (divergence 46). A file that cannot be read, such as one without a `[Data]` section, is skipped with a warning and listed in `finalreport.unreadable_files`. The run stops only when a pedigree individual's sample has no readable file. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
 
 ## What is read
 

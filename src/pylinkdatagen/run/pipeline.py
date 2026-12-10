@@ -86,7 +86,7 @@ from pylinkdatagen.run.finalreport import (
     FinalReportReport,
     array_annotation,
     check_left_out_files,
-    sample_files,
+    read_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
 from pylinkdatagen.run.samples import (
@@ -471,15 +471,28 @@ class GenotypeRead:
     final_report: FinalReportReport | None = None
 
 
-def open_source(config: RunConfig, stack: ExitStack) -> GenotypeSource:
-    """Open the VCFs or find the FinalReports' samples, whichever the run reads."""
+def open_source(
+    config: RunConfig, stack: ExitStack
+) -> tuple[GenotypeSource, RawInputs]:
+    """Open the genotype files far enough to know their samples, and read the pedigree
+    and annotation.
+
+    FinalReports are read in full here, once, keeping calls for the samples that the
+    pedigree names, so the pedigree and annotation come first.
+    """
     if config.final_reports:
-        found = sample_files(config.final_reports)
-        return GenotypeSource(
-            FINAL_REPORT_KIND, set(found.files) | found.left_out(), found=found
-        )
+        raw = read_inputs(config, set())
+        names = wanted_samples(raw.pedigree, config.sample_names)
+        found = read_files(config.final_reports, names, raw.markers)
+        source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
+        return source, dataclasses.replace(raw, vcf_samples=source.samples)
     names, handles = peek_vcfs(config.vcfs, stack)
-    return GenotypeSource(VCF_KIND, names, handles)
+    return GenotypeSource(VCF_KIND, names, handles), read_inputs(config, names)
+
+
+def wanted_samples(frame: pl.DataFrame, renames: ped_io.SampleNames) -> set[str]:
+    """The sample name looked for by each pedigree individual."""
+    return {renames.name(fid, iid) for fid, iid in frame.select("fid", "iid").rows()}
 
 
 def read_genotypes(
@@ -491,9 +504,12 @@ def read_genotypes(
 ) -> GenotypeRead:
     """Genotypes of the matched individuals at the annotation `markers`."""
     if source.kind == FINAL_REPORT_KIND:
-        files = [source.found.files[name] for name in inputs.vcf_names]
         sites, genotypes, report = read_final_reports(
-            files, inputs.vcf_names, inputs.sample_ids, markers, config.common_snps
+            source.found,
+            inputs.vcf_names,
+            inputs.sample_ids,
+            markers,
+            config.common_snps,
         )
         return GenotypeRead(sites, genotypes, final_report=report)
     genotypes, report = read_vcf(
@@ -520,19 +536,22 @@ def run_pipeline(
     pedigree is matched, before the long stages and whether or not they succeed.
     """
     with ExitStack() as stack:
-        source = open_source(config, stack)
-        raw = read_inputs(config, source.samples)
+        source, raw = open_source(config, stack)
         inputs = match_pedigree(
             raw.pedigree, raw.vcf_samples, config.sample_names, source.kind
         )
-        if on_matching:
-            # The left-out files get their own warning, with the files named.
-            unused = tuple(
+        # Repeated samples that nobody uses get their own warning, naming the files.
+        matching = dataclasses.replace(
+            inputs.matching,
+            unused_vcf_samples=tuple(
                 s
                 for s in inputs.matching.unused_vcf_samples
                 if s not in source.found.left_out()
-            )
-            on_matching(dataclasses.replace(inputs.matching, unused_vcf_samples=unused))
+            ),
+        )
+        inputs = dataclasses.replace(inputs, matching=matching)
+        if on_matching:
+            on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
         usable = filter_chromosomes(raw.markers, config.pop, config.regions)

@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes.illumina import parse_final_report
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -368,21 +369,60 @@ def test_two_files_for_one_sample_are_a_stop(inputs: dict[str, Path]) -> None:
     assert "are all FinalReports of sample P1" in str(result.exception)
 
 
-def test_a_file_with_several_samples_is_a_stop(inputs: dict[str, Path]) -> None:
-    # Arrange
-    calls = trio_genotypes()["P1"]
-    ids = ["P1"] * (SNPS - 1) + ["P2"]
-    write_final_report(inputs["reports"] / "P1.FinalReport.txt", "P1", calls, (), ids)
+def write_project_report(
+    path: Path, samples: dict[str, list[str]], id_last: bool = False
+) -> None:
+    """One FinalReport holding all `samples`, one after the other, as a GenomeStudio
+    project export does, with `Sample ID` first or last."""
+    header = "SNP Name\tAllele1 - Top\tAllele2 - Top\tSample ID" if id_last else HEADER
+    rows = []
+    for sample, calls in samples.items():
+        for i, pair in enumerate(calls):
+            fields = [snp_name(i), pair[0], pair[1]]
+            rows.append("\t".join([*fields, sample] if id_last else [sample, *fields]))
+    path.write_text(f"[Header]\n[Data]\n{header}\n" + "\n".join(rows) + "\n")
+
+
+@pytest.mark.divergence(46)
+@pytest.mark.parametrize("id_last", [False, True])
+def test_one_file_with_all_the_samples_gives_the_same_run_as_one_file_each(
+    inputs: dict[str, Path], tmp_path: Path, id_last: bool
+) -> None:
+    # Arrange: r997 needs one FinalReport per sample.
+    CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+    separate = (inputs["out"] / "orderedSNPs.txt").read_text()
+    project = tmp_path / "project"
+    project.mkdir()
+    write_project_report(project / "Project.FinalReport.txt", trio_genotypes(), id_last)
+    inputs = {**inputs, "out": tmp_path / "out_project"}
 
     # Act
-    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, source=f"{project}/"))
 
     # Assert
-    assert isinstance(result.exception, InputError)
-    assert (
-        "has calls for 2 samples (P1, P2) but the run uses it as sample P1; export one FinalReport for each sample"
-        in str(result.exception)
-    )
+    assert result.exit_code == 0, result.output
+    assert (inputs["out"] / "orderedSNPs.txt").read_text() == separate
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_a_sample_in_two_files_is_a_stop_only_when_the_pedigree_uses_it(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: P1 is in a project file and in its own file.
+    project = tmp_path / "project"
+    project.mkdir()
+    write_project_report(project / "Project.FinalReport.txt", trio_genotypes())
+    write_project_report(project / "Z.FinalReport.txt", {"Z1": trio_genotypes()["C1"]})
+    write_project_report(project / "Z2.FinalReport.txt", {"Z1": trio_genotypes()["C1"]})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, source=f"{project}/"))
+
+    # Assert: Z1 is unused and repeated, so the run goes on.
+    assert result.exit_code == 0, result.output
+    assert "2 FinalReports hold sample Z1" in flat(result.stderr)
+    assert run_json(inputs)["finalreport"]["repeated_samples"].keys() == {"Z1"}
+    assert "Z1" not in run_json(inputs)["sample_matching"]["unused_vcf_samples"]
 
 
 def test_samples_with_different_snps_are_a_stop_without_remove_ais_advice(
@@ -760,24 +800,77 @@ def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
     assert "no [Data] section" in str(result.exception)
 
 
-def test_a_file_with_several_samples_that_nobody_uses_is_left_out_with_a_warning(
+def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_skipped(
     inputs: dict[str, Path],
 ) -> None:
-    # Arrange
-    calls = trio_genotypes()["C1"]
-    ids = ["Z1"] * (SNPS // 2) + ["Z2"] * (SNPS - SNPS // 2)
-    write_final_report(inputs["reports"] / "Z.FinalReport.txt", "Z1", calls, (), ids)
+    # Arrange: P1 has a good .txt and a broken .tsv; the name P1 is the same.
+    (inputs["reports"] / "P1.FinalReport.tsv").write_text("truncated\n")
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    stderr = flat(result.stderr)
     assert result.exit_code == 0, result.output
-    assert "Z.FinalReport.txt has calls for more than one sample (Z1, Z2" in stderr
-    assert "not in the pedigree and are not used" not in stderr
-    assert "not in the pedigree and is not used" not in stderr
+    assert "P1.FinalReport.tsv is not a readable FinalReport" in flat(result.stderr)
+    unreadable = run_json(inputs)["finalreport"]["unreadable_files"]
+    assert list(unreadable) == [str(inputs["reports"] / "P1.FinalReport.tsv")]
+
+
+def test_a_file_with_two_samples_where_only_one_is_in_the_pedigree(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: P1 shares a file with Z9, who is not in the pedigree.
+    calls = trio_genotypes()
+    (inputs["reports"] / "P1.FinalReport.txt").unlink()
+    write_project_report(
+        inputs["reports"] / "Mixed.FinalReport.txt",
+        {"P1": calls["P1"], "Z9": calls["C1"]},
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
     assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+    assert run_json(inputs)["sample_matching"]["unused_vcf_samples"] == ["Z9"]
+
+
+def test_samples_nobody_wants_are_named_but_their_calls_are_not_kept(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "Project.FinalReport.txt"
+    write_project_report(path, trio_genotypes())
+
+    # Act
+    parsed = parse_final_report(path, {"P2"})
+
+    # Assert
+    assert parsed.names == ("P1", "P2", "C1")
+    assert list(parsed.samples) == ["P2"]
+
+
+def test_snps_dropped_for_an_indel_in_another_sample_are_counted_and_warned(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs999 is an indel call in P1 and `--` in the others.
+    for sample, pair in (("P1", "ID"), ("P2", "--"), ("C1", "--")):
+        extra = (("rs999", pair),)
+        write_final_report(
+            inputs["reports"] / f"{sample}.FinalReport.txt",
+            sample,
+            trio_genotypes()[sample],
+            extra,
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["indel_snps"] == 1
+    assert "1 SNPs have an insertion or deletion call" in flat(result.stderr)
 
 
 def test_a_repeated_sample_nobody_uses_is_warned_of_once(

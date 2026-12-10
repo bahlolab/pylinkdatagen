@@ -43,7 +43,8 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `no FinalReport files found at <path>; give a folder, a file or a file-name prefix, for files whose names contain 'FinalReport'`
 - `no pedigree individual matches a FinalReport sample name; looked for <names>; the FinalReports have <names>`
 - `<file 1> and <file 2> are all FinalReports of sample <name>`, or the warning `<n> FinalReports hold sample <name> ... none is used`
-- `<file> has calls for <n> samples (<IDs>) but the run uses it as sample <name>; export one FinalReport for each sample`
+- `<file> is not a readable FinalReport: <reason>`. This stops the run when it is the only file of a pedigree individual's sample, and it is a warning for a file that the run skips.
+- The warning `<n> SNPs have an insertion or deletion call in some sample and were left out for every sample`
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
@@ -64,7 +65,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 
 **How to tell them apart.** Read `sample_matching` and `finalreport` in `run.json`, after a run that gets as far as writing it. `sample_matching.unmatched_individuals` shows the names that the run looked for, and `sample_matching.unused_vcf_samples` shows the FinalReport samples that no individual used. For a build problem, `finalreport.position_agreement` is `null` when no file has `Chr` and `Position` columns, so the build was not compared, and a high `finalreport.absent_from_annotation` (which also counts SNPs that `--pop`, `--regions` or the filters left out of the annotation) or `finalreport.unrecoded_calls` points at the wrong annotation or strand. Open the first data lines of a file to see its `Sample ID` and alleles.
 
-**What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export one FinalReport per sample from the same project, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip). Re-export the files on build 37 if the build is wrong.
+**What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export the samples from the same project, in one file or several, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip). Re-export the files on build 37 if the build is wrong.
 
 ## One individual has many Mendel errors
 

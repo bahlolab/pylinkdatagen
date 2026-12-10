@@ -1,4 +1,4 @@
-"""Illumina GenomeStudio FinalReport files, one per sample.
+"""Illumina GenomeStudio FinalReport files.
 
 Follows r997 `read_in_brlmm` for `-data i` (linkdatagen.pl L1680-1762, L1904-1937).
 Calls are kept as allele pairs (`AG`, `--`) on the Top strand until `match` recodes
@@ -6,12 +6,13 @@ them against the annotation. Differences from r997: `-callDir` may be a director
 file-name prefix (bug 18), and samples must report the same set of SNPs (r997 compares
 row counts only); `remove_ais` keeps the SNPs common to every sample.
 
-`linkdatagen run` identifies a sample by the `Sample ID` inside its file instead (see
-`find_final_reports` and `final_report_sample`), so file names do not matter there.
+`linkdatagen run` identifies samples by the `Sample ID` column instead, so a file can
+hold several samples and file names do not matter there (see `parse_final_report`).
 """
 
 import dataclasses
 import re
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,9 +27,6 @@ SNP_COLUMN = "SNP Name"
 SAMPLE_COLUMN = "Sample ID"
 CHROM_COLUMN = "Chr"
 POSITION_COLUMN = "Position"
-SAMPLE_SCAN_ROWS = 1_000_000
-"""Data rows read to look for a second sample in a FinalReport (a chip of up to a
-million SNPs lists every SNP of the first sample before the second)."""
 FINAL_REPORT_SUFFIXES = (".txt", ".tsv", ".gz", ".bz2")
 COMPRESSION_SUFFIX = re.compile(r"\.(gz|bz2)$", re.IGNORECASE)
 FINAL_REPORT_WORD = re.compile(r"final_?report", re.IGNORECASE)
@@ -47,13 +45,8 @@ class FinalReport:
     hom: int
     het: int
     miss: int
-    sample_ids: frozenset[str] = frozenset()
-    """Distinct values of the `Sample ID` column; empty when the file has none."""
     indels: frozenset[str] = frozenset()
     """SNPs with an insertion or deletion call in this sample (left out of `calls`)."""
-    positions: dict[str, tuple[str, int]] = field(default_factory=dict)
-    """Chromosome and position of each kept SNP, when the file has `Chr` and
-    `Position` columns."""
 
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
@@ -81,64 +74,68 @@ def column_indices(header: list[str]) -> tuple[int, int, int]:
     return FALLBACK_COLUMNS
 
 
-def read_final_report(path: Path) -> FinalReport:
-    """Read one FinalReport, keeping rs-named SNPs that are not insertions/deletions."""
-    calls: dict[str, str] = {}
-    sample_ids: set[str] = set()
-    indels: set[str] = set()
-    positions: dict[str, tuple[str, int]] = {}
-    rows = hom = het = miss = 0
-    with open_text(path) as handle:
-        for line in handle:
-            if line.startswith("[Dat"):
-                break
-        header = handle.readline().rstrip("\n").split("\t")
-        snp_col, a1_col, a2_col = column_indices(header)
-        sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
-        place = [
-            header.index(c) for c in (CHROM_COLUMN, POSITION_COLUMN) if c in header
-        ]
-        for line in handle:
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) <= max(snp_col, a1_col, a2_col):
-                continue
-            if sample_col is not None and sample_col < len(fields):
-                sample_ids.add(fields[sample_col])
-            if RS_ID.fullmatch(fields[snp_col]) is None:
-                continue
-            a1, a2 = fields[a1_col], fields[a2_col]
-            pair = a1 + a2
-            if "I" in pair or "D" in pair:
-                indels.add(fields[snp_col])
-                continue
-            if (
-                len(place) == 2
-                and len(fields) > max(place)
-                and fields[place[1]].isdigit()
-            ):
-                positions[fields[snp_col]] = (fields[place[0]], int(fields[place[1]]))
-            rows += 1
-            miss += pair == "--"
-            hom += a1 != "-" and a1 == a2
-            het += a1 != a2
-            calls[fields[snp_col]] = pair
-    return FinalReport(
-        calls=calls,
-        rows=rows,
-        hom=hom,
-        het=het,
-        miss=miss,
-        sample_ids=frozenset(sample_ids),
-        indels=frozenset(indels),
-        positions=positions,
-    )
+@dataclass
+class ParsedFinalReport:
+    """What one pass over a FinalReport gives: its samples, in file order, the calls
+    of the wanted ones, and how its positions compare with a reference."""
+
+    samples: dict[str, FinalReport]
+    """Calls of each sample that was wanted."""
+    names: tuple[str, ...]
+    """Every sample in the file, wanted or not."""
+    compared: int = 0
+    """Rows of the file's first sample at a SNP of the reference, on its chromosome."""
+    agreeing: int = 0
+    """Of those, rows at the reference position."""
 
 
-def peek_final_report(path: Path) -> tuple[list[str], list[str]]:
-    """The column names of a FinalReport's data section and its first data row.
+@dataclass
+class _Calls:
+    """The calls of one sample while its file is being read."""
 
-    The row is empty when the section has no data.
+    calls: dict[str, str] = field(default_factory=dict)
+    indels: set[str] = field(default_factory=set)
+    rows: int = 0
+    hom: int = 0
+    het: int = 0
+    miss: int = 0
+
+    def add(self, snp: str, a1: str, a2: str) -> None:
+        pair = a1 + a2
+        if "I" in pair or "D" in pair:
+            self.indels.add(snp)
+            return
+        self.rows += 1
+        self.miss += pair == "--"
+        self.hom += a1 != "-" and a1 == a2
+        self.het += a1 != a2
+        self.calls[snp] = pair
+
+    def freeze(self) -> FinalReport:
+        return FinalReport(
+            self.calls, self.rows, self.hom, self.het, self.miss, frozenset(self.indels)
+        )
+
+
+def parse_final_report(
+    path: Path,
+    wanted: Collection[str] | None = None,
+    reference: Mapping[str, tuple[str, int]] | None = None,
+    by_sample: bool = True,
+) -> ParsedFinalReport:
+    """Read a FinalReport once, keeping rs-named SNPs that are not insertions or
+    deletions, for each sample in `wanted` (every sample if None).
+
+    A file holds one or several samples, told apart by the `Sample ID` column
+    wherever it is. A file without that column is one sample, named from the file
+    name (`name_from_file`). With `by_sample` false, every row is one sample, as in
+    r997. `reference` maps SNP names to chromosome and position; rows of the file's
+    first sample are compared with it, when the file has `Chr` and `Position`.
     """
+    parsed = ParsedFinalReport({}, ())
+    sample_default = name_from_file(path)
+    accumulated: dict[str, _Calls] = {}
+    names: dict[str, None] = {}
     with open_text(path) as handle:
         for line in handle:
             if line.startswith("[Dat"):
@@ -146,14 +143,49 @@ def peek_final_report(path: Path) -> tuple[list[str], list[str]]:
         else:
             raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
         header = handle.readline().rstrip("\n").split("\t")
-        first: list[str] = []
-        needed = max(column_indices(header))
+        snp_col, a1_col, a2_col = column_indices(header)
+        sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
+        place = [
+            header.index(c) for c in (CHROM_COLUMN, POSITION_COLUMN) if c in header
+        ]
+        compare = reference is not None and len(place) == 2
+        needed = max(snp_col, a1_col, a2_col, sample_col or 0)
+        first = None
         for line in handle:
             fields = line.rstrip("\n").split("\t")
-            if len(fields) > needed:
-                first = fields
-                break
-    return header, first
+            if len(fields) <= needed:
+                continue
+            sample = (
+                fields[sample_col]
+                if by_sample and sample_col is not None
+                else sample_default
+            )
+            names.setdefault(sample)
+            snp = fields[snp_col]
+            if RS_ID.fullmatch(snp) is None:
+                continue
+            first = sample if first is None else first
+            if compare and sample == first and len(fields) > max(place):
+                parsed_position = fields[place[1]]
+                known = reference.get(snp) if reference is not None else None
+                if known and parsed_position.isdigit():
+                    chrom = fields[place[0]].removeprefix("chr")
+                    if chrom == known[0]:
+                        parsed.compared += 1
+                        parsed.agreeing += known[1] == int(parsed_position)
+            if wanted is None or sample in wanted:
+                accumulated.setdefault(sample, _Calls()).add(
+                    snp, fields[a1_col], fields[a2_col]
+                )
+    parsed.samples = {name: calls.freeze() for name, calls in accumulated.items()}
+    parsed.names = tuple(names)
+    return parsed
+
+
+def read_final_report(path: Path) -> FinalReport:
+    """Read one FinalReport as r997 does: every row is one sample's."""
+    parsed = parse_final_report(path, by_sample=False)
+    return next(iter(parsed.samples.values()), FinalReport({}, 0, 0, 0, 0))
 
 
 def name_from_file(path: Path) -> str:
@@ -161,42 +193,6 @@ def name_from_file(path: Path) -> str:
     the `FinalReport` part."""
     stem = COMPRESSION_SUFFIX.sub("", path.name).rsplit(".", 1)[0]
     return FINAL_REPORT_NAME.sub("", stem) or stem
-
-
-def final_report_sample(path: Path) -> str:
-    """The sample a FinalReport holds: the `Sample ID` of its first row, else its
-    file name without the extension and the `FinalReport` part."""
-    header, first = peek_final_report(path)
-    if SAMPLE_COLUMN in header and header.index(SAMPLE_COLUMN) < len(first):
-        return first[header.index(SAMPLE_COLUMN)]
-    return name_from_file(path)
-
-
-def leading_sample_ids(path: Path, limit: int = SAMPLE_SCAN_ROWS) -> frozenset[str]:
-    """The `Sample ID` values in the first `limit` data rows, up to two of them.
-
-    A FinalReport with calls for several samples lists them one after the other, so
-    a second ID shows within the first SNPs' worth of rows. Empty when the file has
-    no `Sample ID` column.
-    """
-    found: set[str] = set()
-    with open_text(path) as handle:
-        for line in handle:
-            if line.startswith("[Dat"):
-                break
-        header = handle.readline().rstrip("\n").split("\t")
-        if SAMPLE_COLUMN not in header:
-            return frozenset()
-        column = header.index(SAMPLE_COLUMN)
-        for row, line in enumerate(handle):
-            if row >= limit:
-                break
-            fields = line.split("\t", column + 1)
-            if len(fields) > column + 1:
-                found.add(fields[column])
-                if len(found) > 1:
-                    break
-    return frozenset(found)
 
 
 def find_final_reports(spec: str) -> list[Path]:

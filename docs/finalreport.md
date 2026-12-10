@@ -32,11 +32,11 @@ The run takes each file's sample name from the `Sample ID` column of its first r
 
 The run prints the same warnings as it does for VCFs, worded for FinalReports: pedigree individuals without a FinalReport, FinalReports of people who are not in the pedigree, affected individuals with no calls, and families with too few typed members. `run.json` records the matching in `sample_matching`.
 
-Two files for one sample stop the run, and so does a file that holds the calls of more than one sample. Export one FinalReport per sample. The public Smith et al. (2011) set has such a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
+Two files that hold one sample stop the run when a pedigree individual uses that sample. If no individual uses it, the run warns and leaves those files out. A file that holds the calls of more than one sample stops the run. Export one FinalReport per sample. The public Smith et al. (2011) set has a mislabelled file: `M-3.FinalReport.txt` holds the sample ID `A-7`. Give a prefix such as `A-7` there, so that only the files you mean are read.
 
 ## What is read
 
-The reader keeps the rows whose SNP name looks like `rs` followed by digits, and it skips insertions and deletions (calls of `I` or `D`). A `--` call is missing. Every file must report the same set of SNPs. Where r997 compares only the number of rows, the port compares the SNP names, and it stops when they differ. The message does not suggest `-removeAIS`, because `run` has no such option.
+The reader keeps the rows whose SNP name looks like `rs` followed by digits. A SNP with an insertion or deletion call (`I` or `D`) in any sample is dropped for every sample. A `--` call is missing. Every file must report the same set of SNPs. Where r997 compares only the number of rows, the port compares the SNP names, and it stops when they differ. `--common-snps` (r997's `-removeAIS`) keeps the SNPs that every sample reports instead, and warns of how many it left out.
 
 The reader joins the reported SNPs to the annotation by name. Reported SNPs that the annotation does not have, and annotation markers that the reports do not have, are left out and counted in `finalreport.absent_from_annotation` and `finalreport.absent_from_reports` in `run.json`. A call is recoded to 0, 1 or 2 copies of the annotation's second allele (alleles in alphabetical order). A call whose alleles are not the SNP's two alleles becomes missing, and the run warns with the count.
 

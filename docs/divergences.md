@@ -44,7 +44,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 19 | A pedigree's first line is taken as a header if it contains no digit. | An explicit rule. | Done |
 | 28 | With Illumina FinalReports, the universal HapMap annotations (`-chip 7` or `8`) give 0 usable SNPs, and the run exits successfully with empty outputs. | The universal annotations work with FinalReports, and an empty marker set is an error. | Done |
 | 29 | BRLMM and CRLMM rows that are short, non-integer or outside the code set are stored and counted as homozygous. | An error naming the line. | Done |
-| 30 | Illumina samples are checked only by their total row count, and `-removeAIS` drops only SNPs missing from the last samples read. | Every sample must report the same SNPs; `-removeAIS` keeps the SNPs common to all. | Done |
+| 30 | Illumina samples are checked only by their total row count, and `-removeAIS` drops only SNPs missing from the last samples read. | Every sample must report the same SNPs, after a SNP with an insertion or deletion call in any sample is dropped for all; `-removeAIS` (`--common-snps` in `run`) keeps the SNPs common to all. | Done |
 | 31 | Allele frequencies outside [0, 1] are rejected only in universal annotations. | Rejected for every layout. | Done |
 | 32 | When a legacy Illumina `SNP_type` cannot be parsed, the previous SNP's alleles are reused for recoding. | That SNP's calls become missing and are counted. | Done |
 | 33 | Entries in a `-whichSamplesList` file keep a trailing carriage return, and blank lines in a `-data m` call file are read as records. | Carriage returns are stripped and blank lines skipped. | Done |

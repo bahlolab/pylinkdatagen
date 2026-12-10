@@ -365,7 +365,7 @@ def test_two_files_for_one_sample_are_a_stop(inputs: dict[str, Path]) -> None:
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "are both FinalReports of sample P1" in str(result.exception)
+    assert "are all FinalReports of sample P1" in str(result.exception)
 
 
 def test_a_file_with_several_samples_is_a_stop(inputs: dict[str, Path]) -> None:
@@ -398,7 +398,8 @@ def test_samples_with_different_snps_are_a_stop_without_remove_ais_advice(
     # Assert
     assert isinstance(result.exception, InputError)
     assert str(result.exception) == (
-        "Samples have different sets of SNPs. Check before proceeding."
+        "Samples have different sets of SNPs. Check before proceeding, or give "
+        "--common-snps to keep the SNPs that every sample reports."
     )
 
 
@@ -631,3 +632,98 @@ def test_absent_window_with_finalreport_names_the_vcf_only_options(
     # Assert
     assert result.exit_code == 2
     assert "only apply to --vcf" in flat(result.output)
+
+
+def test_an_indel_in_one_sample_is_dropped_for_every_sample(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs999 is an indel call in P1 and `--` in the others.
+    for sample, pair in (("P1", "ID"), ("P2", "--"), ("C1", "--")):
+        calls = trio_genotypes()[sample]
+        extra = (("rs999", pair),)
+        write_final_report(
+            inputs["reports"] / f"{sample}.FinalReport.txt", sample, calls, extra
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["snps_in_reports"] == SNPS
+
+
+def test_common_snps_keeps_what_every_sample_reports_and_warns(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: only P1 reports rs999.
+    calls = trio_genotypes()["P1"]
+    write_final_report(
+        inputs["reports"] / "P1.FinalReport.txt", "P1", calls, (("rs999", "AG"),)
+    )
+
+    # Act
+    stopped = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, "--common-snps"))
+
+    # Assert
+    assert isinstance(stopped.exception, InputError)
+    assert result.exit_code == 0, result.output
+    assert "1 SNPs are not reported by every sample" in result.stderr
+    assert run_json(inputs)["finalreport"]["snps_in_reports"] == SNPS
+
+
+def test_common_snps_needs_finalreport(inputs: dict[str, Path]) -> None:
+    # Arrange
+    vcf = inputs["ped"].parent / "x.vcf"
+    vcf.write_text("##fileformat=VCFv4.2\n")
+    args = run_args(inputs, "--common-snps")
+    args[args.index("--finalreport") : args.index("--finalreport") + 2] = [
+        "--vcf",
+        str(vcf),
+    ]
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+
+
+def test_a_repeated_sample_nobody_uses_is_left_out_with_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    for name in ("one", "two"):
+        write_final_report(
+            inputs["reports"] / f"{name}.FinalReport.txt",
+            "X7",
+            trio_genotypes()["C1"],
+        )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "2 FinalReports hold sample X7" in result.stderr
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_compressed_reports_with_upper_case_suffixes_are_found(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    import bz2
+
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    packed = inputs["reports"] / "P1.FinalReport.TXT.BZ2"
+    packed.write_bytes(bz2.compress(path.read_bytes()))
+    path.unlink()
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]

@@ -22,8 +22,8 @@ from pylinkdatagen.io.annotation import (
 )
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader
 from pylinkdatagen.io.genotypes.illumina import (
+    FinalReport,
     combine_final_reports,
-    final_report_positions,
     final_report_sample,
     read_final_report,
 )
@@ -100,20 +100,41 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     return markers, header
 
 
-def sample_files(paths: Sequence[Path]) -> dict[str, Path]:
-    """Each FinalReport's file by the sample ID inside it, in the order given.
-
-    Stops when two files hold one sample.
+def sample_files(
+    paths: Sequence[Path],
+) -> tuple[dict[str, Path], dict[str, list[Path]]]:
+    """Each FinalReport's file by the sample ID inside it, in the order given, and
+    the files of each sample that more than one file holds (left out of the first).
     """
     files: dict[str, Path] = {}
+    repeated: dict[str, list[Path]] = {}
     for path in paths:
         sample = final_report_sample(path)
-        if sample in files:
-            raise InputError(
-                f"{files[sample]} and {path} are both FinalReports of sample {sample}"
-            )
-        files[sample] = path
-    return files
+        if sample in repeated:
+            repeated[sample].append(path)
+        elif sample in files:
+            repeated[sample] = [files.pop(sample), path]
+        else:
+            files[sample] = path
+    return files, repeated
+
+
+def check_repeated_samples(
+    repeated: dict[str, list[Path]], used: Sequence[str]
+) -> None:
+    """Stop when the pedigree uses a sample that several files hold, and warn of the
+    other repeated samples, whose files are left out."""
+    for sample in used:
+        if sample in repeated:
+            files = " and ".join(str(p) for p in repeated[sample])
+            raise InputError(f"{files} are all FinalReports of sample {sample}")
+    for sample, files in repeated.items():
+        warnings.warn(
+            f"{len(files)} FinalReports hold sample {sample} ({', '.join(map(str, files))}); "
+            "none is used because no pedigree individual has that name",
+            FinalReportWarning,
+            stacklevel=2,
+        )
 
 
 def check_one_sample(path: Path, sample: str, sample_ids: frozenset[str]) -> None:
@@ -128,14 +149,14 @@ def check_one_sample(path: Path, sample: str, sample_ids: frozenset[str]) -> Non
 
 
 def check_positions(
-    files: Sequence[Path], markers: Markers
+    files: Sequence[Path], reports: Sequence[FinalReport], markers: Markers
 ) -> tuple[int, float | None]:
     """Compare each file's positions with the annotation's and warn for a file that
     disagrees. Returns the compared count and share of the file with the lowest share
     (0 and None when no file has enough positions)."""
     lowest: tuple[int, float | None] = (0, None)
-    for path in files:
-        count, share = position_share(path, markers)
+    for path, report in zip(files, reports, strict=True):
+        count, share = position_share(report.positions, markers)
         if share is None:
             continue
         if share < MIN_POSITION_AGREEMENT:
@@ -152,7 +173,9 @@ def check_positions(
     return lowest
 
 
-def position_share(path: Path, markers: Markers) -> tuple[int, float | None]:
+def position_share(
+    positions: dict[str, tuple[str, int]], markers: Markers
+) -> tuple[int, float | None]:
     """How many SNPs of a FinalReport can be compared with the annotation's
     positions, and the share at the same position.
 
@@ -160,7 +183,6 @@ def position_share(path: Path, markers: Markers) -> tuple[int, float | None]:
     `MIN_POSITIONS_COMPARED` comparable SNPs. Calls join the annotation by SNP name
     and positions come from the annotation, so a low share never changes the result.
     """
-    positions = final_report_positions(path)
     if not positions:
         return 0, None
     reported = pl.DataFrame(
@@ -186,19 +208,36 @@ def read_genotypes(
     names: Sequence[str],
     sample_ids: tuple[tuple[str, str], ...],
     markers: Markers,
+    common_snps: bool = False,
 ) -> tuple[Markers, Genotypes, FinalReportReport]:
     """Genotypes of `sample_ids` from their FinalReports, at the annotation SNPs
     they report, in annotation order.
 
     `files`, the FinalReport sample `names` and `sample_ids` are in the same order.
     Calls are recoded to copies of allele B; the returned markers are those present
-    in the reports.
+    in the reports. Samples must report the same SNPs, unless `common_snps` keeps
+    the SNPs that every sample reports and warns of the rest.
     """
-    compared, share = check_positions(files, markers)
     reports = [read_final_report(path) for path in files]
+    compared, share = check_positions(files, reports, markers)
     for path, report, name in zip(files, reports, names, strict=True):
         check_one_sample(path, name, report.sample_ids)
-    allele_calls, _ = combine_final_reports(reports, sample_ids, override_hint="")
+    allele_calls, _ = combine_final_reports(
+        reports,
+        sample_ids,
+        remove_ais=common_snps,
+        override_hint=", or give --common-snps to keep the SNPs that every sample reports",
+    )
+    reported = set().union(*(r.calls for r in reports))
+    reported.difference_update(*(r.indels for r in reports))
+    dropped = len(reported) - len(allele_calls.marker_ids)
+    if common_snps and dropped:
+        warnings.warn(
+            f"{dropped} SNPs are not reported by every sample and were left out "
+            "(--common-snps)",
+            FinalReportWarning,
+            stacklevel=2,
+        )
     matched_markers, matched_calls, match = intersect(markers, allele_calls)
     if not match.matched:
         raise InputError(

@@ -309,11 +309,20 @@ def run(
     finalreport: Annotated[
         str | None,
         typer.Option(
-            help="Illumina GenomeStudio FinalReports, one file per sample (build "
-            "37): a folder, or a file-name prefix as r997's -callDir. Samples are "
-            "matched by the Sample ID in each file. Give this or --vcf."
+            help="Illumina GenomeStudio FinalReports, one file per sample: a folder, "
+            "or a file-name prefix as r997's -callDir. Samples are "
+            "matched by the Sample ID in each file. Calls join the annotation (build 37) "
+            "by SNP name, and positions come from it. Give this or --vcf."
         ),
     ] = None,
+    common_snps: Annotated[
+        bool,
+        typer.Option(
+            help="With --finalreport, keep the SNPs that every sample reports and "
+            "warn of the others, instead of stopping when the samples report "
+            "different SNPs (r997's -removeAIS)."
+        ),
+    ] = False,
     binsize: Annotated[
         float, typer.Option(help="Bin size in cM; 0 keeps all.", min=0)
     ] = 0.3,
@@ -403,7 +412,7 @@ def run(
         Path | None,
         typer.Option(
             help="Lines of 'IID name' or 'FID IID name' mapping pedigree "
-            "individuals to VCF sample names.",
+            "individuals to VCF or FinalReport sample names.",
             exists=True,
         ),
     ] = None,
@@ -431,6 +440,10 @@ def run(
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     require_one_genotype_input(ctx, vcf, finalreport)
+    if common_snps and not finalreport:
+        raise typer.BadParameter(
+            "only applies with --finalreport", param_hint="--common-snps"
+        )
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
@@ -445,6 +458,7 @@ def run(
         ped=ped,
         vcfs=tuple(vcfs),
         final_reports=tuple(reports),
+        common_snps=common_snps,
         annotation=annot,
         pop=pop,
         binsize=binsize,

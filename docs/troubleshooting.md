@@ -42,9 +42,9 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `give --vcf or --finalreport, not both`, or `give the genotypes: --vcf for VCFs or --finalreport for Illumina FinalReports`, or `--min-dp, ... only apply to --vcf`
 - `no FinalReport files found at <path>; give a folder, a file or a file-name prefix, for files whose names contain 'FinalReport'`
 - `no pedigree individual matches a FinalReport sample name; looked for <names>; the FinalReports have <names>`
-- `<file 1> and <file 2> are both FinalReports of sample <name>`
-- `<file> has calls for <n> samples; export one FinalReport for each sample`
-- `Samples have different sets of SNPs. Check before proceeding.`
+- `<file 1> and <file 2> are all FinalReports of sample <name>`, or the warning `<n> FinalReports hold sample <name> ... none is used`
+- `<file> has calls for <n> samples (<IDs>) but the run uses it as sample <name>; export one FinalReport for each sample`
+- `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
 - The warning `<file>: only <n>% of <m> SNPs are at the annotation's position, so the file is probably on another build than the annotation (build 37)`. The run goes on.
@@ -57,7 +57,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv` and `.gz`.
 - The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.
 - Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
-- The files come from different chips or exports, so they report different SNPs.
+- The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest.
 - The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
 - A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
 - The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.

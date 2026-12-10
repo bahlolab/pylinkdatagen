@@ -83,6 +83,7 @@ from pylinkdatagen.run.complexity import family_bits
 from pylinkdatagen.run.finalreport import (
     FinalReportReport,
     array_annotation,
+    check_repeated_samples,
     sample_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -141,6 +142,8 @@ class RunConfig:
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()
+    common_snps: bool = False
+    """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
     """Illumina FinalReports, one per sample, read instead of `vcfs`."""
 
     @property
@@ -453,7 +456,9 @@ class GenotypeSource:
     handles: list[VCF | None] = field(default_factory=list)
     """VCF handles that must stay open (see `peek_vcfs`)."""
     final_reports: dict[str, Path] = field(default_factory=dict)
-    """FinalReport file of each sample."""
+    """FinalReport file of each sample that one file holds."""
+    repeated: dict[str, list[Path]] = field(default_factory=dict)
+    """Files of each sample that several files hold."""
 
 
 @dataclass(frozen=True)
@@ -469,8 +474,13 @@ class GenotypeRead:
 def open_source(config: RunConfig, stack: ExitStack) -> GenotypeSource:
     """Open the VCFs or find the FinalReports' samples, whichever the run reads."""
     if config.final_reports:
-        files = sample_files(config.final_reports)
-        return GenotypeSource(FINAL_REPORT_KIND, set(files), final_reports=files)
+        files, repeated = sample_files(config.final_reports)
+        return GenotypeSource(
+            FINAL_REPORT_KIND,
+            set(files) | set(repeated),
+            final_reports=files,
+            repeated=repeated,
+        )
     names, handles = peek_vcfs(config.vcfs, stack)
     return GenotypeSource(VCF_KIND, names, handles)
 
@@ -486,7 +496,7 @@ def read_genotypes(
     if source.kind == FINAL_REPORT_KIND:
         files = [source.final_reports[name] for name in inputs.vcf_names]
         sites, genotypes, report = read_final_reports(
-            files, inputs.vcf_names, inputs.sample_ids, markers
+            files, inputs.vcf_names, inputs.sample_ids, markers, config.common_snps
         )
         return GenotypeRead(sites, genotypes, final_report=report)
     genotypes, report = read_vcf(
@@ -520,6 +530,7 @@ def run_pipeline(
         )
         if on_matching:
             on_matching(inputs.matching)
+        check_repeated_samples(source.repeated, inputs.vcf_names)
         check_population(raw.header, config.pop)
         usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         require_markers(usable.frame)

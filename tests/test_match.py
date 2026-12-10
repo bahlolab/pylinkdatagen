@@ -184,7 +184,7 @@ def test_recode_with_no_matched_markers_gives_empty_genotypes() -> None:
     assert unrecoded == 0
 
 
-def test_allele_b_frequencies_flips_allele_a_frequencies():
+def test_allele_b_frequencies_flips_allele_a_frequencies() -> None:
     # Arrange
     markers = markers_from("annot_illumina_legacy.txt")
 

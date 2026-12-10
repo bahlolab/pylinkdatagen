@@ -430,11 +430,11 @@ def run(
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
+    require_one_genotype_input(ctx, vcf, finalreport)
     if not absent_as_ref and (callable_beds or absent_window != ABSENT_WINDOW):
         raise typer.BadParameter(
             "only applies with --absent-as-ref", param_hint="--callable/--absent-window"
         )
-    require_one_genotype_input(ctx, vcf, finalreport)
     vcfs, repeats = unique_files(vcf) if vcf else ([], [])
     for repeat, first in repeats:
         typer.echo(

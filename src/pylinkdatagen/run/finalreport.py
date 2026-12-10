@@ -15,7 +15,6 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
-    Regions,
     dedupe_last,
     filter_annotation,
     read_annotation,
@@ -63,13 +62,11 @@ class FinalReportReport:
     the first file has no `Chr` and `Position` columns."""
 
 
-def array_annotation(
-    path: Path, pop: str, regions: Regions | None
-) -> tuple[Markers, AnnotationHeader]:
+def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     """The original LINKDATAGEN Illumina annotation as the markers of a run.
 
-    Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs,
-    frequencies for `pop`, inside `regions`), with duplicate rows reduced to the last.
+    Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
+    only markers with a frequency for `pop`), with duplicate rows reduced to the last.
     The header lists every HapMap population and names the build, which the
     annotation files do not state (see `ARRAY_BUILD`).
     """
@@ -85,8 +82,13 @@ def array_annotation(
             f"(it looks like a {fmt} file); --finalreport needs one, such as "
             "annotIllumina/annot610.txt"
         )
+    if pop not in HAPMAP_POPULATIONS:
+        raise InputError(
+            f"population {pop} is not in the annotation; "
+            f"choose from {', '.join(HAPMAP_POPULATIONS)}"
+        )
     markers, _ = read_annotation(path)
-    markers = dedupe_last(filter_annotation(markers, pop, regions=regions))
+    markers = dedupe_last(filter_annotation(markers, pop))
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},
         columns=tuple(markers.frame.columns),

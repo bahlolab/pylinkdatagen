@@ -280,7 +280,7 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
     r997 `-data i` does. A version-2 array annotation, once it exists, is read here.
     """
     if config.final_reports:
-        return array_annotation(config.annotation, config.pop, config.regions)
+        return array_annotation(config.annotation, config.pop)
     return read_annotation_v2(config.annotation)
 
 
@@ -545,7 +545,7 @@ def run_pipeline(
             called_genotypes, qc.classes, sex, inputs.samples
         )
         check_masked_calls(called_genotypes, masked_x, sex, inputs.samples)
-        called, called_genotypes = keep_called(called, called_genotypes)
+        called, called_genotypes = keep_called(called, called_genotypes, source.kind)
         tallies = tally(called_genotypes.calls)
         qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     relatedness = check_relatedness(
@@ -562,7 +562,7 @@ def run_pipeline(
         inputs.samples,
         raw.header.populations,
         config.pop,
-        usable_sites=autosomal_rows(markers).size,
+        usable_sites=autosomal_rows(read.markers).size,
     )
     keep = consistent & ~wfhbs_mask(action_calls, mendel, config.wfhbs)
     kept, kept_genotypes = subset_rows(called, action_calls, keep)

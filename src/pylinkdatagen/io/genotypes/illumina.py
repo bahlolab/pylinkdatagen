@@ -26,6 +26,7 @@ SAMPLE_COLUMN = "Sample ID"
 CHROM_COLUMN = "Chr"
 POSITION_COLUMN = "Position"
 FINAL_REPORT_SUFFIXES = (".txt", ".tsv", ".gz")
+FINAL_REPORT_WORD = re.compile(r"final_?report", re.IGNORECASE)
 FINAL_REPORT_NAME = re.compile(r"[._-]*final_?report.*$", re.IGNORECASE)
 ALLELE_COLUMNS = ("Allele1 - Top", "Allele2 - Top")
 FALLBACK_COLUMNS = (1, 3, 4)
@@ -153,8 +154,8 @@ def find_final_reports(spec: str) -> list[Path]:
         if p.is_file()
         and p.name.startswith(prefix)
         and not p.name.startswith(".")
-        and "finalreport" in p.name.lower()
-        and p.suffix in FINAL_REPORT_SUFFIXES
+        and FINAL_REPORT_WORD.search(p.name)
+        and p.suffix.lower() in FINAL_REPORT_SUFFIXES
     )
     if not found:
         raise InputError(

@@ -51,7 +51,9 @@ FAMILIES = [
 
 
 @pytest.fixture(scope="module", params=FAMILIES, ids=lambda f: f.name)
-def compared(request, tmp_path_factory):
+def compared(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[Family, Path, Path]:
     family: Family = request.param
     run = oracle_run_dir(family.scenario)
     out = tmp_path_factory.mktemp(family.scenario)
@@ -92,7 +94,9 @@ def table_rows(path: Path) -> list[list[str]]:
     return [line.split("\t") for line in lines if "\t" in line]
 
 
-def test_tables_without_divergent_markers_match(compared) -> None:
+def test_tables_without_divergent_markers_match(
+    compared: tuple[Family, Path, Path],
+) -> None:
     # Arrange
     _, run, out = compared
 
@@ -108,7 +112,9 @@ def test_tables_without_divergent_markers_match(compared) -> None:
 
 
 @pytest.mark.divergence(44)
-def test_ordered_markers_match_after_the_documented_divergences(compared) -> None:
+def test_ordered_markers_match_after_the_documented_divergences(
+    compared: tuple[Family, Path, Path],
+) -> None:
     # Arrange
     family, run, out = compared
     absent = missing_everywhere(family)
@@ -126,7 +132,7 @@ def test_ordered_markers_match_after_the_documented_divergences(compared) -> Non
     assert actual == expected
 
 
-def test_selected_markers_nearly_match(compared) -> None:
+def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> None:
     # Arrange
     _, run, out = compared
     r997 = set((run / "out_tables" / "selectedSNPs.txt").read_text().split())
@@ -159,7 +165,7 @@ def merlin_frequencies(directory: Path) -> dict[str, str]:
 
 
 def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
-    compared,
+    compared: tuple[Family, Path, Path],
 ) -> None:
     # Arrange
     _, run, out = compared

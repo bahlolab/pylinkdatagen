@@ -31,7 +31,9 @@ def snp_name(i: int) -> str:
     return f"rs{i + 1}"
 
 
-def write_annotation(path: Path, dropped: tuple[int, ...] = ()) -> None:
+def write_annotation(
+    path: Path, dropped: tuple[int, ...] = (), count: int = SNPS
+) -> None:
     """A legacy Illumina annotation, without the SNPs at indices `dropped`."""
     columns = (
         "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
@@ -39,7 +41,7 @@ def write_annotation(path: Path, dropped: tuple[int, ...] = ()) -> None:
         "JPT LWK MEX MKK TSI YRI"
     )
     rows = [columns]
-    for i in range(SNPS):
+    for i in range(count):
         if i in dropped:
             continue
         freq = 0.3 + 0.4 * ((i * 7) % 10) / 10
@@ -115,7 +117,9 @@ def run_json(inputs: dict[str, Path]) -> dict:
     return json.loads((inputs["out"] / "run.json").read_text())
 
 
-def test_final_reports_map_to_pedigree_individuals_by_sample_id(inputs) -> None:
+def test_final_reports_map_to_pedigree_individuals_by_sample_id(
+    inputs: dict[str, Path],
+) -> None:
     # Act
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
@@ -135,7 +139,9 @@ def test_final_reports_map_to_pedigree_individuals_by_sample_id(inputs) -> None:
     assert summary["sample_matching"]["unmatched_individuals"] == []
 
 
-def test_the_rest_of_the_pipeline_runs_on_final_report_genotypes(inputs) -> None:
+def test_the_rest_of_the_pipeline_runs_on_final_report_genotypes(
+    inputs: dict[str, Path],
+) -> None:
     # Act
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
@@ -151,7 +157,7 @@ def test_the_rest_of_the_pipeline_runs_on_final_report_genotypes(inputs) -> None
     assert (inputs["out"] / "populationFit.txt").is_file()
 
 
-def test_a_file_name_prefix_selects_the_final_reports(inputs) -> None:
+def test_a_file_name_prefix_selects_the_final_reports(inputs: dict[str, Path]) -> None:
     # Arrange
     prefix = f"{inputs['reports']}/P"
 
@@ -164,7 +170,7 @@ def test_a_file_name_prefix_selects_the_final_reports(inputs) -> None:
     assert "Warning: 1 affected individual has no FinalReport sample" in result.stderr
 
 
-def test_unmatched_samples_get_the_vcf_route_warnings(inputs) -> None:
+def test_unmatched_samples_get_the_vcf_route_warnings(inputs: dict[str, Path]) -> None:
     # Arrange: C1 has no FinalReport, and X9 has one but is not in the pedigree.
     reports = inputs["reports"]
     (reports / "C1.FinalReport.txt").unlink()
@@ -183,7 +189,9 @@ def test_unmatched_samples_get_the_vcf_route_warnings(inputs) -> None:
     assert [i["iid"] for i in matching["unmatched_individuals"]] == ["C1", "C2"]
 
 
-def test_sample_names_rename_a_pedigree_individual_to_a_report_sample(inputs) -> None:
+def test_sample_names_rename_a_pedigree_individual_to_a_report_sample(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange
     names = inputs["ped"].parent / "names.txt"
     names.write_text("C1 P1\nP1 C1\n")
@@ -198,7 +206,9 @@ def test_sample_names_rename_a_pedigree_individual_to_a_report_sample(inputs) ->
     assert run_json(inputs)["samples"] == ["C1", "P2", "P1"]
 
 
-def test_no_pedigree_individual_matching_a_sample_is_a_stop(inputs) -> None:
+def test_no_pedigree_individual_matching_a_sample_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange
     inputs["ped"].write_text("F Q1 0 0 1 1\nF Q2 0 0 2 1\n")
 
@@ -214,7 +224,7 @@ def test_no_pedigree_individual_matching_a_sample_is_a_stop(inputs) -> None:
 
 
 def test_a_snp_absent_from_the_annotation_is_counted_and_a_missing_one_is_dropped(
-    inputs,
+    inputs: dict[str, Path],
 ) -> None:
     # Arrange: rs999 is in every report but not in the annotation, and rs1 is in
     # the reports but dropped from the annotation.
@@ -237,7 +247,7 @@ def test_a_snp_absent_from_the_annotation_is_counted_and_a_missing_one_is_droppe
 
 
 @pytest.mark.divergence(44)
-def test_a_snp_missing_in_every_sample_is_not_a_marker(inputs) -> None:
+def test_a_snp_missing_in_every_sample_is_not_a_marker(inputs: dict[str, Path]) -> None:
     # Arrange: r997 keeps rs11, and its `--` calls, as a marker.
     reports = inputs["reports"]
     for sample, calls in trio_genotypes().items():
@@ -256,7 +266,9 @@ def test_a_snp_missing_in_every_sample_is_not_a_marker(inputs) -> None:
 
 
 @pytest.mark.divergence(45)
-def test_call_rates_count_the_called_annotation_markers(inputs) -> None:
+def test_call_rates_count_the_called_annotation_markers(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange: P1 has a heterozygous call at a SNP that is not in the annotation;
     # r997 counts every rs-named row of the FinalReport.
     reports = inputs["reports"]
@@ -278,7 +290,9 @@ def test_call_rates_count_the_called_annotation_markers(inputs) -> None:
     assert float(first[4]) == pytest.approx(hets / SNPS, abs=1e-4)
 
 
-def test_calls_that_are_not_the_snps_alleles_warn_and_become_missing(inputs) -> None:
+def test_calls_that_are_not_the_snps_alleles_warn_and_become_missing(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange: C at an A/G SNP.
     reports = inputs["reports"]
     calls = trio_genotypes()["P1"]
@@ -294,7 +308,7 @@ def test_calls_that_are_not_the_snps_alleles_warn_and_become_missing(inputs) -> 
     assert run_json(inputs)["finalreport"]["unrecoded_calls"] == 1
 
 
-def test_vcf_and_finalreport_cannot_be_combined(inputs) -> None:
+def test_vcf_and_finalreport_cannot_be_combined(inputs: dict[str, Path]) -> None:
     # Arrange
     vcf = inputs["ped"].parent / "x.vcf"
     vcf.write_text("##fileformat=VCFv4.2\n")
@@ -307,7 +321,7 @@ def test_vcf_and_finalreport_cannot_be_combined(inputs) -> None:
     assert "give --vcf or --finalreport, not both" in flat(result.output)
 
 
-def test_a_run_needs_vcf_or_finalreport(inputs) -> None:
+def test_a_run_needs_vcf_or_finalreport(inputs: dict[str, Path]) -> None:
     # Arrange
     args = run_args(inputs)
     del args[args.index("--finalreport") : args.index("--finalreport") + 2]
@@ -320,7 +334,7 @@ def test_a_run_needs_vcf_or_finalreport(inputs) -> None:
     assert "give the genotypes: --vcf for VCFs or" in flat(result.output)
 
 
-def test_vcf_options_are_refused_with_finalreport(inputs) -> None:
+def test_vcf_options_are_refused_with_finalreport(inputs: dict[str, Path]) -> None:
     # Act
     result = CliRunner().invoke(app, run_args(inputs, "--min-dp", "5", "--min-gq", "9"))
 
@@ -329,7 +343,7 @@ def test_vcf_options_are_refused_with_finalreport(inputs) -> None:
     assert "--min-dp, --min-gq only apply to --vcf" in flat(result.output)
 
 
-def test_no_final_reports_at_the_path_is_a_stop(inputs) -> None:
+def test_no_final_reports_at_the_path_is_a_stop(inputs: dict[str, Path]) -> None:
     # Act
     result = CliRunner().invoke(
         app, run_args(inputs, *OPTIONS, source=f"{inputs['reports']}/nothing_")
@@ -340,7 +354,7 @@ def test_no_final_reports_at_the_path_is_a_stop(inputs) -> None:
     assert "no FinalReport files found at" in str(result.exception)
 
 
-def test_two_files_for_one_sample_are_a_stop(inputs) -> None:
+def test_two_files_for_one_sample_are_a_stop(inputs: dict[str, Path]) -> None:
     # Arrange: a second file whose Sample ID is P1.
     write_final_report(
         inputs["reports"] / "copy.FinalReport.txt", "P1", trio_genotypes()["P1"]
@@ -354,7 +368,7 @@ def test_two_files_for_one_sample_are_a_stop(inputs) -> None:
     assert "are both FinalReports of sample P1" in str(result.exception)
 
 
-def test_a_file_with_several_samples_is_a_stop(inputs) -> None:
+def test_a_file_with_several_samples_is_a_stop(inputs: dict[str, Path]) -> None:
     # Arrange
     calls = trio_genotypes()["P1"]
     ids = ["P1"] * (SNPS - 1) + ["P2"]
@@ -371,7 +385,7 @@ def test_a_file_with_several_samples_is_a_stop(inputs) -> None:
 
 
 def test_samples_with_different_snps_are_a_stop_without_remove_ais_advice(
-    inputs,
+    inputs: dict[str, Path],
 ) -> None:
     # Arrange
     calls = trio_genotypes()["P1"]
@@ -388,7 +402,7 @@ def test_samples_with_different_snps_are_a_stop_without_remove_ais_advice(
 
 
 def test_a_sample_name_comes_from_the_file_name_without_a_sample_id_column(
-    inputs,
+    inputs: dict[str, Path],
 ) -> None:
     # Arrange
     for sample in ("P1", "P2", "C1"):
@@ -422,7 +436,9 @@ def positioned(inputs: dict[str, Path], shift: int) -> None:
         path.write_text("\n".join(out) + "\n")
 
 
-def test_report_positions_that_agree_with_the_annotation_run(inputs) -> None:
+def test_report_positions_that_agree_with_the_annotation_run(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange
     positioned(inputs, shift=0)
 
@@ -434,7 +450,9 @@ def test_report_positions_that_agree_with_the_annotation_run(inputs) -> None:
     assert run_json(inputs)["finalreport"]["positions_compared"] == SNPS
 
 
-def test_report_positions_on_another_build_stop_the_run(inputs) -> None:
+def test_report_positions_on_another_build_stop_the_run(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange
     positioned(inputs, shift=250_000)
 
@@ -446,7 +464,9 @@ def test_report_positions_on_another_build_stop_the_run(inputs) -> None:
     assert "only 0% of 120 SNPs have the annotation's position" in str(result.exception)
 
 
-def test_a_version_2_annotation_is_not_read_with_finalreport_yet(inputs) -> None:
+def test_a_version_2_annotation_is_not_read_with_finalreport_yet(
+    inputs: dict[str, Path],
+) -> None:
     # Arrange
     annot = inputs["annot"].parent / "v2.tsv"
     annot.write_text("##linkdatagen_annotation=2\n#chrom\tpos\n1\t5\n")
@@ -460,3 +480,73 @@ def test_a_version_2_annotation_is_not_read_with_finalreport_yet(inputs) -> None
     assert "version-2 annotation, which --finalreport does not read yet" in str(
         result.exception
     )
+
+
+def test_annotation_markers_the_reports_lack_do_not_lower_call_coverage(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: the annotation has 25% more markers than the reports.
+    write_annotation(inputs["annot"], count=SNPS * 5 // 4)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    status = run_json(inputs)["population_fit"]["status"]
+    assert "low call coverage" not in status
+
+
+@pytest.mark.parametrize("pop", ["EUR", "ceu"])
+def test_a_population_outside_the_hapmap_columns_is_a_stop(
+    inputs: dict[str, Path], pop: str
+) -> None:
+    # Arrange
+    args = run_args(inputs, *OPTIONS)
+    args[args.index("CEU")] = pop
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"population {pop} is not in the annotation; choose from CEU" in str(
+        result.exception
+    )
+
+
+def test_an_empty_region_stops_with_the_filtering_message(
+    inputs: dict[str, Path],
+) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, "--regions", "5"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "no annotation markers left after filtering" in str(result.exception)
+
+
+def test_final_reports_are_found_with_any_case_and_separators(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    reports = inputs["reports"]
+    (reports / "P1.FinalReport.txt").rename(reports / "P1_Final_Report.TXT")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+
+
+def test_absent_window_with_finalreport_names_the_vcf_only_options(
+    inputs: dict[str, Path],
+) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--absent-window", "5"))
+
+    # Assert
+    assert result.exit_code == 2
+    assert "only apply to --vcf" in flat(result.output)

@@ -67,7 +67,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 - Rates and proportions are fractions from 0 to 1, printed with four decimals. `na` means the value cannot be computed, for example for an individual without genotypes.
 - Physical positions (`bp`) are 1-based positions on the annotation's build. Genetic positions (`cM`) are centimorgans from the annotation's `cm` column, on the map that `annotation.genetic_map` in `run.json` names. In the default GRCh38 annotation, the autosomes use the sex-averaged map and X uses the female map, because X recombines only in females.
 - Each marker has two alleles, A and B, from the annotation's `allele_a` and `allele_b` columns. In a version-2 annotation the population frequencies are those of allele B. In the MERLIN and PLINK files allele 1 is A and allele 2 is B.
-- A chromosome number of 23 means X. Markers in the X pseudoautosomal regions are dropped before any table is written. [Differences from the Perl](divergences.md), entry 17, describes the plan to treat them as autosomal instead.
+- A chromosome number of 23 means X. Markers in the X pseudoautosomal regions are dropped before any table is written. [Differences from the Perl](divergences.md), entry 17, describes the plan to treat them as autosomal instead. [Known limitation: the X pseudoautosomal regions are dropped](wgs.md#known-limitation-the-x-pseudoautosomal-regions-are-dropped) says what this means for an analysis.
 
 ## run.json
 
@@ -279,7 +279,7 @@ Mendel errors per pedigree individual.
 | Column | Meaning |
 | --- | --- |
 | `FID`, `IID` | Individual. |
-| `ME_Freq` | Number of calls of this individual that are Mendel errors. For individuals not recorded as female, heterozygous X calls are added. |
+| `ME_Freq` | Number of calls of this individual that are Mendel errors. For individuals not recorded as female, heterozygous X calls are added, as in r997. Under the default `--sex-check warn` the X calls of an individual of unknown sex are missing, so none are added (entry 38 of [Differences from the Perl](divergences.md)). |
 | `ME_Rate` | `ME_Freq` divided by the individual's called genotypes on autosomes and X, in scientific notation. For a male checked on X only, divided by his X calls. |
 | `Checks_Conducted` | Which checks were possible, described below. |
 

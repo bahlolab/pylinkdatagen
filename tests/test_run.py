@@ -1271,3 +1271,21 @@ def test_other_warnings_keep_their_category_and_origin() -> None:
     # Assert
     assert warned[0].category is FutureWarning
     assert warned[0].filename == __file__
+def sample_error_count(out: Path, iid: str) -> str:
+    """The ME_Freq field of `MendelErrorsPerSample.txt` for one individual."""
+    rows = (out / "MendelErrorsPerSample.txt").read_text().splitlines()
+    return next(r.split("\t")[2] for r in rows if r.split("\t")[1] == iid)
+
+
+@pytest.mark.divergence(38)
+def test_masked_x_calls_add_nothing_to_the_individuals_error_count(
+    tmp_path: Path,
+) -> None:
+    # Act
+    _, warned = run_unknown_sex(tmp_path / "warn", "warn")
+    _, kept = run_unknown_sex(tmp_path / "off", "off")
+
+    # Assert: under warn only C1's one autosomal error counts; under off, r997's
+    # rule adds its X heterozygotes
+    assert sample_error_count(warned, "C1") == "1"
+    assert int(sample_error_count(kept, "C1")) > 1

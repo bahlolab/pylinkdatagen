@@ -714,6 +714,24 @@ def test_third_degree_pair_seen_as_unrelated_is_flagged_by_the_swap_fraction() -
     assert flagged == [True, True, False, False]
 
 
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [(0.0156, 0.002), (0.0156, -0.005), (0.031, 0.0)],
+)
+def test_swap_fraction_does_not_apply_to_cousins_beyond_third_degree(
+    recorded: float, observed: float
+) -> None:
+    # Arrange
+    pedigree_pair = distant(recorded)
+    label = observed_label(observed, 0.1, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(pedigree_pair, observed, 0.1, label)
+
+    # Assert
+    assert not flagged
+
+
 def test_half_siblings_through_half_sisters_seen_as_first_degree_are_not_flagged() -> (
     None
 ):

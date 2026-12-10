@@ -37,10 +37,11 @@ degree of its expected KING value (which differs from the pedigree kinship for
 inbred pairs). The first is when it looks like a duplicate or first-degree pair,
 or is two or more steps from the expected degree on the scale duplicate, first,
 second, third, unrelated, and its kinship also differs from the expected value
-by more than `KINSHIP_MARGIN`. The second is when a pair with an expected value
-above zero shows less than `SWAP_FRACTION` of it, the level an unrelated sample
-shows, which catches a swap among third-degree relatives that is only one step
-away. A one-step difference otherwise passes. Duplicate and first-degree pairs
+by more than `KINSHIP_MARGIN`. The second is when a pair whose expected degree
+is third or closer shows less than `SWAP_FRACTION` of the expected value, the
+level an unrelated sample shows, and also differs by more than the margin. This
+catches a swap among third-degree relatives that is only one step away. It does
+not apply to more distant relatives, whose correct pairs can show near zero. A one-step difference otherwise passes. Duplicate and first-degree pairs
 keep the strict rule, because their sharing is tightly constrained.
 """
 
@@ -402,8 +403,10 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
     value. The pair is flagged when it looks like a duplicate or first degree, or
     is at least two steps from the expected degree on `DEGREE_SCALE`, and its
     kinship also differs from the expected value by more than `KINSHIP_MARGIN`.
-    It is also flagged when the expected value is above zero and the kinship is
-    below `SWAP_FRACTION` of it, which is what an unrelated sample shows.
+    It is also flagged, past the same margin, when the expected degree is third
+    or closer and the kinship is below `SWAP_FRACTION` of the expected value,
+    which is what an unrelated sample shows. More distant relatives such as
+    second cousins are excluded, because a correct pair can show near zero.
     """
     if label == NOT_CLASSIFIED:
         return False
@@ -416,10 +419,10 @@ def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> b
         or expected in (DUPLICATE, FIRST_DEGREE)
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
-    if recorded.king > 0 and kinship < SWAP_FRACTION * recorded.king:
-        return True
     if abs(kinship - recorded.king) <= KINSHIP_MARGIN:
         return False
+    if expected != UNRELATED and kinship < SWAP_FRACTION * recorded.king:
+        return True
     observed = degree_label(kinship)
     return (
         observed in (DUPLICATE, FIRST_DEGREE)

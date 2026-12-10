@@ -144,12 +144,23 @@ def parse_final_report(
             if by_sample:
                 raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
         header_line = handle.readline().rstrip("\n")
+        while by_sample and not header_line.strip():
+            line = handle.readline()
+            if not line:
+                break
+            header_line = line.rstrip("\n")
         if by_sample and header_line.strip() and "\t" not in header_line:
             raise InputError(
                 f"{path}: the [Data] section is not tab-separated; export "
                 "tab-separated text from GenomeStudio"
             )
         header = header_line.split("\t")
+        missing = [c for c in (SNP_COLUMN, *ALLELE_COLUMNS) if c not in header]
+        if by_sample and missing and header_line.strip():
+            raise InputError(
+                f"{path}: missing column(s) {', '.join(missing)}; export the "
+                "Top-strand alleles (Allele1 - Top, Allele2 - Top) from GenomeStudio"
+            )
         snp_col, a1_col, a2_col = column_indices(header)
         sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
         place = [
@@ -200,10 +211,14 @@ def read_final_report(path: Path) -> FinalReport:
 
 
 def name_from_file(path: Path) -> str:
-    """A FinalReport's file name without the compression suffix, the extension and
-    the `FinalReport` part."""
+    """A sample's name from its FinalReport's file name, for a file with no `Sample ID`.
+
+    The compression suffix and the extension go, and the `FinalReport` part becomes
+    one separator, trimmed at the ends: `Proj_FinalReport_1.txt` gives `Proj_1` and
+    `P1.FinalReport.txt` gives `P1`.
+    """
     stem = COMPRESSION_SUFFIX.sub("", path.name).rsplit(".", 1)[0]
-    return FINAL_REPORT_NAME.sub("", stem) or stem
+    return FINAL_REPORT_NAME.sub("_", stem).strip("._-") or stem
 
 
 def find_final_reports(spec: str) -> list[Path]:

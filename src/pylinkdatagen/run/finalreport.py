@@ -234,7 +234,7 @@ def check_unreadable_files(found: FinalReportFiles) -> None:
     for path, reason in found.unreadable.items():
         warnings.warn(
             f"{path} is not a readable FinalReport and was skipped: {reason}. "
-            f"{len(missing)} pedigree samples have no readable file"
+            f"{len(missing)} pedigree individuals have no FinalReport sample"
             f"{f' ({shown}{more})' if missing else ''}",
             FinalReportWarning,
             stacklevel=2,

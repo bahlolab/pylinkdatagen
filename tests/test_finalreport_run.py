@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.genotypes.illumina import parse_final_report
+from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -547,7 +547,7 @@ def test_a_finalreport_run_has_no_filters_or_absent_window_in_run_json(
     ("names", "expected"),
     [
         (("fam_FinalReport1.txt", "fam_FinalReport2.txt", "fam_FinalReport3.txt"),
-         ["fam1", "fam2", "fam3"]),
+         ["fam_1", "fam_2", "fam_3"]),
         (("FinalReport_P1.txt", "FinalReport_P2.txt", "FinalReport_C1.txt"),
          ["P1", "P2", "C1"]),
     ],
@@ -839,7 +839,7 @@ def test_a_stray_unreadable_file_warns_and_names_the_samples_without_a_file(
     stderr = flat(result.stderr)
     assert result.exit_code == 0, result.output
     assert "QC_FinalReport.txt is not a readable FinalReport" in stderr
-    assert "1 pedigree samples have no readable file (X1)" in stderr
+    assert "1 pedigree individuals have no FinalReport sample (X1)" in stderr
 
 
 def test_a_corrupt_gzip_file_is_skipped_not_a_traceback(
@@ -1001,3 +1001,78 @@ def test_common_snps_with_no_shared_snp_says_so(inputs: dict[str, Path]) -> None
     # Assert
     assert isinstance(result.exception, InputError)
     assert "no SNP is reported by every sample" in str(result.exception)
+
+
+@pytest.mark.parametrize(
+    "header", ["Sample ID\tSNP Name\tAllele1 - AB\tAllele2 - AB",
+               "Sample ID\tSNP Name\tAllele1 - Forward\tAllele2 - Forward"]
+)  # fmt: skip
+def test_an_export_without_top_alleles_is_unreadable(
+    inputs: dict[str, Path], header: str
+) -> None:
+    # Arrange: the stray file is not a sample the pedigree looks for.
+    (inputs["reports"] / "Ab_FinalReport.txt").write_text(
+        f"[Data]\n{header}\nQ1\trs1\tA\tB\n"
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "missing column(s) Allele1 - Top, Allele2 - Top" in flat(result.stderr)
+    assert "export the Top-strand alleles" in flat(result.stderr)
+
+
+def test_an_ab_only_export_of_a_needed_sample_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text().replace("Top", "AB"))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "missing column(s)" in str(result.exception)
+
+
+def test_a_blank_line_between_data_and_the_header_is_skipped(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text().replace("[Data]\n", "[Data]\n\n"))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
+    assert "P1.FinalReport.txt" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Proj_FinalReport_1.txt", "Proj_1"),
+        ("P1_FinalReport.txt", "P1"),
+        ("P1.FinalReport.txt.gz", "P1"),
+        ("FinalReport_P1.txt", "P1"),
+        ("fam_FinalReport1.txt", "fam_1"),
+    ],
+)
+def test_a_sample_name_from_a_file_name_keeps_one_separator(
+    name: str, expected: str
+) -> None:
+    # Arrange
+    path = Path(name)
+
+    # Act
+    sample = name_from_file(path)
+
+    # Assert
+    assert sample == expected

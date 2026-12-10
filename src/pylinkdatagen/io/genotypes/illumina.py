@@ -143,7 +143,13 @@ def parse_final_report(
         else:
             if by_sample:
                 raise InputError(f"{path}: no [Data] section; is this a FinalReport?")
-        header = handle.readline().rstrip("\n").split("\t")
+        header_line = handle.readline().rstrip("\n")
+        if by_sample and header_line.strip() and "\t" not in header_line:
+            raise InputError(
+                f"{path}: the [Data] section is not tab-separated; export "
+                "tab-separated text from GenomeStudio"
+            )
+        header = header_line.split("\t")
         snp_col, a1_col, a2_col = column_indices(header)
         sample_col = header.index(SAMPLE_COLUMN) if SAMPLE_COLUMN in header else None
         place = [

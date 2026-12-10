@@ -503,7 +503,8 @@ def test_report_positions_on_another_build_warn_and_the_run_goes_on(
 
     # Assert
     assert result.exit_code == 0, result.output
-    assert "only 0% of 120 SNPs are at the annotation's position" in result.stderr
+    assert "3 FinalReports have under 50% of their SNPs" in flat(result.stderr)
+    assert "with 0% of 120 SNPs" in flat(result.stderr)
     report = run_json(inputs)["finalreport"]
     assert report["position_agreement"] == 0.0
     assert report["matched"] == SNPS
@@ -796,8 +797,8 @@ def test_an_unreadable_file_that_an_individual_needs_is_a_stop(
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "P1.FinalReport.txt: no [Data] section" in str(result.exception)
-    assert "1 FinalReports are not readable" in str(result.exception)
+    assert "P1.FinalReport.txt is not a readable FinalReport" in str(result.exception)
+    assert "no [Data] section" in str(result.exception)
 
 
 def test_a_truncated_project_file_stops_the_run_and_names_the_file(
@@ -821,7 +822,57 @@ def test_a_truncated_project_file_stops_the_run_and_names_the_file(
     assert isinstance(result.exception, InputError)
     message = str(result.exception)
     assert "Project_FinalReport.txt.gz" in message
-    assert "3 pedigree samples have no readable file" in message
+    assert "no pedigree sample has a readable FinalReport" in message
+
+
+def test_a_stray_unreadable_file_warns_and_names_the_samples_without_a_file(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: X1 is an untyped founder; a QC export sits next to the reports.
+    inputs["ped"].write_text(PEDIGREE + "F X1 0 0 1 1\n")
+    (inputs["reports"] / "QC_FinalReport.txt").write_text("not a report\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    stderr = flat(result.stderr)
+    assert result.exit_code == 0, result.output
+    assert "QC_FinalReport.txt is not a readable FinalReport" in stderr
+    assert "1 pedigree samples have no readable file (X1)" in stderr
+
+
+def test_a_corrupt_gzip_file_is_skipped_not_a_traceback(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: valid header, damaged deflate data in the middle.
+    import gzip
+
+    packed = bytearray(gzip.compress(("x" * 50000).encode()))
+    middle = len(packed) // 2
+    packed[middle : middle + 8] = b"\xff" * 8
+    (inputs["reports"] / "Bad_FinalReport.txt.gz").write_bytes(bytes(packed))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Bad_FinalReport.txt.gz is not a readable FinalReport" in flat(result.stderr)
+
+
+def test_a_comma_separated_export_is_named_as_such(inputs: dict[str, Path]) -> None:
+    # Arrange
+    (inputs["reports"] / "Csv_FinalReport.txt").write_text(
+        "[Data]\nSample ID,SNP Name,Allele1 - Top,Allele2 - Top\nA,rs1,A,G\n"
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "the [Data] section is not tab-separated" in flat(result.stderr)
 
 
 def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(

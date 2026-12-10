@@ -43,14 +43,16 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `no FinalReport files found at <path>; give a folder, a file or a file-name prefix, for files whose names contain 'FinalReport'`
 - `no pedigree individual matches a FinalReport sample name; looked for <names>; the FinalReports have <names>`
 - `<file 1> and <file 2> are all FinalReports of sample <name>`, or the warning `<n> FinalReports hold sample <name> ... none is used`
-- `<n> FinalReports are not readable (<file>: <reason>; ...) and <m> pedigree samples have no readable file`. The run stops when some file cannot be read and some pedigree sample has no readable file, because the unreadable file may hold it. When every pedigree sample has a readable file, the same text is a warning for each skipped file.
+- The warning `<file> is not a readable FinalReport and was skipped: <reason>. <m> pedigree samples have no readable file (<names>)`. The run skips the file and lists the pedigree samples that no readable file holds, so that you can see who is missing. Reasons include no `[Data]` section, no data rows, damaged compressed data, and a `[Data]` section that is not tab-separated (export tab-separated text from GenomeStudio).
+- `<file> is not a readable FinalReport: <reason>`. The run stops when the file's name, without `FinalReport` and the extension, is a sample the pedigree looks for and no readable file holds that sample.
+- `no pedigree sample has a readable FinalReport; not readable: <file>: <reason>; ...`. The run stops because none of the files can be read, or the readable ones hold no pedigree sample.
 - `<file>: none of the SNP names of sample <name> match the annotation`. The file has no rs-named SNPs, as with names like `GSA-rs123`, which the reader does not keep.
 - `no SNP is reported by every sample`. With `--common-snps`, the samples report disjoint sets of SNPs, so the files come from different chips or exports.
 - The warning `<n> SNPs have an insertion or deletion call in some sample and were left out for every sample`
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
-- The warning `<file>: only <n>% of <m> SNPs are at the annotation's position, so the file is probably on another build than the annotation (build 37)`. The run goes on.
+- The warning `<k> FinalReports have under 50% of their SNPs at the annotation's position, so they are probably on another build than the annotation (build 37)`, which names the file with the lowest share. The run goes on.
 - `<annotation> is a version-2 annotation, which --finalreport does not read yet`, or `<annotation> is not an Illumina annotation from the original LINKDATAGEN`
 - The warning `<n> FinalReport calls have alleles other than the annotation SNP's two and were set missing`, and the warnings for individuals without a FinalReport or FinalReports of people who are not in the pedigree.
 
@@ -61,7 +63,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.
 - Two files hold the same `Sample ID`: a file was copied, or one was exported under the wrong sample name. A file that holds several samples comes from a project-wide export.
 - The files come from different chips or exports, so they report different SNPs. `--common-snps` keeps the SNPs that every sample reports and warns of the rest. If the samples share no SNP, it stops with `no SNP is reported by every sample`.
-- A project export is truncated or damaged, for example a cut-off `.gz` file. The run stops, because its samples would otherwise be left untyped.
+- A project export is truncated or damaged, for example a cut-off `.gz` file. The run warns and names the pedigree samples that have no readable file, or stops when no pedigree sample has one.
 - The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
 - A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
 - The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.

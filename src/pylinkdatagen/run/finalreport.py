@@ -8,6 +8,7 @@ do not belong together.
 """
 
 import warnings
+import zlib
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ from pylinkdatagen.io.annotation_v2 import AnnotationHeader
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
+    name_from_file,
     parse_final_report,
 )
 from pylinkdatagen.match import intersect, recode_illumina
@@ -37,6 +39,8 @@ ARRAY_BUILD = "GRCh37"
 """Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
 MIN_POSITIONS_COMPARED = 100
 """Fewest SNPs whose positions must be comparable before the build check can warn."""
+SHOWN_MISSING = 5
+"""Pedigree samples named in a warning about an unreadable file."""
 MIN_POSITION_AGREEMENT = 0.5
 """Smallest share of compared SNPs at the annotation's position."""
 
@@ -142,17 +146,21 @@ def reference_positions(markers: Markers) -> dict[str, tuple[str, int]]:
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
 
 
-def warn_of_build(path: Path, compared: int, share: float | None) -> None:
-    """Warn when a file's positions mostly differ from the annotation's."""
-    if share is not None and share < MIN_POSITION_AGREEMENT:
-        warnings.warn(
-            f"{path}: only {share:.0%} of {compared} SNPs are at the annotation's "
-            "position, so the file is probably on another build than the "
-            "annotation (build 37). Calls are matched by SNP name and positions "
-            "are taken from the annotation, so the run goes on",
-            FinalReportWarning,
-            stacklevel=3,
-        )
+def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
+    """Warn once of the files whose positions mostly differ from the annotation's,
+    with the lowest share."""
+    if not off_build:
+        return
+    path, (compared, share) = min(off_build.items(), key=lambda item: item[1][1])
+    warnings.warn(
+        f"{len(off_build)} FinalReports have under {MIN_POSITION_AGREEMENT:.0%} of "
+        f"their SNPs at the annotation's position, so they are probably on another "
+        f"build than the annotation (build 37); the lowest is {path} with {share:.0%} "
+        f"of {compared} SNPs. Calls are matched by SNP name and positions are taken "
+        "from the annotation, so the run goes on",
+        FinalReportWarning,
+        stacklevel=3,
+    )
 
 
 def read_files(
@@ -169,35 +177,67 @@ def read_files(
     reports: dict[tuple[str, Path], FinalReport] = {}
     unreadable: dict[Path, str] = {}
     lowest: tuple[int, float | None] = (0, None)
+    off_build: dict[Path, tuple[int, float]] = {}
     for path in paths:
         try:
             parsed = parse_final_report(path, wanted, reference)
             if not parsed.names:
                 raise InputError(f"{path}: no data rows after the [Data] header")
-        except (InputError, OSError, EOFError, UnicodeDecodeError) as error:
+        except (
+            InputError,
+            OSError,
+            EOFError,
+            UnicodeDecodeError,
+            zlib.error,
+        ) as error:
             unreadable[path] = str(error).removeprefix(f"{path}: ")
             continue
         for name in parsed.names:
             files.setdefault(name, []).append(path)
         reports |= {(name, path): calls for name, calls in parsed.samples.items()}
         share = position_share(parsed.compared, parsed.agreeing)
-        warn_of_build(path, parsed.compared, share)
+        if share is not None and share < MIN_POSITION_AGREEMENT:
+            off_build[path] = (parsed.compared, share)
         if share is not None and (lowest[1] is None or share < lowest[1]):
             lowest = (parsed.compared, share)
+    warn_of_build(off_build)
     return FinalReportFiles(
         files, reports, unreadable, frozenset(wanted), lowest[0], lowest[1]
     )
 
 
 def check_unreadable_files(found: FinalReportFiles) -> None:
-    """Stop when a file cannot be read and a sample the pedigree looks for has no
-    readable file, since the unreadable file may hold it. Names every such file."""
-    missing = found.wanted - set(found.files)
-    if found.unreadable and missing:
-        listed = "; ".join(f"{p}: {reason}" for p, reason in found.unreadable.items())
+    """Warn of each unreadable file, with the pedigree samples that no readable file
+    holds, so that someone who lost a project export sees who is missing.
+
+    Stops when an unreadable file's name is a sample that the pedigree looks for and
+    no readable file holds, or when no sample that the pedigree looks for has a
+    readable file.
+    """
+    if not found.unreadable:
+        return
+    missing = sorted(found.wanted - set(found.files))
+    listed = "; ".join(f"{p}: {reason}" for p, reason in found.unreadable.items())
+    for path, reason in found.unreadable.items():
+        if name_from_file(path) in missing:
+            raise InputError(f"{path} is not a readable FinalReport: {reason}")
+    if not found.wanted & set(found.files):
         raise InputError(
-            f"{len(found.unreadable)} FinalReports are not readable ({listed}) and "
+            f"no pedigree sample has a readable FinalReport; not readable: {listed}"
+        )
+    shown = ", ".join(missing[:SHOWN_MISSING])
+    more = (
+        f" and {len(missing) - SHOWN_MISSING} more"
+        if len(missing) > SHOWN_MISSING
+        else ""
+    )
+    for path, reason in found.unreadable.items():
+        warnings.warn(
+            f"{path} is not a readable FinalReport and was skipped: {reason}. "
             f"{len(missing)} pedigree samples have no readable file"
+            f"{f' ({shown}{more})' if missing else ''}",
+            FinalReportWarning,
+            stacklevel=2,
         )
 
 
@@ -216,12 +256,6 @@ def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
             FinalReportWarning,
             stacklevel=2,
         )
-    for path, reason in found.unreadable.items():
-        warnings.warn(
-            f"{path} is not a readable FinalReport and was skipped: {reason}",
-            FinalReportWarning,
-            stacklevel=2,
-        )
 
 
 def left_out_record(
@@ -237,9 +271,8 @@ def left_out_record(
 
 
 def indel_snps(reports: Sequence[FinalReport]) -> int:
-    """SNPs that some report has an insertion or deletion call at and another keeps."""
-    indels = set().union(*(r.indels for r in reports))
-    return len(indels & set().union(*(r.calls for r in reports)))
+    """SNPs left out because some report has an insertion or deletion call at them."""
+    return len(set().union(*(r.indels for r in reports)))
 
 
 def read_genotypes(

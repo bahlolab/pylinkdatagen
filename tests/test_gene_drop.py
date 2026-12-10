@@ -101,7 +101,10 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> Path:
     annotation = build_annotation(
         sites,
         genetic_map(1.0),
-        {"cm_male": genetic_map(0.8), "cm_female": genetic_map(1.2)},
+        {
+            "cm_male": genetic_map(0.8).filter(pl.col("chrom") != "X"),
+            "cm_female": genetic_map(1.2),
+        },
     )
     write_annotation(
         root / "annot.tsv.gz",
@@ -943,6 +946,47 @@ def test_prepare_with_maps_reads_only_the_maternal_map_on_x(
     )
     assert x.maps.female[-1] > x.maps.average[-1] * 0.9
     assert one.maps.male[-1] < one.maps.female[-1]
+
+
+def test_prepare_x_without_maps_ignores_an_na_male_column(
+    prepared: Path, tmp_path: Path
+) -> None:
+    # Arrange: the fixture annotation has NA in cm_male on every X row, as the real one.
+    root = prepared.parent
+    args = argparse.Namespace(
+        chrom="X",
+        panel_template=str(root / "panel.chr{chrom}.vcf"),
+        panel_x=root / "panel.chrX.vcf",
+        samples=root / "samples.txt",
+        population="CEU",
+        max_samples=100,
+        annotation=root / "annot.tsv.gz",
+        map_mat=None,
+        map_pat=None,
+        out=tmp_path / "data",
+    )
+
+    # Act
+    gd.prepare(args)
+
+    # Assert: the female map (rate 1.2) is used, and the male map equals it.
+    x = gd.load_chrom(tmp_path / "data", "X")
+    assert x.maps.female[-1] > x.maps.average[-1]
+    assert np.array_equal(x.maps.male, x.maps.female)
+
+
+def test_sex_error_is_not_credited_when_the_control_already_flagged_it() -> None:
+    # Arrange
+    family = sim.DOMINANT_3GEN
+    flag = {family.sex_error or "": "sex flag"}
+    run = run_json([], flag)
+
+    # Act
+    new = gd.check_outcome("sex", family, run, run_json([], {}))
+    old = gd.check_outcome("sex", family, run, run)
+
+    # Assert
+    assert new["run_flag"] and not old["run_flag"]
 
 
 def test_swap_ignores_pairs_the_fault_free_run_already_flagged() -> None:

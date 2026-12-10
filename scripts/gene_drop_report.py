@@ -10,8 +10,11 @@ Pass criteria (issue 78), applied to the true model and no planted faults:
   of every alternative scenario;
 - a genome-wide maximum LOD above 3 in under 5 percent of null replicates of each
   family, for the true and the fully penetrant model;
-- every planted sample swap or sex error caught by the run's checks or by MERLIN's
-  error check.
+- every planted sample swap or sex error caught by the relatedness or sex check,
+  by the run's own per-sample Mendel counts, or by MERLIN's error check. The three
+  routes are reported separately.
+
+Power and null shares count a LOD that exceeds the threshold (strictly above it).
 """
 
 from pathlib import Path

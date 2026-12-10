@@ -225,11 +225,14 @@ def site_maps(
     frame: pl.DataFrame,
     mat: pl.DataFrame | None = None,
     pat: pl.DataFrame | None = None,
+    chrom: str = "1",
 ) -> sim.Maps:
     """Male, female and average positions (cM) of the sites.
 
     Explicit maps (Eagle tables filtered to the chromosome) win, then the
     annotation's `cm_male` and `cm_female` columns, then the average `cm` for both.
+    A column with any `NA` is not used. On X a male passes his X whole, so the male
+    map is never read and equals the female one.
     """
     pos = frame["pos"].cast(pl.Int64).to_numpy()
     average = frame["cm"].cast(pl.Float64).to_numpy()
@@ -239,15 +242,17 @@ def site_maps(
             from pylinkdatagen.resources.build import interpolate
 
             cm = interpolate(pos, explicit["pos"].to_numpy(), explicit["cm"].to_numpy())
-        elif column in frame.columns and frame[column].null_count() == 0:
-            cm = frame[column].cast(pl.Float64).to_numpy()
         else:
             cm = average
+            if column in frame.columns:
+                values = frame[column].cast(pl.Float64, strict=False)
+                if values.null_count() == 0:
+                    cm = values.to_numpy()
         return np.maximum.accumulate(cm)
 
-    return sim.Maps(
-        male=one(pat, "cm_male"), female=one(mat, "cm_female"), average=average
-    )
+    female = one(mat, "cm_female")
+    male = female if chrom == "X" else one(pat, "cm_male")
+    return sim.Maps(male=male, female=female, average=average)
 
 
 def read_panel_haplotypes(
@@ -339,7 +344,7 @@ def prepare(args: argparse.Namespace) -> None:
     path = panel_path(args, chrom)
     haps, found, used = read_panel_haplotypes(path, samples, sites)
     frame = frame[found]
-    maps = site_maps(frame, *explicit_maps(args, chrom))
+    maps = site_maps(frame, *explicit_maps(args, chrom), chrom=chrom)
     out = args.out
     (out / "hap").mkdir(parents=True, exist_ok=True)
     (out / "annot").mkdir(exist_ok=True)
@@ -732,7 +737,8 @@ def check_outcome(
         new = pairs - (flagged_pairs(control) if control else set())
         caught = any(p & set(family.swap) for p in new)
     elif condition == "sex":
-        caught = family.sex_error in sex_flags
+        before = [s["iid"] for s in control["sex"] if s["flag"]] if control else []
+        caught = family.sex_error in sex_flags and family.sex_error not in before
     else:
         caught = bool(pairs or sex_flags)
     return {

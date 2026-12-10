@@ -760,44 +760,38 @@ def read_file(
     """Read an open VCF/BCF/gVCF into the call matrix, marking fillable calls if asked.
 
     `vcf` is the handle the records are read from; a stream is opened only once (see
-    `peek_vcfs`), so the file may be a stream. The caller closes it. `path` names the file in messages and locates its index. The
-    header is checked against the annotation's `build` before records are read (see
-    `check_build`), and reading stops once its REF mismatches pass the limit (see
-    `RefGuard`). Returns the file's sample names and the annotation chromosomes it has
-    records on.
+    `peek_vcfs`), so the file may be a stream. The caller closes it. `path` names the
+    file in messages and locates its index. The header is checked against the
+    annotation's `build` before records are read (see `check_build`), and reading
+    stops once its REF mismatches pass the limit (see `RefGuard`). Returns the file's
+    sample names and the annotation chromosomes it has records on.
     """
     chroms: set[str] = set()
-    with closing(VCF(str(path), gts012=False, lazy=True, threads=2)) as vcf:
-        check_build(vcf, path, build, matrix.report)
-        guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
-        names = set(vcf.samples)
-        mapping = sample_columns(vcf.samples, samples)
-        if not mapping:
-            raise InputError(f"{path}: none of the requested samples are in this file")
-        columns = np.fromiter(mapping.keys(), dtype=np.int64)
-        out = np.fromiter(mapping.values(), dtype=np.int64)
-        usable = file_filters(vcf, filters)
-        tracker = (
-            FillTracker(
-                matrix, index, file_fill(evidence, samples, columns, out), usable
-            )
-            if evidence
-            else None
-        )
-        for variant in records(vcf, path, set(index)):
-            matrix.report.records += 1
-            chrom = bare_chrom(variant.CHROM)
-            sites = index.get(chrom)
-            if sites is None:
-                continue
-            if evidence and is_gvcf_record(variant):
-                raise gvcf_error(path)
-            chroms.add(chrom)
-            read_record(variant, sites, columns, out, usable, matrix)
-            guard.see()
-            if tracker:
-                tracker.see(variant, chrom)
-        guard.check()
+    check_build(vcf, path, build, matrix.report)
+    guard = RefGuard.start_at(path, matrix.report, filters.max_ref_mismatch)
+    names = set(vcf.samples)
+    mapping = sample_columns(vcf.samples, samples)
+    if not mapping:
+        raise InputError(f"{path}: none of the requested samples are in this file")
+    columns = np.fromiter(mapping.keys(), dtype=np.int64)
+    out = np.fromiter(mapping.values(), dtype=np.int64)
+    usable = file_filters(vcf, filters)
+    tracker = (
+        FillTracker(matrix, index, file_fill(evidence, samples, columns, out), usable)
+        if evidence
+        else None
+    )
+    for variant in records(vcf, path, set(index)):
+        matrix.report.records += 1
+        chrom = bare_chrom(variant.CHROM)
+        sites = index.get(chrom)
+        if sites is None:
+            continue
+        if evidence and is_gvcf_record(variant):
+            raise gvcf_error(path)
+        chroms.add(chrom)
+        read_record(variant, sites, columns, out, usable, matrix)
+        guard.see()
         if tracker:
             tracker.see(variant, chrom)
     guard.check()

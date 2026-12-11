@@ -59,6 +59,10 @@ class Family:
     """Whether the probe IDs differ from the rs names, so r997 prints probe IDs."""
     genotypes_lost: bool = False
     """Whether r997 writes every PLINK genotype as AA (divergence 47)."""
+    tied_positions: bool = False
+    """Whether the annotation has markers at one position in an order that the
+    conversion, which sorts them by ID, changes. The population fit samples rows by
+    index, so it differs between the legacy file and its conversion."""
 
 
 FAMILIES = [
@@ -72,6 +76,7 @@ FAMILIES = [
         PROBE_ID_ANNOT,
         probe_ids=True,
         genotypes_lost=True,
+        tied_positions=True,
     ),
 ]
 
@@ -236,16 +241,20 @@ the selection breaks ties as it does for the legacy file.
 
 
 @pytest.fixture(scope="module")
-def converted_610(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def converted_annot(
+    compared: tuple[Family, Path, Path], tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The family's legacy annotation, converted (the probe ID one for its family)."""
+    family, _, _ = compared
     path = tmp_path_factory.mktemp("annot610") / "annot610.v2.tsv.gz"
-    write_legacy_conversion(path, convert_legacy(ILLUMINA_610))
+    write_legacy_conversion(path, convert_legacy(family.annot))
     return path
 
 
 @pytest.fixture(scope="module")
 def converted(
     compared: tuple[Family, Path, Path],
-    converted_610: Path,
+    converted_annot: Path,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Path:
     family, run, _ = compared
@@ -255,9 +264,9 @@ def converted(
         app,
         [
             "run",
-            "--ped", str(run / f"fam{family.name}.ped"),
+            "--ped", str(run / family.ped),
             "--finalreport", f"{SMITH}/{family.typed}",
-            "--annot", str(converted_610),
+            "--annot", str(converted_annot),
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
@@ -282,7 +291,11 @@ def test_converted_annotation_gives_the_same_outputs(
     # Arrange
     _, _, legacy_out = compared
     legacy, new = output_files(legacy_out), output_files(converted)
-    independent = [name for name in legacy if name not in DIFFERING_FILES]
+    family = compared[0]
+    allowed = DIFFERING_FILES + (
+        ("populationFit.txt",) if family.tied_positions else ()
+    )
+    independent = [name for name in legacy if name not in allowed]
 
     # Act
     differing = [
@@ -310,6 +323,9 @@ def test_converted_annotation_gives_the_same_run_json_but_for_the_annotation(
     ours = json.loads((converted / "run.json").read_text())
 
     # Assert
+    if compared[0].tied_positions:
+        theirs.pop("population_fit")
+        ours.pop("population_fit")
     assert theirs.pop("annotation")["build"] == ours.pop("annotation")["build"]
     assert ours == theirs
 

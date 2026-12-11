@@ -86,9 +86,34 @@ def run_qc(
     return check
 
 
+GPF_RUNS = [n for n, r in ORACLE_RUNS.items() if r.action is MendelAction.REMOVE_GPF]
+PROBE_RUNS = [n for n in ORACLE_RUNS if n in PROBE_ID_RUNS]
+_qc_runs: dict[str, QcRun] = {}
+
+
+def qc_run_for(name: str, tmp_path_factory, oracle_readers) -> QcRun:
+    """Run the port's QC for an oracle run once per session."""
+    if name not in _qc_runs:
+        _qc_runs[name] = build_qc_run(name, tmp_path_factory, oracle_readers)
+    return _qc_runs[name]
+
+
 @pytest.fixture(scope="module", params=list(ORACLE_RUNS))
-def qc_run(request, tmp_path_factory, oracle_readers):
-    name = request.param
+def qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+    return qc_run_for(request.param, tmp_path_factory, oracle_readers)
+
+
+@pytest.fixture(scope="module", params=GPF_RUNS)
+def gpf_qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+    return qc_run_for(request.param, tmp_path_factory, oracle_readers)
+
+
+@pytest.fixture(scope="module", params=PROBE_RUNS)
+def probe_qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+    return qc_run_for(request.param, tmp_path_factory, oracle_readers)
+
+
+def build_qc_run(name: str, tmp_path_factory, oracle_readers) -> QcRun:
     run = oracle_run_dir(name)
     oracle = ORACLE_RUNS[name]
     read = oracle_readers(oracle.inputs, run)
@@ -117,14 +142,10 @@ def test_qc_tables_match_oracle(qc_run, table):
     assert actual == expected
 
 
-def test_wiped_genotypes_match_oracle(qc_run):
-    # Arrange
-    if qc_run.action is not MendelAction.REMOVE_GPF:
-        pytest.skip("only removeGPF writes the wiped-genotype table")
-
+def test_wiped_genotypes_match_oracle(gpf_qc_run: QcRun) -> None:
     # Act
-    actual = (qc_run.actual / Table.WIPED_GENOTYPES).read_text().splitlines()
-    expected = r997_text(qc_run.expected / Table.WIPED_GENOTYPES).splitlines()
+    actual = (gpf_qc_run.actual / Table.WIPED_GENOTYPES).read_text().splitlines()
+    expected = r997_text(gpf_qc_run.expected / Table.WIPED_GENOTYPES).splitlines()
 
     # Assert: r997 writes the rows in hash order
     assert actual[0] == expected[0]
@@ -140,13 +161,13 @@ def test_kept_markers_match_oracle(qc_run):
 
 
 @pytest.mark.divergence(48)
-def test_tables_name_markers_by_rs_name_when_probe_ids_differ(qc_run: QcRun) -> None:
+def test_tables_name_markers_by_rs_name_when_probe_ids_differ(
+    probe_qc_run: QcRun,
+) -> None:
     # Bug 48: r997 prints Probe_set_ID in MendelErrors.txt but the rs name in the
     # wiped-genotype table; the port prints the rs name in both.
     # Arrange
-    probe_run = any(run in qc_run.expected.parts for run in PROBE_ID_RUNS)
-    if not probe_run:
-        pytest.skip("probe IDs equal rs names")
+    qc_run = probe_qc_run
     table = (
         Table.WIPED_GENOTYPES
         if qc_run.action is MendelAction.REMOVE_GPF

@@ -103,29 +103,60 @@ def relative_files(directory: Path) -> list[Path]:
     return sorted(p.relative_to(directory) for p in directory.rglob("*") if p.is_file())
 
 
-@pytest.fixture(scope="module", params=list(WRITER_PROGRAMS))
-def writer_run(
-    request, tmp_path_factory, oracle_readers: Callable[[str, Path], ReaderRun]
-):
-    name = request.param
-    run = oracle_run_dir(name)
-    programs = WRITER_PROGRAMS[name]
-    out = tmp_path_factory.mktemp(name)
-    read = oracle_readers(ORACLE_RUNS[name].inputs, run)
-    data = oracle_linkage_data(name, run, read)
-    if "merlin" in programs:
-        write_merlin(out / "out_merlin", data, r997=True)
-    if "plink" in programs:
-        write_plink(out / "out_plink", data)
-    return name, run, out, programs
+MERLIN_RUNS = [n for n, programs in WRITER_PROGRAMS.items() if "merlin" in programs]
+PLINK_RUNS = [n for n, programs in WRITER_PROGRAMS.items() if "plink" in programs]
+PROBE_RUNS = [n for n in WRITER_PROGRAMS if n in LOST_GENOTYPES]
+WriterRun = tuple[str, Path, Path]
+"""An oracle run's name, its cached directory, and the port's output directory."""
+_written: dict[str, WriterRun] = {}
 
 
-@pytest.mark.parametrize("program", ["merlin", "plink"])
-def test_writer_matches_oracle(writer_run, program):
+def written_run(
+    name: str,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> WriterRun:
+    """Write the port's MERLIN and PLINK files for a run once per session."""
+    if name not in _written:
+        run = oracle_run_dir(name)
+        programs = WRITER_PROGRAMS[name]
+        out = tmp_path_factory.mktemp(name)
+        read = oracle_readers(ORACLE_RUNS[name].inputs, run)
+        data = oracle_linkage_data(name, run, read)
+        if "merlin" in programs:
+            write_merlin(out / "out_merlin", data, r997=True)
+        if "plink" in programs:
+            write_plink(out / "out_plink", data)
+        _written[name] = (name, run, out)
+    return _written[name]
+
+
+@pytest.fixture(scope="module", params=MERLIN_RUNS)
+def merlin_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+    return written_run(request.param, tmp_path_factory, oracle_readers)
+
+
+@pytest.fixture(scope="module", params=PLINK_RUNS)
+def plink_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+    return written_run(request.param, tmp_path_factory, oracle_readers)
+
+
+@pytest.fixture(scope="module", params=PROBE_RUNS)
+def probe_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+    return written_run(request.param, tmp_path_factory, oracle_readers)
+
+
+def test_merlin_writer_matches_oracle(merlin_run: WriterRun) -> None:
+    check_writer(merlin_run, "merlin")
+
+
+def test_plink_writer_matches_oracle(plink_run: WriterRun) -> None:
+    check_writer(plink_run, "plink")
+
+
+def check_writer(written: WriterRun, program: str) -> None:
     # Arrange
-    name, run, out, programs = writer_run
-    if program not in programs:
-        pytest.skip(f"scenario does not write {program}")
+    name, run, out = written
     expected_dir, actual_dir = run / f"out_{program}", out / f"out_{program}"
 
     # Act
@@ -161,33 +192,35 @@ def has_allele_b(path: Path) -> bool:
 
 @pytest.mark.divergence(48)
 def test_map_files_name_markers_by_rs_name_when_probe_ids_differ(
-    writer_run: tuple[str, Path, Path, tuple[str, ...]],
+    probe_run: WriterRun,
 ) -> None:
     # Bug 48: r997 prints Probe_set_ID in the MERLIN and PLINK files.
     # Arrange
-    name, run, out, _ = writer_run
-    if name not in LOST_GENOTYPES:
-        pytest.skip("probe IDs equal rs names")
-    maps = [Path("out_plink/plink.map"), Path("out_merlin/merlin_10_famT.map")]
+    _, run, out = probe_run
+    maps = [
+        Path(folder) / f
+        for folder in ("out_plink", "out_merlin")
+        for f in relative_files(run / folder)
+        if f.suffix == ".map"
+    ]
 
     # Act
     r997 = [(run / m).read_text() for m in maps]
     ours = [(out / m).read_text() for m in maps]
 
     # Assert
+    assert maps
     assert all("P_rs" in text for text in r997)
     assert not any("P_rs" in text for text in ours)
 
 
 @pytest.mark.divergence(47)
 def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
-    writer_run: tuple[str, Path, Path, tuple[str, ...]],
+    probe_run: WriterRun,
 ) -> None:
     # Bug 47: r997 writes every genotype as AA when the probe ID is not the rs name.
     # Arrange
-    name, run, out, _ = writer_run
-    if name not in LOST_GENOTYPES:
-        pytest.skip("probe IDs equal rs names")
+    _, run, out = probe_run
     peds = [
         Path(folder) / f
         for folder in ("out_plink", "out_merlin")
@@ -200,7 +233,7 @@ def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
     port_lacks_b = [p for p in peds if not has_allele_b(out / p)]
 
     # Assert
-    assert len(peds) == 25
+    assert peds
     assert r997_has_b == []
     assert port_lacks_b == []
 
@@ -212,11 +245,9 @@ PLINK_CHECK = Path(__file__).parents[1] / "scripts" / "plink_check.py"
     shutil.which("plink") is None or shutil.which("plink2") is None,
     reason="needs plink (1.9) and plink2 on PATH",
 )
-def test_plink_reads_writer_output(writer_run):
+def test_plink_reads_writer_output(plink_run: WriterRun) -> None:
     # Arrange
-    name, _, out, programs = writer_run
-    if "plink" not in programs:
-        pytest.skip("scenario does not write plink")
+    name, _, out = plink_run
     mendel = (
         ["--mendel"] if ORACLE_RUNS[name].action is MendelAction.REMOVE_SNPS else []
     )

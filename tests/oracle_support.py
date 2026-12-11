@@ -6,6 +6,7 @@ used, so the reader, QC, selection and writer tests all start from the same plac
 """
 
 import dataclasses
+import functools
 import os
 import re
 import tempfile
@@ -90,17 +91,25 @@ def probe_id_annotation_text() -> str:
     return header + "".join(changed)
 
 
+@functools.cache
 def build_probe_id_annotation() -> Path:
-    """Write `PROBE_ID_ANNOT` if it is missing or differs, atomically."""
+    """Write `PROBE_ID_ANNOT` once per session if it is missing or differs.
+
+    The text goes to a temporary file first and `os.replace` moves it into place, so
+    a failed write leaves no partial file behind.
+    """
     text = probe_id_annotation_text()
     if PROBE_ID_ANNOT.exists() and PROBE_ID_ANNOT.read_text() == text:
         return PROBE_ID_ANNOT
     PROBE_ID_ANNOT.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        "w", dir=PROBE_ID_ANNOT.parent, delete=False, suffix=".tmp"
-    ) as handle:
-        handle.write(text)
-    os.replace(handle.name, PROBE_ID_ANNOT)
+    descriptor, temporary = tempfile.mkstemp(dir=PROBE_ID_ANNOT.parent, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w") as handle:
+            handle.write(text)
+        os.replace(temporary, PROBE_ID_ANNOT)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
     return PROBE_ID_ANNOT
 
 

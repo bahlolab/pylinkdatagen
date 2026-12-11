@@ -192,10 +192,10 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
 DIFFERING_FILES = ("orderedSNPs.txt", "run.json")
 """The only outputs that may differ between the legacy annotation and its conversion.
 
-- `orderedSNPs.txt` names each SNP's alleles and frequency in the annotation's own
-  terms: `T/G` and the frequency of its first allele for the legacy file, the
-  Top-strand allele A and the frequency of allele B for the converted one. The cM is
-  printed as read, so `70` becomes `70.0`. Its other columns must match.
+- `orderedSNPs.txt` differs in three columns. The allele column holds `T/G`, the source
+  SNP_type, for the legacy file, and the Top-strand allele A for the converted one,
+  which does not keep SNP_type. The cM and frequency texts are printed as stored, so
+  X  keep trailing zeros; their values must be equal. Its other columns must match.
 - `run.json` records the annotation's path and header lines (`annotation`). Every
   other key must match.
 
@@ -292,7 +292,7 @@ def test_converted_annotation_gives_the_same_ordered_markers(
     # Arrange
     _, _, legacy_out = compared
     same_fields = (0, 1, 2, 6, 7, 8)
-    cm = 4
+    numbers = (4, 5)
 
     # Act
     theirs = table_rows(legacy_out / "orderedSNPs.txt")
@@ -303,4 +303,7 @@ def test_converted_annotation_gives_the_same_ordered_markers(
     assert [[r[i] for i in same_fields] for r in ours] == [
         [r[i] for i in same_fields] for r in theirs
     ]
-    assert all(float(a[cm]) == float(b[cm]) for a, b in zip(ours, theirs, strict=True))
+    assert all(
+        all(float(a[i]) == float(b[i]) for i in numbers)
+        for a, b in zip(ours, theirs, strict=True)
+    )

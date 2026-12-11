@@ -101,6 +101,27 @@ def test_frequencies_are_those_of_allele_b_with_missing_kept(
     assert rows["rs1"]["rsid"] == "rs1"
 
 
+def test_a_frequency_with_seven_decimals_is_written_without_rounding(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    source = write_legacy(
+        tmp_path / "annotSeven.txt",
+        [legacy_row("rs1", "1", "0.1", "100", "A/G", "0.1234567", "0.9999999")],
+    )
+    out = tmp_path / "seven.tsv.gz"
+
+    # Act
+    write_legacy_conversion(out, convert_legacy(source))
+    markers, _ = read_annotation_v2(out)
+
+    # Assert
+    row = markers.frame.row(0, named=True)
+    assert row["CEU_text"] == "0.8765433"
+    assert row["CEU"] == 0.8765433
+    assert float(row["YRI_text"]) == 1e-7
+
+
 def test_header_records_build_and_populations(
     converted: tuple[Markers, AnnotationHeader],
 ) -> None:

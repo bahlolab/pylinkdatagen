@@ -14,7 +14,11 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
-from pylinkdatagen.run.finalreport import array_annotation
+from pylinkdatagen.run.finalreport import (
+    FinalReportWarning,
+    array_annotation,
+    warn_of_build,
+)
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -645,7 +649,7 @@ def test_a_converted_annotation_gives_the_same_run_as_the_legacy_one(
     v2 = inputs["annot"].parent / "annot.v2.tsv.gz"
     write_legacy_conversion(v2, convert_legacy(inputs["annot"]))
     runner = CliRunner()
-    runner.invoke(app, run_args(inputs, *OPTIONS))
+    assert runner.invoke(app, run_args(inputs, *OPTIONS)).exit_code == 0
 
     # Act
     inputs["annot"], inputs["out"] = v2, v2_out
@@ -748,6 +752,85 @@ def test_an_annotation_that_is_not_for_arrays_is_refused(tmp_path: Path) -> None
 
     # Assert
     assert "is not an array annotation for --finalreport" in str(refused.value)
+
+
+@pytest.mark.parametrize("alleles", [("G", "A"), ("C", "T"), ("G", "T")])
+def test_a_version_2_snp_without_a_first_is_a_stop(
+    tmp_path: Path, alleles: tuple[str, str]
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, alleles)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert f"SNP rs2 ({alleles[0]}/{alleles[1]}) does not have A as its first" in str(
+        refused.value
+    )
+
+
+@pytest.mark.parametrize("frequency", [1.2, -0.1])
+def test_a_version_2_frequency_out_of_range_is_a_stop(
+    tmp_path: Path, frequency: float
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=frequency)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range" in str(refused.value)
+
+
+def test_a_version_2_annotation_without_populations_says_so(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "chip.tsv.gz"
+    frame = pl.DataFrame(
+        {
+            "chrom": ["1"],
+            "pos": [100],
+            "id": ["rs1"],
+            "rsid": ["rs1"],
+            "ref": [None],
+            "alt": [None],
+            "allele_a": ["A"],
+            "allele_b": ["G"],
+            "cm": [0.1],
+        },
+        schema_overrides={"ref": pl.String, "alt": pl.String},
+    )
+    write_annotation_v2(path, frame, {"build": "GRCh37"})
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert str(refused.value) == "the annotation has no population frequencies"
+
+
+def test_the_build_warning_says_unknown_for_a_file_without_a_build(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    off_build = {tmp_path / "P1.FinalReport.txt": (200, 0.1)}
+
+    # Act
+    with pytest.warns(FinalReportWarning) as caught:
+        warn_of_build(off_build, "unknown")
+
+    # Assert
+    assert "annotation's build (unknown): 10% of 200 SNPs" in str(caught[0].message)
 
 
 def test_annotation_markers_the_reports_lack_do_not_lower_call_coverage(

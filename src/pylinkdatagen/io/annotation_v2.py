@@ -7,6 +7,7 @@ line, and per-population frequencies of allele B. Markers are keyed by
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
@@ -112,15 +113,32 @@ def format_header(meta: Mapping[str, str]) -> str:
     return "\n".join(lines) + "\n#"
 
 
+def complement_text(text: str) -> str:
+    """1 minus a decimal frequency, as plain decimal text without trailing zeros and
+    with no rounding (`0.042` gives `0.958`, and `1.0` gives `0`).
+
+    The complement is taken from the text with decimal arithmetic, so that it is exact
+    whatever the number of decimals and `float` of it equals `float` of the text it
+    came from.
+    """
+    return format((Decimal(1) - Decimal(text)).normalize(), "f")
+
+
 def write_annotation_v2(
-    path: Path, annotation: pl.DataFrame, meta: Mapping[str, str]
+    path: Path,
+    annotation: pl.DataFrame,
+    meta: Mapping[str, str],
+    *,
+    round_frequencies: bool = True,
 ) -> None:
     """Write gzipped TSV: the header, `#`-prefixed column names, then the rows.
 
-    Genetic positions and frequencies are rounded to `MAP_DECIMALS`; nulls are NA.
+    Genetic positions are rounded to `MAP_DECIMALS`, and so are frequencies unless
+    `round_frequencies` is false, which writes them at full precision. Nulls are NA.
     """
     pops = annotation_populations(annotation)
     maps = [c for c in MAP_COLUMNS if c in annotation.columns]
-    body = annotation.with_columns(pl.col(*maps, *pops).round(MAP_DECIMALS))
+    rounded = [*maps, *pops] if round_frequencies else maps
+    body = annotation.with_columns(pl.col(rounded).round(MAP_DECIMALS))
     text = format_header(meta) + body.write_csv(separator="\t", null_value="NA")
     write_text(path, text, compress=True)

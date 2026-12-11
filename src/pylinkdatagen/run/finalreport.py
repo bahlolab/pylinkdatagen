@@ -12,20 +12,24 @@ import warnings
 import zlib
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
+    check_frequency_range,
     dedupe_last,
     filter_annotation,
     has_rs_id,
     read_annotation,
     sniff_format,
 )
-from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
+from pylinkdatagen.io.annotation_v2 import (
+    AnnotationHeader,
+    complement_text,
+    read_annotation_v2,
+)
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
@@ -101,6 +105,8 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
 
 def check_array_population(pop: str, populations: Collection[str]) -> None:
     """Stop when `pop` is not one of the annotation's populations."""
+    if not populations:
+        raise InputError("the annotation has no population frequencies")
     if pop not in populations:
         raise InputError(
             f"population {pop} is not in the annotation; "
@@ -150,12 +156,28 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    return dedupe_last(allele_a_frequencies(markers.with_frame(frame), header)), header
+    require_a_first(frame)
+    check_frequency_range(frame, pop)
+    markers = allele_a_frequencies(markers.with_frame(frame), header)
+    return dedupe_last(markers), header
 
 
-def exact_complement(text: str) -> float:
-    """1 minus a decimal frequency, taken from its text so that no rounding enters."""
-    return float(Decimal(1) - Decimal(text))
+def require_a_first(frame: pl.DataFrame) -> None:
+    """Stop on a kept SNP whose Top-strand alleles do not have A first.
+
+    A chip's Top strand puts A first for A/C and A/G SNPs (the rule that
+    `annot convert-legacy` enforces), and the frequencies are of allele A. A file
+    that breaks the rule would give swapped frequencies or calls that never match.
+    """
+    broken = frame.filter(pl.col("allele_a") != "A")
+    if broken.height:
+        snp, first, second = broken.select("id", "allele_a", "allele_b").row(0)
+        raise InputError(
+            f"SNP {snp} ({first}/{second}) does not have A as its first Top-strand "
+            "allele, so FinalReport calls could not be matched to it. Check that the "
+            "annotation is an array annotation on the Top strand, such as one made "
+            "by `linkdatagen annot convert-legacy`."
+        )
 
 
 def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
@@ -166,16 +188,16 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
     float would differ from the original float in the last bit, and that bit breaks
     exact ties in marker selection, so the complement is taken from the text. The
     markers then match what the original annotation gives, and the run treats them as
-    it treats those.
+    it treats those. The `<pop>_text` columns, which tables print, become the text of
+    the complement too, so that a table pairs allele A with its own frequency.
     """
     columns = []
     for pop in header.populations:
-        text = pl.col(f"{pop}{TEXT_SUFFIX}")
-        known = markers.frame[f"{pop}{TEXT_SUFFIX}"].drop_nulls().unique()
-        exact = {value: exact_complement(value) for value in known}
-        columns.append(
-            text.replace_strict(exact, default=None, return_dtype=pl.Float64).alias(pop)
-        )
+        name = f"{pop}{TEXT_SUFFIX}"
+        known = markers.frame[name].drop_nulls().unique()
+        exact = {value: complement_text(value) for value in known}
+        text = pl.col(name).replace_strict(exact, default=None, return_dtype=pl.String)
+        columns += [text.cast(pl.Float64).alias(pop), text.alias(name)]
     frame = markers.frame.with_columns(columns)
     return dataclasses.replace(markers.with_frame(frame), freq_allele="A")
 

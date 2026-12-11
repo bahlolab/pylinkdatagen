@@ -485,9 +485,8 @@ def open_source(
     if config.final_reports:
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
-        found = read_files(
-            config.final_reports, names, raw.markers, raw.header.meta.get("build", "")
-        )
+        build = raw.header.meta.get("build") or "unknown"
+        found = read_files(config.final_reports, names, raw.markers, build)
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
         return source, dataclasses.replace(raw, vcf_samples=source.samples)
     names, handles = peek_vcfs(config.vcfs, stack)

@@ -63,7 +63,7 @@ Markers that no sample has a call at are dropped, and `genotypeCallRateHomHetMis
 The converted annotation gives a run with the same markers, genotype calls, Mendel errors and tables as the original, including the selected markers and the MERLIN and PLINK files, byte for byte. Two outputs differ, and the test on the Smith et al. families A and T checks both.
 
 - `run.json` records the annotation's path and the header lines of a version-2 file in place of `format` and `build`. Every other key is the same.
-- `orderedSNPs.txt` names each SNP's alleles and frequency as the annotation gives them. The original gives `T/G` and the frequency of its first allele. The converted file gives the Top-strand allele A and the frequency of allele B, and prints the cM as stored (`70.0` where the original has `70`). The other columns are the same.
+- `orderedSNPs.txt` names each SNP's alleles and frequency as the annotation gives them. The original gives `T/G` and the frequency of its first allele. The converted file gives the Top-strand allele A, because it does not keep `SNP_type`. The frequency is the same number, and so is the cM, but the texts differ: the cM prints as stored (`70.0` where the original has `70`) and the frequency has no trailing zeros (`0.96` for `0.960`). The other columns are the same.
 
 The converted file stores one minus the original frequency as decimal text. The run takes the original frequency back from that text exactly (as a decimal, not as `1 - p` on a float), so heterozygosity is the same to the last bit and marker selection breaks ties between a frequency and its mirror image as it does for the original file.
 

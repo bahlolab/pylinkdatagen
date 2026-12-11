@@ -29,10 +29,15 @@ from pylinkdatagen.io.annotation import (
     region_mask,
     sniff_format,
 )
-from pylinkdatagen.io.annotation_v2 import COLUMNS
+from pylinkdatagen.io.annotation_v2 import COLUMNS, complement_text
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
-from pylinkdatagen.model import HAPMAP_POPULATIONS, AnnotationFormat, Markers
+from pylinkdatagen.model import (
+    HAPMAP_POPULATIONS,
+    TEXT_SUFFIX,
+    AnnotationFormat,
+    Markers,
+)
 from pylinkdatagen.resources.build import BuildInfo, metadata
 
 LEGACY_BUILD = "GRCh37"
@@ -67,6 +72,28 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def allele_b_frequency(frame: pl.DataFrame, pop: str) -> pl.Series:
+    """The frequency of allele B for `pop`: 1 minus the source text, with no rounding.
+
+    The complement comes from the text with decimal arithmetic, so a frequency with
+    any number of decimals survives the round trip through `float`.
+    """
+    # Text of a missing frequency (`NA`, `-`, `---`) is not a number; keep only the rest.
+    text = (
+        frame.select(
+            pl.when(pl.col(pop).is_not_null()).then(
+                pl.col(f"{pop}{TEXT_SUFFIX}").cast(pl.String)
+            )
+        )
+        .to_series()
+        .alias(pop)
+    )
+    exact = {
+        value: float(complement_text(value)) for value in text.drop_nulls().unique()
+    }
+    return text.replace_strict(exact, default=None, return_dtype=pl.Float64).alias(pop)
+
+
 def version2_rows(markers: Markers) -> pl.DataFrame:
     """Version-2 columns for every legacy row.
 
@@ -79,7 +106,7 @@ def version2_rows(markers: Markers) -> pl.DataFrame:
         pl.Series("allele_b", alleles["second"]),
         pl.lit(None, pl.String).alias("ref"),
         pl.lit(None, pl.String).alias("alt"),
-        *((1 - pl.col(p)).alias(p) for p in HAPMAP_POPULATIONS),
+        *(allele_b_frequency(markers.frame, p) for p in HAPMAP_POPULATIONS),
     ).select(*COLUMNS, "snp_type", *HAPMAP_POPULATIONS)
 
 

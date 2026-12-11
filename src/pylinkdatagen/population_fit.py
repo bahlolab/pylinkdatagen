@@ -155,12 +155,10 @@ def fit_rows(markers: Markers, limit: int = MAX_FIT_MARKERS) -> np.ndarray:
     """
     frame = markers.frame
     # Sort only the row index and the sort columns, not the whole marker table.
-    columns = [c for c in ("chrom", "pos", "id") if c in frame.columns]
-    keys = [chromosome_rank(pl.col("chrom")), pl.col("pos").fill_null(0)]
-    keys += [pl.col("id")] if "id" in columns else []
-    ordered = frame.select(pl.int_range(pl.len()).alias("row"), *columns).sort(
-        keys, maintain_order=True
-    )
+    keys = [chromosome_rank(pl.col("chrom")), pl.col("pos").fill_null(0), pl.col("id")]
+    ordered = frame.select(
+        pl.int_range(pl.len()).alias("row"), "chrom", "pos", "id"
+    ).sort(keys, maintain_order=True)
     rows = ordered.filter(pl.col("chrom").is_in(AUTOSOMES))["row"].to_numpy()
     if rows.size <= limit:
         return rows

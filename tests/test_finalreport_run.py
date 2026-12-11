@@ -602,10 +602,13 @@ def test_a_blank_line_after_the_data_header_is_skipped(
 V2_POPULATIONS = ("CEU", "YRI")
 
 
-def write_v2_annotation(path: Path, rows: list[dict], panel: bool = False) -> Path:
+def write_v2_annotation(
+    path: Path, rows: list[dict], panel: bool = False, converted: bool = False
+) -> Path:
     """A version-2 annotation of `rows` (chrom, pos, id, alleles, CEU, YRI).
 
     An array annotation has no `ref` and `alt`; a panel annotation (`panel`) has them.
+    A `converted` file has the `source_sha256` line that `annot convert-legacy` writes.
     """
     frame = pl.DataFrame(
         rows, schema_overrides={"ref": pl.String, "alt": pl.String}
@@ -616,6 +619,8 @@ def write_v2_annotation(path: Path, rows: list[dict], panel: bool = False) -> Pa
         (pl.col("pos") / 1000).alias("cm"),
     )
     meta = {"build": "GRCh37", "populations": ",".join(V2_POPULATIONS)}
+    if converted:
+        meta["source_sha256"] = "0" * 64
     write_annotation_v2(path, frame.select(*COLUMNS, *V2_POPULATIONS), meta)
     return path
 
@@ -703,8 +708,9 @@ def test_a_version_2_array_annotation_with_probe_ids_in_rsid_warns_once(
     rows = [
         v2_row("rs1", 100, ("A", "G")) | {"rsid": "P_rs1"},
         v2_row("rs7", 700, ("A", "C")) | {"rsid": "P_rs7"},
+        v2_row("rs7", 710, ("A", "C")) | {"rsid": "P_rs7"},  # a duplicate: counted once
     ]
-    path = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+    path = write_v2_annotation(tmp_path / "chip.tsv.gz", rows, converted=True)
 
     # Act
     with pytest.warns(FinalReportWarning, match="convert-legacy") as caught:
@@ -715,6 +721,22 @@ def test_a_version_2_array_annotation_with_probe_ids_in_rsid_warns_once(
     assert len(messages) == 1
     assert "id rs1, rsid P_rs1" in messages[0]
     assert "2 markers" in messages[0]
+
+
+def test_a_version_2_array_annotation_not_from_the_converter_does_not_warn(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    rows = [v2_row("rs1", 100, ("A", "G")) | {"rsid": "P_rs1"}]
+    path = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FinalReportWarning)
+        markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1"]
 
 
 def test_a_version_2_array_annotation_with_matching_rsid_does_not_warn(

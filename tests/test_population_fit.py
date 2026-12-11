@@ -92,6 +92,7 @@ def fit_inputs(
     calls = family_calls(rng, freqs["POPA"])
     markers = markers_from(
         {
+            "id": [f"rs{i}" for i in range(sites)],
             "chrom": [chrom] * sites,
             "pos": list(range(1, sites + 1)),
             **{p: f.tolist() for p, f in freqs.items()},
@@ -295,7 +296,13 @@ def test_families_with_typed_founders_use_only_them() -> None:
 
 def test_fit_rows_are_autosomal_and_evenly_spaced() -> None:
     # Arrange
-    markers = markers_from({"chrom": ["1"] * 8 + ["X", "1"], "pos": list(range(10))})
+    markers = markers_from(
+        {
+            "id": [f"rs{i}" for i in range(10)],
+            "chrom": ["1"] * 8 + ["X", "1"],
+            "pos": list(range(10)),
+        }
+    )
 
     # Act
     rows = fit_rows(markers, limit=3)

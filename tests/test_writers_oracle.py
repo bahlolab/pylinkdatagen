@@ -25,6 +25,7 @@ from oracle_support import (
     r997_text,
     scenario_regions,
 )
+from test_qc_oracle import qc_run_for
 
 from pylinkdatagen.io import pedigree
 from pylinkdatagen.model import Markers
@@ -255,6 +256,16 @@ READ_RS_NAMES = "illumina_famT_610"
 """The run that reads the same FinalReports with annotation names equal to rs names."""
 
 
+def families_in_order(directory: Path, program: str) -> list[str]:
+    """The family ID of each individual, in the order of the `.ped` rows."""
+    ped = (
+        directory / "plink.ped"
+        if program == "plink"
+        else next(iter(sorted(directory.glob("merlin_*.ped"))))
+    )
+    return [line.split()[0] for line in ped.read_text().splitlines()]
+
+
 def genotypes_by_marker(directory: Path, program: str) -> dict[str, tuple[str, ...]]:
     """Each marker's genotypes over the individuals, from the `.map` and `.ped` files."""
     found: dict[str, tuple[str, ...]] = {}
@@ -292,20 +303,29 @@ def test_ped_genotypes_match_the_run_that_reads_rs_names(
     reference = oracle_run_dir(READ_RS_NAMES) / f"out_{program}"
     wiped = {"plink": "0 0", "merlin": "0/0"}[program]
 
+    wiped_pairs = set()
+    if name.endswith("_gpf"):
+        qc = qc_run_for(name, tmp_path_factory, oracle_readers)
+        table = (qc.actual / Table.WIPED_GENOTYPES).read_text().splitlines()[1:]
+        wiped_pairs = {(f[0], f[3]) for f in (row.split("\t") for row in table)}
+
     # Act
     ours = genotypes_by_marker(out / f"out_{program}", program)
     theirs = genotypes_by_marker(reference, program)
+    families = families_in_order(out / f"out_{program}", program)
     shared = ours.keys() & theirs.keys()
     differing = [
         m
         for m in shared
-        for a, b in zip(ours[m], theirs[m], strict=True)
-        # -MendelErrors removeGPF wipes the calls of one family at a marker with an error.
-        if a != b and not (name.endswith("_gpf") and a == wiped)
+        for family, a, b in zip(families, ours[m], theirs[m], strict=True)
+        # -MendelErrors removeGPF wipes a family's calls at the markers that the port's
+        # own wiped-genotype table lists for it, and nowhere else.
+        if a != b and not (a == wiped and (family, m) in wiped_pairs)
     ]
 
     # Assert
     assert len(shared) > 0.9 * len(ours)
+    assert wiped_pairs or not name.endswith("_gpf")
     assert differing == []
 
 

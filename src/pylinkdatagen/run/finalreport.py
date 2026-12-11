@@ -157,8 +157,32 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "selected population."
         )
     check_frequency_range(frame, pop)
+    warn_if_rsid_differs(frame, path)
     markers = allele_a_frequencies(markers.with_frame(frame), header)
     return dedupe_last(markers), header
+
+
+def warn_if_rsid_differs(frame: pl.DataFrame, path: Path) -> None:
+    """Warn once when a kept marker's `rsid` is set and differs from its `id`.
+
+    `annot convert-legacy` of v0.1.0 kept the probe ID in `rsid`, so `plink.map` would
+    name markers differently from the MERLIN files, which print `id`.
+    """
+    differing = frame.filter(
+        pl.col("rsid").is_not_null() & (pl.col("rsid") != pl.col("id"))
+    )
+    if differing.is_empty():
+        return
+    snp, rsid = differing.select("id", "rsid").row(0)
+    warnings.warn(
+        f"{path}: {differing.height} markers have an rsid that differs from their id "
+        f"(for example id {snp}, rsid {rsid}). The annotation was probably converted "
+        "by linkdatagen v0.1.0, which kept the probe ID in rsid, so plink.map and the "
+        "MERLIN files would name markers differently. Convert the original annotation "
+        "again with `linkdatagen annot convert-legacy` from this version.",
+        FinalReportWarning,
+        stacklevel=2,
+    )
 
 
 def require_a_first(frame: pl.DataFrame) -> None:

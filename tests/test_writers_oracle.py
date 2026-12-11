@@ -251,6 +251,64 @@ def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
     assert port_lacks_b == []
 
 
+READ_RS_NAMES = "illumina_famT_610"
+"""The run that reads the same FinalReports with annotation names equal to rs names."""
+
+
+def genotypes_by_marker(directory: Path, program: str) -> dict[str, tuple[str, ...]]:
+    """Each marker's genotypes over the individuals, from the `.map` and `.ped` files."""
+    found: dict[str, tuple[str, ...]] = {}
+    if program == "plink":
+        names = [
+            m.split()[1] for m in (directory / "plink.map").read_text().splitlines()
+        ]
+        rows = [
+            line.split()[6:]
+            for line in (directory / "plink.ped").read_text().splitlines()
+        ]
+        pairs = [[" ".join(r[i : i + 2]) for i in range(0, len(r), 2)] for r in rows]
+        return {n: tuple(p[i] for p in pairs) for i, n in enumerate(names)}
+    for ped in sorted(directory.glob("merlin_*.ped")):
+        names = [
+            m.split("\t")[1]
+            for m in ped.with_suffix(".map").read_text().splitlines()[1:]
+        ]
+        rows = [line.split()[5:] for line in ped.read_text().splitlines()]
+        found |= {n: tuple(r[i] for r in rows) for i, n in enumerate(names)}
+    return found
+
+
+@pytest.mark.divergence(47)
+@pytest.mark.parametrize("program", BOTH)
+def test_ped_genotypes_match_the_run_that_reads_rs_names(
+    program: str,
+    probe_run: WriterRun,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> None:
+    # Arrange: r997's famT run on the public annotation has no probe IDs, so its
+    # genotypes are right. The probe ID annotation only renames markers and moves some.
+    name, _, out = probe_run
+    reference = oracle_run_dir(READ_RS_NAMES) / f"out_{program}"
+    wiped = {"plink": "0 0", "merlin": "0/0"}[program]
+
+    # Act
+    ours = genotypes_by_marker(out / f"out_{program}", program)
+    theirs = genotypes_by_marker(reference, program)
+    shared = ours.keys() & theirs.keys()
+    differing = [
+        m
+        for m in shared
+        for a, b in zip(ours[m], theirs[m], strict=True)
+        # -MendelErrors removeGPF wipes the calls of one family at a marker with an error.
+        if a != b and not (name.endswith("_gpf") and a == wiped)
+    ]
+
+    # Assert
+    assert len(shared) > 0.9 * len(ours)
+    assert differing == []
+
+
 PLINK_CHECK = Path(__file__).parents[1] / "scripts" / "plink_check.py"
 
 

@@ -44,6 +44,7 @@ HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
 PROBE_ID_ANNOT = RUNS / "illumina_famT_probe_ids" / "annot" / "annot610.txt"
+PROBE_ID_GPF_ANNOT = RUNS / "illumina_famT_probe_ids_gpf" / "annot" / "annot610.txt"
 """The annotation r997 read in the probe ID scenario: `annot610.txt` with each probe ID
 changed, and every seventh marker moved onto its neighbour's position. It is read from
 the cached oracle run, so the port and r997 read the same bytes."""
@@ -123,6 +124,9 @@ SCENARIOS = {
     ),
     "illumina_famA_610": Scenario("i", "famA.ped", "famA.wsl", ILLUMINA_610),
     "illumina_famT_probe_ids": Scenario("i", "famT.ped", "famT.wsl", PROBE_ID_ANNOT),
+    "illumina_famT_probe_ids_gpf": Scenario(
+        "i", "famT.ped", "famT.wsl", PROBE_ID_GPF_ANNOT
+    ),
     "illumina_famT_610": Scenario(
         "i",
         "famT.ped",
@@ -178,7 +182,7 @@ ORACLE_RUNS = {
     "illumina_famT_610": OracleRun("illumina_famT_610"),
     "illumina_famT_probe_ids": OracleRun("illumina_famT_probe_ids"),
     "illumina_famT_probe_ids_gpf": OracleRun(
-        "illumina_famT_probe_ids", MendelAction.REMOVE_GPF
+        "illumina_famT_probe_ids_gpf", MendelAction.REMOVE_GPF
     ),
 }
 

@@ -47,6 +47,10 @@ SAME_TABLES = (
 """r997 tables that `run` writes unchanged."""
 
 
+READ_RS_NAMES = "illumina_famT_610"
+"""The run that reads the same FinalReports with annotation names equal to rs names."""
+
+
 @dataclass(frozen=True)
 class Family:
     name: str
@@ -210,7 +214,16 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     our_freq = merlin_frequencies(out / "merlin", port_text)
 
     # Act
-    # r997 loses the genotypes when probe IDs differ from rs names (divergence 47).
+    # r997 loses the genotypes when probe IDs differ from rs names (divergence 47), so
+    # the port's genotypes are compared with those of the run that reads the rs names.
+    if family.genotypes_lost:
+        reference = plink_calls(oracle_run_dir(READ_RS_NAMES) / "out_plink", r997_text)
+        shared_with_reference = ours.keys() & reference.keys()
+        genotypes_differ = [
+            m for m in shared_with_reference if ours[m][1] != reference[m][1]
+        ]
+    else:
+        shared_with_reference, genotypes_differ = shared, []
     index = 0 if family.genotypes_lost else slice(None)
     plink_differs = [m for m in shared if ours[m][index] != theirs[m][index]]
     freq_differs = [
@@ -219,6 +232,8 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
 
     # Assert
     assert len(shared) > 0.95 * len(theirs)
+    assert len(shared_with_reference) > 0.9 * len(ours)
+    assert genotypes_differ == []
     assert plink_differs == []
     assert freq_differs == []
 

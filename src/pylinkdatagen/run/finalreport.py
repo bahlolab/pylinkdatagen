@@ -13,20 +13,23 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import polars as pl
+
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
     dedupe_last,
     filter_annotation,
+    has_rs_id,
     read_annotation,
     sniff_format,
 )
-from pylinkdatagen.io.annotation_v2 import AnnotationHeader
+from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import (
     FinalReport,
     combine_final_reports,
     parse_final_report,
 )
-from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.match import complement, intersect, recode_illumina
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     AnnotationFormat,
@@ -37,6 +40,8 @@ from pylinkdatagen.run.samples import counted
 
 ARRAY_BUILD = "GRCh37"
 """Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
+BASES = ("A", "C", "G", "T")
+"""Alleles of an array SNP; anything else (`D`, `I`, `-`) is an indel or no call."""
 MIN_POSITIONS_COMPARED = 100
 """Fewest SNPs whose positions must be comparable before the build check can warn."""
 MIN_POSITION_AGREEMENT = 0.5
@@ -71,6 +76,80 @@ class FinalReportReport:
 
 
 def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+    """An array annotation as the markers of a run, in either form.
+
+    The original LINKDATAGEN Illumina annotation (`annotIllumina/annot610.txt`) is
+    read by `legacy_array_annotation`. A version-2 array annotation, such as
+    `linkdatagen annot convert-legacy` writes, is read by `v2_array_annotation`. Both
+    give the same markers for the same chip and population.
+    """
+    fmt = sniff_format(path)
+    if fmt is AnnotationFormat.LINKDATAGEN:
+        return v2_array_annotation(path, pop)
+    if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
+        raise InputError(
+            f"{path} is not an array annotation for --finalreport "
+            f"(it looks like a {fmt} file); give an Illumina annotation from the "
+            "original LINKDATAGEN, such as annotIllumina/annot610.txt, or a "
+            "version-2 one made by `linkdatagen annot convert-legacy`"
+        )
+    return legacy_array_annotation(path, pop)
+
+
+def check_array_population(pop: str, populations: Collection[str]) -> None:
+    """Stop when `pop` is not one of the annotation's populations."""
+    if pop not in populations:
+        raise InputError(
+            f"population {pop} is not in the annotation; "
+            f"choose from {', '.join(populations)}"
+        )
+
+
+def is_array_annotation(markers: Markers) -> bool:
+    """Whether a version-2 annotation is for an array: no row has a reference or
+    alternate allele, since a chip annotation gives only the Top-strand pair.
+
+    Panel annotations (`annot build`) always fill `ref` and `alt`.
+    """
+    frame = markers.frame
+    return frame["ref"].null_count() == frame.height == frame["alt"].null_count()
+
+
+def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+    """A version-2 array annotation as the markers of a run.
+
+    The alleles are the Top-strand pair, alphabetical, and the frequencies are of
+    allele B. Rows are filtered as r997 does for `-data i`: only markers with a
+    frequency for `pop`, with two different bases as alleles (no indels), not
+    strand-ambiguous (A/T or C/G), with an rs-like name, and duplicates reduced to
+    the last. The header is the file's own.
+    """
+    markers, header = read_annotation_v2(path)
+    if not is_array_annotation(markers):
+        raise InputError(
+            f"{path} is a version-2 annotation of a sequenced panel (its markers "
+            "have reference and alternate alleles), which --finalreport cannot "
+            "use; give an array annotation, such as one made by "
+            "`linkdatagen annot convert-legacy`, or use --vcf"
+        )
+    check_array_population(pop, header.populations)
+    frame = markers.frame.filter(
+        pl.col(pop).is_not_null()
+        & has_rs_id()
+        & pl.col("allele_a").is_in(BASES)
+        & pl.col("allele_b").is_in(BASES)
+        & (pl.col("allele_a") != pl.col("allele_b"))
+        & (pl.col("allele_b") != complement(pl.col("allele_a")))
+    )
+    if frame.is_empty():
+        raise InputError(
+            "Can not continue as the annotation file contains no usable SNPs for the "
+            "selected population."
+        )
+    return dedupe_last(markers.with_frame(frame)), header
+
+
+def legacy_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     """The original LINKDATAGEN Illumina annotation as the markers of a run.
 
     Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
@@ -78,23 +157,7 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     The header lists every HapMap population and names the build, which the
     annotation files do not state (see `ARRAY_BUILD`).
     """
-    fmt = sniff_format(path)
-    if fmt is AnnotationFormat.LINKDATAGEN:
-        raise InputError(
-            f"{path} is a version-2 annotation, which --finalreport does not read yet; "
-            "give an Illumina annotation from the original LINKDATAGEN (annotIllumina)"
-        )
-    if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
-        raise InputError(
-            f"{path} is not an Illumina annotation from the original LINKDATAGEN "
-            f"(it looks like a {fmt} file); --finalreport needs one, such as "
-            "annotIllumina/annot610.txt"
-        )
-    if pop not in HAPMAP_POPULATIONS:
-        raise InputError(
-            f"population {pop} is not in the annotation; "
-            f"choose from {', '.join(HAPMAP_POPULATIONS)}"
-        )
+    check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
     markers = dedupe_last(filter_annotation(markers, pop))
     header = AnnotationHeader(
@@ -140,7 +203,7 @@ def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
 
 
-def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
+def warn_of_build(off_build: dict[Path, tuple[int, float]], build: str) -> None:
     """Warn once of the files whose positions mostly differ from the annotation's,
     with the lowest share."""
     if not off_build:
@@ -148,13 +211,13 @@ def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
     path, (compared, share) = min(off_build.items(), key=lambda item: item[1][1])
     if len(off_build) == 1:
         head = (
-            f"{path} is probably not on the annotation's build (37): "
+            f"{path} is probably not on the annotation's build ({build}): "
             f"{share:.0%} of {compared} SNPs agree with the annotation's positions"
         )
     else:
         head = (
             f"{len(off_build)} FinalReports are probably not on the annotation's "
-            f"build (37); the lowest is {path}, where {share:.0%} of {compared} "
+            f"build ({build}); the lowest is {path}, where {share:.0%} of {compared} "
             "SNPs agree with the annotation's positions"
         )
     warnings.warn(
@@ -166,7 +229,10 @@ def warn_of_build(off_build: dict[Path, tuple[int, float]]) -> None:
 
 
 def read_files(
-    paths: Sequence[Path], wanted: Collection[str], markers: Markers
+    paths: Sequence[Path],
+    wanted: Collection[str],
+    markers: Markers,
+    build: str = ARRAY_BUILD,
 ) -> FinalReportFiles:
     """Read each FinalReport once, in full, and sort its samples.
 
@@ -203,7 +269,7 @@ def read_files(
         if share is not None and (lowest[1] is None or share < lowest[1]):
             lowest = (parsed.compared, share)
     stop_on_unreadable(unreadable)
-    warn_of_build(off_build)
+    warn_of_build(off_build, build)
     return FinalReportFiles(files, reports, lowest[0], lowest[1])
 
 

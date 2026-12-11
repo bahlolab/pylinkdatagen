@@ -78,9 +78,9 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `tool` | text | Program name and version, for example `linkdatagen 0.1.0`. |
 | `annotation` | object | The annotation file and the provenance lines from its header. |
 | `annotation.path` | text | The `--annot` file. |
-| `annotation.linkdatagen_annotation` | text | Annotation format version (`2`). Absent in a `--finalreport` run, whose annotation is not a version-2 file. |
-| `annotation.format` | text | Present only in a `--finalreport` run: `illumina_legacy`, the original LINKDATAGEN Illumina layout. |
-| `annotation.build` | text | Genome build of the annotation, for example `GRCh38`. A `--finalreport` run always records `GRCh37`, because the original Illumina annotations are on build 37. |
+| `annotation.linkdatagen_annotation` | text | Annotation format version (`2`). Absent in a `--finalreport` run with an original Illumina annotation, which is not a version-2 file. |
+| `annotation.format` | text | Present only in a `--finalreport` run with an original Illumina annotation: `illumina_legacy`, the original LINKDATAGEN Illumina layout. |
+| `annotation.build` | text | Genome build of the annotation, for example `GRCh38`. A `--finalreport` run with an original Illumina annotation always records `GRCh37`, because those annotations are on build 37; with a version-2 annotation it is the build in the file's header. |
 | `annotation.panel` | text | Description of the marker panel. |
 | `annotation.panel_filter` | text | Filters applied against the full panel when the annotation was built. Present only when the annotation records them. |
 | `annotation.source` | text | The legacy file that `linkdatagen annot convert-legacy` converted. Present only when the annotation records it. |

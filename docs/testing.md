@@ -65,7 +65,9 @@ On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparis
 
 The port differs from r997 in two ways that change which markers are binned. It drops markers that no sample has a call at (divergence 44) and the X pseudoautosomal markers (divergence 17), so its selected markers are not identical to r997's. The test therefore removes those markers from r997's `orderedSNPs.txt` and requires the rest to match line by line. It requires the pedigree and Mendel tables to match byte for byte. It requires at least 98% of r997's selected markers to be selected by the port too (98.9% in both families). For every marker that both programs wrote, it compares the PLINK map line and genotype, and the MERLIN allele frequencies.
 
-The synthetic tests in `tests/test_finalreport_run.py` run without the oracle cache. They cover sample matching, a missing sample, a SNP absent from the annotation, a mislabelled file and each stop.
+The same file also converts `annot610.txt` with `linkdatagen annot convert-legacy` and runs both families again with the converted annotation. It requires every output except the ones that follow the selection to be byte for byte the same as the run with the original annotation, the ordered markers to have the same names, positions and heterozygosity, the same number of selected markers per chromosome, and the same PLINK genotypes and MERLIN frequencies for the markers that both runs selected. About 1% of the selected markers differ, because the converted frequencies are one minus the original ones and a last-bit difference in heterozygosity breaks exact ties between mirrored frequencies differently; `docs/finalreport.md` explains this.
+
+The synthetic tests in `tests/test_finalreport_run.py` run without the oracle cache. They cover sample matching, a missing sample, a SNP absent from the annotation, a mislabelled file, version-2 array annotations and each stop.
 
 ## Loading the PLINK files into PLINK
 

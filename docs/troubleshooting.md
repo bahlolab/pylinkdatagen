@@ -51,8 +51,8 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
-- The warning `<file> is probably not on the annotation's build (37): <p>% of <n> SNPs agree with the annotation's positions`, or `<k> FinalReports are probably not on the annotation's build`, which names the file with the lowest share. The run goes on.
-- `<annotation> is a version-2 annotation, which --finalreport does not read yet`, or `<annotation> is not an Illumina annotation from the original LINKDATAGEN`
+- The warning `<file> is probably not on the annotation's build (GRCh37): <p>% of <n> SNPs agree with the annotation's positions`, or `<k> FinalReports are probably not on the annotation's build`, which names the file with the lowest share. The run goes on.
+- `<annotation> is a version-2 annotation of a sequenced panel (its markers have reference and alternate alleles), which --finalreport cannot use`, or `<annotation> is not an array annotation for --finalreport`
 - The warning `<n> FinalReport calls have alleles other than the annotation SNP's two and were set missing`, and the warnings for individuals without a FinalReport or FinalReports of people who are not in the pedigree.
 
 **Likely causes.**
@@ -65,11 +65,11 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - A project export is truncated or damaged, for example a cut-off `.gz` file. The run stops and names the file, so that the individuals in it are not silently left untyped.
 - The annotation is for another chip, or the calls are not on the Top strand. Calls that are not the SNP's two alleles then become missing, and the warning gives their count.
 - A FinalReport was exported on another build than 37. This only warns, because calls are matched by SNP name and positions come from the annotation.
-- The annotation is a version-2 file, or an Affymetrix or universal file. Only the original Illumina annotation files work with `--finalreport` so far.
+- The annotation is a version-2 file made for VCFs, such as one from `linkdatagen annot build`, or an Affymetrix or universal file. `--finalreport` reads the original Illumina annotation files and version-2 array annotations, which have no `ref` and `alt` alleles, such as the output of `linkdatagen annot convert-legacy`.
 
 **How to tell them apart.** Read `sample_matching` and `finalreport` in `run.json`, after a run that gets as far as writing it. `sample_matching.unmatched_individuals` shows the names that the run looked for, and `sample_matching.unused_vcf_samples` shows the FinalReport samples that no individual used. For a build problem, `finalreport.position_agreement` is `null` when no file has `Chr` and `Position` columns, so the build was not compared, and a high `finalreport.absent_from_annotation` (which also counts SNPs that `--pop`, `--regions` or the filters left out of the annotation) or `finalreport.unrecoded_calls` points at the wrong annotation or strand. Open the first data lines of a file to see its `Sample ID` and alleles.
 
-**What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export the samples from the same project, in one file or several, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip). Re-export the files on build 37 if the build is wrong.
+**What to do.** Give exactly one of `--vcf` and `--finalreport`, and drop the VCF-only options. Point `--finalreport` at the folder, or at a prefix that selects the right files, so that stray exports are left out. Write a `--sample-names` file with `IID name` lines when the sample IDs differ from the pedigree IIDs. Export the samples from the same project, in one file or several, with the same SNP content and Top-strand alleles. Use the annotation that matches the chip (`annot610.txt` for a 610 chip, or its conversion), not a panel annotation. Re-export the files on build 37 if the build is wrong.
 
 ## One individual has many Mendel errors
 

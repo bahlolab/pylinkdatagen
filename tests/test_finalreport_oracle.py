@@ -19,6 +19,8 @@ import pytest
 from oracle_support import ILLUMINA_610, SMITH, oracle_run_dir
 from typer.testing import CliRunner
 
+from pylinkdatagen.annot.legacy import convert_legacy
+from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.chromosomes import pseudoautosomal_regions
 from pylinkdatagen.cli import app
 from pylinkdatagen.io.genotypes.illumina import read_final_report
@@ -173,6 +175,163 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     shared = theirs.keys() & ours.keys()
     their_freq = merlin_frequencies(run / "out_merlin")
     our_freq = merlin_frequencies(out / "merlin")
+
+    # Act
+    plink_differs = [m for m in shared if ours[m] != theirs[m]]
+    freq_differs = [
+        m for m in their_freq.keys() & our_freq.keys() if their_freq[m] != our_freq[m]
+    ]
+
+    # Assert
+    assert len(shared) > 0.95 * len(theirs)
+    assert plink_differs == []
+    assert freq_differs == []
+
+
+SELECTION_DEPENDENT = (
+    "orderedSNPs.txt",
+    "selectedSNPs.txt",
+    "missingMarkers.txt",
+    "SNP_SelectedCountPerChromosome.txt",
+    "run.json",
+)
+"""Outputs that may differ between the legacy annotation and its conversion, and why.
+
+- `orderedSNPs.txt` names each SNP's alleles and frequency in the annotation's own
+  terms: `T/G` and the frequency of its first allele for the legacy file, the
+  Top-strand allele A and the frequency of allele B for the converted one. The cM
+  is printed as read, so `70` becomes `70.0`. The other fields match.
+- `selectedSNPs.txt`, the average heterozygosity in `SNP_SelectedCountPerChromosome.txt`
+  and the last line of `missingMarkers.txt` follow the selection. The converted file
+  stores 1 minus the legacy frequency, so a marker's heterozygosity can differ from its
+  mirror image's in the last bit. Two markers at the same cM with the same or mirrored
+  frequency tie in exact arithmetic, and the last bit then decides which one the greedy
+  selection takes (rs12127091 or rs4494114 on family A, chromosome 1). Later bins on
+  that chromosome can then differ.
+- `run.json` holds the annotation's path and header lines, and floats printed at 17
+  digits that differ in the last digit.
+"""
+SELECTION_FOLDERS = ("merlin", "plink")
+"""Folders of the selected markers' files."""
+
+
+@pytest.fixture(scope="module")
+def converted_610(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("annot610") / "annot610.v2.tsv.gz"
+    write_legacy_conversion(path, convert_legacy(ILLUMINA_610))
+    return path
+
+
+@pytest.fixture(scope="module")
+def converted(
+    compared: tuple[Family, Path, Path],
+    converted_610: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Path:
+    family, run, _ = compared
+    out = tmp_path_factory.mktemp(f"{family.scenario}_v2")
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "run",
+            "--ped", str(run / f"fam{family.name}.ped"),
+            "--finalreport", f"{SMITH}/{family.typed}",
+            "--annot", str(converted_610),
+            "--pop", "CEU",
+            "--out", str(out),
+            "--sex-check", "off",
+        ],
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def output_files(directory: Path) -> dict[str, Path]:
+    return {
+        str(p.relative_to(directory)): p
+        for p in sorted(directory.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_converted_annotation_gives_the_same_unselected_outputs(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    legacy, new = output_files(legacy_out), output_files(converted)
+    independent = [
+        name
+        for name in legacy
+        if name not in SELECTION_DEPENDENT
+        and name.split("/")[0] not in SELECTION_FOLDERS
+    ]
+
+    # Act
+    differing = [
+        name
+        for name in independent
+        if legacy[name].read_bytes() != new[name].read_bytes()
+    ]
+
+    # Assert
+    assert new.keys() == legacy.keys()
+    assert "MendelErrors.txt" in independent
+    assert differing == []
+
+
+def test_converted_annotation_gives_the_same_ordered_markers(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    same_fields = (0, 1, 2, 7, 8)
+    numeric = (4, 6)
+
+    # Act
+    theirs = table_rows(legacy_out / "orderedSNPs.txt")
+    ours = table_rows(converted / "orderedSNPs.txt")
+
+    # Assert
+    assert len(ours) == len(theirs) > 500_000
+    assert [[r[i] for i in same_fields] for r in ours] == [
+        [r[i] for i in same_fields] for r in theirs
+    ]
+    assert all(
+        all(abs(float(a[i]) - float(b[i])) < 1e-12 for i in numeric)
+        for a, b in zip(ours, theirs, strict=True)
+    )
+
+
+def test_converted_annotation_selects_nearly_the_same_markers(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    theirs = set((legacy_out / "selectedSNPs.txt").read_text().split())
+    counts = "SNP_SelectedCountPerChromosome.txt"
+
+    # Act
+    ours = set((converted / "selectedSNPs.txt").read_text().split())
+
+    # Assert
+    assert len(theirs & ours) / len(theirs) >= MIN_SELECTED_OVERLAP
+    assert [r[:2] for r in table_rows(converted / counts)] == [
+        r[:2] for r in table_rows(legacy_out / counts)
+    ]
+
+
+def test_converted_annotation_gives_the_same_calls_and_frequencies(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    theirs, ours = plink_calls(legacy_out / "plink"), plink_calls(converted / "plink")
+    shared = theirs.keys() & ours.keys()
+    their_freq = merlin_frequencies(legacy_out / "merlin")
+    our_freq = merlin_frequencies(converted / "merlin")
 
     # Act
     plink_differs = [m for m in shared if ours[m] != theirs[m]]

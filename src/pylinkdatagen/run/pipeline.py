@@ -283,8 +283,8 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
     """The annotation's markers and header, by the kind of genotype input.
 
     This is the one place that chooses the annotation reader. VCFs take a version-2
-    annotation; FinalReports take the original LINKDATAGEN Illumina annotation, as
-    r997 `-data i` does. A version-2 array annotation, once it exists, is read here.
+    annotation; FinalReports take an array annotation (the original LINKDATAGEN Illumina
+    file, as r997 `-data i` does, or a version-2 one), as `array_annotation` reads it.
     """
     if config.final_reports:
         return array_annotation(config.annotation, config.pop)
@@ -485,7 +485,9 @@ def open_source(
     if config.final_reports:
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
-        found = read_files(config.final_reports, names, raw.markers)
+        found = read_files(
+            config.final_reports, names, raw.markers, raw.header.meta.get("build", "")
+        )
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
         return source, dataclasses.replace(raw, vcf_samples=source.samples)
     names, handles = peek_vcfs(config.vcfs, stack)

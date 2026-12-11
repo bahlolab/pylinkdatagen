@@ -31,6 +31,7 @@ from oracle_support import (
     PROBE_ID_ANNOT,
     RUNS,
     SMITH,
+    called_markers,
     oracle_run_dir,
     r997_bytes,
     r997_text,
@@ -40,8 +41,8 @@ from typer.testing import CliRunner
 from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
-from pylinkdatagen.io.genotypes.illumina import read_final_report
 from pylinkdatagen.run import pipeline
+from pylinkdatagen.run.finalreport import array_annotation
 from pylinkdatagen.selection import select_markers
 
 pytestmark = pytest.mark.oracle
@@ -131,9 +132,22 @@ def only_r997_bins(family: Family) -> set[str]:
     oracle container computed from the FinalReports, not what the port computes.
     """
     whole = {line.split("\t")[1] for line in family.annot.read_text().splitlines()[1:]}
-    exact = oracle_run_dir(family.exact) / "annot" / "annot610.txt"
-    kept = {line.split("\t")[1] for line in exact.read_text().splitlines()[1:]}
+    kept = {
+        line.split("\t")[1]
+        for line in checked_exact_annotation(family.exact).read_text().splitlines()[1:]
+    }
     return whole - kept
+
+
+def checked_exact_annotation(scenario: str) -> Path:
+    """The annotation of an `_exact` run, once its manifest says the scenario worked
+    and the annotation has markers."""
+    manifest = json.loads((oracle_run_dir(scenario) / "manifest.json").read_text())
+    assert manifest["ok"], f"oracle scenario {scenario} failed; rerun scripts/oracle.py"
+    path = exact_annotation(scenario)
+    markers = path.read_text().splitlines()[1:] if path.exists() else []
+    assert markers, f"the annotation of oracle scenario {scenario} has no markers"
+    return path
 
 
 def port_text(path: Path) -> str:
@@ -561,6 +575,7 @@ def exact_runs(
 
     def runs(family: Family) -> ExactRuns:
         if family.name not in cache:
+            checked_exact_annotation(family.scenario)
             run = oracle_run_dir(family.scenario)
             default = tmp_path_factory.mktemp(f"{family.name}_default")
             invoke_run(family, run, default)
@@ -748,8 +763,11 @@ def test_y_markers_are_not_counted_in_the_table_of_errors_per_snp(
         line.split("\t")[0]
         for line in r997_text(y_run / "out_tables" / "chrY_SNPs.txt").splitlines()
     }
-    report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
-    y_called = {m for m in y_markers if report.calls.get(m, "--") != "--"}
+    # The Y markers with a call, by the rule `run` uses for every marker, on the
+    # whole annotation (`run` itself reads autosomes and X only).
+    annotation, _ = array_annotation(ILLUMINA_610, "CEU")
+    report = Path(f"{SMITH}/{family.typed}.FinalReport.txt")
+    y_called = y_markers & called_markers(annotation, [report], [family.typed])
     theirs = table_rows(runs.run / "out_tables" / "MendelErrorsPerSNP.txt", r997_text)
     ours = table_rows(runs.r997_bins / "MendelErrorsPerSNP.txt", port_text)
 

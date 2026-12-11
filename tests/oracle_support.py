@@ -8,6 +8,8 @@ used, so the reader, QC, selection and writer tests all start from the same plac
 import dataclasses
 import os
 import re
+import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +27,9 @@ from pylinkdatagen.qc import (
     qc_inputs,
     remove_wfhbs,
 )
+from pylinkdatagen.run.finalreport import FinalReportWarning, read_files
+from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
+from pylinkdatagen.run.pipeline import keep_called
 from pylinkdatagen.tables import (
     Table,
     write_call_rates,
@@ -57,6 +62,25 @@ PROBE_ID_RUNS = (
 """Oracle runs that read the probe ID annotation, so r997 prints probe IDs in most
 outputs."""
 PROBE_NAME = re.compile(rb"P_rs(\d+)")
+
+
+def called_markers(
+    markers: Markers, reports: Sequence[Path], names: Sequence[str]
+) -> set[str]:
+    """The markers `linkdatagen run --finalreport` keeps because a sample has a call.
+
+    The FinalReports are read with the port's own reader for the samples `names`.
+    A call is what `recode_illumina` recodes against the annotation, and `keep_called`
+    drops the markers with no call in any sample, as `run` does (entry 44). Markers
+    with an insertion or deletion row in any sample are left out for every sample.
+    """
+    found = read_files(list(reports), names, markers)
+    ids = tuple(("F", name) for name in names)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FinalReportWarning)
+        kept, genotypes, _ = read_final_reports(found, names, ids, markers)
+    called, _ = keep_called(kept, genotypes)
+    return set(called.frame["id"].to_list())
 
 
 def r997_bytes(path: Path) -> bytes:

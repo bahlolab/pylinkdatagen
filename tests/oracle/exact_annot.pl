@@ -21,7 +21,8 @@
 # Other rows, and the header, are printed as they are.
 #
 # FinalReports are read as `linkdatagen run` reads them (parse_final_report). A file
-# is gzip or bzip2 compressed when its first bytes say so, as in `open_text`. The data
+# is gzip or bzip2 compressed when its first bytes say so, as in `open_text`, and every
+# stream of it is read. Lines end in \r\n, \r or \n. The data
 # start after a line that begins with "[Dat", and blank lines before the column header
 # are skipped. The SNP Name, Allele1 - Top and Allele2 - Top columns are found by name
 # (the first of a repeated name counts) and the script stops when one is missing. Rows
@@ -59,13 +60,25 @@ sub open_text {
     $magic = '' unless defined $magic;
     my $fh;
     if ($magic =~ /^\x1f\x8b/) {
-        $fh = IO::Uncompress::Gunzip->new($path) or die "$path: gunzip failed\n";
+        $fh = IO::Uncompress::Gunzip->new($path, MultiStream => 1) or die "$path: gunzip failed\n";
     } elsif ($magic =~ /^BZh/) {
-        $fh = IO::Uncompress::Bunzip2->new($path) or die "$path: bunzip2 failed\n";
+        $fh = IO::Uncompress::Bunzip2->new($path, MultiStream => 1) or die "$path: bunzip2 failed\n";
     } else {
         open($fh, '<', $path) or die "$path: $!";
     }
     return $fh;
+}
+
+# The lines of a text file, split on \r\n, \r or \n as Python's universal newlines do.
+sub read_lines {
+    my ($path) = @_;
+    my $fh = open_text($path);
+    my $text = do { local $/; <$fh> };
+    close($fh);
+    $text = '' unless defined $text;
+    my @lines = split /\r\n|\r|\n/, $text, -1;
+    pop @lines if @lines && $lines[-1] eq '';
+    return @lines;
 }
 
 # The two Top-strand alleles of each annotation SNP, as match.top_strand_alleles
@@ -108,15 +121,16 @@ close($ain);
 
 my (%called, %indel);
 foreach my $file (@files) {
-    my $in = open_text("$call_dir$file");
+    my @lines = read_lines("$call_dir$file");
     my $found = 0;
-    while (my $line = <$in>) {
+    while (@lines) {
+        my $line = shift @lines;
         if ($line =~ /^\[Dat/) { $found = 1; last; }
     }
     die "$call_dir$file: no [Data] section\n" unless $found;
     my $header;
-    while (my $line = <$in>) {
-        $line =~ s/\r?\n$//;
+    while (@lines) {
+        my $line = shift @lines;
         next if $line =~ /^\s*$/;
         $header = $line;
         last;
@@ -134,8 +148,7 @@ foreach my $file (@files) {
     foreach my $name (@REQUIRED, defined $sample_col ? 'Sample ID' : ()) {
         $needed = $col{$name} if $col{$name} > $needed;
     }
-    while (my $line = <$in>) {
-        $line =~ s/\r?\n$//;
+    foreach my $line (@lines) {
         my @f = split /\t/, $line, -1;
         next if @f <= $needed;
         my $sample = defined $sample_col ? $f[$sample_col] : $default;
@@ -149,7 +162,6 @@ foreach my $file (@files) {
         my ($lo, $hi) = @$ordered;
         $called{$snp} = 1 if $pair eq "$lo$lo" || $pair eq "$lo$hi" || $pair eq "$hi$hi";
     }
-    close($in);
 }
 
 sub in_par {

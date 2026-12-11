@@ -19,6 +19,7 @@ Two kinds of scenario deal with them.
 """
 
 import json
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -179,62 +180,94 @@ def test_ordered_markers_match_after_the_documented_divergences(
 MIN_SELECTED_OVERLAP = 0.98
 """Share of r997's selected markers that `run` selects too on the whole annotation
 (0.989 in both families)."""
-REMOVED_REACH_BINS = 3
-"""How many bins from a marker that only r997 bins the selection can differ. The marker
-changes the choice in its own bin, which moves the minimum distance of the next
-selection and so the next bin's choice, and so on. No difference was seen further
-away than three bins in these data."""
-MIN_EXACT_SHARE = 0.2
-"""Share of r997's selected markers far from every removed marker, which the port must
-select too (0.26 in family A, 0.58 in family T)."""
+MIN_EXACT_SHARE = 0.75
+"""Share of r997's selected markers in bins that must agree exactly (0.80 in family A,
+0.90 in family T and in T with probe IDs)."""
+
+
+def bin_edges(top: float, binsize: float) -> list[float]:
+    """Upper edges of a chromosome's bins up to `top` cM, summed as the walk sums them."""
+    edges, upper = [], binsize
+    while not edges or edges[-1] <= top:
+        edges.append(upper)
+        upper += binsize
+    return edges
+
+
+def choices_by_bin(
+    selected: set[str],
+    chrom_of: dict[str, str],
+    cm_of: dict[str, float],
+    edges_of: dict[str, list[float]],
+) -> dict[str, dict[int, str]]:
+    """Each chromosome's selected marker by bin (a bin holds markers below its edge)."""
+    found: dict[str, dict[int, str]] = {}
+    for marker in selected:
+        chrom = chrom_of[marker]
+        found.setdefault(chrom, {})[bisect_right(edges_of[chrom], cm_of[marker])] = (
+            marker
+        )
+    return found
 
 
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
-def test_selected_markers_differ_only_near_the_markers_of_the_documented_divergences(
+def test_selected_markers_differ_only_where_the_documented_divergences_reach(
     compared: tuple[Family, Path, Path],
 ) -> None:
+    """A bin's choice depends only on its markers and the last marker chosen before it.
+
+    Both programs fix the bin edges at multiples of the bin size from 0 cM, so a marker
+    that only r997 bins changes the choice in its own bin alone. A later bin can then
+    differ only if the previous choice differs, which moves the minimum distance
+    from it. So walking each chromosome's bins in order, a bin must agree unless it
+    holds a removed marker, or the last marker chosen before it differs between the
+    programs, or it is within two bins of the chromosome's last marker (entry 4).
+    """
     # Arrange
     family, run, out = compared
     rows = table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
     absent = missing_everywhere(family)
+    binsize = json.loads((out / "run.json").read_text())["binsize"]
     chrom_of = {row[1]: row[0] for row in rows}
     cm_of = {row[1]: float(row[4]) for row in rows}
-    last_cm: dict[str, float] = {}
-    first_removed: set[str] = set()
-    removed_cm: dict[str, list[float]] = {}
-    for position, row in enumerate(rows):
-        chrom = row[0]
-        last_cm[chrom] = max(last_cm.get(chrom, 0.0), float(row[4]))
+    top: dict[str, float] = {}
+    for marker, chrom in chrom_of.items():
+        top[chrom] = max(top.get(chrom, 0.0), cm_of[marker])
+    edges_of = {chrom: bin_edges(cm, binsize) for chrom, cm in top.items()}
+    removed_bins: dict[str, set[int]] = {chrom: set() for chrom in top}
+    for row in rows:
         if row[1] in absent or pseudoautosomal(row):
-            removed_cm.setdefault(chrom, []).append(float(row[4]))
-            if position == 0 or rows[position - 1][0] != chrom:
-                first_removed.add(chrom)  # the walk of the whole chromosome shifts
-    binsize = json.loads((out / "run.json").read_text())["binsize"]
+            edges = edges_of[row[0]]
+            removed_bins[row[0]].add(bisect_right(edges, float(row[4])))
     theirs = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
-
-    def explained(marker: str) -> bool:
-        """Whether entry 44, 17 or 4 can change the selection at this marker."""
-        chrom, cm = chrom_of[marker], cm_of[marker]
-        return (
-            chrom in first_removed
-            or last_cm[chrom] - cm <= 2 * binsize
-            or any(
-                abs(cm - other) <= REMOVED_REACH_BINS * binsize
-                for other in removed_cm.get(chrom, [])
-            )
-        )
+    ours = set(port_text(out / "selectedSNPs.txt").split())
 
     # Act
-    ours = set(port_text(out / "selectedSNPs.txt").split())
-    unexplained = [m for m in theirs ^ ours if not explained(m)]
-    compared_exactly = {m for m in theirs if not explained(m)}
+    r997_choice = choices_by_bin(theirs, chrom_of, cm_of, edges_of)
+    port_choice = choices_by_bin(ours, chrom_of, cm_of, edges_of)
+    unexplained: list[str] = []
+    agreeing: set[str] = set()
+    for chrom, edges in edges_of.items():
+        end = bisect_right(edges, top[chrom] - 2 * binsize)
+        before_theirs = before_ours = None
+        for index in range(len(edges)):
+            t, o = r997_choice[chrom].get(index), port_choice[chrom].get(index)
+            reachable = (
+                index in removed_bins[chrom]
+                or before_theirs != before_ours
+                or index >= end
+            )
+            if not reachable and t != o:
+                unexplained += [m for m in (t, o) if m is not None]
+            elif not reachable and t is not None:
+                agreeing.add(t)
+            before_theirs, before_ours = t or before_theirs, o or before_ours
 
     # Assert
     assert len(theirs & ours) / len(theirs) >= MIN_SELECTED_OVERLAP
     assert unexplained == []
-    assert len(compared_exactly) >= MIN_EXACT_SHARE * len(theirs)
-    assert compared_exactly <= ours
+    assert len(agreeing) >= MIN_EXACT_SHARE * len(theirs)
 
 
 def plink_calls(

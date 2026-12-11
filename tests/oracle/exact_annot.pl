@@ -7,22 +7,39 @@
 # A marker is dropped when
 #   - no pedigree sample has a call at it in the FinalReports named in the
 #     whichSamplesList WSL (divergence 44: a marker needs a call in at least one
-#     sample). A call is a row of an rs-named SNP whose two alleles are not "--" and
-#     are not an insertion or deletion (I or D), as in the port's reader. A marker with
-#     no row at all has no call either. Samples are told apart by the Sample ID column
-#     and only those whose ID is the individual ID (column 2) of a PED row count, as
-#     `linkdatagen run` reads only the samples the pedigree uses. Or
+#     sample), or some pedigree sample has an insertion or deletion row (I or D) at it,
+#     which `run` drops for every sample. A call is a row of an rs-named SNP whose two
+#     alleles are not "--" and not an insertion or deletion. A marker with no row at
+#     all has no call either. Or
 #   - it is on X inside a build 37 pseudoautosomal region (divergence 17).
-# Other rows, and the header, are printed as they are. The FinalReport columns are
-# found by name in the line after [Data]; `run` stops when one is missing, so this
-# script does too (r997's fixed fallback columns are not used).
+# Other rows, and the header, are printed as they are.
+#
+# FinalReports are read as `linkdatagen run` reads them (parse_final_report). The data
+# start after a line that begins with "[Dat", and blank lines before the column header
+# are skipped. The SNP Name, Allele1 - Top and Allele2 - Top columns are found by name
+# and the script stops when one is missing. Rows are told apart by the Sample ID
+# column; a file without that column is one sample, named from the file name as
+# `name_from_file` does. Only samples whose name is an individual ID (column 2) of a
+# PED row count, because `run` reads only the samples the pedigree uses. Rows with
+# fewer fields than the columns needed are skipped.
 use strict;
 use warnings;
 
 my ($annot, $call_dir, $wsl, $ped) = @ARGV;
 die "usage: exact_annot.pl ANNOT CALLDIR WSL PED\n" unless defined $ped;
 my @PAR = ([60_001, 2_699_520], [154_931_044, 155_260_560]);
-my @WANTED = ('Sample ID', 'SNP Name', 'Allele1 - Top', 'Allele2 - Top');
+my @REQUIRED = ('SNP Name', 'Allele1 - Top', 'Allele2 - Top');
+
+sub name_from_file {
+    my ($file) = @_;
+    my $stem = $file;
+    $stem =~ s{.*/}{};
+    $stem =~ s/\.(gz|bz2)$//i;
+    $stem =~ s/\.[^.]*$// if $stem =~ /\.(txt|tsv|gz|bz2)$/i;
+    (my $name = $stem) =~ s/[._-]*final_?report[._-]*/_/gi;
+    $name =~ s/^[._-]+|[._-]+$//g;
+    return $name ne '' ? $name : $stem;
+}
 
 open(my $list, '<', $wsl) or die "$wsl: $!";
 my @files = grep { $_ ne '0' && $_ ne '' } map { s/\r?\n$//r } <$list>;
@@ -33,36 +50,52 @@ open(my $pin, '<', $ped) or die "$ped: $!";
 my %in_pedigree;
 while (my $line = <$pin>) {
     $line =~ s/\r?\n$//;
-    my @f = split /\s+/, $line;
+    my @f = split ' ', $line;
     $in_pedigree{$f[1]} = 1 if @f > 1;
 }
 close($pin);
 
-my %called;
+my (%called, %indel);
 foreach my $file (@files) {
     open(my $in, '<', "$call_dir$file") or die "$call_dir$file: $!";
-    my $in_data = 0;
-    my %col;
+    my $found = 0;
+    while (my $line = <$in>) {
+        if ($line =~ /^\[Dat/) { $found = 1; last; }
+    }
+    die "$call_dir$file: no [Data] section\n" unless $found;
+    my $header;
     while (my $line = <$in>) {
         $line =~ s/\r?\n$//;
-        if (!$in_data) { $in_data = ($line eq '[Data]'); next; }
-        if (!%col) {
-            my @names = split /\t/, $line;
-            foreach my $i (0 .. $#names) { $col{$names[$i]} = $i; }
-            foreach my $name (@WANTED) {
-                die "$call_dir$file: no $name column\n" unless exists $col{$name};
-            }
-            next;
-        }
+        next if $line =~ /^\s*$/;
+        $header = $line;
+        last;
+    }
+    die "$call_dir$file: no column header after [Data]\n" unless defined $header;
+    my %col;
+    my @names = split /\t/, $header;
+    $col{$names[$_]} = $_ foreach 0 .. $#names;
+    foreach my $name (@REQUIRED) {
+        die "$call_dir$file: no $name column\n" unless exists $col{$name};
+    }
+    my $sample_col = $col{'Sample ID'};
+    my $default = name_from_file($file);
+    my $needed = $col{'SNP Name'};
+    foreach my $name (@REQUIRED, defined $sample_col ? 'Sample ID' : ()) {
+        $needed = $col{$name} if $col{$name} > $needed;
+    }
+    while (my $line = <$in>) {
+        $line =~ s/\r?\n$//;
         my @f = split /\t/, $line;
-        next unless $in_pedigree{$f[$col{'Sample ID'}]};
-        next unless $f[$col{'SNP Name'}] =~ /^rs\d+$/;
+        next if @f <= $needed;
+        my $sample = defined $sample_col ? $f[$sample_col] : $default;
+        next unless $in_pedigree{$sample};
+        my $snp = $f[$col{'SNP Name'}];
+        next unless $snp =~ /^rs\d+$/;
         my $pair = $f[$col{'Allele1 - Top'}] . $f[$col{'Allele2 - Top'}];
-        next if $pair eq '--' || $pair =~ /[ID]/;
-        $called{$f[$col{'SNP Name'}]} = 1;
+        if ($pair =~ /[ID]/) { $indel{$snp} = 1; next; }
+        $called{$snp} = 1 unless $pair eq '--';
     }
     close($in);
-    die "$call_dir$file: no [Data] section or header line\n" unless %col;
 }
 
 sub in_par {
@@ -77,6 +110,7 @@ while (my $line = <$in>) {
     if ($. > 1) {
         my @f = split /\t/, $line;
         next unless $called{$f[1]};
+        next if $indel{$f[1]};
         next if in_par($f[2], $f[5]);
     }
     print $line;

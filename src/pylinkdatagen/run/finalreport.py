@@ -156,7 +156,6 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    require_a_first(frame)
     check_frequency_range(frame, pop)
     markers = allele_a_frequencies(markers.with_frame(frame), header)
     return dedupe_last(markers), header
@@ -428,6 +427,9 @@ def read_genotypes(
             "no SNP in the FinalReports is in the annotation; check that the "
             "annotation is for the same chip (for example annot610.txt for a 610 chip)"
         )
+    if matched_markers.format is AnnotationFormat.LINKDATAGEN:
+        # The legacy route checks this in `recode_illumina`, on the same markers.
+        require_a_first(matched_markers.frame)
     recoded, genotypes, unrecoded = recode_illumina(matched_markers, matched_calls)
     if unrecoded:
         warnings.warn(

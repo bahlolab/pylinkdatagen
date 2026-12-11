@@ -754,24 +754,53 @@ def test_an_annotation_that_is_not_for_arrays_is_refused(tmp_path: Path) -> None
     assert "is not an array annotation for --finalreport" in str(refused.value)
 
 
+def v2_chip_rows(extra: list[dict]) -> list[dict]:
+    """Version-2 rows for the trio's SNPs rs1 to rs120, then `extra` rows."""
+    rows = [
+        v2_row(snp_name(i), 1000 * (i + 1), ("A", ALLELES[i % 4][1]))
+        for i in range(SNPS)
+    ]
+    return rows + extra
+
+
 @pytest.mark.parametrize("alleles", [("G", "A"), ("C", "T"), ("G", "T")])
-def test_a_version_2_snp_without_a_first_is_a_stop(
-    tmp_path: Path, alleles: tuple[str, str]
+def test_a_version_2_snp_without_a_first_is_a_stop_when_the_run_uses_it(
+    inputs: dict[str, Path], alleles: tuple[str, str]
 ) -> None:
     # Arrange
-    path = write_v2_annotation(
-        tmp_path / "chip.tsv.gz",
-        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, alleles)],
-    )
+    rows = v2_chip_rows([])
+    rows[ERROR_SNP + 1] = v2_row("rs7", 7000, alleles)
+    inputs["annot"] = write_v2_annotation(inputs["annot"].with_suffix(".gz"), rows)
 
     # Act
-    with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU")
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
-    assert f"SNP rs2 ({alleles[0]}/{alleles[1]}) does not have A as its first" in str(
-        refused.value
+    assert isinstance(result.exception, InputError)
+    assert f"SNP rs7 ({alleles[0]}/{alleles[1]}) does not have A as its first" in str(
+        result.exception
     )
+
+
+def test_a_version_2_snp_without_a_first_that_the_run_does_not_use_is_ignored(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: G/A rows on Y, in the X PAR, as a duplicate that the last row
+    # replaces, and at a SNP that no FinalReport has.
+    extra = [
+        v2_row("rs900", 100, ("G", "A"), chrom="Y"),
+        v2_row("rs901", 100000, ("G", "A"), chrom="X"),
+        v2_row("rs902", 300000, ("G", "A")),
+    ]
+    rows = v2_chip_rows(extra)
+    rows.insert(1, v2_row("rs2", 2000, ("G", "A")))
+    inputs["annot"] = write_v2_annotation(inputs["annot"].with_suffix(".gz"), rows)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
 
 
 @pytest.mark.parametrize("frequency", [1.2, -0.1])

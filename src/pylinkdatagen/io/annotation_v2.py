@@ -117,9 +117,8 @@ def complement_text(text: str) -> str:
     """1 minus a decimal frequency, as plain decimal text without trailing zeros and
     with no rounding (`0.042` gives `0.958`, and `1.0` gives `0`).
 
-    The complement is taken from the text with decimal arithmetic, so that it is exact
-    whatever the number of decimals and `float` of it equals `float` of the text it
-    came from.
+    The complement is taken from the text with decimal arithmetic, so no float
+    rounding enters. The text itself is exact for any number of decimals.
     """
     return format((Decimal(1) - Decimal(text)).normalize(), "f")
 

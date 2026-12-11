@@ -194,8 +194,9 @@ DIFFERING_FILES = ("orderedSNPs.txt", "run.json")
 
 - `orderedSNPs.txt` differs in three columns. The allele column holds `T/G`, the source
   SNP_type, for the legacy file, and the Top-strand allele A for the converted one,
-  which does not keep SNP_type. The cM and frequency texts are printed as stored, so
-  X  keep trailing zeros; their values must be equal. Its other columns must match.
+  which does not keep SNP_type. The cM and frequency texts are printed as stored: `70`
+  becomes `70.0`, and `0.960` becomes `0.96` because the conversion does not keep
+  trailing zeros. Their values must be equal. Its other columns must match.
 - `run.json` records the annotation's path and header lines (`annotation`). Every
   other key must match.
 
@@ -255,6 +256,7 @@ def test_converted_annotation_gives_the_same_outputs(
     _, _, legacy_out = compared
     legacy, new = output_files(legacy_out), output_files(converted)
     independent = [name for name in legacy if name not in DIFFERING_FILES]
+    assert new.keys() == legacy.keys()
 
     # Act
     differing = [
@@ -264,7 +266,6 @@ def test_converted_annotation_gives_the_same_outputs(
     ]
 
     # Assert
-    assert new.keys() == legacy.keys()
     assert "selectedSNPs.txt" in independent
     assert any(name.startswith("merlin/") for name in independent)
     assert any(name.startswith("plink/") for name in independent)

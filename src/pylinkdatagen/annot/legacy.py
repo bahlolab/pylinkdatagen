@@ -75,8 +75,10 @@ def file_sha256(path: Path) -> str:
 def allele_b_frequency(frame: pl.DataFrame, pop: str) -> pl.Series:
     """The frequency of allele B for `pop`: 1 minus the source text, with no rounding.
 
-    The complement comes from the text with decimal arithmetic, so a frequency with
-    any number of decimals survives the round trip through `float`.
+    The complement comes from the text with decimal arithmetic, so no float rounding
+    enters. The column holds floats, so the value is exact to float precision (15
+    significant digits, which the shortest float text keeps); the file then holds the
+    shortest text of that float.
     """
     # Text of a missing frequency (`NA`, `-`, `---`) is not a number; keep only the rest.
     text = (

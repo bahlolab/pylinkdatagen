@@ -140,7 +140,7 @@ steps = [
 name = "illumina_famA_610_exact"
 copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.wsl"]
 steps = [
-  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famA.wsl > annot/annot610.txt",
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famA.wsl famA.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famA.ped -whichSamplesList famA.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
@@ -148,7 +148,7 @@ steps = [
 name = "illumina_famT_610_exact"
 copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
 steps = [
-  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl > annot/annot610.txt",
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
@@ -176,7 +176,7 @@ name = "illumina_famT_probe_ids_exact"
 copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
 steps = [
   '''mkdir base annot && perl -F'\t' -ane 'if ($. > 1) {{ ($p = $F[0]) =~ tr/0-9/9876543210/; $F[0] = "P_$p"; if ($. % 7 == 0 && $F[2] eq $c) {{ $F[4] = $cm; $F[5] = $pos; }} ($c, $cm, $pos) = @F[2, 4, 5]; }} print join("\t", @F);' /data/annot/annotIllumina/annot610.txt > base/annot610.txt''',
-  "perl /oracle/exact_annot.pl base/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl > annot/annot610.txt",
+  "perl /oracle/exact_annot.pl base/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
 

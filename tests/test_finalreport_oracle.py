@@ -179,11 +179,19 @@ def test_ordered_markers_match_after_the_documented_divergences(
 MIN_SELECTED_OVERLAP = 0.98
 """Share of r997's selected markers that `run` selects too on the whole annotation
 (0.989 in both families)."""
+REMOVED_REACH_BINS = 3
+"""How many bins from a marker that only r997 bins the selection can differ. The marker
+changes the choice in its own bin, which moves the minimum distance of the next
+selection and so the next bin's choice, and so on. No difference was seen further
+away than three bins in these data."""
+MIN_EXACT_SHARE = 0.2
+"""Share of r997's selected markers far from every removed marker, which the port must
+select too (0.26 in family A, 0.58 in family T)."""
 
 
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
-def test_selected_markers_differ_only_where_the_documented_divergences_act(
+def test_selected_markers_differ_only_near_the_markers_of_the_documented_divergences(
     compared: tuple[Family, Path, Path],
 ) -> None:
     # Arrange
@@ -193,26 +201,40 @@ def test_selected_markers_differ_only_where_the_documented_divergences_act(
     chrom_of = {row[1]: row[0] for row in rows}
     cm_of = {row[1]: float(row[4]) for row in rows}
     last_cm: dict[str, float] = {}
-    for marker, chrom in chrom_of.items():
-        last_cm[chrom] = max(last_cm.get(chrom, 0.0), cm_of[marker])
-    # Markers r997 bins and the port does not (entries 44 and 17) move the bins of
-    # their chromosome after them, so the whole chromosome is accepted as affected.
-    removed_on = {row[0] for row in rows if row[1] in absent or pseudoautosomal(row)}
+    first_removed: set[str] = set()
+    removed_cm: dict[str, list[float]] = {}
+    for position, row in enumerate(rows):
+        chrom = row[0]
+        last_cm[chrom] = max(last_cm.get(chrom, 0.0), float(row[4]))
+        if row[1] in absent or pseudoautosomal(row):
+            removed_cm.setdefault(chrom, []).append(float(row[4]))
+            if position == 0 or rows[position - 1][0] != chrom:
+                first_removed.add(chrom)  # the walk of the whole chromosome shifts
     binsize = json.loads((out / "run.json").read_text())["binsize"]
     theirs = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
 
+    def explained(marker: str) -> bool:
+        """Whether entry 44, 17 or 4 can change the selection at this marker."""
+        chrom, cm = chrom_of[marker], cm_of[marker]
+        return (
+            chrom in first_removed
+            or last_cm[chrom] - cm <= 2 * binsize
+            or any(
+                abs(cm - other) <= REMOVED_REACH_BINS * binsize
+                for other in removed_cm.get(chrom, [])
+            )
+        )
+
     # Act
     ours = set(port_text(out / "selectedSNPs.txt").split())
-    unexplained = [
-        m
-        for m in theirs ^ ours
-        if chrom_of[m] not in removed_on
-        and last_cm[chrom_of[m]] - cm_of[m] > 2 * binsize
-    ]
+    unexplained = [m for m in theirs ^ ours if not explained(m)]
+    compared_exactly = {m for m in theirs if not explained(m)}
 
     # Assert
     assert len(theirs & ours) / len(theirs) >= MIN_SELECTED_OVERLAP
     assert unexplained == []
+    assert len(compared_exactly) >= MIN_EXACT_SHARE * len(theirs)
+    assert compared_exactly <= ours
 
 
 def plink_calls(
@@ -601,11 +623,12 @@ def test_exact_runs_select_exactly_the_markers_r997_selects_with_its_last_bin_ru
     ordered = [
         row[1] for row in table_rows(runs.r997_bins / "orderedSNPs.txt", port_text)
     ]
-    in_selection_order = [m for m in ordered if m in set(ours)]
+    selected = set(ours)
+    in_selection_order = [m for m in ordered if m in selected]
 
     # Assert
     assert len(theirs) > 10_000
-    assert len(set(ours)) == len(ours)
+    assert len(selected) == len(ours)
     assert sorted(ours) == sorted(theirs)
     assert ours == in_selection_order
 

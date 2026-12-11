@@ -12,6 +12,7 @@ It then checks that `run` selected nearly the same markers, and that every marke
 both programs selected has the same position, frequency and genotype.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +27,8 @@ from oracle_support import (
 )
 from typer.testing import CliRunner
 
+from pylinkdatagen.annot.legacy import convert_legacy
+from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.chromosomes import pseudoautosomal_regions
 from pylinkdatagen.cli import app
 from pylinkdatagen.io.genotypes.illumina import read_final_report
@@ -211,3 +214,124 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     assert len(shared) > 0.95 * len(theirs)
     assert plink_differs == []
     assert freq_differs == []
+
+
+DIFFERING_FILES = ("orderedSNPs.txt", "run.json")
+"""The only outputs that may differ between the legacy annotation and its conversion.
+
+- `orderedSNPs.txt` differs in three columns. The allele column holds `T/G`, the source
+  SNP_type, for the legacy file, and the Top-strand allele A for the converted one,
+  which does not keep SNP_type. The cM and frequency texts are printed as stored: `70`
+  becomes `70.0`, and `0.960` becomes `0.96` because the conversion does not keep
+  trailing zeros. Their values must be equal. Its other columns must match.
+- `run.json` records the annotation's path and header lines (`annotation`). Every
+  other key must match.
+
+All other files, among them `selectedSNPs.txt`, the MERLIN and PLINK files,
+`SNP_SelectedCountPerChromosome.txt` and `missingMarkers.txt`, must be byte for byte
+the same. The converted file stores the complement of each frequency as text, and the
+run takes it back exactly from that text, so heterozygosity has the same last bit and
+the selection breaks ties as it does for the legacy file.
+"""
+
+
+@pytest.fixture(scope="module")
+def converted_610(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("annot610") / "annot610.v2.tsv.gz"
+    write_legacy_conversion(path, convert_legacy(ILLUMINA_610))
+    return path
+
+
+@pytest.fixture(scope="module")
+def converted(
+    compared: tuple[Family, Path, Path],
+    converted_610: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Path:
+    family, run, _ = compared
+    out = tmp_path_factory.mktemp(f"{family.scenario}_v2")
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "run",
+            "--ped", str(run / f"fam{family.name}.ped"),
+            "--finalreport", f"{SMITH}/{family.typed}",
+            "--annot", str(converted_610),
+            "--pop", "CEU",
+            "--out", str(out),
+            "--sex-check", "off",
+        ],
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def output_files(directory: Path) -> dict[str, Path]:
+    return {
+        str(p.relative_to(directory)): p
+        for p in sorted(directory.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_converted_annotation_gives_the_same_outputs(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    legacy, new = output_files(legacy_out), output_files(converted)
+    independent = [name for name in legacy if name not in DIFFERING_FILES]
+
+    # Act
+    differing = [
+        name
+        for name in independent
+        if legacy[name].read_bytes() != new[name].read_bytes()
+    ]
+
+    # Assert
+    assert new.keys() == legacy.keys()
+    assert "selectedSNPs.txt" in independent
+    assert any(name.startswith("merlin/") for name in independent)
+    assert any(name.startswith("plink/") for name in independent)
+    assert differing == []
+
+
+def test_converted_annotation_gives_the_same_run_json_but_for_the_annotation(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+
+    # Act
+    theirs = json.loads((legacy_out / "run.json").read_text())
+    ours = json.loads((converted / "run.json").read_text())
+
+    # Assert
+    assert theirs.pop("annotation")["build"] == ours.pop("annotation")["build"]
+    assert ours == theirs
+
+
+def test_converted_annotation_gives_the_same_ordered_markers(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+    same_fields = (0, 1, 2, 6, 7, 8)
+    numbers = (4, 5)
+
+    # Act
+    theirs = table_rows(legacy_out / "orderedSNPs.txt")
+    ours = table_rows(converted / "orderedSNPs.txt")
+
+    # Assert
+    assert len(ours) == len(theirs) > 500_000
+    assert [[r[i] for i in same_fields] for r in ours] == [
+        [r[i] for i in same_fields] for r in theirs
+    ]
+    assert all(
+        all(float(a[i]) == float(b[i]) for i in numbers)
+        for a, b in zip(ours, theirs, strict=True)
+    )

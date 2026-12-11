@@ -74,7 +74,7 @@ def sex_chromosome_fields(markers: Markers, pop: str) -> pl.DataFrame:
         case AnnotationFormat.UNIVERSAL:
             name, allele, rs, extra = "id", "allele_a", "id", ["allele_b", "topbot"]
         case AnnotationFormat.LINKDATAGEN:
-            # Version 2 has no r997 layout; frequencies are of allele B.
+            # Version 2 has no r997 layout; the frequency is of `markers.freq_allele`.
             name, allele, rs, extra = "id", "allele_a", "rsid", ["allele_b"]
     columns = [name, "chrom", allele, cm, freq, het, rs, pos, *extra]
     return markers.frame.select(

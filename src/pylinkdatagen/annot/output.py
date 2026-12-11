@@ -33,4 +33,6 @@ def require_gzip_name(path: Path) -> None:
 def write_legacy_conversion(path: Path, conversion: LegacyConversion) -> None:
     """Write the converted annotation as deterministic gzip."""
     require_gzip_name(path)
-    write_annotation_v2(path, conversion.annotation, conversion.meta)
+    write_annotation_v2(
+        path, conversion.annotation, conversion.meta, round_frequencies=False
+    )

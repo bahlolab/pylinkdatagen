@@ -39,7 +39,6 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
-from pylinkdatagen.chromosomes import pseudoautosomal_regions
 from pylinkdatagen.cli import app
 from pylinkdatagen.io.genotypes.illumina import read_final_report
 from pylinkdatagen.run import pipeline
@@ -73,11 +72,18 @@ class Family:
     """Whether the probe IDs differ from the rs names, so r997 prints probe IDs."""
     genotypes_lost: bool = False
     """Whether r997 writes every PLINK genotype as AA (divergence 47)."""
+    exact: str = ""
+    """The `_exact` scenario whose annotation has the markers `run` bins (the whole
+    annotation minus those of entries 44 and 17), as `exact_annot.pl` derives them."""
 
 
 FAMILIES = [
-    Family("A", "illumina_famA_610", "A-7", "famA.ped"),
-    Family("T", "illumina_famT_610", "T-1", "famT.ped"),
+    Family(
+        "A", "illumina_famA_610", "A-7", "famA.ped", exact="illumina_famA_610_exact"
+    ),
+    Family(
+        "T", "illumina_famT_610", "T-1", "famT.ped", exact="illumina_famT_610_exact"
+    ),
     Family(
         "T_probe_ids",
         "illumina_famT_probe_ids",
@@ -86,6 +92,7 @@ FAMILIES = [
         PROBE_ID_ANNOT,
         probe_ids=True,
         genotypes_lost=True,
+        exact="illumina_famT_probe_ids_exact",
     ),
 ]
 
@@ -115,18 +122,18 @@ def compared(
     return family, run, out
 
 
-def missing_everywhere(family: Family) -> set[str]:
-    """SNPs the family's FinalReport gives only `--` calls."""
-    report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
-    return {snp for snp, pair in report.calls.items() if pair == "--"}
+def only_r997_bins(family: Family) -> set[str]:
+    """The `rs_name` of each marker in the whole annotation that r997 bins and `run`
+    does not: those that no pedigree sample has a recodable call at, those with an
+    insertion or deletion row, and the X pseudoautosomal ones (entries 44 and 17).
 
-
-def pseudoautosomal(row: list[str]) -> bool:
-    """Whether an `orderedSNPs.txt` row is on X inside a build 37 PAR."""
-    chrom, position = row[2], int(row[8])
-    return chrom == "X" and any(
-        start <= position <= end for start, end in pseudoautosomal_regions("GRCh37")
-    )
+    `exact_annot.pl` derives them in the `_exact` scenario, so this is what the
+    oracle container computed from the FinalReports, not what the port computes.
+    """
+    whole = {line.split("\t")[1] for line in family.annot.read_text().splitlines()[1:]}
+    exact = oracle_run_dir(family.exact) / "annot" / "annot610.txt"
+    kept = {line.split("\t")[1] for line in exact.read_text().splitlines()[1:]}
+    return whole - kept
 
 
 def port_text(path: Path) -> str:
@@ -162,11 +169,11 @@ def test_ordered_markers_match_after_the_documented_divergences(
 ) -> None:
     # Arrange
     family, run, out = compared
-    absent = missing_everywhere(family)
+    removed = only_r997_bins(family)
     expected = [
         row
         for row in table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
-        if row[1] not in absent and not pseudoautosomal(row)
+        if row[1] not in removed
     ]
 
     # Act
@@ -227,7 +234,7 @@ def test_selected_markers_differ_only_where_the_documented_divergences_reach(
     # Arrange
     family, run, out = compared
     rows = table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
-    absent = missing_everywhere(family)
+    removed = only_r997_bins(family)
     binsize = json.loads((out / "run.json").read_text())["binsize"]
     chrom_of = {row[1]: row[0] for row in rows}
     cm_of = {row[1]: float(row[4]) for row in rows}
@@ -237,7 +244,7 @@ def test_selected_markers_differ_only_where_the_documented_divergences_reach(
     edges_of = {chrom: bin_edges(cm, binsize) for chrom, cm in top.items()}
     removed_bins: dict[str, set[int]] = {chrom: set() for chrom in top}
     for row in rows:
-        if row[1] in absent or pseudoautosomal(row):
+        if row[1] in removed:
             edges = edges_of[row[0]]
             removed_bins[row[0]].add(bisect_right(edges, float(row[4])))
     theirs = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
@@ -252,7 +259,10 @@ def test_selected_markers_differ_only_where_the_documented_divergences_reach(
         end = bisect_right(edges, top[chrom] - 2 * binsize)
         before_theirs = before_ours = None
         for index in range(len(edges)):
-            t, o = r997_choice[chrom].get(index), port_choice[chrom].get(index)
+            t, o = (
+                r997_choice.get(chrom, {}).get(index),
+                port_choice.get(chrom, {}).get(index),
+            )
             reachable = (
                 index in removed_bins[chrom]
                 or before_theirs != before_ours

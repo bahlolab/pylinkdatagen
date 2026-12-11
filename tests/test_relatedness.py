@@ -5,6 +5,7 @@ transmission at unlinked markers, with a fixed seed. Each test simulates the tru
 relationships, then records a pedigree that may disagree with them.
 """
 
+import importlib.util
 import json
 import warnings
 from collections.abc import Sequence
@@ -610,8 +611,43 @@ def distant(kinship: float) -> Recorded:
 
 
 def flagged_at(recorded: float, observed: float, ibs0: float = 0.1) -> bool:
-    label = observed_label(observed, ibs0, 100_000, 2_800)
-    return is_flagged(distant(recorded), observed, ibs0, label)
+    """Whether a distant pair is flagged, at whole-genome coverage."""
+    span = int(GENOME_CM)
+    label = observed_label(observed, ibs0, 100_000, span)
+    return is_flagged(distant(recorded), observed, ibs0, label, span)
+
+
+def test_consanguineous_first_degree_range_pair_uses_the_spread_margin() -> None:
+    # Arrange
+    half_siblings_and_cousins = Recorded(0.1875, 0.1875, False, False, True)
+    span = int(GENOME_CM)
+    near_label = observed_label(0.15, 0.1, 100_000, span)
+    far_label = observed_label(0.0, 0.1, 100_000, span)
+
+    # Act
+    near = is_flagged(half_siblings_and_cousins, 0.15, 0.1, near_label, span)
+    far = is_flagged(half_siblings_and_cousins, 0.0, 0.1, far_label, span)
+
+    # Assert
+    assert not near
+    assert far
+
+
+def test_kinship_spread_script_constants_match_the_package() -> None:
+    # Arrange
+    path = Path(__file__).parent.parent / "scripts" / "kinship_spread.py"
+    spec = importlib.util.spec_from_file_location("kinship_spread", path)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+
+    # Act
+    spec.loader.exec_module(script)
+
+    # Assert
+    assert script.GENOME_CM == GENOME_CM
+    assert script.MIN_SPAN_CM == MIN_SPAN_CM
+    assert script.KINSHIP_MARGIN == KINSHIP_MARGIN
 
 
 @pytest.mark.parametrize(

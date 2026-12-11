@@ -39,17 +39,19 @@ The rule within a family is chosen by the expected KING value, not the pedigree
 degree (the two differ for inbred pairs):
 
 - Pairs recorded as parent and child or full siblings, pairs whose expected KING
-  degree is duplicate or first degree, and pairs with pedigree kinship 0 (spouses
-  and other founders' partners, who share no genome by descent, so undeclared
+  degree is duplicate, and pairs with pedigree kinship 0 (spouses and other
+  founders' partners, who share no genome by descent, so undeclared
   consanguinity must show) get the strict rule: flag when the observed degree
   differs and the kinships differ by more than `KINSHIP_MARGIN`.
-- Every other pair (pedigree kinship above 0, expected second degree or more
-  distant) is flagged when it looks like a duplicate or parent and child (IBS0
-  near 0, which no true distant pair shows), or when its observed degree differs
+- Every other pair (pedigree kinship above 0, including a consanguineous pair
+  such as half-siblings who are also first cousins) is flagged when it looks like
+  a duplicate or parent and child (IBS0 near 0, which no true distant pair
+  shows), or when its observed degree differs
   from the expected degree and the observed and expected KING values differ by
   more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the pedigree
-  kinship, which is `SPREAD_Z` standard deviations. In the simulation at most
-  about 0.1% of true pairs of any simulated relationship fall outside it.
+  kinship, which is `SPREAD_Z` standard deviations. In the simulation at whole-genome
+  coverage at most about 0.1% of true pairs of any simulated relationship fall
+  outside it.
 
 Across families only a duplicate is flagged.
 """
@@ -94,7 +96,8 @@ In the simulation of whole-genome coverage, with the margin
 simulated relationship fall outside: grandparent and grandchild 0.054%,
 great-grandparent 0.096%, half first cousins 0.033%, and under 0.01% for
 half-siblings, avuncular, first cousins, first cousins once removed and second
-cousins. With 1,744 cM covered and the widening in `spread_margin`, the shares are
+cousins. With 1,744 cM covered (`SpanCM` counts whole 5 cM bins, so it reads
+slightly high) and the widening in `spread_margin`, the shares are
 0.05% for grandparent and grandchild, 0.13% for great-grandparent and 0.001% for
 half-siblings and first cousins.
 """
@@ -433,19 +436,20 @@ def is_flagged(
     the margin for distant relatives when it is below `GENOME_CM`.
 
     Across families only a duplicate is flagged. Within a family the rule is
-    chosen by the expected KING value, not the pedigree degree. A pair recorded
-    as parent and child or full siblings, a pair whose expected KING degree is
-    duplicate or first degree, and a pair with pedigree kinship 0 get the strict
-    rule: flagged when a recorded parent and child have IBS0 above the limit,
-    when a first-degree pair that is not parent and child looks like one, or when
-    the degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
+    chosen by the pedigree relationship and the expected KING value. A pair
+    recorded as parent and child or full siblings, a pair whose expected KING
+    degree is duplicate, and a pair with pedigree kinship 0 get the strict rule:
+    flagged when a recorded parent and child have IBS0 above the limit, when a
+    first-degree pair that is not parent and child looks like one, or when the
+    degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
     Unrelated people share no genome by descent, so undeclared consanguinity
     between them is flagged.
 
-    Every other pair is a distant relative, whose realized kinship spreads widely
-    around the pedigree value (a grandparent pair can look like a third-degree
-    pair). It is flagged when it looks like a duplicate or parent and child
-    (true distant pairs never have IBS0 near 0), or when its observed degree
+    Every other pair, including a consanguineous pair whose kinship is in the
+    first-degree range, has a realized kinship that spreads widely around the
+    pedigree value (a grandparent pair can look like a third-degree pair). It
+    is flagged when it looks like a duplicate or parent and child (such pairs
+    never have IBS0 near 0), or when its observed degree
     differs from the expected degree and the observed and expected KING values
     differ by more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the
     pedigree kinship (the value the spread was fitted on).
@@ -458,7 +462,7 @@ def is_flagged(
         recorded.parent_offspring
         or recorded.full_siblings
         or recorded.kinship <= 0
-        or degree_label(recorded.king) in (DUPLICATE, FIRST_DEGREE)
+        or degree_label(recorded.king) == DUPLICATE
     ):
         return _is_flagged_close(recorded, kinship, ibs0, label)
     if label in (PARENT_OFFSPRING, DUPLICATE):

@@ -4,12 +4,21 @@ import json
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 import pytest
 from typer.testing import CliRunner
 
+from pylinkdatagen.annot.legacy import convert_legacy
+from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
+from pylinkdatagen.run.finalreport import (
+    FinalReportWarning,
+    array_annotation,
+    warn_of_build,
+)
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -589,22 +598,269 @@ def test_a_blank_line_after_the_data_header_is_skipped(
     assert run_json(inputs)["samples"] == ["P1", "P2", "C1"]
 
 
-def test_a_version_2_annotation_is_not_read_with_finalreport_yet(
+V2_POPULATIONS = ("CEU", "YRI")
+
+
+def write_v2_annotation(path: Path, rows: list[dict], panel: bool = False) -> Path:
+    """A version-2 annotation of `rows` (chrom, pos, id, alleles, CEU, YRI).
+
+    An array annotation has no `ref` and `alt`; a panel annotation (`panel`) has them.
+    """
+    frame = pl.DataFrame(
+        rows, schema_overrides={"ref": pl.String, "alt": pl.String}
+    ).with_columns(
+        pl.col("allele_a").alias("ref") if panel else pl.col("ref"),
+        pl.col("allele_b").alias("alt") if panel else pl.col("alt"),
+        pl.col("id").alias("rsid"),
+        (pl.col("pos") / 1000).alias("cm"),
+    )
+    meta = {"build": "GRCh37", "populations": ",".join(V2_POPULATIONS)}
+    write_annotation_v2(path, frame.select(*COLUMNS, *V2_POPULATIONS), meta)
+    return path
+
+
+def v2_row(
+    name: str,
+    pos: int,
+    alleles: tuple[str | None, str | None],
+    ceu: float | None = 0.4,
+    chrom: str = "1",
+) -> dict:
+    return {
+        "chrom": chrom,
+        "pos": pos,
+        "id": name,
+        "allele_a": alleles[0],
+        "allele_b": alleles[1],
+        "CEU": ceu,
+        "YRI": 0.5,
+        "ref": None,
+        "alt": None,
+        "rsid": None,
+    }
+
+
+def test_a_converted_annotation_gives_the_same_run_as_the_legacy_one(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange
-    annot = inputs["annot"].parent / "v2.tsv"
-    annot.write_text("##linkdatagen_annotation=2\n#chrom\tpos\n1\t5\n")
-    inputs["annot"] = annot
+    legacy_out = inputs["out"]
+    v2_out = inputs["out"].parent / "out_v2"
+    v2 = inputs["annot"].parent / "annot.v2.tsv.gz"
+    write_legacy_conversion(v2, convert_legacy(inputs["annot"]))
+    runner = CliRunner()
+
+    # Act
+    legacy = runner.invoke(app, run_args(inputs, *OPTIONS))
+    inputs["annot"], inputs["out"] = v2, v2_out
+    result = runner.invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert legacy.exit_code == 0, legacy.output
+    assert result.exit_code == 0, result.output
+    for name in ("MendelErrors.txt", "MendelErrorsPerSample.txt", "pedigree.txt"):
+        assert (v2_out / name).read_bytes() == (legacy_out / name).read_bytes()
+    theirs = json.loads((legacy_out / "run.json").read_text())["finalreport"]
+    assert run_json(inputs)["finalreport"] == theirs
+    assert run_json(inputs)["annotation"]["linkdatagen_annotation"] == "2"
+
+
+def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs1", 100, ("A", "G"), ceu=0.958),
+            v2_row("rs2", 200, ("A", "T")),  # strand-ambiguous
+            v2_row("rs3", 300, ("C", "G")),  # strand-ambiguous
+            v2_row("rs4", 400, ("A", "C"), ceu=None),  # no frequency for CEU
+            v2_row("cnv5", 500, ("A", "C")),  # not an rs name
+            v2_row("rs6", 600, (None, None)),  # an indel in the legacy file
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 710, ("A", "G"), ceu=0.3),  # a duplicate: the last stays
+        ],
+    )
+
+    # Act
+    markers, header = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1", "rs7"]
+    assert markers.frame["pos"].to_list() == [100, 710]
+    assert markers.freq_allele == "A"
+    # 1 - 0.958 is 0.04200000000000004 in floats; the text gives the exact 0.042.
+    assert markers.frame["CEU"].to_list() == [0.042, 0.7]
+    assert header.populations == V2_POPULATIONS
+
+
+def test_a_version_2_annotation_of_a_panel_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "panel.tsv.gz", [v2_row("rs1", 100, ("A", "G"))], panel=True
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert "annotation of a sequenced panel" in str(refused.value)
+    assert "annot convert-legacy" in str(refused.value)
+
+
+def test_a_version_2_array_annotation_needs_the_population(tmp_path: Path) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "G"))]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "TSI")
+
+    # Assert
+    assert "population TSI is not in the annotation; choose from CEU, YRI" in str(
+        refused.value
+    )
+
+
+def test_a_version_2_array_annotation_with_no_usable_marker_stops(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "T"))]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert "no usable SNPs for the selected population" in str(refused.value)
+
+
+def test_an_annotation_that_is_not_for_arrays_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "universal.txt"
+    path.write_text("# Minimum LINKDATAGEN revision 1\nrs1\t1\n")
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert "is not an array annotation for --finalreport" in str(refused.value)
+
+
+def v2_chip_rows(extra: list[dict]) -> list[dict]:
+    """Version-2 rows for the trio's SNPs rs1 to rs120, then `extra` rows."""
+    rows = [
+        v2_row(snp_name(i), 1000 * (i + 1), ("A", ALLELES[i % 4][1]))
+        for i in range(SNPS)
+    ]
+    return rows + extra
+
+
+@pytest.mark.parametrize("alleles", [("G", "A"), ("C", "T"), ("G", "T")])
+def test_a_version_2_snp_without_a_first_is_a_stop_when_the_run_uses_it(
+    inputs: dict[str, Path], alleles: tuple[str, str]
+) -> None:
+    # Arrange
+    rows = v2_chip_rows([])
+    rows[ERROR_SNP + 1] = v2_row("rs7", 7000, alleles)
+    inputs["annot"] = write_v2_annotation(inputs["annot"].with_suffix(".gz"), rows)
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "version-2 annotation, which --finalreport does not read yet" in str(
+    assert f"SNP rs7 ({alleles[0]}/{alleles[1]}) does not have A as its first" in str(
         result.exception
     )
+
+
+def test_a_version_2_snp_without_a_first_that_the_run_does_not_use_is_ignored(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: G/A rows on Y, in the X PAR, as a duplicate that the last row
+    # replaces, and at a SNP that no FinalReport has.
+    extra = [
+        v2_row("rs900", 100, ("G", "A"), chrom="Y"),
+        v2_row("rs901", 100000, ("G", "A"), chrom="X"),
+        v2_row("rs902", 300000, ("G", "A")),
+    ]
+    rows = v2_chip_rows(extra)
+    rows.insert(1, v2_row("rs2", 2000, ("G", "A")))
+    inputs["annot"] = write_v2_annotation(inputs["annot"].with_suffix(".gz"), rows)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("frequency", [1.2, -0.1])
+def test_a_version_2_frequency_out_of_range_is_a_stop(
+    tmp_path: Path, frequency: float
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=frequency)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range" in str(refused.value)
+
+
+def test_a_version_2_annotation_without_populations_says_so(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "chip.tsv.gz"
+    frame = pl.DataFrame(
+        {
+            "chrom": ["1"],
+            "pos": [100],
+            "id": ["rs1"],
+            "rsid": ["rs1"],
+            "ref": [None],
+            "alt": [None],
+            "allele_a": ["A"],
+            "allele_b": ["G"],
+            "cm": [0.1],
+        },
+        schema_overrides={"ref": pl.String, "alt": pl.String},
+    )
+    write_annotation_v2(path, frame, {"build": "GRCh37"})
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU")
+
+    # Assert
+    assert str(refused.value) == "the annotation has no population frequencies"
+
+
+def test_the_build_warning_says_unknown_for_a_file_without_a_build(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    off_build = {tmp_path / "P1.FinalReport.txt": (200, 0.1)}
+
+    # Act
+    with pytest.warns(FinalReportWarning) as caught:
+        warn_of_build(off_build, "unknown")
+
+    # Assert
+    assert "annotation's build (unknown): 10% of 200 SNPs" in str(caught[0].message)
 
 
 def test_annotation_markers_the_reports_lack_do_not_lower_call_coverage(

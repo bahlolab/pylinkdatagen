@@ -6,7 +6,9 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
 
 - A pedigree file with six columns (family ID, individual ID, father, mother, sex, affection status).
 - FinalReports of the genotyped individuals, exported from GenomeStudio with the `Sample ID`, `SNP Name`, `Allele1 - Top` and `Allele2 - Top` columns. A file may hold one sample or several, as a project export does. The calls must be on the Top strand, which is the strand that the original LINKDATAGEN annotations use.
-- An Illumina annotation from the original LINKDATAGEN (`annotIllumina/annot610.txt` and its siblings) that matches the chip. These files are on genome build 37 (hg19), and they carry HapMap II genetic positions and frequencies for eleven HapMap populations.
+- An Illumina annotation from the original LINKDATAGEN (`annotIllumina/annot610.txt` and its siblings) that matches the chip, or the same annotation converted to version 2 with [`linkdatagen annot convert-legacy`](cli/annot/convert-legacy.md). Both forms work, and give the same markers and calls, except for rows whose `SNP_type` cannot be parsed as two bases (for example `D/I` or text). The original annotation keeps such a row, and a FinalReport call at it is counted in `finalreport.unrecoded_calls`. The converter drops the row, so the converted annotation does not have that SNP, and the call is counted in `finalreport.absent_from_annotation` instead. A `SNP_type` of two equal bases such as `G/G` is different: it stops the run with the original annotation, so the original annotation cannot be used with such a row, and the converter drops it. The original files are on genome build 37 (hg19), and they carry HapMap II genetic positions and frequencies for eleven HapMap populations.
+
+  A version-2 file is taken as an array annotation when none of its markers has a reference or alternate allele (`ref` and `alt` are empty), which is how the converter writes it. A version-2 annotation of a sequenced panel, such as one made by `linkdatagen annot build`, has those alleles and is refused: use it with `--vcf`.
 - A population for the allele frequencies, such as `CEU`. The annotation must have frequencies for it.
 
 ## Running it
@@ -40,11 +42,11 @@ The reader keeps the rows whose SNP name looks like `rs` followed by digits. A S
 
 The reader joins the reported SNPs to the annotation by name. Reported SNPs that the annotation does not have, and annotation markers that the reports do not have, are left out and counted in `finalreport.absent_from_annotation` and `finalreport.absent_from_reports` in `run.json`. A call is recoded to 0, 1 or 2 copies of the annotation's second allele (alleles in alphabetical order). A call whose alleles are not the SNP's two alleles becomes missing, and the run warns with the count.
 
-The annotation is filtered as r997 filters it for `-data i`: markers without a frequency for `--pop` are dropped, and so are insertions, deletions and strand-ambiguous SNPs (A/T and C/G). Only the autosomes and X are used. The run drops the markers in the X pseudoautosomal regions, as it does for VCFs (see [the known limitation](wgs.md#known-limitation-the-x-pseudoautosomal-regions-are-dropped)).
+The annotation is filtered as r997 filters it for `-data i`: markers without a frequency for `--pop` are dropped, and so are insertions, deletions and strand-ambiguous SNPs (A/T and C/G). A version-2 file gets the same filters: the converter already leaves out these SNPs and rows whose name is not an rs name, and the run drops any that remain, as it does for the original file. Only the autosomes and X are used. The run drops the markers in the X pseudoautosomal regions, as it does for VCFs (see [the known limitation](wgs.md#known-limitation-the-x-pseudoautosomal-regions-are-dropped)).
 
 ## The genome build
 
-The original Illumina annotations are on build 37, and `run.json` records `annotation.build` as `GRCh37`. Calls join the annotation by SNP name, the Top alleles do not depend on the build, and every position in the outputs comes from the annotation. A FinalReport exported on build 36, 37 or 38 therefore works, as long as its SNP names match the chip annotation, as with r997. If a file has `Chr` and `Position` columns, the run compares each SNP's position with the annotation's. It warns once, naming the file with the lowest share, when fewer than half of at least 100 compared SNPs agree in one or more files, because those files are then on another build, and the run goes on. `finalreport.position_agreement` in `run.json` gives the lowest share over the files.
+The original Illumina annotations are on build 37, and `run.json` records `annotation.build` as `GRCh37`. A version-2 annotation names its own build in its header, and `run.json` records that. Calls join the annotation by SNP name, the Top alleles do not depend on the build, and every position in the outputs comes from the annotation. A FinalReport exported on build 36, 37 or 38 therefore works, as long as its SNP names match the chip annotation, as with r997. If a file has `Chr` and `Position` columns, the run compares each SNP's position with the annotation's. It warns once, naming the file with the lowest share, when fewer than half of at least 100 compared SNPs agree in one or more files, because those files are then on another build, and the run goes on. `finalreport.position_agreement` in `run.json` gives the lowest share over the files.
 
 ## Everything after the genotypes
 
@@ -56,7 +58,15 @@ Markers that no sample has a call at are dropped, and `genotypeCallRateHomHetMis
 
 `linkdatagen run --finalreport` is tested against `r997-tiebreak` on the public Smith et al. (2011) families A and T, on the Illumina 610 chip. The ordered markers, the Mendel tables and the pedigree table match exactly once the documented differences are removed, and the markers that both programs select have identical positions, frequencies and genotypes. The two programs select slightly different markers in total, because they bin different sets of markers (see [Testing against the Perl](testing.md#illumina-finalreports)).
 
+## Original and converted annotations
+
+The converted annotation gives a run with the same markers, genotype calls, Mendel errors and tables as the original, including the selected markers and the MERLIN and PLINK files, byte for byte. Two outputs differ, and the test on the Smith et al. families A and T checks both.
+
+- `run.json` records the annotation's path and the header lines of a version-2 file in place of `format` and `build`. Every other key is the same.
+- `orderedSNPs.txt` names each SNP's alleles and frequency as the annotation gives them. The original gives `T/G` and the frequency of its first allele. The converted file gives the Top-strand allele A, because it does not keep `SNP_type`. The frequency is the same number, and so is the cM, but the texts differ: the cM prints as stored (`70.0` where the original has `70`) and the frequency has no trailing zeros (`0.96` for `0.960`). The other columns are the same.
+
+The converted file stores one minus the original frequency as decimal text. The run takes the original frequency back from that text exactly (as a decimal, not as `1 - p` on a float), so heterozygosity is the same to the last bit and marker selection breaks ties between a frequency and its mirror image as it does for the original file.
+
 ## Not yet supported
 
-- Version-2 annotations with `--finalreport`. A run that gives one stops with a message. The annotation is read by one function in `pylinkdatagen.run.pipeline` (`read_run_annotation`), where support for them will be added.
 - The universal HapMap annotations (`annotHapMap2U.txt`) and the Affymetrix annotations with `--finalreport`.

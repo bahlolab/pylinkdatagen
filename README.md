@@ -5,6 +5,7 @@
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI, extended to the GRCh38 reference genome in version 0.1.0.
 
 **Status:** version 0.1.0 runs `linkdatagen run` on GRCh38 whole-genome sequencing data. It reads per-sample gVCFs and joint-called VCFs. It also reads Illumina FinalReports, as the Perl tool does, with the original LINKDATAGEN build 37 Illumina annotations.
+
 ## Install
 
 Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:

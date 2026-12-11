@@ -27,6 +27,36 @@ genetic map, so markers bunched in a few windows count only the bins they fill.
 Pairs in different families are expected to be unrelated, but a pedigree split
 into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
 So across families only a duplicate is flagged; other relatives are reported.
+
+Distant relatives share a wider range of the genome than the KING cut points allow
+for. A grandparent and grandchild, whose kinship is 0.125, can show 0.08 and fall
+in the third degree, and a great-grandparent pair can fall in the unrelated range.
+`scripts/kinship_spread.py` simulates the spread of realized kinship (Haldane
+meioses, estimator noise SD 0.005) and the standard deviation follows
+`SPREAD_SCALE * kinship ** SPREAD_EXPONENT` for relatives beyond the first degree.
+
+The rule within a family is chosen by the expected KING value, not the pedigree
+degree (the two differ for inbred pairs):
+
+- Pairs recorded as parent and child or full siblings, pairs whose expected KING
+  degree is duplicate, and pairs with pedigree kinship 0 (spouses and other
+  founders' partners, who share no genome by descent, so undeclared
+  consanguinity must show) get the strict rule: flag when the observed degree
+  differs and the kinships differ by more than `KINSHIP_MARGIN`.
+- Every other pair (pedigree kinship above 0, including a consanguineous pair
+  such as half-siblings who are also first cousins) is flagged when it looks like
+  a duplicate or parent and child (IBS0 near 0, which no true distant pair
+  shows), or when its observed degree differs
+  from the expected degree and the observed and expected KING values differ by
+  more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the pedigree
+  kinship, which is `SPREAD_Z` standard deviations. In the simulation at whole-genome
+  coverage at most about 0.1% of true pairs of any simulated relationship fall
+  outside it. That figure assumes dense data (WGS or a genome-wide array, with
+  estimator noise of SD 0.005 at about 100,000 shared markers). A pair is
+  classified from `MIN_PAIR_MARKERS` markers, and one with few shared markers has
+  more estimator noise and so more false flags.
+
+Across families only a duplicate is flagged.
 """
 
 import itertools
@@ -53,6 +83,33 @@ DUPLICATE = "duplicate"
 FIRST_DEGREE = "first degree"
 DEGREE_LABELS = (DUPLICATE, FIRST_DEGREE, "second degree", "third degree")
 UNRELATED = "unrelated"
+SPREAD_SCALE = 0.0309
+SPREAD_EXPONENT = 0.323
+"""Standard deviation of observed kinship of true relatives beyond the first degree.
+
+The fit is SD = `SPREAD_SCALE` * kinship ** `SPREAD_EXPONENT` to a simulation of
+Haldane meioses over the autosomes with estimator noise of SD 0.005
+(`scripts/kinship_spread.py`, 100,000 pairs per relationship).
+"""
+SPREAD_Z = 4.0
+"""Standard deviations of that spread allowed before a distant pair is flagged.
+
+In the simulation of whole-genome coverage, with the margin
+`max(KINSHIP_MARGIN, spread_margin(k))`, at most about 0.1% of true pairs of any
+simulated relationship fall outside: grandparent and grandchild 0.054%,
+great-grandparent 0.096%, half first cousins 0.033%, and under 0.01% for
+half-siblings, avuncular, first cousins, first cousins once removed and second
+cousins. With 1,744 cM covered (`SpanCM` counts whole 5 cM bins, so it reads
+slightly high) and the widening in `spread_margin`, the shares are
+0.05% for grandparent and grandchild, 0.13% for great-grandparent and 0.001% for
+half-siblings and first cousins.
+"""
+GENOME_CM = 3_545
+"""Autosomal genetic length, in cM, that the spread was fitted on.
+
+A pair whose markers cover less has a wider spread, which grows roughly as
+`sqrt(GENOME_CM / span_cm)`, so `spread_margin` scales by that factor.
+"""
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
 NOT_CLASSIFIED = "NA"
@@ -339,6 +396,22 @@ def degree_label(kinship: float) -> str:
     return UNRELATED
 
 
+def spread_margin(kinship: float, span_cm: float = GENOME_CM) -> float:
+    """How far a true relative's kinship may fall from its expected value.
+
+    `SPREAD_Z` standard deviations of the fitted spread of realized kinship, which
+    is a function of the pedigree kinship of outbred relatives (inbred pairs use
+    their pedigree kinship too). The spread widens when the markers cover only
+    `span_cm` of the genome, so it is multiplied by `sqrt(GENOME_CM / span_cm)`,
+    never by less than 1. For a kinship of 0 or less (the fit does not cover it)
+    the result is `KINSHIP_MARGIN`.
+    """
+    if kinship <= 0:
+        return KINSHIP_MARGIN
+    widening = max(1.0, (GENOME_CM / max(span_cm, 1.0)) ** 0.5)
+    return SPREAD_Z * SPREAD_SCALE * kinship**SPREAD_EXPONENT * widening
+
+
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
     """The observed relationship: a degree, with first degree split by IBS0.
 
@@ -353,18 +426,59 @@ def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> s
     return label
 
 
-def is_flagged(recorded: Recorded, kinship: float, ibs0: float, label: str) -> bool:
+def is_flagged(
+    recorded: Recorded,
+    kinship: float,
+    ibs0: float,
+    label: str,
+    span_cm: float = GENOME_CM,
+) -> bool:
     """Whether an observed pair disagrees with the pedigree.
 
-    Across families only a duplicate is flagged. Within a family a pair is
+    `span_cm` is the autosomal length the pair's shared markers cover; it widens
+    the margin for distant relatives when it is below `GENOME_CM`.
+
+    Across families only a duplicate is flagged. Within a family the rule is
+    chosen by the pedigree relationship and the expected KING value. A pair
+    recorded as parent and child or full siblings, a pair whose expected KING
+    degree is duplicate, and a pair with pedigree kinship 0 get the strict rule:
     flagged when a recorded parent and child have IBS0 above the limit, when a
     first-degree pair that is not parent and child looks like one, or when the
     degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
+    Unrelated people share no genome by descent, so undeclared consanguinity
+    between them is flagged.
+
+    Every other pair, including a consanguineous pair whose kinship is in the
+    first-degree range, has a realized kinship that spreads widely around the
+    pedigree value (a grandparent pair can look like a third-degree pair). It
+    is flagged when it looks like a duplicate or parent and child (such pairs
+    never have IBS0 near 0), or when its observed degree
+    differs from the expected degree and the observed and expected KING values
+    differ by more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the
+    pedigree kinship (the value the spread was fitted on).
     """
     if label == NOT_CLASSIFIED:
         return False
     if not recorded.same_family:
         return label == DUPLICATE
+    if (
+        recorded.parent_offspring
+        or recorded.full_siblings
+        or recorded.kinship <= 0
+        or degree_label(recorded.king) == DUPLICATE
+    ):
+        return _is_flagged_close(recorded, kinship, ibs0, label)
+    if label in (PARENT_OFFSPRING, DUPLICATE):
+        return True
+    margin = max(KINSHIP_MARGIN, spread_margin(recorded.kinship, span_cm))
+    differs = degree_label(kinship) != degree_label(recorded.king)
+    return differs and abs(kinship - recorded.king) > margin
+
+
+def _is_flagged_close(
+    recorded: Recorded, kinship: float, ibs0: float, label: str
+) -> bool:
+    """The strict rule, for close relatives and for pairs with pedigree kinship 0."""
     if recorded.parent_offspring:
         if ibs0 > PARENT_IBS0_LIMIT:
             return True
@@ -426,7 +540,7 @@ def relatedness_check(
                 n,
                 span,
                 label,
-                is_flagged(recorded, kin, ibs0, label),
+                is_flagged(recorded, kin, ibs0, label, span),
             )
         )
     no_het = tuple(ids[i] for i in np.flatnonzero(observed.heterozygous == 0))

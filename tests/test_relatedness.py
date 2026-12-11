@@ -5,6 +5,7 @@ transmission at unlinked markers, with a fixed seed. Each test simulates the tru
 relationships, then records a pedigree that may disagree with them.
 """
 
+import importlib.util
 import json
 import warnings
 from collections.abc import Sequence
@@ -21,16 +22,22 @@ from pylinkdatagen.io.pedigree import build_pedigree
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 from pylinkdatagen.relatedness import (
+    GENOME_CM,
+    KINSHIP_MARGIN,
     MIN_SPAN_CM,
+    Recorded,
     RelatednessCheck,
     RelatednessWarning,
     covered_cm,
     enforce_relatedness_check,
+    is_flagged,
     king_expectation,
     kinship_matrix,
+    observed_label,
     pair_message,
     relatedness_check,
     span_bins,
+    spread_margin,
     summarise_relatedness,
     write_relatedness,
 )
@@ -597,3 +604,259 @@ def test_check_with_enough_markers_has_run() -> None:
 
     # Assert
     assert result.status == "run"
+
+
+def distant(kinship: float) -> Recorded:
+    return Recorded(kinship, kinship, False, False, True)
+
+
+def flagged_at(recorded: float, observed: float, ibs0: float = 0.1) -> bool:
+    """Whether a distant pair is flagged, at whole-genome coverage."""
+    span = int(GENOME_CM)
+    label = observed_label(observed, ibs0, 100_000, span)
+    return is_flagged(distant(recorded), observed, ibs0, label, span)
+
+
+def test_consanguineous_first_degree_range_pair_uses_the_spread_margin() -> None:
+    # Arrange
+    half_siblings_and_cousins = Recorded(0.1875, 0.1875, False, False, True)
+    span = int(GENOME_CM)
+    near_label = observed_label(0.15, 0.1, 100_000, span)
+    far_label = observed_label(0.0, 0.1, 100_000, span)
+
+    # Act
+    near = is_flagged(half_siblings_and_cousins, 0.15, 0.1, near_label, span)
+    far = is_flagged(half_siblings_and_cousins, 0.0, 0.1, far_label, span)
+
+    # Assert
+    assert not near
+    assert far
+
+
+def test_kinship_spread_script_constants_match_the_package() -> None:
+    # Arrange
+    path = Path(__file__).parent.parent / "scripts" / "kinship_spread.py"
+    spec = importlib.util.spec_from_file_location("kinship_spread", path)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+
+    # Act
+    spec.loader.exec_module(script)
+
+    # Assert
+    assert script.GENOME_CM == pytest.approx(GENOME_CM, abs=0.05)
+    assert script.MIN_SPAN_CM == MIN_SPAN_CM
+    assert script.KINSHIP_MARGIN == KINSHIP_MARGIN
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [
+        (0.125, 0.077),  # grandparent and grandchild, public family
+        (0.125, 0.080),
+        (0.125, 0.083),
+        (0.0156, 0.002),  # second cousins
+        (0.0156, -0.005),
+        (0.156, 0.20),  # half-siblings whose mothers are half-sisters
+    ],
+)
+def test_true_distant_relatives_within_the_spread_are_not_flagged(
+    recorded: float, observed: float
+) -> None:
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
+
+    # Assert
+    assert not flagged
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [
+        (0.0625, 0.0),  # first cousins, swap with an unrelated sample
+        (0.0625, -0.01),
+        (0.0625, 0.125),  # cousins who are really half-siblings
+        (0.125, 0.25),  # grandparent seen as parent and child
+        (0.125, 0.0),  # grandparent swapped with an unrelated sample
+    ],
+)
+def test_distant_relatives_outside_the_spread_are_flagged(
+    recorded: float, observed: float
+) -> None:
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
+
+    # Assert
+    assert flagged
+
+
+def test_spouses_seen_as_related_are_flagged_by_the_strict_rule() -> None:
+    # Arrange, Act
+    related = flagged_at(0.0, 0.06)
+    near = flagged_at(0.0, 0.025)
+
+    # Assert
+    assert related
+    assert not near
+
+
+def test_distant_pair_margin_never_falls_below_the_kinship_margin() -> None:
+    # Arrange
+    expected = 0.01
+
+    # Act
+    spread = spread_margin(expected)
+    flagged = flagged_at(expected, 0.046)
+    near = flagged_at(expected, expected + 0.015)
+
+    # Assert
+    assert spread < KINSHIP_MARGIN
+    assert flagged
+    assert not near
+
+
+def test_spread_margin_is_safe_for_kinship_at_or_below_zero() -> None:
+    # Arrange
+    kinships = (0.0, -0.0167)
+
+    # Act
+    margins = [spread_margin(kinship) for kinship in kinships]
+
+    # Assert
+    assert margins == [KINSHIP_MARGIN, KINSHIP_MARGIN]
+
+
+def test_spread_margin_widens_when_coverage_is_partial() -> None:
+    # Arrange
+    kinship = 0.125
+
+    # Act
+    whole = spread_margin(kinship)
+    half = spread_margin(kinship, GENOME_CM / 2)
+    more = spread_margin(kinship, 2 * GENOME_CM)
+
+    # Assert
+    assert half == pytest.approx(whole * 2**0.5)
+    assert more == whole
+
+
+def test_grandparent_pair_at_partial_coverage_uses_the_wider_margin() -> None:
+    # Arrange
+    pedigree_pair = distant(0.125)
+    label = observed_label(0.05, 0.1, 100_000, 1_800)
+
+    # Act
+    whole_genome = is_flagged(pedigree_pair, 0.05, 0.1, label)
+    partial = is_flagged(pedigree_pair, 0.05, 0.1, label, 1_800)
+
+    # Assert
+    assert whole_genome
+    assert not partial
+
+
+def test_distant_pair_of_an_inbred_individual_does_not_raise() -> None:
+    # Arrange
+    inbred = Recorded(0.03125, -0.0167, False, False, True)
+
+    # Act
+    far = is_flagged(inbred, 0.0, 0.1, "unrelated")
+    related = is_flagged(inbred, 0.125, 0.1, "second degree")
+
+    # Assert
+    assert not far
+    assert related
+
+
+@pytest.mark.parametrize(
+    ("recorded", "observed"),
+    [(0.0156, -0.02), (0.0156, -0.05), (0.0078, -0.02), (0.0078, -0.05)],
+)
+def test_distant_cousins_with_negative_kinship_are_not_flagged(
+    recorded: float, observed: float
+) -> None:
+    # Arrange, Act
+    flagged = flagged_at(recorded, observed)
+
+    # Assert
+    assert not flagged
+
+
+@pytest.mark.parametrize("recorded", [0.125, 0.0625])
+def test_distant_pair_that_looks_like_parent_and_child_is_flagged(
+    recorded: float,
+) -> None:
+    # Arrange
+    label = observed_label(0.18, 0.0, 100_000, 2_800)
+
+    # Act
+    flagged = is_flagged(distant(recorded), 0.18, 0.0, label)
+
+    # Assert
+    assert label == "parent-offspring"
+    assert flagged
+
+
+def test_first_degree_rules_are_unchanged() -> None:
+    # Arrange
+    siblings = Recorded(0.25, 0.25, False, True, True)
+    parent = Recorded(0.25, 0.25, True, False, True)
+
+    # Act
+    siblings_second = is_flagged(siblings, 0.125, 0.1, "second degree")
+    parent_ibs0 = is_flagged(parent, 0.25, 0.01, "full siblings")
+
+    # Assert
+    assert siblings_second
+    assert parent_ibs0
+
+
+def test_in_law_swapped_into_a_grandchild_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"S2": "SB", "SB": "S2"})
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("A", "S2")) in flagged
+    assert frozenset(("SB", "K1")) in flagged
+
+
+def test_swap_among_typed_grandparent_and_grandchild_only_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"S1": "SB"}, genotyped=["GF", "S1"])
+
+    # Assert
+    assert frozenset(("GF", "S1")) in flagged_pairs(result)
+
+
+def test_cousin_swap_is_flagged_at_whole_genome_coverage_only() -> None:
+    # Arrange
+    cousins = distant(0.0625)
+    label = observed_label(0.0, 0.1, 100_000, 3_500)
+
+    # Act
+    whole_genome = is_flagged(cousins, 0.0, 0.1, label, 3_500)
+    partial = is_flagged(cousins, 0.0, 0.1, label, 2_000)
+
+    # Assert
+    assert whole_genome
+    assert not partial
+
+
+def test_swap_among_typed_distant_relatives_only_is_flagged() -> None:
+    # Arrange
+    sim = simulate(FAMILY)
+
+    # Act
+    result = check(FAMILY, sim, sources={"K1": "SA"}, genotyped=["GF", "S2", "K1"])
+
+    # Assert
+    flagged = flagged_pairs(result)
+    assert frozenset(("GF", "K1")) in flagged
+    assert frozenset(("S2", "K1")) in flagged

@@ -176,6 +176,45 @@ def test_ordered_markers_match_after_the_documented_divergences(
     assert actual == expected
 
 
+MIN_SELECTED_OVERLAP = 0.98
+"""Share of r997's selected markers that `run` selects too on the whole annotation
+(0.989 in both families)."""
+
+
+@pytest.mark.divergence(4)
+@pytest.mark.divergence(44)
+def test_selected_markers_differ_only_where_the_documented_divergences_act(
+    compared: tuple[Family, Path, Path],
+) -> None:
+    # Arrange
+    family, run, out = compared
+    rows = table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
+    absent = missing_everywhere(family)
+    chrom_of = {row[1]: row[0] for row in rows}
+    cm_of = {row[1]: float(row[4]) for row in rows}
+    last_cm: dict[str, float] = {}
+    for marker, chrom in chrom_of.items():
+        last_cm[chrom] = max(last_cm.get(chrom, 0.0), cm_of[marker])
+    # Markers r997 bins and the port does not (entries 44 and 17) move the bins of
+    # their chromosome after them, so the whole chromosome is accepted as affected.
+    removed_on = {row[0] for row in rows if row[1] in absent or pseudoautosomal(row)}
+    binsize = json.loads((out / "run.json").read_text())["binsize"]
+    theirs = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
+
+    # Act
+    ours = set(port_text(out / "selectedSNPs.txt").split())
+    unexplained = [
+        m
+        for m in theirs ^ ours
+        if chrom_of[m] not in removed_on
+        and last_cm[chrom_of[m]] - cm_of[m] > 2 * binsize
+    ]
+
+    # Assert
+    assert len(theirs & ours) / len(theirs) >= MIN_SELECTED_OVERLAP
+    assert unexplained == []
+
+
 def plink_calls(
     directory: Path, read: Callable[[Path], str]
 ) -> dict[str, tuple[str, str]]:
@@ -418,8 +457,6 @@ SELECTION_FREE = (
     "chrX_HetRatePerSample.txt",
 )
 """Tables that do not depend on which marker a bin selects."""
-LAST_BIN_CM = 0.6
-"""How far from a chromosome's last marker entry 4 can change a selection (two bins)."""
 
 
 @dataclass(frozen=True)
@@ -561,10 +598,16 @@ def test_exact_runs_select_exactly_the_markers_r997_selects_with_its_last_bin_ru
     # Act
     ours = port_text(runs.r997_bins / "selectedSNPs.txt").splitlines()
 
+    ordered = [
+        row[1] for row in table_rows(runs.r997_bins / "orderedSNPs.txt", port_text)
+    ]
+    in_selection_order = [m for m in ordered if m in set(ours)]
+
     # Assert
     assert len(theirs) > 10_000
     assert len(set(ours)) == len(ours)
     assert sorted(ours) == sorted(theirs)
+    assert ours == in_selection_order
 
 
 @pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
@@ -582,13 +625,16 @@ def test_exact_runs_select_the_markers_r997_selects_but_at_a_chromosome_end(
     for marker, chrom in chrom_of.items():
         last_cm[chrom] = max(last_cm.get(chrom, 0.0), cm_of[marker])
 
+    binsize = json.loads((runs.default / "run.json").read_text())["binsize"]
+
     # Act
     ours = set(port_text(runs.default / "selectedSNPs.txt").split())
     from_the_end = [last_cm[chrom_of[m]] - cm_of[m] for m in theirs ^ ours]
 
     # Assert
     assert len(theirs) > 10_000
-    assert all(distance <= LAST_BIN_CM for distance in from_the_end)
+    assert theirs != ours  # entry 4 shows: the last bins select other markers
+    assert all(distance <= 2 * binsize for distance in from_the_end)
 
 
 @pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)

@@ -99,7 +99,6 @@ def probe_id_tables(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
-@pytest.mark.divergence(9)
 @pytest.mark.parametrize("table", [Table.X_SNPS, Table.Y_SNPS, Table.MT_SNPS])
 def test_sex_chromosome_tables_are_filled_when_probe_ids_differ_from_rs_names(
     probe_id_tables: Path, table: Table

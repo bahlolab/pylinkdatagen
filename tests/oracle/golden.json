@@ -9872,12 +9872,12 @@
    },
    "steps": [
     {
-     "seconds": 1.69,
-     "max_rss_kib": 8704
+     "seconds": 2.15,
+     "max_rss_kib": 85632
     },
     {
-     "seconds": 15.21,
-     "max_rss_kib": 1263336
+     "seconds": 15.4,
+     "max_rss_kib": 1263332
     }
    ]
   },
@@ -10949,9 +10949,9 @@
   "illumina_famT_610_exact": {
    "files": {
     "annot/annot610.txt": {
-     "sha256": "b844d09694dfe0dbdcf1a45d798a5f2a35c55d180a5be618ac996a3ad5438dfa",
-     "sha256_sorted": "90800ad2e4fa5416faf511495292539abe454744ea99cdbb24fda8f352b2d860",
-     "lines": 585595
+     "sha256": "03cd3fe5d0efb85f33b9399962c5d5de08de27620082fb27e8159a68a609a999",
+     "sha256_sorted": "2c3c2c6a1b6c3ba4ee81e349cc458850d00d9881dbc6e16cd43815585c289602",
+     "lines": 581025
     },
     "out_merlin/README.txt": {
      "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
@@ -11619,9 +11619,9 @@
      "lines": 12
     },
     "out_tables/chrX_SNPs.txt": {
-     "sha256": "4e7734386bcd7d1ea9938b01faabd67ddc79c7bdb2bae2cc1f1426081374ac80",
-     "sha256_sorted": "083c420b9fe495e5806748991962f1282c7ef7c86d26cb5ff9ce83f520c9d9a1",
-     "lines": 14464
+     "sha256": "60ae74f080bf2cf6e7993b0f1665cd683264d180978b872262a6e126f6f2f930",
+     "sha256_sorted": "ddc064af67187b692fb13d8189e6ba2dcf217e31175595bb391602c6ebbf4ba9",
+     "lines": 14326
     },
     "out_tables/chrY_CallRatePerSample.txt": {
      "sha256": "ce72cecf9fb6d44335ba29d1607f0b009fa7cf87f879afbbfffb4a4d2aba80c9",
@@ -11629,9 +11629,9 @@
      "lines": 12
     },
     "out_tables/chrY_SNPs.txt": {
-     "sha256": "41a6d59c832e38e224858bc8216fad0af22e474ccded76861ef2f6189aa672c9",
-     "sha256_sorted": "c8e84b1cad83e061b2c822f2022c609fd0b0601cbeea76d735e9bd73023dc2b2",
-     "lines": 18
+     "sha256": "b28895a852edae0756b0d40b3be783eef0c6b44a4c341beeaf88bc17a7bb51db",
+     "sha256_sorted": "4048d26bf515f8a81aaba1bebe4a35dfeba7706a6879ed0ca246d3627037d57f",
+     "lines": 16
     },
     "out_tables/genotypeCallRateHomHetMiss.txt": {
      "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
@@ -11661,12 +11661,12 @@
    },
    "steps": [
     {
-     "seconds": 1.36,
-     "max_rss_kib": 4608
+     "seconds": 2.16,
+     "max_rss_kib": 85672
     },
     {
-     "seconds": 13.04,
-     "max_rss_kib": 1261476
+     "seconds": 15.19,
+     "max_rss_kib": 1261324
     }
    ]
   },
@@ -12887,9 +12887,9 @@
   "illumina_famT_probe_ids_exact": {
    "files": {
     "annot/annot610.txt": {
-     "sha256": "fbf5f4e8be34ede97aa66b1321b94e61727e376b0c9de1983522b94aae7b27f4",
-     "sha256_sorted": "c812a97eee76260e4202a1065f8bff3913c4826e82a7283c8881f1c25b54c5c3",
-     "lines": 585595
+     "sha256": "afd0cefbd4a3cd17ffdfbbb63b6219a2e97b35f01f79e3da6d5d212e85638c1f",
+     "sha256_sorted": "c631a599a3a723eb7cbf2e8079fda5341a2d3620bbaf65d2671efbf149b6b661",
+     "lines": 581025
     },
     "base/annot610.txt": {
      "sha256": "d6f4cf33ca2c3d463519cf291bbf3431cc6b63d0270c8d2dadc4a6fcdf25eb59",
@@ -13604,16 +13604,16 @@
    },
    "steps": [
     {
-     "seconds": 1.18,
-     "max_rss_kib": 4124
+     "seconds": 1.37,
+     "max_rss_kib": 4140
     },
     {
-     "seconds": 1.31,
-     "max_rss_kib": 4608
+     "seconds": 1.77,
+     "max_rss_kib": 85752
     },
     {
-     "seconds": 141.04,
-     "max_rss_kib": 1439284
+     "seconds": 141.4,
+     "max_rss_kib": 1439304
     }
    ]
   },

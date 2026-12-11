@@ -256,7 +256,7 @@ r997 is the release users run and is not expected to change. The `main` and `dev
 
 ## Probe IDs that differ from rs names
 
-The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergence 9. The scenario `illumina_famT_probe_ids` reads `annot610.txt` with `P_` put in front of every probe ID. r997 then writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. The test in `tests/test_readers_oracle.py` expects the port's tables to equal those of `illumina_famT_610` with `P_` added to the name fields.
+The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergence 9. The scenario `illumina_famT_probe_ids` reads `annot610.txt` with `P_` put in front of every probe ID. r997 then writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. The test in `tests/test_readers_oracle.py` expects the port's tables to equal those of `illumina_famT_610` with `P_` added to the name fields. The scenario also runs through the reader, QC, selection, writer and FinalReport comparisons, so every other output is checked with names that differ from rs names. They match r997 except for the PLINK and MERLIN `.ped` files, where r997 loses every genotype (divergence 47).
 
 ## Divergence tests
 

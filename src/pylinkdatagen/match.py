@@ -158,6 +158,22 @@ def allele_codes(alleles: pl.Series) -> np.ndarray:
     return np.where(single, points[:, 0], NO_ALLELE).astype(np.uint32)[:, None]
 
 
+def name_by_probe_id(
+    markers: Markers, genotypes: Genotypes
+) -> tuple[Markers, Genotypes]:
+    """Name each legacy Illumina marker by its `Probe_set_ID`, as r997's outputs do.
+
+    r997 matches FinalReport rows to the annotation by `rs_name`, but every table and
+    every MERLIN, ALLEGRO and PLINK file names the marker by `Probe_set_ID`. The two
+    are equal in the shipped annotations. Other layouts are returned unchanged.
+    """
+    if markers.format is not AnnotationFormat.ILLUMINA_LEGACY:
+        return markers, genotypes
+    frame = markers.frame.with_columns(id=pl.col("rsid"))
+    renamed = dataclasses.replace(genotypes, marker_ids=frame["id"])
+    return markers.with_frame(frame), renamed
+
+
 def recode_illumina(
     markers: Markers, calls: AlleleCalls
 ) -> tuple[Markers, Genotypes, int]:

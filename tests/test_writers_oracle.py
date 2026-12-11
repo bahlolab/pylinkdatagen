@@ -53,8 +53,11 @@ WRITER_PROGRAMS = {
     "mps_famM_hapmap3": BOTH,
     "illumina_famA_610": BOTH,
     "illumina_famT_610": BOTH,
+    "illumina_famT_probe_ids": BOTH,
 }
 """Oracle runs with writer outputs, and which programs each wrote."""
+LOST_GENOTYPES = ("illumina_famT_probe_ids",)
+"""Runs whose r997 `.ped` files hold every genotype as AA (divergence 47)."""
 
 
 def oracle_selection(markers: Markers, tables: Path) -> np.ndarray:
@@ -118,7 +121,7 @@ def writer_run(
 @pytest.mark.parametrize("program", ["merlin", "plink"])
 def test_writer_matches_oracle(writer_run, program):
     # Arrange
-    _, run, out, programs = writer_run
+    name, run, out, programs = writer_run
     if program not in programs:
         pytest.skip(f"scenario does not write {program}")
     expected_dir, actual_dir = run / f"out_{program}", out / f"out_{program}"
@@ -131,12 +134,41 @@ def test_writer_matches_oracle(writer_run, program):
         for f in expected_files
         if f in actual_files
         and (expected_dir / f).read_bytes() != (actual_dir / f).read_bytes()
+        # r997 loses the genotypes in these files (divergence 47), tested below.
+        and not (name in LOST_GENOTYPES and f.suffix == ".ped")
     ]
 
     # Assert
     assert expected_files
     assert actual_files == expected_files
     assert differing == []
+
+
+@pytest.mark.divergence(47)
+def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
+    writer_run,
+) -> None:
+    # Bug 47: r997 writes every genotype as AA when the probe ID is not the rs name.
+    # Arrange
+    name, run, out, _ = writer_run
+    if name not in LOST_GENOTYPES:
+        pytest.skip("probe IDs equal rs names")
+    plain = oracle_run_dir("illumina_famT_610")
+    peds = [
+        Path(folder) / f
+        for folder in ("out_plink", "out_merlin")
+        for f in relative_files(run / folder)
+        if f.suffix == ".ped"
+    ]
+
+    # Act
+    kept = [p for p in peds if (out / p).read_bytes() == (plain / p).read_bytes()]
+    lost = [p for p in peds if (run / p).read_bytes() != (plain / p).read_bytes()]
+
+    # Assert
+    assert len(peds) == 25
+    assert kept == peds
+    assert lost == peds
 
 
 PLINK_CHECK = Path(__file__).parents[1] / "scripts" / "plink_check.py"

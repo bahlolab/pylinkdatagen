@@ -26,7 +26,7 @@ from pylinkdatagen.io.genotypes.illumina import (
     combine_final_reports,
     parse_final_report,
 )
-from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.match import intersect, name_by_probe_id, recode_illumina
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     AnnotationFormat,
@@ -310,6 +310,7 @@ def read_genotypes(
             "annotation is for the same chip (for example annot610.txt for a 610 chip)"
         )
     recoded, genotypes, unrecoded = recode_illumina(matched_markers, matched_calls)
+    recoded, genotypes = name_by_probe_id(recoded, genotypes)
     if unrecoded:
         warnings.warn(
             f"{unrecoded} FinalReport calls have alleles other than the annotation "

@@ -16,7 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from oracle_support import ILLUMINA_610, SMITH, oracle_run_dir
+from oracle_support import (
+    ILLUMINA_610,
+    PROBE_ID_ANNOT,
+    SMITH,
+    build_probe_id_annotation,
+    oracle_run_dir,
+)
 from typer.testing import CliRunner
 
 from pylinkdatagen.chromosomes import pseudoautosomal_regions
@@ -42,11 +48,14 @@ class Family:
     scenario: str
     typed: str
     """File-name prefix of the typed individual's FinalReport."""
+    annot: Path | None = None
+    """Annotation to read; the public 610 file when absent."""
 
 
 FAMILIES = [
     Family("A", "illumina_famA_610", "A-7"),
     Family("T", "illumina_famT_610", "T-1"),
+    Family("T_probe_ids", "illumina_famT_probe_ids", "T-1", PROBE_ID_ANNOT),
 ]
 
 
@@ -56,15 +65,17 @@ def compared(
 ) -> tuple[Family, Path, Path]:
     family: Family = request.param
     run = oracle_run_dir(family.scenario)
+    if family.annot == PROBE_ID_ANNOT:
+        build_probe_id_annotation()
     out = tmp_path_factory.mktemp(family.scenario)
 
     result = CliRunner().invoke(
         app,
         [
             "run",
-            "--ped", str(run / f"fam{family.name}.ped"),
+            "--ped", str(run / f"fam{family.name[0]}.ped"),
             "--finalreport", f"{SMITH}/{family.typed}",
-            "--annot", str(ILLUMINA_610),
+            "--annot", str(family.annot or ILLUMINA_610),
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
@@ -78,7 +89,8 @@ def compared(
 def missing_everywhere(family: Family) -> set[str]:
     """SNPs the family's FinalReport gives only `--` calls."""
     report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
-    return {snp for snp, pair in report.calls.items() if pair == "--"}
+    prefix = "P_" if family.annot else ""
+    return {prefix + snp for snp, pair in report.calls.items() if pair == "--"}
 
 
 def pseudoautosomal(row: list[str]) -> bool:
@@ -168,14 +180,16 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     compared: tuple[Family, Path, Path],
 ) -> None:
     # Arrange
-    _, run, out = compared
+    family, run, out = compared
     theirs, ours = plink_calls(run / "out_plink"), plink_calls(out / "plink")
     shared = theirs.keys() & ours.keys()
     their_freq = merlin_frequencies(run / "out_merlin")
     our_freq = merlin_frequencies(out / "merlin")
 
     # Act
-    plink_differs = [m for m in shared if ours[m] != theirs[m]]
+    # r997 loses the genotypes when probe IDs differ from rs names (divergence 47).
+    index = 0 if family.annot else slice(None)
+    plink_differs = [m for m in shared if ours[m][index] != theirs[m][index]]
     freq_differs = [
         m for m in their_freq.keys() & our_freq.keys() if their_freq[m] != our_freq[m]
     ]

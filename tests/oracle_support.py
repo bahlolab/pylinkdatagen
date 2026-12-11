@@ -14,7 +14,7 @@ import pytest
 
 from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
-from pylinkdatagen.match import intersect, recode_illumina
+from pylinkdatagen.match import intersect, name_by_probe_id, recode_illumina
 from pylinkdatagen.model import Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import MendelAction, WfhbsMode
 from pylinkdatagen.qc import (
@@ -42,6 +42,16 @@ AFFY_CALLS = DATA / "affy" / "testdata" / "calls.txt"
 HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
+PROBE_ID_ANNOT = CACHE / "derived" / "annot610_probe_ids.txt"
+"""`annot610.txt` with `P_` before every probe ID, as the oracle scenario reads it."""
+
+
+def build_probe_id_annotation() -> Path:
+    """Write `PROBE_ID_ANNOT` from the public 610 annotation, as the scenario's `sed`."""
+    header, *rows = ILLUMINA_610.read_text().splitlines(keepends=True)
+    PROBE_ID_ANNOT.parent.mkdir(parents=True, exist_ok=True)
+    PROBE_ID_ANNOT.write_text(header + "".join(f"P_{row}" for row in rows))
+    return PROBE_ID_ANNOT
 
 
 @dataclass(frozen=True)
@@ -88,6 +98,7 @@ SCENARIOS = {
         "m", "famM.ped", "famM.ws", HAPMAP3U, pop="TSI", log={"usable": 1380879}
     ),
     "illumina_famA_610": Scenario("i", "famA.ped", "famA.wsl", ILLUMINA_610),
+    "illumina_famT_probe_ids": Scenario("i", "famT.ped", "famT.wsl", PROBE_ID_ANNOT),
     "illumina_famT_610": Scenario(
         "i",
         "famT.ped",
@@ -141,6 +152,7 @@ ORACLE_RUNS = {
     "mps_famM_random": OracleRun("mps_famM", binsize=0.2, min_dist=0.05, seed=2026),
     "illumina_famA_610": OracleRun("illumina_famA_610"),
     "illumina_famT_610": OracleRun("illumina_famT_610"),
+    "illumina_famT_probe_ids": OracleRun("illumina_famT_probe_ids"),
 }
 
 
@@ -178,6 +190,8 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> ReaderRun:
     ped = pedigree.build_pedigree(frame)
     ids = pedigree.sample_ids(frame, samples)
 
+    if scenario.annot == PROBE_ID_ANNOT:
+        build_probe_id_annotation()
     markers, annot_report = annotation.read_annotation(scenario.annot)
     markers = annotation.filter_annotation(
         markers,
@@ -196,6 +210,7 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> ReaderRun:
         allele_calls, tallies = illumina.combine_final_reports(reports, ids)
         markers, allele_calls, match = intersect(markers, allele_calls)
         markers, genotypes, counts["unrecoded"] = recode_illumina(markers, allele_calls)
+        markers, genotypes = name_by_probe_id(markers, genotypes)
     else:
         columns = [samples.columns[i] for i in samples.genotyped()]
         calls = scenario.calls or run / "calls.brlmm"

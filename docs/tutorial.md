@@ -79,7 +79,11 @@ curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
 curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   -H "Accept: application/octet-stream" \
   -o grch38_1kg30x_decode2019.tsv.gz \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ASSET_ID
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ANNOTATION_ASSET_ID
+curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/octet-stream" \
+  -o grch38_1kg30x_decode2019.tsv.gz.sha256 \
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/SHA256_ASSET_ID
 ```
 
 Then check the annotation against the `.sha256` file. The check prints `OK` when the two match. If it fails, download the file again. On Linux, use `sha256sum`:

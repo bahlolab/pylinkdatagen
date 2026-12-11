@@ -21,6 +21,7 @@ from oracle_support import (
     ReaderRun,
     checked_markers,
     oracle_run_dir,
+    r997_bytes,
     r997_text,
     scenario_regions,
 )
@@ -132,17 +133,29 @@ def written_run(
 
 
 @pytest.fixture(scope="module", params=MERLIN_RUNS)
-def merlin_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+def merlin_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> WriterRun:
     return written_run(request.param, tmp_path_factory, oracle_readers)
 
 
 @pytest.fixture(scope="module", params=PLINK_RUNS)
-def plink_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+def plink_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> WriterRun:
     return written_run(request.param, tmp_path_factory, oracle_readers)
 
 
 @pytest.fixture(scope="module", params=PROBE_RUNS)
-def probe_run(request, tmp_path_factory, oracle_readers) -> WriterRun:
+def probe_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> WriterRun:
     return written_run(request.param, tmp_path_factory, oracle_readers)
 
 
@@ -166,7 +179,7 @@ def check_writer(written: WriterRun, program: str) -> None:
         str(f)
         for f in expected_files
         if f in actual_files
-        and r997_text(expected_dir / f) != (actual_dir / f).read_text()
+        and r997_bytes(expected_dir / f) != (actual_dir / f).read_bytes()
         # r997 loses the genotypes in these files (divergence 47), tested below.
         and not (name in LOST_GENOTYPES and f.suffix == ".ped")
     ]

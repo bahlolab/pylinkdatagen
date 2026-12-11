@@ -304,6 +304,24 @@ def test_fit_rows_are_autosomal_and_evenly_spaced() -> None:
     assert rows.tolist() == [0, 4, 9]
 
 
+def test_fit_rows_do_not_depend_on_the_order_of_the_annotation() -> None:
+    # Arrange: the same ten markers, listed in two orders
+    ids = [f"rs{i}" for i in range(10)]
+    columns = {"id": ids, "chrom": ["1"] * 10, "pos": [5, 5, 5, 6, 7, 8, 9, 10, 11, 12]}
+    forward = markers_from(columns)
+    order = [2, 0, 1, 9, 8, 7, 6, 5, 4, 3]
+    shuffled = markers_from({k: [v[i] for i in order] for k, v in columns.items()})
+
+    # Act
+    chosen = fit_rows(forward, limit=4).tolist()
+    chosen_shuffled = fit_rows(shuffled, limit=4).tolist()
+
+    # Assert
+    assert [ids[i] for i in chosen] == [
+        shuffled.frame["id"][i] for i in chosen_shuffled
+    ]
+
+
 def test_missing_calls_are_not_counted() -> None:
     # Arrange
     inputs = fit_inputs(chosen="POPA")

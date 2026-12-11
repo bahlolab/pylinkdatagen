@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from pylinkdatagen.chromosomes import AUTOSOMES
+from pylinkdatagen.chromosomes import AUTOSOMES, chromosome_rank
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 
 FREQUENCY_CLIP = 1e-3
@@ -148,8 +148,16 @@ def autosomal_rows(markers: Markers) -> np.ndarray:
 
 
 def fit_rows(markers: Markers, limit: int = MAX_FIT_MARKERS) -> np.ndarray:
-    """Autosomal marker rows, at most `limit`, evenly spaced when there are more."""
-    rows = autosomal_rows(markers)
+    """Autosomal marker rows, at most `limit`, evenly spaced when there are more.
+
+    Rows are taken in genome order (chromosome, position, then ID), not file order,
+    so the same markers give the same fit however the annotation lists them.
+    """
+    frame = markers.frame
+    keys = [chromosome_rank(pl.col("chrom")), pl.col("pos").fill_null(0)]
+    keys += [pl.col("id")] if "id" in frame.columns else []
+    ordered = frame.with_row_index("row").sort(keys, maintain_order=True)
+    rows = ordered.filter(pl.col("chrom").is_in(AUTOSOMES))["row"].to_numpy()
     if rows.size <= limit:
         return rows
     return rows[np.linspace(0, rows.size - 1, limit).round().astype(np.int64)]

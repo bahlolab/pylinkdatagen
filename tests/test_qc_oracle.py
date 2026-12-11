@@ -5,6 +5,7 @@ check, `-MendelErrors` action and `-removeWFHBS` run as r997 runs them.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from oracle_support import (
     apply_qc_actions,
     check_mendel,
     oracle_run_dir,
+    r997_bytes,
     r997_text,
     scenario_regions,
 )
@@ -91,7 +93,11 @@ PROBE_RUNS = [n for n in ORACLE_RUNS if n in PROBE_ID_RUNS]
 _qc_runs: dict[str, QcRun] = {}
 
 
-def qc_run_for(name: str, tmp_path_factory, oracle_readers) -> QcRun:
+def qc_run_for(
+    name: str,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> QcRun:
     """Run the port's QC for an oracle run once per session."""
     if name not in _qc_runs:
         _qc_runs[name] = build_qc_run(name, tmp_path_factory, oracle_readers)
@@ -99,21 +105,37 @@ def qc_run_for(name: str, tmp_path_factory, oracle_readers) -> QcRun:
 
 
 @pytest.fixture(scope="module", params=list(ORACLE_RUNS))
-def qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+def qc_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> QcRun:
     return qc_run_for(request.param, tmp_path_factory, oracle_readers)
 
 
 @pytest.fixture(scope="module", params=GPF_RUNS)
-def gpf_qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+def gpf_qc_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> QcRun:
     return qc_run_for(request.param, tmp_path_factory, oracle_readers)
 
 
 @pytest.fixture(scope="module", params=PROBE_RUNS)
-def probe_qc_run(request, tmp_path_factory, oracle_readers) -> QcRun:
+def probe_qc_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> QcRun:
     return qc_run_for(request.param, tmp_path_factory, oracle_readers)
 
 
-def build_qc_run(name: str, tmp_path_factory, oracle_readers) -> QcRun:
+def build_qc_run(
+    name: str,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> QcRun:
     run = oracle_run_dir(name)
     oracle = ORACLE_RUNS[name]
     read = oracle_readers(oracle.inputs, run)
@@ -133,10 +155,10 @@ def ordered_snp_ids(path: Path) -> set[str]:
 
 
 @pytest.mark.parametrize("table", TABLES)
-def test_qc_tables_match_oracle(qc_run, table):
+def test_qc_tables_match_oracle(qc_run: QcRun, table: str) -> None:
     # Act
-    actual = (qc_run.actual / table).read_text()
-    expected = r997_text(qc_run.expected / table)
+    actual = (qc_run.actual / table).read_bytes()
+    expected = r997_bytes(qc_run.expected / table)
 
     # Assert
     assert actual == expected
@@ -152,7 +174,7 @@ def test_wiped_genotypes_match_oracle(gpf_qc_run: QcRun) -> None:
     assert sorted(actual[1:]) == sorted(expected[1:])
 
 
-def test_kept_markers_match_oracle(qc_run):
+def test_kept_markers_match_oracle(qc_run: QcRun) -> None:
     # Act
     expected = ordered_snp_ids(qc_run.expected / Table.ORDERED_SNPS)
 
@@ -175,10 +197,10 @@ def test_tables_name_markers_by_rs_name_when_probe_ids_differ(
     )
 
     # Act
-    r997 = (qc_run.expected / table).read_text()
-    ours = (qc_run.actual / table).read_text()
+    r997 = (qc_run.expected / table).read_bytes()
+    ours = (qc_run.actual / table).read_bytes()
 
     # Assert
     assert bool(PROBE_NAME.search(r997)) == (table == Table.MENDEL_ERRORS)
     assert not PROBE_NAME.search(ours)
-    assert re.search(r"\trs\d+$", ours, re.MULTILINE)
+    assert re.search(rb"\trs\d+$", ours, re.MULTILINE)

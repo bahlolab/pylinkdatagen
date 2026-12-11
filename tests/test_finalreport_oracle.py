@@ -13,6 +13,7 @@ both programs selected has the same position, frequency and genotype.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,8 +22,8 @@ from oracle_support import (
     ILLUMINA_610,
     PROBE_ID_ANNOT,
     SMITH,
-    build_probe_id_annotation,
     oracle_run_dir,
+    r997_bytes,
     r997_text,
 )
 from typer.testing import CliRunner
@@ -59,10 +60,6 @@ class Family:
     """Whether the probe IDs differ from the rs names, so r997 prints probe IDs."""
     genotypes_lost: bool = False
     """Whether r997 writes every PLINK genotype as AA (divergence 47)."""
-    tied_positions: bool = False
-    """Whether the annotation has markers at one position in an order that the
-    conversion, which sorts them by ID, changes. The population fit samples rows by
-    index, so it differs between the legacy file and its conversion."""
 
 
 FAMILIES = [
@@ -76,7 +73,6 @@ FAMILIES = [
         PROBE_ID_ANNOT,
         probe_ids=True,
         genotypes_lost=True,
-        tied_positions=True,
     ),
 ]
 
@@ -87,8 +83,6 @@ def compared(
 ) -> tuple[Family, Path, Path]:
     family: Family = request.param
     run = oracle_run_dir(family.scenario)
-    if family.probe_ids:
-        build_probe_id_annotation()
     out = tmp_path_factory.mktemp(family.scenario)
 
     result = CliRunner().invoke(
@@ -122,8 +116,13 @@ def pseudoautosomal(row: list[str]) -> bool:
     )
 
 
-def table_rows(path: Path) -> list[list[str]]:
-    lines = r997_text(path).splitlines()[1:]
+def port_text(path: Path) -> str:
+    """A port output's text, with line endings kept."""
+    return path.read_bytes().decode()
+
+
+def table_rows(path: Path, read: Callable[[Path], str]) -> list[list[str]]:
+    lines = read(path).splitlines()[1:]
     return [line.split("\t") for line in lines if "\t" in line]
 
 
@@ -137,7 +136,7 @@ def test_tables_without_divergent_markers_match(
     identical = [
         name
         for name in SAME_TABLES
-        if r997_text(run / "out_tables" / name) == (out / name).read_text()
+        if r997_bytes(run / "out_tables" / name) == (out / name).read_bytes()
     ]
 
     # Assert
@@ -153,12 +152,12 @@ def test_ordered_markers_match_after_the_documented_divergences(
     absent = missing_everywhere(family)
     expected = [
         row
-        for row in table_rows(run / "out_tables" / "orderedSNPs.txt")
+        for row in table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
         if row[1] not in absent and not pseudoautosomal(row)
     ]
 
     # Act
-    actual = table_rows(out / "orderedSNPs.txt")
+    actual = table_rows(out / "orderedSNPs.txt", port_text)
 
     # Assert
     assert len(actual) > 500_000
@@ -171,25 +170,27 @@ def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> N
     r997 = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
 
     # Act
-    ours = set((out / "selectedSNPs.txt").read_text().split())
+    ours = set(port_text(out / "selectedSNPs.txt").split())
 
     # Assert
     assert len(r997 & ours) / len(r997) >= MIN_SELECTED_OVERLAP
 
 
-def plink_calls(directory: Path) -> dict[str, tuple[str, str]]:
+def plink_calls(
+    directory: Path, read: Callable[[Path], str]
+) -> dict[str, tuple[str, str]]:
     """Each marker's `plink.map` line and the one individual's alleles there."""
-    maps = r997_text(directory / "plink.map").splitlines()
-    fields = (directory / "plink.ped").read_text().splitlines()[0].split()[6:]
+    maps = read(directory / "plink.map").splitlines()
+    fields = port_text(directory / "plink.ped").splitlines()[0].split()[6:]
     pairs = [" ".join(pair) for pair in zip(fields[::2], fields[1::2], strict=True)]
     return {m.split()[1]: (m, p) for m, p in zip(maps, pairs, strict=True)}
 
 
-def merlin_frequencies(directory: Path) -> dict[str, str]:
+def merlin_frequencies(directory: Path, read: Callable[[Path], str]) -> dict[str, str]:
     """Each marker's `F` line from the per-chromosome `.freq` files."""
     found: dict[str, str] = {}
     for path in sorted(directory.glob("merlin_[0-9X]*_fam?.freq")):
-        lines = r997_text(path).splitlines()
+        lines = read(path).splitlines()
         found |= {
             m.removeprefix("M "): f
             for m, f in zip(lines[::2], lines[1::2], strict=True)
@@ -202,10 +203,11 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
 ) -> None:
     # Arrange
     family, run, out = compared
-    theirs, ours = plink_calls(run / "out_plink"), plink_calls(out / "plink")
+    theirs = plink_calls(run / "out_plink", r997_text)
+    ours = plink_calls(out / "plink", port_text)
     shared = theirs.keys() & ours.keys()
-    their_freq = merlin_frequencies(run / "out_merlin")
-    our_freq = merlin_frequencies(out / "merlin")
+    their_freq = merlin_frequencies(run / "out_merlin", r997_text)
+    our_freq = merlin_frequencies(out / "merlin", port_text)
 
     # Act
     # r997 loses the genotypes when probe IDs differ from rs names (divergence 47).
@@ -291,11 +293,7 @@ def test_converted_annotation_gives_the_same_outputs(
     # Arrange
     _, _, legacy_out = compared
     legacy, new = output_files(legacy_out), output_files(converted)
-    family = compared[0]
-    allowed = DIFFERING_FILES + (
-        ("populationFit.txt",) if family.tied_positions else ()
-    )
-    independent = [name for name in legacy if name not in allowed]
+    independent = [name for name in legacy if name not in DIFFERING_FILES]
 
     # Act
     differing = [
@@ -323,9 +321,6 @@ def test_converted_annotation_gives_the_same_run_json_but_for_the_annotation(
     ours = json.loads((converted / "run.json").read_text())
 
     # Assert
-    if compared[0].tied_positions:
-        theirs.pop("population_fit")
-        ours.pop("population_fit")
     assert theirs.pop("annotation")["build"] == ours.pop("annotation")["build"]
     assert ours == theirs
 
@@ -339,8 +334,8 @@ def test_converted_annotation_gives_the_same_ordered_markers(
     numbers = (4, 5)
 
     # Act
-    theirs = table_rows(legacy_out / "orderedSNPs.txt")
-    ours = table_rows(converted / "orderedSNPs.txt")
+    theirs = table_rows(legacy_out / "orderedSNPs.txt", port_text)
+    ours = table_rows(converted / "orderedSNPs.txt", port_text)
 
     # Assert
     assert len(ours) == len(theirs) > 500_000

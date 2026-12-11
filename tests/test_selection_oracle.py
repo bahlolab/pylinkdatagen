@@ -17,6 +17,7 @@ from oracle_support import (
     ReaderRun,
     checked_markers,
     oracle_run_dir,
+    r997_bytes,
     r997_text,
     scenario_regions,
 )
@@ -94,11 +95,11 @@ def test_tables_match_oracle(selection_run, table):
         return
 
     # Act
-    actual_lines = (actual / table).read_text().splitlines(keepends=True)
-    expected_lines = r997_text(expected / table).splitlines(keepends=True)
+    actual_bytes = (actual / table).read_bytes()
+    expected_bytes = r997_bytes(expected / table)
 
     # Assert
-    assert actual_lines == expected_lines
+    assert actual_bytes == expected_bytes
 
 
 def test_selected_snps_match_oracle(selection_run):

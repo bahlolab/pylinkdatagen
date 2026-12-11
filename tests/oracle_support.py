@@ -6,10 +6,8 @@ used, so the reader, QC, selection and writer tests all start from the same plac
 """
 
 import dataclasses
-import functools
 import os
 import re
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -45,72 +43,39 @@ AFFY_CALLS = DATA / "affy" / "testdata" / "calls.txt"
 HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
-PROBE_ID_ANNOT = CACHE / "derived" / "annot610_probe_ids.txt"
-"""`annot610.txt` with each probe ID changed as the oracle scenario changes it."""
-DIGITS_REVERSED = str.maketrans("0123456789", "9876543210")
-
-
-def probe_id(rs_name: str) -> str:
-    """The probe ID the scenario gives an rs name: `P_` and each digit d as 9-d."""
-    return "P_" + rs_name.translate(DIGITS_REVERSED)
-
-
+PROBE_ID_ANNOT = RUNS / "illumina_famT_probe_ids" / "annot" / "annot610.txt"
+"""The annotation r997 read in the probe ID scenario: `annot610.txt` with each probe ID
+changed, and every seventh marker moved onto its neighbour's position. It is read from
+the cached oracle run, so the port and r997 read the same bytes."""
+REVERSED_DIGITS = bytes.maketrans(b"0123456789", b"9876543210")
 PROBE_ID_RUNS = ("illumina_famT_probe_ids", "illumina_famT_probe_ids_gpf")
-"""Oracle runs that read `PROBE_ID_ANNOT`, so r997 prints probe IDs in most outputs."""
-PROBE_NAME = re.compile(r"P_rs(\d+)")
+"""Oracle runs that read the probe ID annotation, so r997 prints probe IDs in most
+outputs."""
+PROBE_NAME = re.compile(rb"P_rs(\d+)")
+
+
+def r997_bytes(path: Path) -> bytes:
+    """An r997 output's bytes, with probe IDs changed back to the rs names.
+
+    Only files of the cached oracle runs are accepted, never the port's outputs. The
+    port prints the rs name in every output (divergence 48), where r997 prints the probe
+    ID in most. Bytes are changed in place, so line endings are kept. Files of other
+    runs are returned as they are.
+    """
+    if RUNS not in path.parents:
+        raise ValueError(f"{path} is not in the cached oracle runs")
+    data = path.read_bytes()
+    if not any(run in path.parts for run in PROBE_ID_RUNS):
+        return data
+    return PROBE_NAME.sub(
+        lambda m: b"rs" + m[1].translate(REVERSED_DIGITS),
+        data,
+    )
 
 
 def r997_text(path: Path) -> str:
-    """An r997 output's text, with probe IDs changed back to the rs names.
-
-    The port prints the rs name in every output (divergence 48), where r997 prints the
-    probe ID in most. Files of other runs are returned as they are.
-    """
-    text = path.read_text()
-    if not any(run in path.parts for run in PROBE_ID_RUNS):
-        return text
-    return PROBE_NAME.sub(lambda m: "rs" + m[1].translate(DIGITS_REVERSED), text)
-
-
-def probe_id_annotation_text() -> str:
-    """The 610 annotation as the scenario rewrites it.
-
-    Every probe ID (column 1) changes, and every seventh row takes the cM (column 5)
-    and position (column 6) of the row before it when both are on one chromosome.
-    """
-    header, *rows = ILLUMINA_610.read_text().splitlines(keepends=True)
-    changed = []
-    previous: list[str] = []
-    for line, row in enumerate(rows, start=2):
-        fields = row.split("\t")
-        fields[0] = probe_id(fields[0])
-        if line % 7 == 0 and previous and fields[2] == previous[2]:
-            fields[4], fields[5] = previous[4], previous[5]
-        previous = fields
-        changed.append("\t".join(fields))
-    return header + "".join(changed)
-
-
-@functools.cache
-def build_probe_id_annotation() -> Path:
-    """Write `PROBE_ID_ANNOT` once per session if it is missing or differs.
-
-    The text goes to a temporary file first and `os.replace` moves it into place, so
-    a failed write leaves no partial file behind.
-    """
-    text = probe_id_annotation_text()
-    if PROBE_ID_ANNOT.exists() and PROBE_ID_ANNOT.read_text() == text:
-        return PROBE_ID_ANNOT
-    PROBE_ID_ANNOT.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=PROBE_ID_ANNOT.parent, suffix=".tmp")
-    try:
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(text)
-        os.replace(temporary, PROBE_ID_ANNOT)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-    return PROBE_ID_ANNOT
+    """`r997_bytes` decoded, with line endings kept."""
+    return r997_bytes(path).decode()
 
 
 @dataclass(frozen=True)
@@ -252,8 +217,6 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> ReaderRun:
     ped = pedigree.build_pedigree(frame)
     ids = pedigree.sample_ids(frame, samples)
 
-    if scenario.annot == PROBE_ID_ANNOT:
-        build_probe_id_annotation()
     markers, annot_report = annotation.read_annotation(scenario.annot)
     markers = annotation.filter_annotation(
         markers,

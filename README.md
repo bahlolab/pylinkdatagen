@@ -4,7 +4,39 @@
 
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI, extended to the GRCh38 and T2T-CHM13 reference genomes and to PLINK 1 and PLINK 2 data.
 
-**Status:** under development; no analysis commands yet. Until the first release, use the Perl LINKDATAGEN.
+**Status:** version 0.1.0 runs `linkdatagen run` on GRCh38 whole-genome sequencing data. It reads per-sample gVCFs and joint-called VCFs. It also reads Illumina FinalReports, as the Perl tool does. Other routes, including T2T-CHM13 and PLINK input, are in development. For those, use the Perl LINKDATAGEN for now.
+
+## Install
+
+The repository is private, so you need collaborator access and GitHub credentials. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+
+```sh
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0"
+linkdatagen --help
+```
+
+To try it without installing, run it once with `uvx`:
+
+```sh
+uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help
+```
+
+The [tutorial](docs/tutorial.md) shows the SSH form of the URL. It also explains how to build MERLIN, which pylinkdatagen does not bundle. The script `scripts/build_merlin.sh` builds it.
+
+## Quick start
+
+You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. The tutorial explains how to download the annotation and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+
+```sh
+linkdatagen run \
+  --ped family.ped \
+  --vcf father.g.vcf.gz --vcf mother.g.vcf.gz --vcf child1.g.vcf.gz \
+  --annot ANNOTATION_FILE.tsv.gz \
+  --pop EUR \
+  --out run_family
+```
+
+The run writes QC reports and the input files for MERLIN and the other programs to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data.
 
 ## Development
 

@@ -49,7 +49,11 @@ PROBE_ID_GPF_ANNOT = RUNS / "illumina_famT_probe_ids_gpf" / "annot" / "annot610.
 changed, and every seventh marker moved onto its neighbour's position. It is read from
 the cached oracle run, so the port and r997 read the same bytes."""
 REVERSED_DIGITS = bytes.maketrans(b"0123456789", b"9876543210")
-PROBE_ID_RUNS = ("illumina_famT_probe_ids", "illumina_famT_probe_ids_gpf")
+PROBE_ID_RUNS = (
+    "illumina_famT_probe_ids",
+    "illumina_famT_probe_ids_gpf",
+    "illumina_famT_probe_ids_exact",
+)
 """Oracle runs that read the probe ID annotation, so r997 prints probe IDs in most
 outputs."""
 PROBE_NAME = re.compile(rb"P_rs(\d+)")

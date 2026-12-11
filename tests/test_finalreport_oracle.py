@@ -5,22 +5,30 @@ chip (`annotIllumina/annot610.txt`). Each has one typed individual, whose FinalR
 `run` finds by a file-name prefix (the public M-3 file holds the sample ID A-7, so
 the whole folder would stop the run on two files for one sample).
 
-Two documented divergences change what r997 selects: markers missing in every sample
-are dropped (entry 44) and X pseudoautosomal markers are dropped (entry 17). The
-test removes them from r997's ordered table and expects the rest to match exactly.
-It then checks that `run` selected nearly the same markers, and that every marker
-both programs selected has the same position, frequency and genotype.
+Two documented divergences change which markers are binned: markers missing in every
+sample are dropped (entry 44) and X pseudoautosomal markers are dropped (entry 17).
+Two kinds of scenario deal with them.
+
+- The first kind gives r997 the whole annotation. The test removes the two groups of
+  markers from r997's ordered table and expects the rest to match line by line, and
+  that every marker both programs selected has the same position, frequency and
+  genotype.
+- The `_exact` scenarios give r997 an annotation from which `exact_annot.pl` has
+  removed those markers, so both programs bin the same markers. Every output file is
+  then compared byte for byte, apart from the differences of entries 4, 45, 47 and 49.
 """
 
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pytest
 from oracle_support import (
     ILLUMINA_610,
     PROBE_ID_ANNOT,
+    RUNS,
     SMITH,
     oracle_run_dir,
     r997_bytes,
@@ -33,11 +41,11 @@ from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.chromosomes import pseudoautosomal_regions
 from pylinkdatagen.cli import app
 from pylinkdatagen.io.genotypes.illumina import read_final_report
+from pylinkdatagen.run import pipeline
+from pylinkdatagen.selection import select_markers
 
 pytestmark = pytest.mark.oracle
 
-MIN_SELECTED_OVERLAP = 0.98
-"""Share of r997's selected markers that `run` selects too (0.989 in both families)."""
 SAME_TABLES = (
     "pedigree.txt",
     "MendelErrors.txt",
@@ -166,18 +174,6 @@ def test_ordered_markers_match_after_the_documented_divergences(
     # Assert
     assert len(actual) > 500_000
     assert actual == expected
-
-
-def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> None:
-    # Arrange
-    _, run, out = compared
-    r997 = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
-
-    # Act
-    ours = set(port_text(out / "selectedSNPs.txt").split())
-
-    # Assert
-    assert len(r997 & ours) / len(r997) >= MIN_SELECTED_OVERLAP
 
 
 def plink_calls(
@@ -361,3 +357,341 @@ def test_converted_annotation_gives_the_same_ordered_markers(
         all(float(a[i]) == float(b[i]) for i in numbers)
         for a, b in zip(ours, theirs, strict=True)
     )
+
+
+# --- Exact parity on annotations without the markers of entries 44 and 17 -----------
+
+
+def exact_annotation(scenario: str) -> Path:
+    """The annotation r997 read in an `_exact` scenario, from the cached oracle run."""
+    return RUNS / scenario / "annot" / "annot610.txt"
+
+
+EXACT_FAMILIES = [
+    Family(
+        "A_exact",
+        "illumina_famA_610_exact",
+        "A-7",
+        "famA.ped",
+        exact_annotation("illumina_famA_610_exact"),
+    ),
+    Family(
+        "T_exact",
+        "illumina_famT_610_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_exact"),
+    ),
+    Family(
+        "T_probe_ids_exact",
+        "illumina_famT_probe_ids_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_probe_ids_exact"),
+        probe_ids=True,
+        genotypes_lost=True,
+    ),
+]
+PROBE_ID_EXACT = [f for f in EXACT_FAMILIES if f.genotypes_lost]
+READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
+"""The `_exact` run that reads annotation names equal to rs names."""
+R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
+"""Tables r997 writes and `run` does not (entry 49)."""
+PORT_ONLY = (
+    "chrX_HetRatioPerSample.txt",
+    "populationFit.txt",
+    "relatedness.txt",
+    "run.json",
+)
+"""Outputs of `run` that r997 has no counterpart of."""
+ENTRY_49_FILES = ("MendelErrorsPerSNP.txt", "chrY_CallRatePerSample.txt")
+"""Tables that count or list Y markers, which `run` leaves out."""
+ENTRY_45_FILES = ("genotypeCallRateHomHetMiss.txt",)
+ENTRY_50_FILES = ("selectedSNPs.txt",)
+SELECTION_FREE = (
+    "pedigree.txt",
+    "MendelErrors.txt",
+    "MendelErrorsPerChromosome.txt",
+    "MendelErrorsPerSample.txt",
+    "orderedSNPs.txt",
+    "SNP_TotalCountPerChromosome.txt",
+    "chrX_HetRatePerSample.txt",
+)
+"""Tables that do not depend on which marker a bin selects."""
+LAST_BIN_CM = 0.6
+"""How far from a chromosome's last marker entry 4 can change a selection (two bins)."""
+
+
+@dataclass(frozen=True)
+class ExactRuns:
+    """The port's outputs on an `_exact` scenario's annotation."""
+
+    run: Path
+    """The cached r997-tiebreak run."""
+    default: Path
+    """The port as it is."""
+    r997_bins: Path
+    """The port with r997's rule for the last marker of a chromosome (entry 4)."""
+
+
+def invoke_run(family: Family, run: Path, out: Path) -> None:
+    result = CliRunner().invoke(
+        app,
+        [
+            "run",
+            "--ped", str(run / family.ped),
+            "--finalreport", f"{SMITH}/{family.typed}",
+            "--annot", str(family.annot),
+            "--pop", "CEU",
+            "--out", str(out),
+            "--sex-check", "off",
+        ],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+
+
+@pytest.fixture(scope="module")
+def exact_runs(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Callable[[Family], ExactRuns]:
+    """Run the port on each `_exact` family once, as it is and with r997's last bin."""
+    cache: dict[str, ExactRuns] = {}
+
+    def runs(family: Family) -> ExactRuns:
+        if family.name not in cache:
+            run = oracle_run_dir(family.scenario)
+            default = tmp_path_factory.mktemp(f"{family.name}_default")
+            invoke_run(family, run, default)
+            r997_bins = tmp_path_factory.mktemp(f"{family.name}_r997_bins")
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(
+                    pipeline,
+                    "select_markers",
+                    partial(select_markers, last_marker_alone=True),
+                )
+                invoke_run(family, run, r997_bins)
+            cache[family.name] = ExactRuns(run, default, r997_bins)
+        return cache[family.name]
+
+    return runs
+
+
+def r997_outputs(run: Path) -> dict[str, Path]:
+    """Every r997 output of a run, named by the port's path to the same output."""
+    found: dict[str, Path] = {}
+    for folder, prefix in (
+        ("out_tables", ""),
+        ("out_plink", "plink/"),
+        ("out_merlin", "merlin/"),
+    ):
+        base = run / folder
+        for path in sorted(base.rglob("*")):
+            if path.is_file():
+                found[prefix + path.relative_to(base).as_posix()] = path
+    return found
+
+
+def exempt_from_bytes(family: Family, name: str) -> bool:
+    """Whether an output is checked by its own test: entries 45, 47, 49 and 50."""
+    if name in ENTRY_45_FILES + ENTRY_49_FILES + ENTRY_50_FILES:
+        return True
+    return family.genotypes_lost and name.endswith(".ped")
+
+
+def chromosomes_by_marker(
+    directory: Path, read: Callable[[Path], str]
+) -> dict[str, str]:
+    """Each ordered marker's chromosome, from `orderedSNPs.txt`."""
+    rows = table_rows(directory / "orderedSNPs.txt", read)
+    return {row[1]: row[0] for row in rows}
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(49)
+def test_exact_runs_write_the_r997_files_but_the_x_y_and_mt_tables(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_outputs(runs.run).keys()
+
+    # Act
+    ours = output_files(runs.r997_bins).keys()
+
+    # Assert
+    assert ours - theirs == set(PORT_ONLY)
+    assert theirs - ours == set(R997_ONLY)
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+@pytest.mark.divergence(44)
+def test_exact_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_outputs(runs.run)
+    ours = output_files(runs.r997_bins)
+    names = [n for n in theirs if n in ours and not exempt_from_bytes(family, n)]
+
+    # Act
+    differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+
+    # Assert
+    assert len(names) > 100
+    assert {
+        "missingMarkers.txt",
+        "SNP_SelectedCountPerChromosome.txt",
+        "plink/plink.map",
+    } <= set(names)
+    assert differing == []
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+@pytest.mark.divergence(50)
+def test_exact_runs_select_exactly_the_markers_r997_selects_with_its_last_bin_rule(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_text(runs.run / "out_tables" / "selectedSNPs.txt").splitlines()
+
+    # Act
+    ours = port_text(runs.r997_bins / "selectedSNPs.txt").splitlines()
+
+    # Assert
+    assert len(theirs) > 10_000
+    assert len(set(ours)) == len(ours)
+    assert sorted(ours) == sorted(theirs)
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+def test_exact_runs_select_the_markers_r997_selects_but_at_a_chromosome_end(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = set(r997_text(runs.run / "out_tables" / "selectedSNPs.txt").split())
+    rows = table_rows(runs.default / "orderedSNPs.txt", port_text)
+    chrom_of = {row[1]: row[0] for row in rows}
+    cm_of = {row[1]: float(row[4]) for row in rows}
+    last_cm: dict[str, float] = {}
+    for marker, chrom in chrom_of.items():
+        last_cm[chrom] = max(last_cm.get(chrom, 0.0), cm_of[marker])
+
+    # Act
+    ours = set(port_text(runs.default / "selectedSNPs.txt").split())
+    from_the_end = [last_cm[chrom_of[m]] - cm_of[m] for m in theirs ^ ours]
+
+    # Assert
+    assert len(theirs) > 10_000
+    assert all(distance <= LAST_BIN_CM for distance in from_the_end)
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+def test_exact_runs_match_r997_on_every_chromosome_whose_selection_matches(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_outputs(runs.run)
+    chrom_of = chromosomes_by_marker(runs.default, port_text)
+    r997_selected = set(r997_text(runs.run / "out_tables/selectedSNPs.txt").split())
+    port_selected = set(port_text(runs.default / "selectedSNPs.txt").split())
+    changed = {chrom_of[m] for m in r997_selected ^ port_selected}
+    unchanged = sorted(set(chrom_of.values()) - changed)
+    ours = output_files(runs.default)
+    names = [t for t in SELECTION_FREE if t in theirs] + [
+        n
+        for n in theirs
+        if n.startswith("merlin/merlin_")
+        and n.split("_")[1] in unchanged
+        and not exempt_from_bytes(family, n)
+    ]
+
+    # Act
+    differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+
+    # Assert
+    assert len(unchanged) >= 20
+    assert len(names) > 50
+    assert differing == []
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(49)
+def test_y_markers_are_not_counted_in_the_table_of_errors_per_snp(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    # r997's Y table is empty when probe IDs differ (entry 9), so the Y markers are
+    # read from the run on the same FinalReport and annotation names equal to rs names.
+    y_run = RUNS / READ_RS_NAMES_EXACT if family.genotypes_lost else runs.run
+    y_markers = {
+        line.split("\t")[0]
+        for line in r997_text(y_run / "out_tables" / "chrY_SNPs.txt").splitlines()
+    }
+    report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
+    y_called = {m for m in y_markers if report.calls.get(m, "--") != "--"}
+    theirs = table_rows(runs.run / "out_tables" / "MendelErrorsPerSNP.txt", r997_text)
+    ours = table_rows(runs.r997_bins / "MendelErrorsPerSNP.txt", port_text)
+
+    # Act
+    extra = {t[0]: int(t[1]) - int(o[1]) for t, o in zip(theirs, ours, strict=True)}
+
+    # Assert
+    assert [t[0] for t in theirs] == [o[0] for o in ours]
+    assert extra.pop("0") == len(y_called)
+    assert set(extra.values()) == {0}
+    assert (len(y_called) > 0) == (family.name != "A_exact")
+    assert (runs.r997_bins / "chrY_CallRatePerSample.txt").read_bytes() == b""
+
+
+@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(45)
+def test_call_rates_count_the_annotation_markers_that_were_called(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    name = "genotypeCallRateHomHetMiss.txt"
+    theirs = table_rows(runs.run / "out_tables" / name, r997_text)[0]
+    ours = table_rows(runs.r997_bins / name, port_text)[0]
+
+    # Act
+    heterozygous_and_homozygous = float(ours[3]) + float(ours[4])
+
+    # Assert
+    assert ours[:2] == theirs[:2]
+    assert float(theirs[2]) < 1
+    assert float(theirs[5]) > 0
+    assert ours[2] == "1.0000"
+    assert ours[5] == "0.0000"
+    assert heterozygous_and_homozygous == pytest.approx(1, abs=1e-4)
+
+
+@pytest.mark.parametrize("family", PROBE_ID_EXACT, ids=lambda f: f.name)
+@pytest.mark.divergence(47)
+def test_exact_runs_keep_genotypes_that_r997_loses_when_probe_ids_differ(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    reference = plink_calls(RUNS / READ_RS_NAMES_EXACT / "out_plink", r997_text)
+    ours = plink_calls(runs.r997_bins / "plink", port_text)
+    theirs = plink_calls(runs.run / "out_plink", r997_text)
+    shared = ours.keys() & reference.keys()
+
+    # Act
+    genotypes_differ = [m for m in shared if ours[m][1] != reference[m][1]]
+    r997_genotypes = {pair for _, pair in theirs.values()}  # every one is `1 1` (AA)
+
+    # Assert
+    assert len(shared) > 0.9 * len(ours)
+    assert genotypes_differ == []
+    assert r997_genotypes == {"1 1"}

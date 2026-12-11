@@ -20,6 +20,8 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 6 | ALLEGRO, PREST and MORGAN files round allele frequencies to two decimals, so rare alleles print as 0.00. | Four decimals, kept away from 0 and 1. | Planned |
 | 7 | Some lines of `missingMarkers.txt` are malformed. | A well-formed tab-separated file. | Planned |
 | - | SNPs with equal heterozygosity, or at the same position, are ordered by Perl's hash order, which changes between runs. | Ties are broken by heterozygosity, then position, then SNP name. | Done |
+| 49 | r997 leaves the Y and MT markers out of the ordered, selected and linkage files, but still reads them. It writes `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`, gives each individual a Y call rate in `chrY_CallRatePerSample.txt`, and counts the Y and MT markers in `MendelErrorsPerSNP.txt`. | `linkdatagen run` reads autosomes and X only. It writes none of the three marker tables, leaves `chrY_CallRatePerSample.txt` empty, and counts only autosomal and X markers in `MendelErrorsPerSNP.txt`. | Done |
+| 50 | `selectedSNPs.txt` lists the selected markers in Perl's hash order, which the tie-break patch does not fix and which Python cannot reproduce. | The markers are listed in selection order, by chromosome and then position. The set of markers is the same. | Done |
 | 14 | `-bestPopTest` reuses genotypes that earlier steps have already wiped. | Works on an unmodified copy. | Planned |
 | 15 | fastPHASE output ignores `-regions`. | Respects `-regions`. | Planned |
 

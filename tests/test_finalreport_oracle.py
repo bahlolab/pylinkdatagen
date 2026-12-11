@@ -12,6 +12,7 @@ It then checks that `run` selected nearly the same markers, and that every marke
 both programs selected has the same position, frequency and genotype.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -188,31 +189,22 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     assert freq_differs == []
 
 
-SELECTION_DEPENDENT = (
-    "orderedSNPs.txt",
-    "selectedSNPs.txt",
-    "missingMarkers.txt",
-    "SNP_SelectedCountPerChromosome.txt",
-    "run.json",
-)
-"""Outputs that may differ between the legacy annotation and its conversion, and why.
+DIFFERING_FILES = ("orderedSNPs.txt", "run.json")
+"""The only outputs that may differ between the legacy annotation and its conversion.
 
 - `orderedSNPs.txt` names each SNP's alleles and frequency in the annotation's own
   terms: `T/G` and the frequency of its first allele for the legacy file, the
-  Top-strand allele A and the frequency of allele B for the converted one. The cM
-  is printed as read, so `70` becomes `70.0`. The other fields match.
-- `selectedSNPs.txt`, the average heterozygosity in `SNP_SelectedCountPerChromosome.txt`
-  and the last line of `missingMarkers.txt` follow the selection. The converted file
-  stores 1 minus the legacy frequency, so a marker's heterozygosity can differ from its
-  mirror image's in the last bit. Two markers at the same cM with the same or mirrored
-  frequency tie in exact arithmetic, and the last bit then decides which one the greedy
-  selection takes (rs12127091 or rs4494114 on family A, chromosome 1). Later bins on
-  that chromosome can then differ.
-- `run.json` holds the annotation's path and header lines, and floats printed at 17
-  digits that differ in the last digit.
+  Top-strand allele A and the frequency of allele B for the converted one. The cM is
+  printed as read, so `70` becomes `70.0`. Its other columns must match.
+- `run.json` records the annotation's path and header lines (`annotation`). Every
+  other key must match.
+
+All other files, among them `selectedSNPs.txt`, the MERLIN and PLINK files,
+`SNP_SelectedCountPerChromosome.txt` and `missingMarkers.txt`, must be byte for byte
+the same. The converted file stores the complement of each frequency as text, and the
+run takes it back exactly from that text, so heterozygosity has the same last bit and
+the selection breaks ties as it does for the legacy file.
 """
-SELECTION_FOLDERS = ("merlin", "plink")
-"""Folders of the selected markers' files."""
 
 
 @pytest.fixture(scope="module")
@@ -256,18 +248,13 @@ def output_files(directory: Path) -> dict[str, Path]:
     }
 
 
-def test_converted_annotation_gives_the_same_unselected_outputs(
+def test_converted_annotation_gives_the_same_outputs(
     compared: tuple[Family, Path, Path], converted: Path
 ) -> None:
     # Arrange
     _, _, legacy_out = compared
     legacy, new = output_files(legacy_out), output_files(converted)
-    independent = [
-        name
-        for name in legacy
-        if name not in SELECTION_DEPENDENT
-        and name.split("/")[0] not in SELECTION_FOLDERS
-    ]
+    independent = [name for name in legacy if name not in DIFFERING_FILES]
 
     # Act
     differing = [
@@ -278,8 +265,25 @@ def test_converted_annotation_gives_the_same_unselected_outputs(
 
     # Assert
     assert new.keys() == legacy.keys()
-    assert "MendelErrors.txt" in independent
+    assert "selectedSNPs.txt" in independent
+    assert any(name.startswith("merlin/") for name in independent)
+    assert any(name.startswith("plink/") for name in independent)
     assert differing == []
+
+
+def test_converted_annotation_gives_the_same_run_json_but_for_the_annotation(
+    compared: tuple[Family, Path, Path], converted: Path
+) -> None:
+    # Arrange
+    _, _, legacy_out = compared
+
+    # Act
+    theirs = json.loads((legacy_out / "run.json").read_text())
+    ours = json.loads((converted / "run.json").read_text())
+
+    # Assert
+    assert theirs.pop("annotation")["build"] == ours.pop("annotation")["build"]
+    assert ours == theirs
 
 
 def test_converted_annotation_gives_the_same_ordered_markers(
@@ -287,8 +291,8 @@ def test_converted_annotation_gives_the_same_ordered_markers(
 ) -> None:
     # Arrange
     _, _, legacy_out = compared
-    same_fields = (0, 1, 2, 7, 8)
-    numeric = (4, 6)
+    same_fields = (0, 1, 2, 6, 7, 8)
+    cm = 4
 
     # Act
     theirs = table_rows(legacy_out / "orderedSNPs.txt")
@@ -299,47 +303,4 @@ def test_converted_annotation_gives_the_same_ordered_markers(
     assert [[r[i] for i in same_fields] for r in ours] == [
         [r[i] for i in same_fields] for r in theirs
     ]
-    assert all(
-        all(abs(float(a[i]) - float(b[i])) < 1e-12 for i in numeric)
-        for a, b in zip(ours, theirs, strict=True)
-    )
-
-
-def test_converted_annotation_selects_nearly_the_same_markers(
-    compared: tuple[Family, Path, Path], converted: Path
-) -> None:
-    # Arrange
-    _, _, legacy_out = compared
-    theirs = set((legacy_out / "selectedSNPs.txt").read_text().split())
-    counts = "SNP_SelectedCountPerChromosome.txt"
-
-    # Act
-    ours = set((converted / "selectedSNPs.txt").read_text().split())
-
-    # Assert
-    assert len(theirs & ours) / len(theirs) >= MIN_SELECTED_OVERLAP
-    assert [r[:2] for r in table_rows(converted / counts)] == [
-        r[:2] for r in table_rows(legacy_out / counts)
-    ]
-
-
-def test_converted_annotation_gives_the_same_calls_and_frequencies(
-    compared: tuple[Family, Path, Path], converted: Path
-) -> None:
-    # Arrange
-    _, _, legacy_out = compared
-    theirs, ours = plink_calls(legacy_out / "plink"), plink_calls(converted / "plink")
-    shared = theirs.keys() & ours.keys()
-    their_freq = merlin_frequencies(legacy_out / "merlin")
-    our_freq = merlin_frequencies(converted / "merlin")
-
-    # Act
-    plink_differs = [m for m in shared if ours[m] != theirs[m]]
-    freq_differs = [
-        m for m in their_freq.keys() & our_freq.keys() if their_freq[m] != our_freq[m]
-    ]
-
-    # Assert
-    assert len(shared) > 0.95 * len(theirs)
-    assert plink_differs == []
-    assert freq_differs == []
+    assert all(float(a[cm]) == float(b[cm]) for a, b in zip(ours, theirs, strict=True))

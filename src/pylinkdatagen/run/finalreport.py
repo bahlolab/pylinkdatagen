@@ -7,10 +7,12 @@ run annotation, and the checks that stop a run on the wrong build or on files th
 do not belong together.
 """
 
+import dataclasses
 import warnings
 import zlib
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
@@ -32,6 +34,7 @@ from pylinkdatagen.io.genotypes.illumina import (
 from pylinkdatagen.match import complement, intersect, recode_illumina
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
+    TEXT_SUFFIX,
     AnnotationFormat,
     Genotypes,
     Markers,
@@ -118,9 +121,10 @@ def is_array_annotation(markers: Markers) -> bool:
 def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     """A version-2 array annotation as the markers of a run.
 
-    The alleles are the Top-strand pair, alphabetical, and the frequencies are of
-    allele B. Rows are filtered as r997 does for `-data i`: only markers with a
-    frequency for `pop`, with two different bases as alleles (no indels), not
+    The alleles are the Top-strand pair, alphabetical, and the frequencies are
+    returned as those of allele A, as the original annotation gives them (see
+    `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
+    markers with a frequency for `pop`, with two different bases as alleles (no indels), not
     strand-ambiguous (A/T or C/G), with an rs-like name, and duplicates reduced to
     the last. The header is the file's own.
     """
@@ -146,7 +150,34 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    return dedupe_last(markers.with_frame(frame)), header
+    return dedupe_last(allele_a_frequencies(markers.with_frame(frame), header)), header
+
+
+def exact_complement(text: str) -> float:
+    """1 minus a decimal frequency, taken from its text so that no rounding enters."""
+    return float(Decimal(1) - Decimal(text))
+
+
+def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
+    """The markers with each population giving the frequency of allele A.
+
+    A version-2 file stores allele B, which for an array annotation is 1 minus the
+    original frequency of allele A, written as decimal text. Computing `1 - p` on the
+    float would differ from the original float in the last bit, and that bit breaks
+    exact ties in marker selection, so the complement is taken from the text. The
+    markers then match what the original annotation gives, and the run treats them as
+    it treats those.
+    """
+    columns = []
+    for pop in header.populations:
+        text = pl.col(f"{pop}{TEXT_SUFFIX}")
+        known = markers.frame[f"{pop}{TEXT_SUFFIX}"].drop_nulls().unique()
+        exact = {value: exact_complement(value) for value in known}
+        columns.append(
+            text.replace_strict(exact, default=None, return_dtype=pl.Float64).alias(pop)
+        )
+    frame = markers.frame.with_columns(columns)
+    return dataclasses.replace(markers.with_frame(frame), freq_allele="A")
 
 
 def legacy_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:

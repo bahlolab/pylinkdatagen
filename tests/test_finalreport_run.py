@@ -667,7 +667,7 @@ def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
     path = write_v2_annotation(
         tmp_path / "chip.tsv.gz",
         [
-            v2_row("rs1", 100, ("A", "G")),
+            v2_row("rs1", 100, ("A", "G"), ceu=0.958),
             v2_row("rs2", 200, ("A", "T")),  # strand-ambiguous
             v2_row("rs3", 300, ("C", "G")),  # strand-ambiguous
             v2_row("rs4", 400, ("A", "C"), ceu=None),  # no frequency for CEU
@@ -684,7 +684,9 @@ def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
     # Assert
     assert markers.frame["id"].to_list() == ["rs1", "rs7"]
     assert markers.frame["pos"].to_list() == [100, 710]
-    assert markers.freq_allele == "B"
+    assert markers.freq_allele == "A"
+    # 1 - 0.958 is 0.04200000000000004 in floats; the text gives the exact 0.042.
+    assert markers.frame["CEU"].to_list() == [0.042, 0.7]
     assert header.populations == V2_POPULATIONS
 
 

@@ -131,6 +131,18 @@ steps = [
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir /data/annot/annotIllumina -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
+# Divergence 9: r997 looks up the rows of the X, Y and MT tables by column 1 of a legacy
+# Illumina annotation (the probe ID) but stores them under column 2 (the rs name). The
+# public annotations have the two equal, so the first two scenarios cannot show it. This
+# one reads annot610.txt with "P_" put in front of every probe ID.
+[[scenario]]
+name = "illumina_famT_probe_ids"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && sed '2,$s/^/P_/' /data/annot/annotIllumina/annot610.txt > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
+]
+
 # Known r997 bug, kept as a regression case: with -data i, the universal HapMap2U
 # annotation (-chip 7) yields 0 usable SNPs, yet the run exits 0 with empty outputs.
 [[scenario]]

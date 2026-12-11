@@ -254,6 +254,10 @@ Over the relationships beyond the first degree the SD follows 0.0309 * kinship^0
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.
 
+## Probe IDs that differ from rs names
+
+The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergence 9. The scenario `illumina_famT_probe_ids` reads `annot610.txt` with `P_` put in front of every probe ID. r997 then writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. The test in `tests/test_readers_oracle.py` expects the port's tables to equal those of `illumina_famT_610` with `P_` added to the name fields.
+
 ## Divergence tests
 
 Each test that checks an entry in [Differences from the Perl](divergences.md) is marked `@pytest.mark.divergence(n)`. `tests/test_divergences.py` fails if an entry marked Done has no such test, or a test is marked with an entry that is not Done, so the register and the tests cannot drift apart.

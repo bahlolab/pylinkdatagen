@@ -38,7 +38,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | # | r997 | pylinkdatagen | Status |
 | --- | --- | --- | --- |
 | 8 | The check for an empty annotation never fires for the legacy Affymetrix and Illumina layouts, so the run carries on with no SNPs. | An empty annotation is an error for every layout. | Done |
-| 9 | The legacy Illumina X, Y and MT tables are filled from the wrong column. | The correct column. | Planned |
+| 9 | With a legacy Illumina annotation (`-data i` with `-chip 1` to `6`), `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt` are written by looking each SNP up under column 1 (`Probe_set_ID`), but the SNP is stored under column 2 (`rs_name`). The tables are empty whenever the two columns differ. The shipped annotations (`annot610.txt`, `annot1m.txt`, `annotCyto12.txt`, `annotOmniEx.txt`) have them equal, so the bug does not show on them. | The row is written from the SNP's own entry, so the tables are filled however the two columns relate. Their fields are as r997 prints them, with column 1 as the name in the first and seventh fields. | Done |
 | 13 | A pedigree given with a directory path breaks the output file names. | Output names use the file name stem. | Done |
 | 18 | `-callDir` is joined to file names as a plain string, so it must end in `/`. | A directory or a prefix. | Done |
 | 19 | A pedigree's first line is taken as a header if it contains no digit. | An explicit rule. | Done |

@@ -5,9 +5,12 @@ Each scenario reads the same inputs as the oracle run and writes `pedigree.txt`,
 scenarios read the `calls.brlmm` that the oracle's vcf2linkdatagen step wrote.
 """
 
+import dataclasses
+
 import pytest
 from oracle_support import (
     HAPMAP2U,
+    ILLUMINA_610,
     SCENARIOS,
     Scenario,
     oracle_run_dir,
@@ -77,3 +80,39 @@ def test_universal_annotation_works_with_final_reports(tmp_path):
 
     # Assert
     assert counts["matched"] > 500_000
+
+
+def prefix_row(row: str) -> str:
+    """A sex-chromosome table row with "P_" put before its name fields (1 and 7)."""
+    fields = row.split("\t")
+    for index in (0, 6):
+        fields[index] = f"P_{fields[index]}"
+    return "\t".join(fields)
+
+
+@pytest.mark.divergence(9)
+@pytest.mark.parametrize("table", [Table.X_SNPS, Table.Y_SNPS, Table.MT_SNPS])
+def test_sex_chromosome_tables_are_filled_when_probe_ids_differ_from_rs_names(
+    tmp_path, table
+):
+    # Bug 9: r997 stores a legacy Illumina row under its rs name but looks it up by
+    # its probe ID, so its X, Y and MT tables are empty when the two differ.
+    # Arrange
+    run = oracle_run_dir("illumina_famT_probe_ids")
+    plain = oracle_run_dir("illumina_famT_610")
+    annot_file = tmp_path / "annot610.txt"
+    header, *rows = ILLUMINA_610.read_text().splitlines(keepends=True)
+    annot_file.write_text(header + "".join(f"P_{row}" for row in rows))
+    scenario = dataclasses.replace(SCENARIOS["illumina_famT_610"], annot=annot_file)
+    out = tmp_path / "out"
+    out.mkdir()
+    r997_table = (run / "out_tables" / table).read_text()
+    r997_plain = (plain / "out_tables" / table).read_text().splitlines()
+
+    # Act
+    run_readers(scenario, run, out)
+    actual = (out / table).read_text().splitlines()
+
+    # Assert
+    assert r997_table == ""
+    assert actual == [prefix_row(row) for row in r997_plain]

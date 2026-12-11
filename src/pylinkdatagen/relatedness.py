@@ -51,7 +51,10 @@ degree (the two differ for inbred pairs):
   more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the pedigree
   kinship, which is `SPREAD_Z` standard deviations. In the simulation at whole-genome
   coverage at most about 0.1% of true pairs of any simulated relationship fall
-  outside it.
+  outside it. That figure assumes dense data (WGS or a genome-wide array, with
+  estimator noise of SD 0.005 at about 100,000 shared markers). A pair is
+  classified from `MIN_PAIR_MARKERS` markers, and one with few shared markers has
+  more estimator noise and so more false flags.
 
 Across families only a duplicate is flagged.
 """

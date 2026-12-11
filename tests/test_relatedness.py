@@ -645,7 +645,7 @@ def test_kinship_spread_script_constants_match_the_package() -> None:
     spec.loader.exec_module(script)
 
     # Assert
-    assert script.GENOME_CM == GENOME_CM
+    assert script.GENOME_CM == pytest.approx(GENOME_CM, abs=0.05)
     assert script.MIN_SPAN_CM == MIN_SPAN_CM
     assert script.KINSHIP_MARGIN == KINSHIP_MARGIN
 

@@ -158,20 +158,21 @@ def allele_codes(alleles: pl.Series) -> np.ndarray:
     return np.where(single, points[:, 0], NO_ALLELE).astype(np.uint32)[:, None]
 
 
-def name_by_probe_id(
-    markers: Markers, genotypes: Genotypes
-) -> tuple[Markers, Genotypes]:
-    """Name each legacy Illumina marker by its `Probe_set_ID`, as r997's outputs do.
+def require_unique_names(markers: Markers) -> None:
+    """Stop if two markers would be printed under the same name.
 
-    r997 matches FinalReport rows to the annotation by `rs_name`, but every table and
-    every MERLIN, ALLEGRO and PLINK file names the marker by `Probe_set_ID`. The two
-    are equal in the shipped annotations. Other layouts are returned unchanged.
+    r997 matches and orders legacy Illumina markers by `rs_name` but prints each by its
+    `Probe_set_ID` (`Markers.name_column`). Two markers with one probe ID could not be
+    told apart in the output files.
     """
-    if markers.format is not AnnotationFormat.ILLUMINA_LEGACY:
-        return markers, genotypes
-    frame = markers.frame.with_columns(id=pl.col("rsid"))
-    renamed = dataclasses.replace(genotypes, marker_ids=frame["id"])
-    return markers.with_frame(frame), renamed
+    names = markers.frame[markers.name_column]
+    duplicated = names.filter(names.is_duplicated()).unique().sort()
+    if len(duplicated):
+        shown = ", ".join(duplicated.head(5).to_list())
+        raise InputError(
+            f"{len(duplicated)} marker names appear more than once in the "
+            f"annotation's {markers.name_column} column, such as {shown}."
+        )
 
 
 def recode_illumina(

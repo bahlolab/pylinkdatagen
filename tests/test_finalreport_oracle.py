@@ -22,6 +22,7 @@ from oracle_support import (
     SMITH,
     build_probe_id_annotation,
     oracle_run_dir,
+    probe_id,
 )
 from typer.testing import CliRunner
 
@@ -48,14 +49,27 @@ class Family:
     scenario: str
     typed: str
     """File-name prefix of the typed individual's FinalReport."""
-    annot: Path | None = None
-    """Annotation to read; the public 610 file when absent."""
+    ped: str
+    annot: Path = ILLUMINA_610
+    """Annotation to read."""
+    probe_ids: bool = False
+    """Whether the probe IDs differ from the rs names, so r997 prints probe IDs."""
+    genotypes_lost: bool = False
+    """Whether r997 writes every PLINK genotype as AA (divergence 47)."""
 
 
 FAMILIES = [
-    Family("A", "illumina_famA_610", "A-7"),
-    Family("T", "illumina_famT_610", "T-1"),
-    Family("T_probe_ids", "illumina_famT_probe_ids", "T-1", PROBE_ID_ANNOT),
+    Family("A", "illumina_famA_610", "A-7", "famA.ped"),
+    Family("T", "illumina_famT_610", "T-1", "famT.ped"),
+    Family(
+        "T_probe_ids",
+        "illumina_famT_probe_ids",
+        "T-1",
+        "famT.ped",
+        PROBE_ID_ANNOT,
+        probe_ids=True,
+        genotypes_lost=True,
+    ),
 ]
 
 
@@ -65,7 +79,7 @@ def compared(
 ) -> tuple[Family, Path, Path]:
     family: Family = request.param
     run = oracle_run_dir(family.scenario)
-    if family.annot == PROBE_ID_ANNOT:
+    if family.probe_ids:
         build_probe_id_annotation()
     out = tmp_path_factory.mktemp(family.scenario)
 
@@ -73,9 +87,9 @@ def compared(
         app,
         [
             "run",
-            "--ped", str(run / f"fam{family.name[0]}.ped"),
+            "--ped", str(run / family.ped),
             "--finalreport", f"{SMITH}/{family.typed}",
-            "--annot", str(family.annot or ILLUMINA_610),
+            "--annot", str(family.annot),
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
@@ -89,8 +103,8 @@ def compared(
 def missing_everywhere(family: Family) -> set[str]:
     """SNPs the family's FinalReport gives only `--` calls."""
     report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
-    prefix = "P_" if family.annot else ""
-    return {prefix + snp for snp, pair in report.calls.items() if pair == "--"}
+    rename = probe_id if family.probe_ids else str
+    return {rename(snp) for snp, pair in report.calls.items() if pair == "--"}
 
 
 def pseudoautosomal(row: list[str]) -> bool:
@@ -188,7 +202,7 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
 
     # Act
     # r997 loses the genotypes when probe IDs differ from rs names (divergence 47).
-    index = 0 if family.annot else slice(None)
+    index = 0 if family.genotypes_lost else slice(None)
     plink_differs = [m for m in shared if ours[m][index] != theirs[m][index]]
     freq_differs = [
         m for m in their_freq.keys() & our_freq.keys() if their_freq[m] != our_freq[m]

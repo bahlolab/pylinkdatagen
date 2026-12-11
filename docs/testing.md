@@ -256,7 +256,9 @@ r997 is the release users run and is not expected to change. The `main` and `dev
 
 ## Probe IDs that differ from rs names
 
-The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergence 9. The scenario `illumina_famT_probe_ids` reads `annot610.txt` with `P_` put in front of every probe ID. r997 then writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. The test in `tests/test_readers_oracle.py` expects the port's tables to equal those of `illumina_famT_610` with `P_` added to the name fields. The scenario also runs through the reader, QC, selection, writer and FinalReport comparisons, so every other output is checked with names that differ from rs names. They match r997 except for the PLINK and MERLIN `.ped` files, where r997 loses every genotype (divergence 47).
+The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergences 9 and 47, or tell whether ties are broken by the rs name or by the probe ID. The scenario `illumina_famT_probe_ids` reads a changed copy of `annot610.txt`. Each probe ID becomes `P_` followed by the rs name with every digit d replaced by 9-d, so probe IDs sort in almost the opposite order to the rs names. Every seventh row also takes the cM and position of the row before it, which puts about 81,000 markers at tied positions. r997 writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. It matches and orders markers by `rs_name` and prints them by `Probe_set_ID`, and the port does the same.
+
+The scenario runs through the QC, selection, writer and `linkdatagen run --finalreport` comparisons, and these match r997-tiebreak except for the `.ped` files (divergence 47). It is not in the comparison of the early tables, because r997's own X, Y and MT tables are empty. `tests/test_readers_oracle.py` checks the port's tables against those of `illumina_famT_610` instead, with the names changed and the cM and position fields left out.
 
 ## Divergence tests
 

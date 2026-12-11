@@ -93,7 +93,8 @@ def qc_run(request, tmp_path_factory, oracle_readers):
     markers, _ = apply_qc_actions(oracle, read.markers, check)
     # orderedSNPs.txt lists chromosomes 1-22 and those ending in X only.
     listed = chromosome_classes(markers).group >= 0
-    kept_ids = set(markers.frame.filter(pl.Series(listed))["id"].to_list())
+    names = markers.frame.filter(pl.Series(listed))[markers.name_column]
+    kept_ids = set(names.to_list())
     return QcRun(run / "out_tables", out, oracle.action, kept_ids)
 
 

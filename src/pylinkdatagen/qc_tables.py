@@ -250,7 +250,9 @@ def write_wiped_genotypes(path: Path, markers: Markers, check: MendelCheck) -> N
     hash order, so only the set of lines is comparable.
     """
     flagged = np.flatnonzero(check.family_flags.any(axis=1))
-    selected = markers.frame[flagged].select("chrom", f"pos{TEXT_SUFFIX}", "id")
+    selected = markers.frame[flagged].select(
+        "chrom", f"pos{TEXT_SUFFIX}", markers.name_column
+    )
     fields = dict(zip(flagged.tolist(), selected.iter_rows(), strict=True))
     rows = (
         f"{family}\t" + "\t".join(str(v) for v in fields[snp])

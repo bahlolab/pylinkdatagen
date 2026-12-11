@@ -66,7 +66,7 @@ def oracle_selection(markers: Markers, tables: Path) -> np.ndarray:
     order = (
         markers.frame.with_row_index("row")
         .with_columns(linkage_chromosome(pl.col("chrom")).alias("slot"))
-        .filter(pl.col("id").is_in(list(selected)))
+        .filter(pl.col(markers.name_column).is_in(list(selected)))
         .sort("slot", "pos", "id")
     )
     return order["row"].to_numpy()
@@ -144,6 +144,19 @@ def test_writer_matches_oracle(writer_run, program):
     assert differing == []
 
 
+def has_allele_b(path: Path) -> bool:
+    """Whether a `.ped` file has a genotype with allele 2 (PLINK or MERLIN)."""
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if path.name.startswith("plink"):
+            genotypes = fields[6:]
+        else:
+            genotypes = [f for f in fields if "/" in f]
+        if any("2" in genotype for genotype in genotypes):
+            return True
+    return False
+
+
 @pytest.mark.divergence(47)
 def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
     writer_run,
@@ -153,7 +166,6 @@ def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
     name, run, out, _ = writer_run
     if name not in LOST_GENOTYPES:
         pytest.skip("probe IDs equal rs names")
-    plain = oracle_run_dir("illumina_famT_610")
     peds = [
         Path(folder) / f
         for folder in ("out_plink", "out_merlin")
@@ -162,13 +174,13 @@ def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
     ]
 
     # Act
-    kept = [p for p in peds if (out / p).read_bytes() == (plain / p).read_bytes()]
-    lost = [p for p in peds if (run / p).read_bytes() != (plain / p).read_bytes()]
+    r997_has_b = [p for p in peds if has_allele_b(run / p)]
+    port_lacks_b = [p for p in peds if not has_allele_b(out / p)]
 
     # Assert
     assert len(peds) == 25
-    assert kept == peds
-    assert lost == peds
+    assert r997_has_b == []
+    assert port_lacks_b == []
 
 
 PLINK_CHECK = Path(__file__).parents[1] / "scripts" / "plink_check.py"

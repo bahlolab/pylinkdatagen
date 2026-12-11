@@ -7,6 +7,7 @@ used, so the reader, QC, selection and writer tests all start from the same plac
 
 import dataclasses
 import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import pytest
 
 from pylinkdatagen.io import annotation, pedigree
 from pylinkdatagen.io.genotypes import brlmm, illumina
-from pylinkdatagen.match import intersect, name_by_probe_id, recode_illumina
+from pylinkdatagen.match import intersect, recode_illumina, require_unique_names
 from pylinkdatagen.model import Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import MendelAction, WfhbsMode
 from pylinkdatagen.qc import (
@@ -43,14 +44,45 @@ HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
 PROBE_ID_ANNOT = CACHE / "derived" / "annot610_probe_ids.txt"
-"""`annot610.txt` with `P_` before every probe ID, as the oracle scenario reads it."""
+"""`annot610.txt` with each probe ID changed as the oracle scenario changes it."""
+DIGITS_REVERSED = str.maketrans("0123456789", "9876543210")
+
+
+def probe_id(rs_name: str) -> str:
+    """The probe ID the scenario gives an rs name: `P_` and each digit d as 9-d."""
+    return "P_" + rs_name.translate(DIGITS_REVERSED)
+
+
+def probe_id_annotation_text() -> str:
+    """The 610 annotation as the scenario rewrites it.
+
+    Every probe ID (column 1) changes, and every seventh row takes the cM (column 5)
+    and position (column 6) of the row before it when both are on one chromosome.
+    """
+    header, *rows = ILLUMINA_610.read_text().splitlines(keepends=True)
+    changed = []
+    previous: list[str] = []
+    for line, row in enumerate(rows, start=2):
+        fields = row.split("\t")
+        fields[0] = probe_id(fields[0])
+        if line % 7 == 0 and previous and fields[2] == previous[2]:
+            fields[4], fields[5] = previous[4], previous[5]
+        previous = fields
+        changed.append("\t".join(fields))
+    return header + "".join(changed)
 
 
 def build_probe_id_annotation() -> Path:
-    """Write `PROBE_ID_ANNOT` from the public 610 annotation, as the scenario's `sed`."""
-    header, *rows = ILLUMINA_610.read_text().splitlines(keepends=True)
+    """Write `PROBE_ID_ANNOT` if it is missing or differs, atomically."""
+    text = probe_id_annotation_text()
+    if PROBE_ID_ANNOT.exists() and PROBE_ID_ANNOT.read_text() == text:
+        return PROBE_ID_ANNOT
     PROBE_ID_ANNOT.parent.mkdir(parents=True, exist_ok=True)
-    PROBE_ID_ANNOT.write_text(header + "".join(f"P_{row}" for row in rows))
+    with tempfile.NamedTemporaryFile(
+        "w", dir=PROBE_ID_ANNOT.parent, delete=False, suffix=".tmp"
+    ) as handle:
+        handle.write(text)
+    os.replace(handle.name, PROBE_ID_ANNOT)
     return PROBE_ID_ANNOT
 
 
@@ -210,7 +242,7 @@ def run_readers(scenario: Scenario, run: Path, out: Path) -> ReaderRun:
         allele_calls, tallies = illumina.combine_final_reports(reports, ids)
         markers, allele_calls, match = intersect(markers, allele_calls)
         markers, genotypes, counts["unrecoded"] = recode_illumina(markers, allele_calls)
-        markers, genotypes = name_by_probe_id(markers, genotypes)
+        require_unique_names(markers)
     else:
         columns = [samples.columns[i] for i in samples.genotyped()]
         calls = scenario.calls or run / "calls.brlmm"

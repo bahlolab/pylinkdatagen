@@ -13,7 +13,6 @@ from oracle_support import (
     SCENARIOS,
     Scenario,
     oracle_run_dir,
-    probe_id,
     run_readers,
 )
 
@@ -82,19 +81,11 @@ def test_universal_annotation_works_with_final_reports(tmp_path):
     assert counts["matched"] > 500_000
 
 
-def prefix_row(row: str) -> str:
-    """A sex-chromosome table row as the probe ID annotation gives it.
+def without_location_fields(row: str) -> str:
+    """A sex-chromosome table row without its cM and position (fields 4 and 8).
 
-    Its name fields (1 and 7) are probe IDs. The cM and position (fields 4 and 8) are
-    dropped, because the scenario moves every seventh marker onto its neighbour.
+    The probe ID scenario moves every seventh marker onto its neighbour's position.
     """
-    fields = row.split("\t")
-    for index in (0, 6):
-        fields[index] = probe_id(fields[index])
-    return "\t".join(f for i, f in enumerate(fields) if i not in (3, 7))
-
-
-def with_cm_and_position_dropped(row: str) -> str:
     fields = row.split("\t")
     return "\t".join(f for i, f in enumerate(fields) if i not in (3, 7))
 
@@ -126,6 +117,6 @@ def test_sex_chromosome_tables_are_filled_when_probe_ids_differ_from_rs_names(
 
     # Assert
     assert r997_table == ""
-    assert [with_cm_and_position_dropped(row) for row in actual] == [
-        prefix_row(row) for row in r997_plain
+    assert [without_location_fields(row) for row in actual] == [
+        without_location_fields(row) for row in r997_plain
     ]

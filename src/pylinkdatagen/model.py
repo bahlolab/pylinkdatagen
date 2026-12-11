@@ -59,11 +59,6 @@ class Markers:
         """The same layout and frequency allele over a different frame."""
         return dataclasses.replace(self, frame=frame)
 
-    @property
-    def name_column(self) -> str:
-        """r997's annotation field 0: the rs name for legacy Illumina, else the ID."""
-        return "rsid" if self.format is AnnotationFormat.ILLUMINA_LEGACY else "id"
-
     def duplicate_id(self) -> str | None:
         """The first marker ID that appears more than once, if any."""
         ids = self.frame["id"]

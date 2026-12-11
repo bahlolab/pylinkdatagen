@@ -4,6 +4,7 @@ Each run's inputs are read as in `test_readers_oracle`, then the sex check, Mend
 check, `-MendelErrors` action and `-removeWFHBS` run as r997 runs them.
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,11 +12,14 @@ import polars as pl
 import pytest
 from oracle_support import (
     ORACLE_RUNS,
+    PROBE_ID_RUNS,
+    PROBE_NAME,
     ReaderRun,
     Scenario,
     apply_qc_actions,
     check_mendel,
     oracle_run_dir,
+    r997_text,
     scenario_regions,
 )
 
@@ -93,14 +97,14 @@ def qc_run(request, tmp_path_factory, oracle_readers):
     markers, _ = apply_qc_actions(oracle, read.markers, check)
     # orderedSNPs.txt lists chromosomes 1-22 and those ending in X only.
     listed = chromosome_classes(markers).group >= 0
-    names = markers.frame.filter(pl.Series(listed))[markers.name_column]
+    names = markers.frame.filter(pl.Series(listed))["id"]
     kept_ids = set(names.to_list())
     return QcRun(run / "out_tables", out, oracle.action, kept_ids)
 
 
 def ordered_snp_ids(path: Path) -> set[str]:
     """SNP IDs listed in r997's `orderedSNPs.txt` (rows with ten fields)."""
-    rows = (line.split("\t") for line in path.read_text().splitlines()[1:])
+    rows = (line.split("\t") for line in r997_text(path).splitlines()[1:])
     return {fields[1] for fields in rows if len(fields) == 10}
 
 
@@ -108,7 +112,7 @@ def ordered_snp_ids(path: Path) -> set[str]:
 def test_qc_tables_match_oracle(qc_run, table):
     # Act
     actual = (qc_run.actual / table).read_text()
-    expected = (qc_run.expected / table).read_text()
+    expected = r997_text(qc_run.expected / table)
 
     # Assert
     assert actual == expected
@@ -121,7 +125,7 @@ def test_wiped_genotypes_match_oracle(qc_run):
 
     # Act
     actual = (qc_run.actual / Table.WIPED_GENOTYPES).read_text().splitlines()
-    expected = (qc_run.expected / Table.WIPED_GENOTYPES).read_text().splitlines()
+    expected = r997_text(qc_run.expected / Table.WIPED_GENOTYPES).splitlines()
 
     # Assert: r997 writes the rows in hash order
     assert actual[0] == expected[0]
@@ -134,3 +138,27 @@ def test_kept_markers_match_oracle(qc_run):
 
     # Assert
     assert qc_run.kept_ids == expected
+
+
+@pytest.mark.divergence(48)
+def test_tables_name_markers_by_rs_name_when_probe_ids_differ(qc_run) -> None:
+    # Bug 48: r997 prints Probe_set_ID in MendelErrors.txt but the rs name in the
+    # wiped-genotype table; the port prints the rs name in both.
+    # Arrange
+    probe_run = any(run in qc_run.expected.parts for run in PROBE_ID_RUNS)
+    if not probe_run:
+        pytest.skip("probe IDs equal rs names")
+    table = (
+        Table.WIPED_GENOTYPES
+        if qc_run.action is MendelAction.REMOVE_GPF
+        else Table.MENDEL_ERRORS
+    )
+
+    # Act
+    r997 = (qc_run.expected / table).read_text()
+    ours = (qc_run.actual / table).read_text()
+
+    # Assert
+    assert bool(PROBE_NAME.search(r997)) == (table == Table.MENDEL_ERRORS)
+    assert not PROBE_NAME.search(ours)
+    assert re.search(r"\trs\d+$", ours, re.MULTILINE)

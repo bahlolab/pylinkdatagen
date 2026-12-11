@@ -145,7 +145,7 @@ def mendel_error_snps(
             "chrom",
             pl.col("cm").fill_null(0.0),
             pl.col("pos").fill_null(0),
-            pl.col(markers.name_column).alias("name"),
+            pl.col("id").alias("name"),
             "id",
         )
         .with_columns(
@@ -250,9 +250,7 @@ def write_wiped_genotypes(path: Path, markers: Markers, check: MendelCheck) -> N
     hash order, so only the set of lines is comparable.
     """
     flagged = np.flatnonzero(check.family_flags.any(axis=1))
-    selected = markers.frame[flagged].select(
-        "chrom", f"pos{TEXT_SUFFIX}", markers.name_column
-    )
+    selected = markers.frame[flagged].select("chrom", f"pos{TEXT_SUFFIX}", "id")
     fields = dict(zip(flagged.tolist(), selected.iter_rows(), strict=True))
     rows = (
         f"{family}\t" + "\t".join(str(v) for v in fields[snp])

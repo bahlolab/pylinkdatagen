@@ -57,7 +57,7 @@ def write_selected_snps(
 
     r997 writes these in hash order; they are written here in selection order.
     """
-    ids = ordered.markers.frame[ordered.markers.name_column].gather(selection.rows)
+    ids = ordered.markers.frame["id"].gather(selection.rows)
     write_lines(path, ids.to_list())
 
 

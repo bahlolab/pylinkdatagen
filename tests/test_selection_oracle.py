@@ -17,6 +17,7 @@ from oracle_support import (
     ReaderRun,
     checked_markers,
     oracle_run_dir,
+    r997_text,
     scenario_regions,
 )
 
@@ -94,7 +95,7 @@ def test_tables_match_oracle(selection_run, table):
 
     # Act
     actual_lines = (actual / table).read_text().splitlines(keepends=True)
-    expected_lines = (expected / table).read_text().splitlines(keepends=True)
+    expected_lines = r997_text(expected / table).splitlines(keepends=True)
 
     # Assert
     assert actual_lines == expected_lines
@@ -107,7 +108,7 @@ def test_selected_snps_match_oracle(selection_run):
 
     # Act
     actual_ids = (actual / Table.SELECTED_SNPS).read_text().splitlines()
-    expected_ids = (expected / Table.SELECTED_SNPS).read_text().splitlines()
+    expected_ids = r997_text(expected / Table.SELECTED_SNPS).splitlines()
 
     # Assert
     assert len(actual_ids) == len(set(actual_ids))

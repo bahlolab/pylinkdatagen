@@ -18,7 +18,7 @@ from pylinkdatagen.chromosomes import (
     chromosome_numbers,
     included_chromosomes,
 )
-from pylinkdatagen.model import Genotypes, Markers, SampleMap
+from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
 
 OTHER_CHROMOSOME = 24
 """Slot of Y, MT and other chromosomes without a number, never written."""
@@ -98,15 +98,16 @@ def output_directory(prefix: str | None, program: str) -> Path:
 def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
     """The fields writers print, in r997's terms, for every annotated marker.
 
-    `name` is r997's annotation field 0 (the rs name column for legacy Illumina, the
-    marker ID otherwise) and `rsid` its field 6 (the marker ID when the layout has no
-    separate rs name).
+    `name` is the marker ID and `rsid` its field 6 (the marker ID when the layout has
+    no separate rs name). Legacy Illumina markers print the rs name in both, where
+    r997 prints `Probe_set_ID` (divergence 48).
     """
+    legacy = markers.format is AnnotationFormat.ILLUMINA_LEGACY
     return markers.frame.select(
         linkage_chromosome(pl.col("chrom")).alias("slot"),
         "chrom",
-        pl.col(markers.name_column).alias("name"),
-        pl.coalesce("rsid", "id").alias("rsid"),
+        pl.col("id").alias("name"),
+        (pl.col("id") if legacy else pl.coalesce("rsid", "id")).alias("rsid"),
         "cm",
         "pos",
         pl.col(pop).alias("freq"),

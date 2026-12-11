@@ -158,23 +158,6 @@ def allele_codes(alleles: pl.Series) -> np.ndarray:
     return np.where(single, points[:, 0], NO_ALLELE).astype(np.uint32)[:, None]
 
 
-def require_unique_names(markers: Markers) -> None:
-    """Stop if two markers would be printed under the same name.
-
-    r997 matches and orders legacy Illumina markers by `rs_name` but prints each by its
-    `Probe_set_ID` (`Markers.name_column`). Two markers with one probe ID could not be
-    told apart in the output files.
-    """
-    names = markers.frame[markers.name_column]
-    duplicated = names.filter(names.is_duplicated()).unique().sort()
-    if len(duplicated):
-        shown = ", ".join(duplicated.head(5).to_list())
-        raise InputError(
-            f"{len(duplicated)} marker names appear more than once in the "
-            f"annotation's {markers.name_column} column, such as {shown}."
-        )
-
-
 def recode_illumina(
     markers: Markers, calls: AlleleCalls
 ) -> tuple[Markers, Genotypes, int]:

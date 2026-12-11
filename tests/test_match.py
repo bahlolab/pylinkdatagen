@@ -12,7 +12,6 @@ from pylinkdatagen.match import (
     allele_codes,
     intersect,
     recode_illumina,
-    require_unique_names,
 )
 from pylinkdatagen.model import AlleleCalls, Genotypes
 
@@ -210,26 +209,3 @@ def test_allele_b_frequencies_drops_the_text_of_the_flipped_columns() -> None:
 
     # Assert
     assert "CEU_text" not in flipped.frame.columns
-
-
-def test_require_unique_names_accepts_the_shipped_legacy_layout() -> None:
-    # Arrange
-    markers = markers_from("annot_illumina_legacy.txt")
-
-    # Act
-    require_unique_names(markers)
-
-    # Assert
-    assert markers.name_column == "rsid"
-
-
-def test_require_unique_names_stops_on_a_repeated_probe_id() -> None:
-    # Arrange
-    markers = markers_from("annot_illumina_legacy.txt")
-    frame = markers.frame.with_columns(
-        rsid=pl.when(pl.col("id") == "rs11").then(pl.lit("rs10")).otherwise("rsid")
-    )
-
-    # Act and assert
-    with pytest.raises(InputError, match="rs10"):
-        require_unique_names(markers.with_frame(frame))

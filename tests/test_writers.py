@@ -276,7 +276,9 @@ def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
     ]
 
 
+@pytest.mark.divergence(48)
 def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):
+    # r997 names them by the Probe_set_ID (here rs3); the port by the rs name (m3).
     # Arrange
     data = make_data(make_markers(AnnotationFormat.ILLUMINA_LEGACY))
 
@@ -284,7 +286,7 @@ def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):
     write_merlin(tmp_path, data)
 
     # Assert
-    assert (tmp_path / "merlin_2_fam.dat").read_text() == "M rs3\nA disease\n"
+    assert (tmp_path / "merlin_2_fam.dat").read_text() == "M m3\nA disease\n"
 
 
 def test_plink_map_and_ped(tmp_path):

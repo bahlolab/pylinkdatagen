@@ -22,7 +22,7 @@ from oracle_support import (
     SMITH,
     build_probe_id_annotation,
     oracle_run_dir,
-    probe_id,
+    r997_text,
 )
 from typer.testing import CliRunner
 
@@ -103,8 +103,7 @@ def compared(
 def missing_everywhere(family: Family) -> set[str]:
     """SNPs the family's FinalReport gives only `--` calls."""
     report = read_final_report(Path(f"{SMITH}/{family.typed}.FinalReport.txt"))
-    rename = probe_id if family.probe_ids else str
-    return {rename(snp) for snp, pair in report.calls.items() if pair == "--"}
+    return {snp for snp, pair in report.calls.items() if pair == "--"}
 
 
 def pseudoautosomal(row: list[str]) -> bool:
@@ -116,7 +115,7 @@ def pseudoautosomal(row: list[str]) -> bool:
 
 
 def table_rows(path: Path) -> list[list[str]]:
-    lines = path.read_text().splitlines()[1:]
+    lines = r997_text(path).splitlines()[1:]
     return [line.split("\t") for line in lines if "\t" in line]
 
 
@@ -130,7 +129,7 @@ def test_tables_without_divergent_markers_match(
     identical = [
         name
         for name in SAME_TABLES
-        if (run / "out_tables" / name).read_bytes() == (out / name).read_bytes()
+        if r997_text(run / "out_tables" / name) == (out / name).read_text()
     ]
 
     # Assert
@@ -161,7 +160,7 @@ def test_ordered_markers_match_after_the_documented_divergences(
 def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> None:
     # Arrange
     _, run, out = compared
-    r997 = set((run / "out_tables" / "selectedSNPs.txt").read_text().split())
+    r997 = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
 
     # Act
     ours = set((out / "selectedSNPs.txt").read_text().split())
@@ -172,7 +171,7 @@ def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> N
 
 def plink_calls(directory: Path) -> dict[str, tuple[str, str]]:
     """Each marker's `plink.map` line and the one individual's alleles there."""
-    maps = (directory / "plink.map").read_text().splitlines()
+    maps = r997_text(directory / "plink.map").splitlines()
     fields = (directory / "plink.ped").read_text().splitlines()[0].split()[6:]
     pairs = [" ".join(pair) for pair in zip(fields[::2], fields[1::2], strict=True)]
     return {m.split()[1]: (m, p) for m, p in zip(maps, pairs, strict=True)}
@@ -182,7 +181,7 @@ def merlin_frequencies(directory: Path) -> dict[str, str]:
     """Each marker's `F` line from the per-chromosome `.freq` files."""
     found: dict[str, str] = {}
     for path in sorted(directory.glob("merlin_[0-9X]*_fam?.freq")):
-        lines = path.read_text().splitlines()
+        lines = r997_text(path).splitlines()
         found |= {
             m.removeprefix("M "): f
             for m, f in zip(lines[::2], lines[1::2], strict=True)

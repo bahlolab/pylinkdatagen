@@ -21,6 +21,7 @@ from oracle_support import (
     ReaderRun,
     checked_markers,
     oracle_run_dir,
+    r997_text,
     scenario_regions,
 )
 
@@ -54,19 +55,20 @@ WRITER_PROGRAMS = {
     "illumina_famA_610": BOTH,
     "illumina_famT_610": BOTH,
     "illumina_famT_probe_ids": BOTH,
+    "illumina_famT_probe_ids_gpf": BOTH,
 }
 """Oracle runs with writer outputs, and which programs each wrote."""
-LOST_GENOTYPES = ("illumina_famT_probe_ids",)
+LOST_GENOTYPES = ("illumina_famT_probe_ids", "illumina_famT_probe_ids_gpf")
 """Runs whose r997 `.ped` files hold every genotype as AA (divergence 47)."""
 
 
 def oracle_selection(markers: Markers, tables: Path) -> np.ndarray:
     """Rows of the oracle's selected markers, by slot, position and ID."""
-    selected = set((tables / Table.SELECTED_SNPS).read_text().split())
+    selected = set(r997_text(tables / Table.SELECTED_SNPS).split())
     order = (
         markers.frame.with_row_index("row")
         .with_columns(linkage_chromosome(pl.col("chrom")).alias("slot"))
-        .filter(pl.col(markers.name_column).is_in(list(selected)))
+        .filter(pl.col("id").is_in(list(selected)))
         .sort("slot", "pos", "id")
     )
     return order["row"].to_numpy()
@@ -74,7 +76,7 @@ def oracle_selection(markers: Markers, tables: Path) -> np.ndarray:
 
 def oracle_present_slots(tables: Path) -> set[int]:
     """Slots with markers before selection, from `orderedSNPs.txt`."""
-    lines = (tables / Table.ORDERED_SNPS).read_text().splitlines()[1:]
+    lines = r997_text(tables / Table.ORDERED_SNPS).splitlines()[1:]
     return {int(f[0]) for f in (line.split("\t") for line in lines) if len(f) > 2}
 
 
@@ -133,7 +135,7 @@ def test_writer_matches_oracle(writer_run, program):
         str(f)
         for f in expected_files
         if f in actual_files
-        and (expected_dir / f).read_bytes() != (actual_dir / f).read_bytes()
+        and r997_text(expected_dir / f) != (actual_dir / f).read_text()
         # r997 loses the genotypes in these files (divergence 47), tested below.
         and not (name in LOST_GENOTYPES and f.suffix == ".ped")
     ]
@@ -157,9 +159,29 @@ def has_allele_b(path: Path) -> bool:
     return False
 
 
+@pytest.mark.divergence(48)
+def test_map_files_name_markers_by_rs_name_when_probe_ids_differ(
+    writer_run: tuple[str, Path, Path, tuple[str, ...]],
+) -> None:
+    # Bug 48: r997 prints Probe_set_ID in the MERLIN and PLINK files.
+    # Arrange
+    name, run, out, _ = writer_run
+    if name not in LOST_GENOTYPES:
+        pytest.skip("probe IDs equal rs names")
+    maps = [Path("out_plink/plink.map"), Path("out_merlin/merlin_10_famT.map")]
+
+    # Act
+    r997 = [(run / m).read_text() for m in maps]
+    ours = [(out / m).read_text() for m in maps]
+
+    # Assert
+    assert all("P_rs" in text for text in r997)
+    assert not any("P_rs" in text for text in ours)
+
+
 @pytest.mark.divergence(47)
 def test_ped_files_keep_genotypes_when_probe_ids_differ_from_rs_names(
-    writer_run,
+    writer_run: tuple[str, Path, Path, tuple[str, ...]],
 ) -> None:
     # Bug 47: r997 writes every genotype as AA when the probe ID is not the rs name.
     # Arrange

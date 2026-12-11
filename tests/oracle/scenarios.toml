@@ -147,6 +147,16 @@ steps = [
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
+# The same annotation with -MendelErrors removeGPF, which writes the table of wiped
+# genotypes and so names markers in one more place.
+[[scenario]]
+name = "illumina_famT_probe_ids_gpf"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  '''mkdir annot && perl -F'\t' -ane 'if ($. > 1) {{ ($p = $F[0]) =~ tr/0-9/9876543210/; $F[0] = "P_$p"; if ($. % 7 == 0 && $F[2] eq $c) {{ $F[4] = $cm; $F[5] = $pos; }} ($c, $cm, $pos) = @F[2, 4, 5]; }} print join("\t", @F);' /data/annot/annotIllumina/annot610.txt > annot/annot610.txt''',
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeGPF -outputDir out",
+]
+
 # Known r997 bug, kept as a regression case: with -data i, the universal HapMap2U
 # annotation (-chip 7) yields 0 usable SNPs, yet the run exits 0 with empty outputs.
 [[scenario]]

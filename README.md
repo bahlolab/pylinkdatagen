@@ -2,9 +2,43 @@
 
 `linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN, ALLEGRO, MORGAN, PLINK and other linkage programs.
 
-This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI, extended to the GRCh38 and T2T-CHM13 reference genomes and to PLINK 1 and PLINK 2 data.
+This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI, extended to the GRCh38 reference genome in version 0.1.0.
 
-**Status:** under development; no analysis commands yet. Until the first release, use the Perl LINKDATAGEN.
+**Status:** version 0.1.0 runs `linkdatagen run` on GRCh38 whole-genome sequencing data. It reads per-sample gVCFs and joint-called VCFs. It also reads Illumina FinalReports, as the Perl tool does, with the original LINKDATAGEN build 37 Illumina annotations.
+
+## Install
+
+Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+
+```sh
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0"
+linkdatagen --help
+```
+
+To try it without installing, run it once with `uvx`:
+
+```sh
+uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help
+```
+
+The [tutorial](docs/tutorial.md) explains how to build MERLIN, which pylinkdatagen does not bundle. The script `scripts/build_merlin.sh` builds it.
+
+## Quick start
+
+You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. The tutorial explains how to download the annotation and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+
+```sh
+linkdatagen run \
+  --ped family.ped \
+  --vcf father.g.vcf.gz --vcf mother.g.vcf.gz --vcf child1.g.vcf.gz \
+  --annot grch38_1kg30x_decode2019.tsv.gz \
+  --pop EUR \
+  --out run_family
+```
+
+A whole-genome trio of gVCFs took about 65 minutes and 46 GB of memory, so run it as a batch job and not on a login node. Cutting the gVCFs down first halves the reading time, as the [gVCF section of docs/wgs.md](docs/wgs.md#per-sample-gvcfs-preferred) explains.
+
+The run writes QC reports and the input files for MERLIN and the other programs to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data.
 
 ## Development
 

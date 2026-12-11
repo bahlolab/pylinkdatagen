@@ -12,14 +12,14 @@ The commands on this page are tested. A test extracts the shell blocks marked be
 
 ## Install
 
-The repository is private. You need collaborator access to `bahlolab/pylinkdatagen` and GitHub credentials on the machine where you install: an SSH key added to your GitHub account, or a login made with `gh auth login`. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). Replace `vX.Y.Z` with the tag of the release you were given.
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen` and GitHub credentials on the machine where you install: an SSH key added to your GitHub account, or a login made with `gh auth login`. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/).
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@vX.Y.Z"
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0"
 ```
 
-With an SSH key, use the SSH form of the URL instead: `git+ssh://git@github.com/bahlolab/pylinkdatagen@vX.Y.Z`. If your cluster provides uv as a module, load it first, for example with `module load uv`. Check the install and the version:
+With an SSH key, use the SSH form of the URL instead: `git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0`. If your cluster provides uv as a module, load it first, for example with `module load uv`. Check the install and the version:
 
 <!-- tutorial: run -->
 ```sh
@@ -34,10 +34,10 @@ The command prints `linkdatagen` and its version number. If the shell cannot fin
 
 <!-- tutorial: skip-network -->
 ```sh
-gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch vX.Y.Z
+gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0
 ```
 
-`git clone --depth 1 --branch vX.Y.Z https://github.com/bahlolab/pylinkdatagen.git` does the same with a git credential or a personal access token. The SSH form, `git clone --depth 1 --branch vX.Y.Z git@github.com:bahlolab/pylinkdatagen.git`, works only if an SSH key is added to your GitHub account. Without one it fails with `Permission denied (publickey)`. Then build and put the programs on your `PATH`:
+`git clone --depth 1 --branch v0.1.0 https://github.com/bahlolab/pylinkdatagen.git` does the same with a git credential or a personal access token. The SSH form, `git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git`, works only if an SSH key is added to your GitHub account. Without one it fails with `Permission denied (publickey)`. Then build and put the programs on your `PATH`:
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -62,38 +62,38 @@ A run needs a pedigree, genotype calls and an annotation.
 
 **The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites, or a missing record is read as a missing call. [Linkage from whole-genome sequencing](wgs.md) explains the routes to such calls (gVCFs, calling at the panel sites, or joint-called VCFs with `--absent-as-ref`), how VCF sample names are matched to pedigree individuals, and the call filters.
 
-**The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. Use the GRCh38 annotation published as an asset of the same release as the tool. It is private, like the repository. With the GitHub CLI, download it with `gh`. Replace the tag and file name with those on the release page:
+**The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. Use the GRCh38 annotation published as an asset of the same release as the tool. It is private, like the repository. The release also has a `.sha256` file as an asset. With the GitHub CLI, download both with `gh`:
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download vX.Y.Z --repo bahlolab/pylinkdatagen --pattern 'ANNOTATION_FILE.tsv.gz'
+gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
-If `gh` is not installed, for example on a cluster, use `curl` and a personal access token with read access to the repository. Put the token in `GITHUB_TOKEN`. First list the release's assets and find the `id` next to the `name` of your file, then download that asset by its API URL. The `Accept: application/octet-stream` header makes the API return the file and not its description.
+If `gh` is not installed, for example on a cluster, use `curl` and a personal access token with read access to the repository. Put the token in `GITHUB_TOKEN`. First list the release's assets and find the `id` next to the `name` of each file, then download each asset by its API URL, once for the annotation and once for its `.sha256` file. The `Accept: application/octet-stream` header makes the API return the file and not its description.
 
 <!-- tutorial: skip-network -->
 ```sh
 export GITHUB_TOKEN=...   # a personal access token; keep it out of shared files
 curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/vX.Y.Z
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
 curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   -H "Accept: application/octet-stream" \
-  -o ANNOTATION_FILE.tsv.gz \
+  -o grch38_1kg30x_decode2019.tsv.gz \
   https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ASSET_ID
 ```
 
-Then compare the file's SHA-256 with the value given for the release. The release build writes the checksum to a `.sha256` file next to the annotation, so look for it in the release notes or among the release's assets. If the release gives no checksum, ask the person who sent you the release. The two values must be identical. If they differ, download the file again. On Linux, use `sha256sum`:
+Then check the annotation against the `.sha256` file. The check prints `OK` when the two match. If it fails, download the file again. On Linux, use `sha256sum`:
 
 <!-- tutorial: skip-network -->
 ```sh
-sha256sum ANNOTATION_FILE.tsv.gz
+sha256sum -c grch38_1kg30x_decode2019.tsv.gz.sha256
 ```
 
 macOS has no `sha256sum`, so use `shasum -a 256` there:
 
 <!-- tutorial: skip-network -->
 ```sh
-shasum -a 256 ANNOTATION_FILE.tsv.gz
+shasum -a 256 -c grch38_1kg30x_decode2019.tsv.gz.sha256
 ```
 
 You pass the file to `linkdatagen run` with `--annot`. Choose `--pop` from the population names in the annotation's `##populations` header line. The example below uses a synthetic annotation with one population, `ALL`.
@@ -248,7 +248,7 @@ export PATH="$HOME/.local/bin:$PATH"   # where `uv tool install` puts linkdatage
 linkdatagen run \
   --ped /path/to/family.ped \
   --vcf /path/to/family.vcf.gz \
-  --annot /path/to/ANNOTATION_FILE.tsv.gz \
+  --annot /path/to/grch38_1kg30x_decode2019.tsv.gz \
   --pop EUR \
   --out /path/to/run
 ```

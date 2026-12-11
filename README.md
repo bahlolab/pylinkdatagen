@@ -31,7 +31,7 @@ You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, 
 linkdatagen run \
   --ped family.ped \
   --vcf father.g.vcf.gz --vcf mother.g.vcf.gz --vcf child1.g.vcf.gz \
-  --annot ANNOTATION_FILE.tsv.gz \
+  --annot grch38_1kg30x_decode2019.tsv.gz \
   --pop EUR \
   --out run_family
 ```

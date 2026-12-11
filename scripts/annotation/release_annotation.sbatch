@@ -9,7 +9,9 @@
 #
 # INPUTS holds sites/chr<N>.tsv.gz from grch38_1kg_sites.sbatch, panel/chr<N>.sites.bcf
 # from grch38_1kg_panel.sbatch, and the deCODE 2019 maps in meta/ from decode_map.py.
-# CHROMS (default 1 to 22 and X) sets the chromosomes. PREVIOUS is optional.
+# CHROMS (default 1 to 22 and X) sets the chromosomes. PREVIOUS is optional. The default
+# set writes the release name, grch38_1kg30x_decode2019.tsv.gz. Any other CHROMS value
+# adds a _chr<list> suffix to the name, as in grch38_1kg30x_decode2019_chr1_2.tsv.gz.
 #
 # The header date comes from the commit time of SRC (SOURCE_DATE_EPOCH), so two builds
 # at one commit give the same bytes. The job writes OUT/annot/<name>.tsv.gz, its
@@ -35,13 +37,18 @@ fi
 SOURCE_DATE_EPOCH=$(git -C "$SRC" log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 
-CHROMS="${CHROMS:-1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X}"
+DEFAULT_CHROMS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X"
+CHROMS="${CHROMS:-$DEFAULT_CHROMS}"
 sites=() panel=()
 for c in $CHROMS; do
     sites+=("$INPUTS/sites/chr$c.tsv.gz")
     panel+=(--panel-vcf "$INPUTS/panel/chr$c.sites.bcf")
 done
-name="grch38_1kg30x_decode2019_chr$(echo $CHROMS | tr ' ' '_').tsv.gz"
+if [ "$CHROMS" = "$DEFAULT_CHROMS" ]; then
+    name="grch38_1kg30x_decode2019.tsv.gz"
+else
+    name="grch38_1kg30x_decode2019_chr$(echo $CHROMS | tr ' ' '_').tsv.gz"
+fi
 annot="annot/$name"
 if [ -n "${PREVIOUS:-}" ]; then
     PREVIOUS=$(realpath "$PREVIOUS")

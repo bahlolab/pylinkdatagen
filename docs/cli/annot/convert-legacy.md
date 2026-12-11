@@ -12,7 +12,7 @@ The four files in the public `annotIllumina` download, `annot1m.txt`, `annot610.
 
 ## What the converted file holds
 
-- `id` is the SNP name that a FinalReport reports in `SNP Name`, and `rsid` is the first column of the source file. They are equal in every row of the four public files, so it does not matter which of the two columns a FinalReport's `SNP Name` is matched against.
+- `id` is the SNP name that a FinalReport reports in `SNP Name`, and `rsid` repeats it. The first column of the source file (`Probe_set_ID`) is not kept. It equals the rs name in every row of the four public files, and where the two differ, `linkdatagen run` prints the rs name in every output, as it does for the legacy file (divergence 48).
 - `allele_a` and `allele_b` are the Top-strand alleles, in alphabetical order. They come from `SNP_type`, complemented when its two alleles are out of alphabetical order, the same rule r997 applies when it recodes Top-strand FinalReport calls. The legacy frequency is that of allele A, so the converted frequencies are `1 - p`, as version 2 gives the frequency of allele B.
 - `ref` and `alt` are `NA`, because an array annotation has no reference allele.
 - `cm` is the HapMap II position, `NA` where the source has none (all of chromosome Y in the public files). Frequencies are `NA` where the source has none. `cm` and the frequencies are written rounded to 6 decimals. Markers are sorted by chromosome (1 to 22, X, then others by name), position and ID, the order `linkdatagen run` uses.

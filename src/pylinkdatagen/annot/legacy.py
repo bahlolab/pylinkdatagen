@@ -6,7 +6,7 @@ first allele. The Top-strand alleles that a FinalReport reports are those of
 `match.top_strand_alleles` does for r997. The version-2 file stores those Top-strand
 alleles as `allele_a` and `allele_b` (alphabetical, so allele A is the one the legacy
 frequency describes) and the frequencies of allele B. The SNP name stays in `id` and the
-probe name in `rsid`, so a FinalReport's `SNP Name` matches `id` as it does for r997.
+rs name in `rsid` too (the probe name is not kept, and r997 prints it in most outputs, entry 48 of the register), so a FinalReport's `SNP Name` matches `id` as it does for r997.
 `ref` and `alt` are empty, because an array annotation has no reference allele.
 """
 
@@ -79,6 +79,7 @@ def version2_rows(markers: Markers) -> pl.DataFrame:
         pl.Series("allele_b", alleles["second"]),
         pl.lit(None, pl.String).alias("ref"),
         pl.lit(None, pl.String).alias("alt"),
+        pl.col("id").alias("rsid"),
         *((1 - pl.col(p)).alias(p) for p in HAPMAP_POPULATIONS),
     ).select(*COLUMNS, "snp_type", *HAPMAP_POPULATIONS)
 

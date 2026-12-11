@@ -256,7 +256,6 @@ def test_converted_annotation_gives_the_same_outputs(
     _, _, legacy_out = compared
     legacy, new = output_files(legacy_out), output_files(converted)
     independent = [name for name in legacy if name not in DIFFERING_FILES]
-    assert new.keys() == legacy.keys()
 
     # Act
     differing = [
@@ -266,6 +265,7 @@ def test_converted_annotation_gives_the_same_outputs(
     ]
 
     # Assert
+    assert new.keys() == legacy.keys()
     assert "selectedSNPs.txt" in independent
     assert any(name.startswith("merlin/") for name in independent)
     assert any(name.startswith("plink/") for name in independent)

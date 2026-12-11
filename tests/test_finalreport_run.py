@@ -649,13 +649,14 @@ def test_a_converted_annotation_gives_the_same_run_as_the_legacy_one(
     v2 = inputs["annot"].parent / "annot.v2.tsv.gz"
     write_legacy_conversion(v2, convert_legacy(inputs["annot"]))
     runner = CliRunner()
-    assert runner.invoke(app, run_args(inputs, *OPTIONS)).exit_code == 0
 
     # Act
+    legacy = runner.invoke(app, run_args(inputs, *OPTIONS))
     inputs["annot"], inputs["out"] = v2, v2_out
     result = runner.invoke(app, run_args(inputs, *OPTIONS))
 
     # Assert
+    assert legacy.exit_code == 0, legacy.output
     assert result.exit_code == 0, result.output
     for name in ("MendelErrors.txt", "MendelErrorsPerSample.txt", "pedigree.txt"):
         assert (v2_out / name).read_bytes() == (legacy_out / name).read_bytes()

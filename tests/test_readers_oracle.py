@@ -5,6 +5,8 @@ Each scenario reads the same inputs as the oracle run and writes `pedigree.txt`,
 scenarios read the `calls.brlmm` that the oracle's vcf2linkdatagen step wrote.
 """
 
+from pathlib import Path
+
 import pytest
 from oracle_support import (
     HAPMAP2U,
@@ -77,3 +79,44 @@ def test_universal_annotation_works_with_final_reports(tmp_path):
 
     # Assert
     assert counts["matched"] > 500_000
+
+
+def without_location_fields(row: str) -> str:
+    """A sex-chromosome table row without its cM and position (fields 4 and 8).
+
+    The probe ID scenario moves every seventh marker onto its neighbour's position.
+    """
+    fields = row.split("\t")
+    return "\t".join(f for i, f in enumerate(fields) if i not in (3, 7))
+
+
+@pytest.fixture(scope="module")
+def probe_id_tables(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The tables the port writes for the prefixed annotation, read once."""
+    run = oracle_run_dir("illumina_famT_probe_ids")
+    out = tmp_path_factory.mktemp("probe_ids")
+    run_readers(SCENARIOS["illumina_famT_probe_ids"], run, out)
+    return out
+
+
+@pytest.mark.divergence(9)
+@pytest.mark.parametrize("table", [Table.X_SNPS, Table.Y_SNPS, Table.MT_SNPS])
+def test_sex_chromosome_tables_are_filled_when_probe_ids_differ_from_rs_names(
+    probe_id_tables: Path, table: Table
+) -> None:
+    # Bug 9: r997 stores a legacy Illumina row under its rs name but looks it up by
+    # its probe ID, so its X, Y and MT tables are empty when the two differ.
+    # Arrange
+    run = oracle_run_dir("illumina_famT_probe_ids")
+    plain = oracle_run_dir("illumina_famT_610")
+    r997_table = (run / "out_tables" / table).read_text()
+    r997_plain = (plain / "out_tables" / table).read_text().splitlines()
+
+    # Act
+    actual = (probe_id_tables / table).read_text().splitlines()
+
+    # Assert
+    assert r997_table == ""
+    assert [without_location_fields(row) for row in actual] == [
+        without_location_fields(row) for row in r997_plain
+    ]

@@ -3,6 +3,7 @@
 import contextlib
 import warnings
 from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -37,6 +38,7 @@ from pylinkdatagen.qc import (
     wfhbs_markers,
 )
 from pylinkdatagen.qc_tables import (
+    mendel_error_snps,
     write_mendel_errors,
     write_mendel_errors_per_chromosome,
     write_mendel_errors_per_sample,
@@ -590,3 +592,30 @@ def test_sex_check_fail_stops_when_the_z_scores_cannot_be_computed() -> None:
     # Act / Assert
     with pytest.raises(InputError, match="heterozygous at every X SNP"):
         sex_check(inputs, SexCheckPolicy.FAIL)
+
+
+@pytest.mark.divergence(48)
+def test_mendel_errors_name_legacy_illumina_markers_by_rs_name(tmp_path: Path) -> None:
+    # Arrange: r997 would print the probe ID (rsid), the port prints the rs name (id).
+    pedigree = make_pedigree(TRIO_ROWS)
+    columns = {
+        "id": ["rs1"],
+        "rsid": ["probe1"],
+        "chrom": ["1"],
+        "pos": [1000],
+        "cm": [0.5],
+        "pos_text": ["1000"],
+    }
+    markers = markers_from(columns, AnnotationFormat.ILLUMINA_LEGACY, "A")
+    genotypes = make_genotypes(markers, [[0, 2, 0]])
+    check = mendel_errors(qc_inputs(markers, genotypes, pedigree, everyone(pedigree)))
+
+    # Act
+    snps = mendel_error_snps(markers, check)
+    write_mendel_errors(tmp_path / "me.txt", markers, check)
+
+    # Assert
+    text = (tmp_path / "me.txt").read_text()
+    assert snps["id"].to_list() == ["rs1"]
+    assert "rs1" in text
+    assert "probe1" not in text

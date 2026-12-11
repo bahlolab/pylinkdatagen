@@ -486,7 +486,7 @@ def check_same_as_legacy(source: Path, converted: Path) -> None:
     got = v2.frame.sort("id")
     assert got.height == wanted.height
     assert got["id"].to_list() == wanted["id"].to_list()
-    assert got["rsid"].to_list() == wanted["rsid"].to_list()
+    assert got["rsid"].to_list() == wanted["id"].to_list()
     assert got["pos"].to_list() == wanted["pos"].to_list()
     assert got["cm"].fill_null(-1).to_list() == pytest.approx(
         wanted["cm"].fill_null(-1).to_list(), abs=1e-6

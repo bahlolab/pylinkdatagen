@@ -30,9 +30,3 @@ def test_duplicate_id_names_the_first_repeat() -> None:
     # Act / Assert
     assert markers(["a", "b", "b"]).duplicate_id() == "b"
     assert markers(["a", "b"]).duplicate_id() is None
-
-
-def test_name_column_follows_the_layout() -> None:
-    # Act / Assert
-    assert markers(["a"]).name_column == "id"
-    assert markers(["a"], AnnotationFormat.ILLUMINA_LEGACY).name_column == "rsid"

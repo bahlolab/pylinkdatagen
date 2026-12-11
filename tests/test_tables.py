@@ -7,8 +7,9 @@ import pytest
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.formats import fixed4, perl_g
 from pylinkdatagen.io import annotation
-from pylinkdatagen.model import CallTallies, SampleMap
+from pylinkdatagen.model import AnnotationFormat, CallTallies, Markers, SampleMap
 from pylinkdatagen.tables import (
+    sex_chromosome_fields,
     write_call_rates,
     write_pedigree_table,
     write_sex_chromosome_tables,
@@ -122,3 +123,32 @@ def test_write_sex_chromosome_tables_legacy_prints_values_as_read(tmp_path):
     assert (tmp_path / "chrY_SNPs.txt").read_text() == (
         "rs16\tY\tA/G\t-\t0.6\t0.48\trs16\t700\t\n"
     )
+
+
+@pytest.mark.divergence(48)
+def test_legacy_illumina_sex_chromosome_fields_print_the_rs_name() -> None:
+    # Arrange: r997 prints the probe ID (rsid); the port prints the rs name (id).
+    markers = Markers(
+        frame=pl.DataFrame(
+            {
+                "id": ["rs1"],
+                "rsid": ["probe1"],
+                "chrom": ["X"],
+                "cm": [1.5],
+                "pos": [100],
+                "snp_type": ["A/G"],
+                "CEU": [0.25],
+                "CEU_text": ["0.25"],
+                "cm_text": ["1.5"],
+                "pos_text": ["100"],
+            }
+        ),
+        format=AnnotationFormat.ILLUMINA_LEGACY,
+    )
+
+    # Act
+    fields = sex_chromosome_fields(markers, "CEU").row(0)
+
+    # Assert
+    assert fields[0] == "rs1"
+    assert fields[6] == "rs1"

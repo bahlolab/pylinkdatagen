@@ -157,8 +157,35 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "selected population."
         )
     check_frequency_range(frame, pop)
-    markers = allele_a_frequencies(markers.with_frame(frame), header)
-    return dedupe_last(markers), header
+    markers = dedupe_last(allele_a_frequencies(markers.with_frame(frame), header))
+    warn_if_rsid_differs(markers.frame, path, header)
+    return markers, header
+
+
+def warn_if_rsid_differs(
+    frame: pl.DataFrame, path: Path, header: AnnotationHeader
+) -> None:
+    """Warn once when a file from `annot convert-legacy` has an `rsid` that differs
+    from the `id` of a kept marker.
+
+    The converter writes `##source_sha256`, which marks the file. Version 0.1.0 kept
+    the probe ID in `rsid`, and `plink.map` prints `rsid` while the MERLIN files print
+    `id`, so the names would differ between them.
+    """
+    differing = frame.filter(
+        pl.col("rsid").is_not_null() & (pl.col("rsid") != pl.col("id"))
+    )
+    if "source_sha256" not in header.meta or differing.is_empty():
+        return
+    snp, rsid = differing.select("id", "rsid").row(0)
+    warnings.warn(
+        f"{path}: {differing.height} markers have an rsid that differs from their id "
+        f"(for example id {snp}, rsid {rsid}), and plink.map prints the rsid. If this "
+        "file came from annot convert-legacy in v0.1.0, convert it again with this "
+        "version.",
+        FinalReportWarning,
+        stacklevel=2,
+    )
 
 
 def require_a_first(frame: pl.DataFrame) -> None:

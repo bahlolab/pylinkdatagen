@@ -7,6 +7,7 @@ used, so the reader, QC, selection and writer tests all start from the same plac
 
 import dataclasses
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +43,40 @@ AFFY_CALLS = DATA / "affy" / "testdata" / "calls.txt"
 HAPMAP2U = DATA / "annot" / "mps" / "annotHapMap2U.txt"
 HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
+PROBE_ID_ANNOT = RUNS / "illumina_famT_probe_ids" / "annot" / "annot610.txt"
+PROBE_ID_GPF_ANNOT = RUNS / "illumina_famT_probe_ids_gpf" / "annot" / "annot610.txt"
+"""The annotation r997 read in the probe ID scenario: `annot610.txt` with each probe ID
+changed, and every seventh marker moved onto its neighbour's position. It is read from
+the cached oracle run, so the port and r997 read the same bytes."""
+REVERSED_DIGITS = bytes.maketrans(b"0123456789", b"9876543210")
+PROBE_ID_RUNS = ("illumina_famT_probe_ids", "illumina_famT_probe_ids_gpf")
+"""Oracle runs that read the probe ID annotation, so r997 prints probe IDs in most
+outputs."""
+PROBE_NAME = re.compile(rb"P_rs(\d+)")
+
+
+def r997_bytes(path: Path) -> bytes:
+    """An r997 output's bytes, with probe IDs changed back to the rs names.
+
+    Only files of the cached oracle runs are accepted, never the port's outputs. The
+    port prints the rs name in every output (divergence 48), where r997 prints the probe
+    ID in most. Bytes are changed in place, so line endings are kept. Files of other
+    runs are returned as they are.
+    """
+    if RUNS not in path.parents:
+        raise ValueError(f"{path} is not in the cached oracle runs")
+    data = path.read_bytes()
+    if not any(run in path.parts for run in PROBE_ID_RUNS):
+        return data
+    return PROBE_NAME.sub(
+        lambda m: b"rs" + m[1].translate(REVERSED_DIGITS),
+        data,
+    )
+
+
+def r997_text(path: Path) -> str:
+    """`r997_bytes` decoded, with line endings kept."""
+    return r997_bytes(path).decode()
 
 
 @dataclass(frozen=True)
@@ -88,6 +123,10 @@ SCENARIOS = {
         "m", "famM.ped", "famM.ws", HAPMAP3U, pop="TSI", log={"usable": 1380879}
     ),
     "illumina_famA_610": Scenario("i", "famA.ped", "famA.wsl", ILLUMINA_610),
+    "illumina_famT_probe_ids": Scenario("i", "famT.ped", "famT.wsl", PROBE_ID_ANNOT),
+    "illumina_famT_probe_ids_gpf": Scenario(
+        "i", "famT.ped", "famT.wsl", PROBE_ID_GPF_ANNOT
+    ),
     "illumina_famT_610": Scenario(
         "i",
         "famT.ped",
@@ -141,6 +180,10 @@ ORACLE_RUNS = {
     "mps_famM_random": OracleRun("mps_famM", binsize=0.2, min_dist=0.05, seed=2026),
     "illumina_famA_610": OracleRun("illumina_famA_610"),
     "illumina_famT_610": OracleRun("illumina_famT_610"),
+    "illumina_famT_probe_ids": OracleRun("illumina_famT_probe_ids"),
+    "illumina_famT_probe_ids_gpf": OracleRun(
+        "illumina_famT_probe_ids_gpf", MendelAction.REMOVE_GPF
+    ),
 }
 
 

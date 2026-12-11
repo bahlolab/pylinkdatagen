@@ -145,7 +145,6 @@ def mendel_error_snps(
             "chrom",
             pl.col("cm").fill_null(0.0),
             pl.col("pos").fill_null(0),
-            pl.col(markers.name_column).alias("name"),
             "id",
         )
         .with_columns(
@@ -167,9 +166,7 @@ def write_mendel_errors(
     snps = mendel_error_snps(markers, check, regions)
     rows = [
         f"{chrom}\t{cm:.2f}\t{pos}\t{name}"
-        for chrom, cm, pos, name in snps.select(
-            "chrom", "cm", "pos", "name"
-        ).iter_rows()
+        for chrom, cm, pos, name in snps.select("chrom", "cm", "pos", "id").iter_rows()
     ]
     write_lines(path, [RULE, *rows, RULE], header="Chr\tcM\tbp\tSNP_rsID")
 

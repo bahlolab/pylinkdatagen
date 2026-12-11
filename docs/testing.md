@@ -256,6 +256,12 @@ Over the relationships beyond the first degree the SD follows 0.0309 * kinship^0
 
 r997 is the release users run and is not expected to change. The `main` and `devel` branches are pinned by commit in the Containerfile. If a new Perl release appears, or a pinned branch is moved forward, the oracle is rebuilt, every scenario is rerun, `golden.json` is regenerated, and any change in output is either matched in the port or added to [Differences from the Perl](divergences.md). The pinned versions and the date of the last full comparison are recorded on the [Credits](credits.md) page.
 
+## Probe IDs that differ from rs names
+
+The legacy Illumina annotations that ship with LINKDATAGEN have the same value in `Probe_set_ID` and `rs_name`, so `illumina_famA_610` and `illumina_famT_610` cannot show divergences 9 and 47, or tell whether ties are broken by the rs name or by the probe ID. The scenario `illumina_famT_probe_ids` reads a changed copy of `annot610.txt`. Each probe ID becomes `P_` followed by the rs name with every digit d replaced by 9-d, so probe IDs sort in almost the opposite order to the rs names. Every seventh row also takes the cM and position of the row before it, which puts about 81,000 markers at tied positions. r997 writes empty `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`. It matches and orders markers by `rs_name` and prints most outputs by `Probe_set_ID`, where the port prints the `rs_name` (divergence 48). The scenario `illumina_famT_probe_ids_gpf` reads the same annotation with `-MendelErrors removeGPF`, because r997 prints the `rs_name` in the wiped-genotype table.
+
+The scenario runs through the QC, selection, writer and `linkdatagen run --finalreport` comparisons, and these match r997-tiebreak after the probe IDs in its outputs are changed back to rs names, except for the `.ped` files (divergence 47). It is not in the comparison of the early tables, because r997's own X, Y and MT tables are empty. `tests/test_readers_oracle.py` checks the port's tables against those of `illumina_famT_610` instead, with the names changed and the cM and position fields left out.
+
 ## Divergence tests
 
 Each test that checks an entry in [Differences from the Perl](divergences.md) is marked `@pytest.mark.divergence(n)`. `tests/test_divergences.py` fails if an entry marked Done has no such test, or a test is marked with an entry that is not Done, so the register and the tests cannot drift apart.

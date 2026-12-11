@@ -1,5 +1,7 @@
 """MERLIN and PLINK writers on a small synthetic family."""
 
+from pathlib import Path
+
 import numpy as np
 import polars as pl
 import pytest
@@ -276,7 +278,9 @@ def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
     ]
 
 
+@pytest.mark.divergence(48)
 def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):
+    # r997 names them by the Probe_set_ID (here rs3); the port by the rs name (m3).
     # Arrange
     data = make_data(make_markers(AnnotationFormat.ILLUMINA_LEGACY))
 
@@ -284,7 +288,7 @@ def test_merlin_names_legacy_illumina_markers_by_rs_name(tmp_path):
     write_merlin(tmp_path, data)
 
     # Assert
-    assert (tmp_path / "merlin_2_fam.dat").read_text() == "M rs3\nA disease\n"
+    assert (tmp_path / "merlin_2_fam.dat").read_text() == "M m3\nA disease\n"
 
 
 def test_plink_map_and_ped(tmp_path):
@@ -340,3 +344,15 @@ def test_freq_files_follow_the_frequency_allele(tmp_path, freq_allele, expected)
 
     # Assert
     assert (tmp_path / "merlin_1_fam.freq").read_text() == expected
+
+
+@pytest.mark.divergence(48)
+def test_plink_map_names_legacy_illumina_markers_by_rs_name(tmp_path: Path) -> None:
+    # Arrange: make_markers gives id m1.. and rsid rs1..; r997 would print the latter.
+    data = make_data(make_markers(AnnotationFormat.ILLUMINA_LEGACY))
+
+    # Act
+    write_plink(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "plink.map").read_text().startswith("1 m1 ")

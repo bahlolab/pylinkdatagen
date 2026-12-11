@@ -13,11 +13,19 @@ both programs selected has the same position, frequency and genotype.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from oracle_support import ILLUMINA_610, SMITH, oracle_run_dir
+from oracle_support import (
+    ILLUMINA_610,
+    PROBE_ID_ANNOT,
+    SMITH,
+    oracle_run_dir,
+    r997_bytes,
+    r997_text,
+)
 from typer.testing import CliRunner
 
 from pylinkdatagen.annot.legacy import convert_legacy
@@ -39,17 +47,37 @@ SAME_TABLES = (
 """r997 tables that `run` writes unchanged."""
 
 
+READ_RS_NAMES = "illumina_famT_610"
+"""The run that reads the same FinalReports with annotation names equal to rs names."""
+
+
 @dataclass(frozen=True)
 class Family:
     name: str
     scenario: str
     typed: str
     """File-name prefix of the typed individual's FinalReport."""
+    ped: str
+    annot: Path = ILLUMINA_610
+    """Annotation to read."""
+    probe_ids: bool = False
+    """Whether the probe IDs differ from the rs names, so r997 prints probe IDs."""
+    genotypes_lost: bool = False
+    """Whether r997 writes every PLINK genotype as AA (divergence 47)."""
 
 
 FAMILIES = [
-    Family("A", "illumina_famA_610", "A-7"),
-    Family("T", "illumina_famT_610", "T-1"),
+    Family("A", "illumina_famA_610", "A-7", "famA.ped"),
+    Family("T", "illumina_famT_610", "T-1", "famT.ped"),
+    Family(
+        "T_probe_ids",
+        "illumina_famT_probe_ids",
+        "T-1",
+        "famT.ped",
+        PROBE_ID_ANNOT,
+        probe_ids=True,
+        genotypes_lost=True,
+    ),
 ]
 
 
@@ -65,9 +93,9 @@ def compared(
         app,
         [
             "run",
-            "--ped", str(run / f"fam{family.name}.ped"),
+            "--ped", str(run / family.ped),
             "--finalreport", f"{SMITH}/{family.typed}",
-            "--annot", str(ILLUMINA_610),
+            "--annot", str(family.annot),
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
@@ -92,8 +120,13 @@ def pseudoautosomal(row: list[str]) -> bool:
     )
 
 
-def table_rows(path: Path) -> list[list[str]]:
-    lines = path.read_text().splitlines()[1:]
+def port_text(path: Path) -> str:
+    """A port output's text, with line endings kept."""
+    return path.read_bytes().decode()
+
+
+def table_rows(path: Path, read: Callable[[Path], str]) -> list[list[str]]:
+    lines = read(path).splitlines()[1:]
     return [line.split("\t") for line in lines if "\t" in line]
 
 
@@ -107,7 +140,7 @@ def test_tables_without_divergent_markers_match(
     identical = [
         name
         for name in SAME_TABLES
-        if (run / "out_tables" / name).read_bytes() == (out / name).read_bytes()
+        if r997_bytes(run / "out_tables" / name) == (out / name).read_bytes()
     ]
 
     # Assert
@@ -123,12 +156,12 @@ def test_ordered_markers_match_after_the_documented_divergences(
     absent = missing_everywhere(family)
     expected = [
         row
-        for row in table_rows(run / "out_tables" / "orderedSNPs.txt")
+        for row in table_rows(run / "out_tables" / "orderedSNPs.txt", r997_text)
         if row[1] not in absent and not pseudoautosomal(row)
     ]
 
     # Act
-    actual = table_rows(out / "orderedSNPs.txt")
+    actual = table_rows(out / "orderedSNPs.txt", port_text)
 
     # Assert
     assert len(actual) > 500_000
@@ -138,28 +171,30 @@ def test_ordered_markers_match_after_the_documented_divergences(
 def test_selected_markers_nearly_match(compared: tuple[Family, Path, Path]) -> None:
     # Arrange
     _, run, out = compared
-    r997 = set((run / "out_tables" / "selectedSNPs.txt").read_text().split())
+    r997 = set(r997_text(run / "out_tables" / "selectedSNPs.txt").split())
 
     # Act
-    ours = set((out / "selectedSNPs.txt").read_text().split())
+    ours = set(port_text(out / "selectedSNPs.txt").split())
 
     # Assert
     assert len(r997 & ours) / len(r997) >= MIN_SELECTED_OVERLAP
 
 
-def plink_calls(directory: Path) -> dict[str, tuple[str, str]]:
+def plink_calls(
+    directory: Path, read: Callable[[Path], str]
+) -> dict[str, tuple[str, str]]:
     """Each marker's `plink.map` line and the one individual's alleles there."""
-    maps = (directory / "plink.map").read_text().splitlines()
-    fields = (directory / "plink.ped").read_text().splitlines()[0].split()[6:]
+    maps = read(directory / "plink.map").splitlines()
+    fields = port_text(directory / "plink.ped").splitlines()[0].split()[6:]
     pairs = [" ".join(pair) for pair in zip(fields[::2], fields[1::2], strict=True)]
     return {m.split()[1]: (m, p) for m, p in zip(maps, pairs, strict=True)}
 
 
-def merlin_frequencies(directory: Path) -> dict[str, str]:
+def merlin_frequencies(directory: Path, read: Callable[[Path], str]) -> dict[str, str]:
     """Each marker's `F` line from the per-chromosome `.freq` files."""
     found: dict[str, str] = {}
     for path in sorted(directory.glob("merlin_[0-9X]*_fam?.freq")):
-        lines = path.read_text().splitlines()
+        lines = read(path).splitlines()
         found |= {
             m.removeprefix("M "): f
             for m, f in zip(lines[::2], lines[1::2], strict=True)
@@ -171,20 +206,34 @@ def test_shared_markers_have_the_same_positions_genotypes_and_frequencies(
     compared: tuple[Family, Path, Path],
 ) -> None:
     # Arrange
-    _, run, out = compared
-    theirs, ours = plink_calls(run / "out_plink"), plink_calls(out / "plink")
+    family, run, out = compared
+    theirs = plink_calls(run / "out_plink", r997_text)
+    ours = plink_calls(out / "plink", port_text)
     shared = theirs.keys() & ours.keys()
-    their_freq = merlin_frequencies(run / "out_merlin")
-    our_freq = merlin_frequencies(out / "merlin")
+    their_freq = merlin_frequencies(run / "out_merlin", r997_text)
+    our_freq = merlin_frequencies(out / "merlin", port_text)
 
     # Act
-    plink_differs = [m for m in shared if ours[m] != theirs[m]]
+    # r997 loses the genotypes when probe IDs differ from rs names (divergence 47), so
+    # the port's genotypes are compared with those of the run that reads the rs names.
+    if family.genotypes_lost:
+        reference = plink_calls(oracle_run_dir(READ_RS_NAMES) / "out_plink", r997_text)
+        shared_with_reference = ours.keys() & reference.keys()
+        genotypes_differ = [
+            m for m in shared_with_reference if ours[m][1] != reference[m][1]
+        ]
+    else:
+        shared_with_reference, genotypes_differ = shared, []
+    index = 0 if family.genotypes_lost else slice(None)
+    plink_differs = [m for m in shared if ours[m][index] != theirs[m][index]]
     freq_differs = [
         m for m in their_freq.keys() & our_freq.keys() if their_freq[m] != our_freq[m]
     ]
 
     # Assert
     assert len(shared) > 0.95 * len(theirs)
+    assert len(shared_with_reference) > 0.9 * len(ours)
+    assert genotypes_differ == []
     assert plink_differs == []
     assert freq_differs == []
 
@@ -209,16 +258,20 @@ the selection breaks ties as it does for the legacy file.
 
 
 @pytest.fixture(scope="module")
-def converted_610(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def converted_annot(
+    compared: tuple[Family, Path, Path], tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The family's legacy annotation, converted (the probe ID one for its family)."""
+    family, _, _ = compared
     path = tmp_path_factory.mktemp("annot610") / "annot610.v2.tsv.gz"
-    write_legacy_conversion(path, convert_legacy(ILLUMINA_610))
+    write_legacy_conversion(path, convert_legacy(family.annot))
     return path
 
 
 @pytest.fixture(scope="module")
 def converted(
     compared: tuple[Family, Path, Path],
-    converted_610: Path,
+    converted_annot: Path,
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Path:
     family, run, _ = compared
@@ -228,9 +281,9 @@ def converted(
         app,
         [
             "run",
-            "--ped", str(run / f"fam{family.name}.ped"),
+            "--ped", str(run / family.ped),
             "--finalreport", f"{SMITH}/{family.typed}",
-            "--annot", str(converted_610),
+            "--annot", str(converted_annot),
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
@@ -296,8 +349,8 @@ def test_converted_annotation_gives_the_same_ordered_markers(
     numbers = (4, 5)
 
     # Act
-    theirs = table_rows(legacy_out / "orderedSNPs.txt")
-    ours = table_rows(converted / "orderedSNPs.txt")
+    theirs = table_rows(legacy_out / "orderedSNPs.txt", port_text)
+    ours = table_rows(converted / "orderedSNPs.txt", port_text)
 
     # Assert
     assert len(ours) == len(theirs) > 500_000

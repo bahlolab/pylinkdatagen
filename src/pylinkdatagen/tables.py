@@ -69,7 +69,8 @@ def sex_chromosome_fields(markers: Markers, pop: str) -> pl.DataFrame:
             # r997 prints the CHD frequency in its "allele" field.
             name, allele, rs, extra = "id", f"CHD{TEXT_SUFFIX}", "rsid", []
         case AnnotationFormat.ILLUMINA_LEGACY:
-            name, allele, rs, extra = "rsid", "snp_type", "rsid", []
+            # r997 prints Probe_set_ID here; the port prints the rs name (divergence 48).
+            name, allele, rs, extra = "id", "snp_type", "id", []
         case AnnotationFormat.UNIVERSAL:
             name, allele, rs, extra = "id", "allele_a", "id", ["allele_b", "topbot"]
         case AnnotationFormat.LINKDATAGEN:

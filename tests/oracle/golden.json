@@ -9157,6 +9157,730 @@
     }
    ]
   },
+  "illumina_famA_610_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "2bd69ae9565ebe30267d96e7ceee1f1d23346c2ea6f8bb19317e8c6bd6a3fdb9",
+     "sha256_sorted": "98bb2dc5459fbfb769456c0e7a2c35dbf4f644063ff2cd9f62ab4f91b72cd1b5",
+     "lines": 580694
+    },
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_famA.dat": {
+     "sha256": "c0bf91fc1383c27f9452e753ce277917d4a5ef499990020d7ad5adeb949de0da",
+     "sha256_sorted": "a11a845ba4433b01ad8051346fbce73d95bab83f0b141cc8f21b8328267cdc36",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_autosome_famA.dat": {
+     "sha256": "1415388e63c1c20518268d588e7ddcbdf8088e49728a605f5057a4d68fa0a805",
+     "sha256_sorted": "c16a4d19920d227e095cb4e64469633e6f34774658958482115399bf01f7e2c9",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_genome_famA.freq": {
+     "sha256": "adac7b9cca198106b51c5288c690e31eeafac68af8ed66ba98c5c3f7cb59451d",
+     "sha256_sorted": "3aa5b41722f17779ab67cd4ac357c54315811d12a4c9958832698e283e42fdf7",
+     "lines": 24260
+    },
+    "out_merlin/genome/merlin_genome_famA.in": {
+     "sha256": "e42bcc709ee2e826d24087cdf101e41751268b513eff1fe007a03afdf8846ad5",
+     "sha256_sorted": "975218034ae9870a736783cca7d8948aff72327b9434d9ad78a42a21b37dd319",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_famA.map": {
+     "sha256": "645bf216867f3f96f21b6d25e18c651da92cf12a6708b2cf6618466080f0f421",
+     "sha256_sorted": "b68d1cb514e6906ce736d1b294382e7979ecdf25e9709d4dfa779d842c924a70",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_genome_famA.ped": {
+     "sha256": "22051531bb3a346afe4bafd109ca525d44471ca3b4a9d2916069a274e9f0de70",
+     "sha256_sorted": "22051531bb3a346afe4bafd109ca525d44471ca3b4a9d2916069a274e9f0de70",
+     "lines": 9
+    },
+    "out_merlin/merlin_10_famA.dat": {
+     "sha256": "ab2c876f52c8def854c9ee98a9dbc3c2d4f3f9bab353273f972431c5ef98a257",
+     "sha256_sorted": "dd16adb912e4460ca62f4a1abba947cec68edde5b64a460dbfdd3600eead7ac2",
+     "lines": 582
+    },
+    "out_merlin/merlin_10_famA.freq": {
+     "sha256": "e611009412480aafcbc472c82d67e8e4f99c816cce41c2f5eb80c95a05ed771e",
+     "sha256_sorted": "1adecc06e8dc8df502c067bad04564a86d774a92297e8013c7ccdfdce60d3f5c",
+     "lines": 1162
+    },
+    "out_merlin/merlin_10_famA.in": {
+     "sha256": "0777050723cfb37bd5ab4c466da02d93f2622911aa5818399928f94d64e1e888",
+     "sha256_sorted": "ca7452a9940efb8effcd0633b29e0629d066cff7f99c04d99988621d55b94864",
+     "lines": 8
+    },
+    "out_merlin/merlin_10_famA.map": {
+     "sha256": "7efbf60033f58103d2215cfe89c9c8257fed27fbd2442066615ef9fb00092e9a",
+     "sha256_sorted": "de0d6550a0428423719d95ea3e3826b003579970edd5671a7899089a7f075816",
+     "lines": 582
+    },
+    "out_merlin/merlin_10_famA.ped": {
+     "sha256": "b1f196b815527f9d0c7d0934e6ad410444bf0258cfebda62d76bb2c247a73d5d",
+     "sha256_sorted": "b1f196b815527f9d0c7d0934e6ad410444bf0258cfebda62d76bb2c247a73d5d",
+     "lines": 9
+    },
+    "out_merlin/merlin_11_famA.dat": {
+     "sha256": "b8a4fa334b29b316ed3d8baa318508cdbd2da1a683a52288e9b06b7f3df88902",
+     "sha256_sorted": "29921d18950cdfdf8cf1e6c56a5de1dfb0bb1c1f0821cd496ad165bc41e8a580",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famA.freq": {
+     "sha256": "478f58f13510089b6d53d1dd0b7b129690723dc65273099fe0d1409bc856bcb2",
+     "sha256_sorted": "3d856b63dbbc17af5229b362ef77153035edb4f915600b1010989cafa4d8f17f",
+     "lines": 1054
+    },
+    "out_merlin/merlin_11_famA.in": {
+     "sha256": "4d9707740f659573bde6049dfb651c7d6576882a3a06868381e3455e99fba8e9",
+     "sha256_sorted": "7b15d13bd707d912b1c77c1b7f71d411be8e1a1dcecb53c3c41e09b26a055f19",
+     "lines": 8
+    },
+    "out_merlin/merlin_11_famA.map": {
+     "sha256": "a3346142e0faa9ffc40d057a59f0a4750f50e2d42ed9fc4087dc02b8eade8ff1",
+     "sha256_sorted": "52790ee5413f4d2473d959aea3794b30afe51bf008a9da5faa53bbc72b58299e",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famA.ped": {
+     "sha256": "6da95ea67537b420efe69ef1ecd148468fc72a8a9830f9c7b02dd65452ab0406",
+     "sha256_sorted": "6da95ea67537b420efe69ef1ecd148468fc72a8a9830f9c7b02dd65452ab0406",
+     "lines": 9
+    },
+    "out_merlin/merlin_12_famA.dat": {
+     "sha256": "b0e8b5216ddda4e0be35a376029b2f3d58ef7adc36b8c8451ba60f4f7d8df3bf",
+     "sha256_sorted": "84d766b1cc8916f56929ac78346072293a7333f9c452c204e0c5c7ec05e2b0ac",
+     "lines": 580
+    },
+    "out_merlin/merlin_12_famA.freq": {
+     "sha256": "e131a190edd5c6c58c4ee62324e54e70eff35cefbcdcaf192090b451c59ebaab",
+     "sha256_sorted": "e84268671db6ccbcb4e87495f182021e56bf45bbecd0c84f264e7b639f88b62e",
+     "lines": 1158
+    },
+    "out_merlin/merlin_12_famA.in": {
+     "sha256": "abf792979030afa9dcc9ff30c361727318fa154646717476fb5aba10c2f78253",
+     "sha256_sorted": "8d75a7e2c7a1b1c748aa679f4133e74741ab3b91814815ef6f8875ad1d580b9b",
+     "lines": 8
+    },
+    "out_merlin/merlin_12_famA.map": {
+     "sha256": "4e30ffcfe33e3b0ee458fda0f414aa2541292068af29b5eda84c4c7beb0a37b2",
+     "sha256_sorted": "7ac617b7b6d521a84933becd45306b27f50329b25140926830b9b5fc6f36f707",
+     "lines": 580
+    },
+    "out_merlin/merlin_12_famA.ped": {
+     "sha256": "00980f6852f0a33d7da471c1e5572edb1a9a7c8ab7030155ae57f7c3542bc0d3",
+     "sha256_sorted": "00980f6852f0a33d7da471c1e5572edb1a9a7c8ab7030155ae57f7c3542bc0d3",
+     "lines": 9
+    },
+    "out_merlin/merlin_13_famA.dat": {
+     "sha256": "74a17f231a39c120b3bbb6bdcf547da85e8e004127926e651cbab34cc61e75a9",
+     "sha256_sorted": "04dca24c194a83bdabb1e6b902d63124eace5090a5fb78d76d375db6742cb570",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famA.freq": {
+     "sha256": "b9d2b63063308defbfcacf3eefd98c0538497feb02bb98d59865ababbeea268a",
+     "sha256_sorted": "306dd39a99dc50e1dbdb5540a6ca6fa27756d928969df4431f61fa6735ecd5bc",
+     "lines": 828
+    },
+    "out_merlin/merlin_13_famA.in": {
+     "sha256": "04baa53b565d6c193a84ac08ae62b938847db87ceb9c4179c3797fb73e522ad4",
+     "sha256_sorted": "4cecdee86406cfc30ea97853eb75b9ee3646d61ea0913e12ea46e3e5e35494d7",
+     "lines": 8
+    },
+    "out_merlin/merlin_13_famA.map": {
+     "sha256": "4e7e5cae129d13ea7a076f7ef38afdbc33f70243d5dee8cbce8fb3ec6b32c765",
+     "sha256_sorted": "ea72f7eeaadd5848e9742c71ffa0cfb48805e53ad888cb34e4f5e35060c28706",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famA.ped": {
+     "sha256": "50b951e184b5cad1f68918b76a6f76cedbf1f15d518f2f1a04fabf190811fbff",
+     "sha256_sorted": "50b951e184b5cad1f68918b76a6f76cedbf1f15d518f2f1a04fabf190811fbff",
+     "lines": 9
+    },
+    "out_merlin/merlin_14_famA.dat": {
+     "sha256": "4f20a2b9e849a27a10aa2b1dc43d8565354e9e877649ba8ca559813c4dedad52",
+     "sha256_sorted": "6ba9845d508e37017c7bd798249e3f2056ed894cad0a28bdb53615a6309d2e4f",
+     "lines": 386
+    },
+    "out_merlin/merlin_14_famA.freq": {
+     "sha256": "4ea32de1e9a6dd633f5afcc37fbbfdbb19013dce52c3c73ea97b0b5038accdb6",
+     "sha256_sorted": "1229095aff1f7a333584f4f9d3d7012ce70cdf4963da6cdc720f161866d8472c",
+     "lines": 770
+    },
+    "out_merlin/merlin_14_famA.in": {
+     "sha256": "0c9a1624c9c42c9928a9d9c796c994ab523b98e9648b874b5b160188a16c58e5",
+     "sha256_sorted": "3fbd9af6566afccead0f266bf3305e6c3864298905b240d1acb8c6193c96d2f9",
+     "lines": 8
+    },
+    "out_merlin/merlin_14_famA.map": {
+     "sha256": "3196af2f7c2771e13450d85cfd9d720cc6e157a8ebff52afda9df6b9f827c069",
+     "sha256_sorted": "483f9fc2ff32472ae67982093c07cac1e12f5f6419d05f0153c06a13d425bc94",
+     "lines": 386
+    },
+    "out_merlin/merlin_14_famA.ped": {
+     "sha256": "03cb6b1b1220a917fbc09a92c70b63f3fd351853530a913bef594dfce3a7d057",
+     "sha256_sorted": "03cb6b1b1220a917fbc09a92c70b63f3fd351853530a913bef594dfce3a7d057",
+     "lines": 9
+    },
+    "out_merlin/merlin_15_famA.dat": {
+     "sha256": "e6a06517544643b73a4902256e8ba8833288c03ae6086d876affcd53e0690070",
+     "sha256_sorted": "819bcf35244b3961b239f11b3214b3bac9167767238251b86701d6289d486d26",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famA.freq": {
+     "sha256": "700e238ba8b960ead9f7e9a4958197438b5dd56fe660066913985c988d0a4c18",
+     "sha256_sorted": "232a1ce6837e9673fdfea9788422f98a3d9d658c285bfeebc484b03a5c20a722",
+     "lines": 818
+    },
+    "out_merlin/merlin_15_famA.in": {
+     "sha256": "9eabbe6540d9a144506e14c95f4a978275c90fb799445b91d0e6c781a35c1b5c",
+     "sha256_sorted": "339398ff5ce175bd1745c5da55e62739bc5d79c406f9cf7ec4a52aad7183fda6",
+     "lines": 8
+    },
+    "out_merlin/merlin_15_famA.map": {
+     "sha256": "892ca2466557dfbfccb23a282dfb7313a186ac130e9a43f291ce23ac8f4c9295",
+     "sha256_sorted": "e55f5c1d2ce0ffe8f1689fe74e80131d98cc32af571af63fcd13886c505dba18",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famA.ped": {
+     "sha256": "c4e6e8754e0b1ee4ca56b86996cd6fd1550baaf39501b2b43254e032e70e6309",
+     "sha256_sorted": "c4e6e8754e0b1ee4ca56b86996cd6fd1550baaf39501b2b43254e032e70e6309",
+     "lines": 9
+    },
+    "out_merlin/merlin_16_famA.dat": {
+     "sha256": "0e3fc1d104c87379f955a0dd79efa9dd8fbae2219a3d916d8bb25c761dd8500d",
+     "sha256_sorted": "c0b2b2cbfeab4da1f1476679e812cf42cca4609a8c47aeb61885fd48154fc09c",
+     "lines": 440
+    },
+    "out_merlin/merlin_16_famA.freq": {
+     "sha256": "a8183af616c323c4e34a4eb1b59eb5008aa6df7738cf83117aa9e15a7e29e1b5",
+     "sha256_sorted": "5e58ee65dad6fcdf0dd4b6e0fac2edac91177e432e6e9f8600a3dbe53aa41a01",
+     "lines": 878
+    },
+    "out_merlin/merlin_16_famA.in": {
+     "sha256": "53fb19fdc97d587431834f08ec258aa5bc486623f2c026882eaa8fc5fcc9de2a",
+     "sha256_sorted": "53e5785f27be97612758eb2df3e3506c9785d38bd2d83e87e2deb5f15cb2230f",
+     "lines": 8
+    },
+    "out_merlin/merlin_16_famA.map": {
+     "sha256": "b50acc266e2f6618969484729bd982b03170834b075b43cfce6cea2f59c85a6b",
+     "sha256_sorted": "6e77687be6173149597d42063861bbf966c4a389dc66e8426b4403fa1f7f2dbd",
+     "lines": 440
+    },
+    "out_merlin/merlin_16_famA.ped": {
+     "sha256": "a0ead2690e8f0b0469dde707b0c2d185e98907d10f2c63e9739a6c63266e9c7f",
+     "sha256_sorted": "a0ead2690e8f0b0469dde707b0c2d185e98907d10f2c63e9739a6c63266e9c7f",
+     "lines": 9
+    },
+    "out_merlin/merlin_17_famA.dat": {
+     "sha256": "344666e55f7ac868b36da3436516ff29cf214cb89abec1100101ec4f46658ee9",
+     "sha256_sorted": "ac00ca91c5c1262f29cc25877f44a1b5faa6f94ebda186a13e256a81cd0aa309",
+     "lines": 424
+    },
+    "out_merlin/merlin_17_famA.freq": {
+     "sha256": "11017ccf2eca9cbef09ea6cc0d3924886554d346f09af796517a196326c37096",
+     "sha256_sorted": "fe56058f06d31b284e833c3ac6df0ba723357d6a28a9578ea4b00065c2bbe678",
+     "lines": 846
+    },
+    "out_merlin/merlin_17_famA.in": {
+     "sha256": "d60505e88f69c9e962d71035112e0057f5cb9b5a1dce8d7d1fa07b56c6242913",
+     "sha256_sorted": "7ed86fb08cca5ae4813ecb6abcf23770df14dc01642bc1cad0e2007384787982",
+     "lines": 8
+    },
+    "out_merlin/merlin_17_famA.map": {
+     "sha256": "c1938939196962dbfec2d902936b7c7adac2a0dbeb7953e04978b7f4d27d0432",
+     "sha256_sorted": "95950336c6bd125c6edbf04493c5c5142f79d36ae50d1906f5a758e377071973",
+     "lines": 424
+    },
+    "out_merlin/merlin_17_famA.ped": {
+     "sha256": "0dffe7e243835707f0ed83ca2fc7e7da7a49de85b3d12ad66cfea7d665c35a46",
+     "sha256_sorted": "0dffe7e243835707f0ed83ca2fc7e7da7a49de85b3d12ad66cfea7d665c35a46",
+     "lines": 9
+    },
+    "out_merlin/merlin_18_famA.dat": {
+     "sha256": "5f2f7475356adb1174985959efdea2ea97c59c1c3cc38499f4c3911802292efc",
+     "sha256_sorted": "9a33544c06d5ecb7ab89f7e6ffeacf77f7e6310f58e8fbac8c1c8f072d4babf2",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famA.freq": {
+     "sha256": "b49985ece3795c19a433f8490a697b153c49ce53f6c93deba89364e30c70b06f",
+     "sha256_sorted": "22bc4c819e7a9786d160fd23b0e186ae57d68b463d936e2be9afb477b84e7d3d",
+     "lines": 784
+    },
+    "out_merlin/merlin_18_famA.in": {
+     "sha256": "59904aad18acc6d833c3de3330dfec4b6f5feaaee98071c38c96ad676bc1b178",
+     "sha256_sorted": "67f2f2a1c21d40d575ca7ec8b8c1a122845333f4fe6e11e76df6b55d99dde606",
+     "lines": 8
+    },
+    "out_merlin/merlin_18_famA.map": {
+     "sha256": "af7683751b9f24f7e298228f1955b0a694a23d530d1134d5ab8554a4d68ad64f",
+     "sha256_sorted": "a43580f9c4f49dad336205390e611197e39fd6143bd5f19cd9677dd3c1728f89",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famA.ped": {
+     "sha256": "8b816cc1e7869ceca2b0c21d160423f9d1d79b351afbf81615b1739986ced79e",
+     "sha256_sorted": "8b816cc1e7869ceca2b0c21d160423f9d1d79b351afbf81615b1739986ced79e",
+     "lines": 9
+    },
+    "out_merlin/merlin_19_famA.dat": {
+     "sha256": "820ac56de335cba69ba38f7dd174ea79f65abb865aadb7f70e679178e49b2650",
+     "sha256_sorted": "4e51b5518314d85d14d1a24d193494fefb8acbe0d492b32cb29c611c6412c697",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famA.freq": {
+     "sha256": "5c7816d4fd60665ee5aad52366763bb67db3a6a18cb3811d79c3d9a19ed314ff",
+     "sha256_sorted": "19dcf05507faa6e497df725360f96821b5dec1c3550bbb1c7ab7c28e9a263ea6",
+     "lines": 714
+    },
+    "out_merlin/merlin_19_famA.in": {
+     "sha256": "62b2c7dd6aba7804f18f5ee26085a7287b715f8ea4ba23d7a76518cb44c65ad9",
+     "sha256_sorted": "fd25f7817df9a7b288049a69d99c87463af8dca905ec758726032a53121bd500",
+     "lines": 8
+    },
+    "out_merlin/merlin_19_famA.map": {
+     "sha256": "5324db41d270948f8fad5f46d4bd03738c952aecb6820a34a569476f538fab04",
+     "sha256_sorted": "4f75bd668e0c65b994663f9915c397ed8cfae316b7a04cde604c09b392103bcb",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famA.ped": {
+     "sha256": "41479c6bbf7fc0acefd801d3c70dbfd246bb58984d6a4bf5bdc0e0ecef561e49",
+     "sha256_sorted": "41479c6bbf7fc0acefd801d3c70dbfd246bb58984d6a4bf5bdc0e0ecef561e49",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_famA.dat": {
+     "sha256": "50d588018178d3597996785506db3138bfd8b31f9fe5f6408d476713b0641bdd",
+     "sha256_sorted": "cde109c9fe37e015a89338461d75f6d276bd3047f899e83baee9e09474703dd4",
+     "lines": 915
+    },
+    "out_merlin/merlin_1_famA.freq": {
+     "sha256": "5003d1e8ab19dc434f7ebebc308fd769cf5eff6d5475e673872fb74ff70eb20c",
+     "sha256_sorted": "13c78f9bc406b32802357dbc9dc64fd7b21f88c7c4de986493b58fc4658b5e16",
+     "lines": 1828
+    },
+    "out_merlin/merlin_1_famA.in": {
+     "sha256": "e1596393a2e9dee8bdba4194d121d9588a26b3b020681d646af65b9db50d4d78",
+     "sha256_sorted": "d5c9796a69e3eeb549a42557245622917631d68136e22ec15453fa705ece12e2",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_famA.map": {
+     "sha256": "7b7a6a180b34a3dd207aa2447ede6d112e67ad1b792ca753be69f5ab1388a416",
+     "sha256_sorted": "40d81d06d137891917089e7cd25a253eac6e227a6ef383635512ec78cc438784",
+     "lines": 915
+    },
+    "out_merlin/merlin_1_famA.ped": {
+     "sha256": "9a2d9af7045f3cd9aedbefbc6f5636476ff45f2a612bdd3b6cb76b8df85b0331",
+     "sha256_sorted": "9a2d9af7045f3cd9aedbefbc6f5636476ff45f2a612bdd3b6cb76b8df85b0331",
+     "lines": 9
+    },
+    "out_merlin/merlin_20_famA.dat": {
+     "sha256": "281a279b6fc4f501db8bf10cf38b58e3d297d1b8bad101550c35cc9ed3c53220",
+     "sha256_sorted": "57a84d0e3185b05c5c3ad6c8b334a27efbb9555eb2ea24cf81f634606b66ee72",
+     "lines": 361
+    },
+    "out_merlin/merlin_20_famA.freq": {
+     "sha256": "27a790abae2261af38d208d57e92f7783a25a54ef35d9728f5adb2d52f5f7a1f",
+     "sha256_sorted": "e943768986280cb7587752fa5903da73d1f7e5760291dd1a6fa7a41e74d7c81c",
+     "lines": 720
+    },
+    "out_merlin/merlin_20_famA.in": {
+     "sha256": "9247387623bec7a0135c4e9649be78f914ade535af9bc815aa79bc74f6545b16",
+     "sha256_sorted": "058332a8d0ce80c168cebda2121db1a221458d70f402c2c788b9d0fa2049c59d",
+     "lines": 8
+    },
+    "out_merlin/merlin_20_famA.map": {
+     "sha256": "434a883983ec182df577b839d81018b782078efc56c3640da7f7a3176da5679f",
+     "sha256_sorted": "7af43342d72286b848aafeccf0f9a5771d3d1892800964b4e77dccf9f92a9f4b",
+     "lines": 361
+    },
+    "out_merlin/merlin_20_famA.ped": {
+     "sha256": "0f7967b60f7d6b400d84d9d659816ff9f031ab5d273de56f297417b107c2d2e9",
+     "sha256_sorted": "0f7967b60f7d6b400d84d9d659816ff9f031ab5d273de56f297417b107c2d2e9",
+     "lines": 9
+    },
+    "out_merlin/merlin_21_famA.dat": {
+     "sha256": "3d1275875b082c439bbc07e3fe1caed9034a407b071b25ef8151f7f15f8efb8e",
+     "sha256_sorted": "11dfa8d2e4363ad101f5feeed705741b3048436a8111981007b44cfc257051c9",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famA.freq": {
+     "sha256": "a3c0a0e2a4af7d42d61ff5a308a00c831894a5de1d24f6dcdd9bcdf6e32da1bc",
+     "sha256_sorted": "fc4bcc38d75999da12447f9e7467d133984888e166b6a09505d39dd1b3174e98",
+     "lines": 404
+    },
+    "out_merlin/merlin_21_famA.in": {
+     "sha256": "8bb2b041229c2c76f7a85334f6f154a482131e33fec026f3cfcb740c5ddbbd9f",
+     "sha256_sorted": "7f9fa8d76f711ed681e059a08ad83608364ead202739237ddbea08e25e0c8c86",
+     "lines": 8
+    },
+    "out_merlin/merlin_21_famA.map": {
+     "sha256": "50a38ea549c8ab2313851fe5648b630cfa4f73e96531fc63c946bd345c680b27",
+     "sha256_sorted": "1bf70fe6a598a5889206b21f869c0ff520bed42295ae5ed3823de2b96c0090cf",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famA.ped": {
+     "sha256": "24de184199937fce6763e02b18d1ffc4979126d5550413668ae59016be18dbed",
+     "sha256_sorted": "24de184199937fce6763e02b18d1ffc4979126d5550413668ae59016be18dbed",
+     "lines": 9
+    },
+    "out_merlin/merlin_22_famA.dat": {
+     "sha256": "88e5bd58740a816f902bed2664c23234d3cf388ef9873409031ff3ae73353115",
+     "sha256_sorted": "b15ebab504d1f5e7a37a03ca5f58114ee8003470f65600fe6d22624191d6fff7",
+     "lines": 233
+    },
+    "out_merlin/merlin_22_famA.freq": {
+     "sha256": "55acb0868935376523262fa7b8b9817d820767dff17e13cdc55770c989ea09b0",
+     "sha256_sorted": "2ea82ec3d293ab35e14fc106804b436c041555cb86528fbde66e61780598e13b",
+     "lines": 464
+    },
+    "out_merlin/merlin_22_famA.in": {
+     "sha256": "193d5bad1caf25c6d9767ab9e0af8da1cb56c12002e9a3e6858027ce768c5879",
+     "sha256_sorted": "5bc1c63781410ca0acbe26ff0f21967081b57a7ec4c3e68fe3a5cd4a61e67ccc",
+     "lines": 8
+    },
+    "out_merlin/merlin_22_famA.map": {
+     "sha256": "aa8c3e34b433588f44ddb0e4ff76ef986d2d85089d6d6edc65e2ab95612f96b6",
+     "sha256_sorted": "fa5f5be9becab202eded668c139ca4ec0e3b984e2cab4696b57114229042a1d7",
+     "lines": 233
+    },
+    "out_merlin/merlin_22_famA.ped": {
+     "sha256": "f199174bc630119189278cda9b3ac412eedaa3e9db61da80e803cd24a28af8ff",
+     "sha256_sorted": "f199174bc630119189278cda9b3ac412eedaa3e9db61da80e803cd24a28af8ff",
+     "lines": 9
+    },
+    "out_merlin/merlin_23_famA.dat": {
+     "sha256": "b4c57f9a8c90b96ebac1e0e8814868eb9791b218da1d8768de4ed16a2754c5d5",
+     "sha256_sorted": "422694f09ffd359db4f56da2869b02ae5bcdfa1d14df4ffb1ffd4c35ca249bb8",
+     "lines": 597
+    },
+    "out_merlin/merlin_23_famA.freq": {
+     "sha256": "c3d1f8b3f0d6278b5dabe5185e69e9adcb1fef93a3f5fb44fa901d277589743c",
+     "sha256_sorted": "0b0a528f82b7326b5eaa9d3af378925e1873524bfc91b3be9b808bee3eef485b",
+     "lines": 1192
+    },
+    "out_merlin/merlin_23_famA.in": {
+     "sha256": "b90b82614321b80710e2a64bebcf9bcc8aedb391a9cd3f3ad1ab4daaac2330b2",
+     "sha256_sorted": "3294618c5c2d127b10b90e82d324bd223a1a744efc98e82611f3ff6675c637e4",
+     "lines": 8
+    },
+    "out_merlin/merlin_23_famA.map": {
+     "sha256": "63ef02ae6838aa4b84a4e1f67e038ae0aaca794122e7519a602307b12cc65b02",
+     "sha256_sorted": "398f7e0ae10ffadc0a7baef2f912af1cc63429c4b79c8dfb5bbae649212f6104",
+     "lines": 597
+    },
+    "out_merlin/merlin_23_famA.ped": {
+     "sha256": "fa30f17677b4e378f38c16aa6b4cd59e48059d1c39aa300489c473e3833b2e07",
+     "sha256_sorted": "fa30f17677b4e378f38c16aa6b4cd59e48059d1c39aa300489c473e3833b2e07",
+     "lines": 9
+    },
+    "out_merlin/merlin_2_famA.dat": {
+     "sha256": "5879733f4dc7f4a70b4ecd650eeb1b01ddc5878e7fec07abb21ba9ff2e2855f3",
+     "sha256_sorted": "e33f9d16c89590148354e1815ff474bf3e796943b529a4530ce7fc76c8ae9070",
+     "lines": 864
+    },
+    "out_merlin/merlin_2_famA.freq": {
+     "sha256": "1ae4aab0e3fdb52c523f4e6c019ac8218c08bc656fc9d65fcbd75d7c23cd1b83",
+     "sha256_sorted": "a4766bceb328d0893e3813893049d39a1e09d42eac92c45f795a3d114272484f",
+     "lines": 1726
+    },
+    "out_merlin/merlin_2_famA.in": {
+     "sha256": "7edb24ea4b5fe4494742ef0409cca26a2f3dd1de1510d9a4c92cd6a8a49fc5bd",
+     "sha256_sorted": "3f52e20df7580214783cdefbe586ad70525dd15e812cf06c910727e0a0a9f553",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_famA.map": {
+     "sha256": "bf5eba39a5a56197a1310db355be3bd52aeedabf5752e9beb19c53955bf8cffd",
+     "sha256_sorted": "fe02135b8e3ff73b9fbb395bc07786657f31c5ee6d19f35fd3132bb458a013db",
+     "lines": 864
+    },
+    "out_merlin/merlin_2_famA.ped": {
+     "sha256": "d3fa331c2d325e39436727bc9e23ada40e36cbfeb5add2eb547aec6dd50f25dc",
+     "sha256_sorted": "d3fa331c2d325e39436727bc9e23ada40e36cbfeb5add2eb547aec6dd50f25dc",
+     "lines": 9
+    },
+    "out_merlin/merlin_3_famA.dat": {
+     "sha256": "7fd42b7f048df9214e4fb214867f7180576d26f9684d1aea4b69c0610dc16c03",
+     "sha256_sorted": "6a1aacb857f14d0cc5cc98fd673ca27bd11cb349bc4282122940c54bc5a1b0d2",
+     "lines": 744
+    },
+    "out_merlin/merlin_3_famA.freq": {
+     "sha256": "ba46eee1d8e16d1383a9d358e56b462893080c6e1ade6b57dfe060f757e7b94f",
+     "sha256_sorted": "afcacfd7721a377681777d7312dc195d9a04d7a3b0d32fc818c3e360e59a15d2",
+     "lines": 1486
+    },
+    "out_merlin/merlin_3_famA.in": {
+     "sha256": "4de68d5da4480be031b999799fdea7b48ef3a8f2e2d1b3c47f6e1ec28bec593c",
+     "sha256_sorted": "615e20692abe7e2cf59d24726f1da418a9ba31a47f98a643a5517442787b5d0b",
+     "lines": 8
+    },
+    "out_merlin/merlin_3_famA.map": {
+     "sha256": "c56db22a3126168973c97da74628bf2640731c81209ae5f0eaa2c83ceddb8869",
+     "sha256_sorted": "65850a235fe70ea1396459431afe9e4a05adc5f8dd3bdea87d2d1a2cdc91702d",
+     "lines": 744
+    },
+    "out_merlin/merlin_3_famA.ped": {
+     "sha256": "5b082e5cca140d5000ea867f7505def90dcb411ab07d6e19c9661c90682a5791",
+     "sha256_sorted": "5b082e5cca140d5000ea867f7505def90dcb411ab07d6e19c9661c90682a5791",
+     "lines": 9
+    },
+    "out_merlin/merlin_4_famA.dat": {
+     "sha256": "2e4f30a60f192f20f68bfe4a2230ad62659818dc2f75052d86814d51b9b4a3c2",
+     "sha256_sorted": "4094981423a5819f2cb2a2f2a3d91858716dc26f4b9d67a3898424841dea118b",
+     "lines": 704
+    },
+    "out_merlin/merlin_4_famA.freq": {
+     "sha256": "758ac343785299e6cbb2ec0f4177f879f49ccb8c279bf1a42230a177c73d22f0",
+     "sha256_sorted": "ffa721d70175b55e31e40e4fcac91984133e378fd27ae694a38a41214c423953",
+     "lines": 1406
+    },
+    "out_merlin/merlin_4_famA.in": {
+     "sha256": "2cdf23903a37777399a50a7cdd4d69b78d3e4dab8b9dcd687175ecfb27f62392",
+     "sha256_sorted": "ac61773214032ebdaa7956dd5aa3a1e12c11700bab05d5ea827b110fd0a5507f",
+     "lines": 8
+    },
+    "out_merlin/merlin_4_famA.map": {
+     "sha256": "21fea8a52819eece733a0f16ae7de4719124bf93e3e4d062c2424b934dcf1429",
+     "sha256_sorted": "2ab3534bcc25a52cdd6bcc429e5e8fa385f47a3067f935055b4596a09f43a219",
+     "lines": 704
+    },
+    "out_merlin/merlin_4_famA.ped": {
+     "sha256": "a7e0adab9f88d6f55d26d4b95eefd755ebf104b08c030dceb9ddcf62a5ed6b26",
+     "sha256_sorted": "a7e0adab9f88d6f55d26d4b95eefd755ebf104b08c030dceb9ddcf62a5ed6b26",
+     "lines": 9
+    },
+    "out_merlin/merlin_5_famA.dat": {
+     "sha256": "e26dcac0643d9274881c82c085c8c0018b68ebfbdcf559600ddda2c3ec30a59c",
+     "sha256_sorted": "548f6b5ae3fd12320c4935b3ae545d07605c6d7e405494a329934d347a15a514",
+     "lines": 676
+    },
+    "out_merlin/merlin_5_famA.freq": {
+     "sha256": "b7e84ce0ea02118bb3bf9b7a65d1eb51060688d77ebe9827f32d53a74fde275c",
+     "sha256_sorted": "db1c56a74cf7b5d059ce19a9cca46bec60962e6c859eae23b257ad8bbdc8fdc3",
+     "lines": 1350
+    },
+    "out_merlin/merlin_5_famA.in": {
+     "sha256": "e2d2439f55c3be7c33a91a25ecc246b9a8260021e6f32c3b728a54ceb0f12dbe",
+     "sha256_sorted": "62b687bf992ac4c973dc68e75ba895ffcd02a2b7ab676051feb4e020591cf1aa",
+     "lines": 8
+    },
+    "out_merlin/merlin_5_famA.map": {
+     "sha256": "62d122161127bdce8395b792517b596f7797c4857334938fac1d95a259ae2940",
+     "sha256_sorted": "f22dc36e7ded0dbbe500f5bd0a6640d4a62e69108a1735789ab8a4c420d05d23",
+     "lines": 676
+    },
+    "out_merlin/merlin_5_famA.ped": {
+     "sha256": "3d1304e4bf3d0d73fd9fa63cef698b600a6542d51aa650cfdf5f932646457106",
+     "sha256_sorted": "3d1304e4bf3d0d73fd9fa63cef698b600a6542d51aa650cfdf5f932646457106",
+     "lines": 9
+    },
+    "out_merlin/merlin_6_famA.dat": {
+     "sha256": "4c8c34f10ce560e4bea1fd178768d99b1a93ee776e68716f215697658dd05de5",
+     "sha256_sorted": "3a6fb54c01e257992368779ef2128b0155822d4bb52de6f8c879baf138a618ef",
+     "lines": 629
+    },
+    "out_merlin/merlin_6_famA.freq": {
+     "sha256": "05ed3035288268bc13ffd7b17e027be50fcf3499db23f33910495069c6a8cb11",
+     "sha256_sorted": "dd4578c7f1732d9bd6e8734cac52ccf8b5c3a0caf25c5c4188308a30491dbed2",
+     "lines": 1256
+    },
+    "out_merlin/merlin_6_famA.in": {
+     "sha256": "f42af3f106587b635df734c5e7d997ea90f8de5f8b19f6e9b7a965af7872e7c8",
+     "sha256_sorted": "4a0619e12dd33fcc803634bf442190b5e69412127de28646e9ce26011e3ee628",
+     "lines": 8
+    },
+    "out_merlin/merlin_6_famA.map": {
+     "sha256": "06fe4562e4d61f0dad1af94ab7f286716c5bdd4bd2ca0d2dff6d3ffcfe52a4f2",
+     "sha256_sorted": "abd528eee44bd651bb212662a99cfd3f1079806949fa0846aab8c1bbfa53c4bc",
+     "lines": 629
+    },
+    "out_merlin/merlin_6_famA.ped": {
+     "sha256": "46bd67375c08a17577fec1397e8bdce18bfa5da457b98602d8c988470e794f83",
+     "sha256_sorted": "46bd67375c08a17577fec1397e8bdce18bfa5da457b98602d8c988470e794f83",
+     "lines": 9
+    },
+    "out_merlin/merlin_7_famA.dat": {
+     "sha256": "864a71f71f52e11f01b3e76e2b00169f9dbfc3a7659194bdd3bcb2c877dea984",
+     "sha256_sorted": "7bedef1d26ba41aedc2c5fb1fc77bd3e8155f39e1b993268b30e24ea5717021b",
+     "lines": 619
+    },
+    "out_merlin/merlin_7_famA.freq": {
+     "sha256": "7df47e8d3f3be44c96e612c86e540d6a5287bc719cb804dd133e08026ae897fd",
+     "sha256_sorted": "8ccb0d917fca5f5d784a18fcf76ff1cec45068ea4f73e63b45de5336f2a39e8c",
+     "lines": 1236
+    },
+    "out_merlin/merlin_7_famA.in": {
+     "sha256": "1f8bbbadcc54bd7dbe33b380053da406a04f8ade84e4146e7e4ce851cdb8b9c2",
+     "sha256_sorted": "c2b71d6f9871ab681593cec01739e975a57985581264710e694f809462c54675",
+     "lines": 8
+    },
+    "out_merlin/merlin_7_famA.map": {
+     "sha256": "fd52f0d426fa0511f50edf0ec4cd5ff2f6767c10ef202b12cb9ee827f21f9efd",
+     "sha256_sorted": "44d2b20982e4fe35e92721df67181b743d21c4652c7761aca201c0f6412a58ae",
+     "lines": 619
+    },
+    "out_merlin/merlin_7_famA.ped": {
+     "sha256": "a049902f1e5808fbeee6ee9bd06e946452db1d8471d3d5f7b866bf9ba65ba2c5",
+     "sha256_sorted": "a049902f1e5808fbeee6ee9bd06e946452db1d8471d3d5f7b866bf9ba65ba2c5",
+     "lines": 9
+    },
+    "out_merlin/merlin_8_famA.dat": {
+     "sha256": "28ba4a7b45f1c8f33df109eeced1a6a1cf243ea7e36f07016cb12720081223cd",
+     "sha256_sorted": "e1f6c9bd4d89f28d65717d276af8dad621345c426e911690c3cd183e232cf155",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famA.freq": {
+     "sha256": "a6f83321808ffb6fa7874552f0f292b8078e07cce7e671c3fc827b8091ad5396",
+     "sha256_sorted": "f479ddf5fda970b7a32be8a11dc8a2871363af8de07c9697d111ffdb2f1ca15a",
+     "lines": 1098
+    },
+    "out_merlin/merlin_8_famA.in": {
+     "sha256": "a7c4ca7644d274926fe8475e1fe8c513a23f8411c977361e84cd0ef60854abde",
+     "sha256_sorted": "1337b71005849bc6f5f39e780c4077e0b93a9fff59f8b31ad1880d63423e5e95",
+     "lines": 8
+    },
+    "out_merlin/merlin_8_famA.map": {
+     "sha256": "697af8e14271e4222f01d409465016247bdfb4ef5f0cb40faf36581e067a54f1",
+     "sha256_sorted": "727426605ea3dbac8312d62ffdb36a77fd3cf78c4e10ced94b6b0ac5ed10a75b",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famA.ped": {
+     "sha256": "cecf14aafe5faf2d743f8a0bc65496641f5adbc8b6848c54f7e4b1c762bfc0a0",
+     "sha256_sorted": "cecf14aafe5faf2d743f8a0bc65496641f5adbc8b6848c54f7e4b1c762bfc0a0",
+     "lines": 9
+    },
+    "out_merlin/merlin_9_famA.dat": {
+     "sha256": "2e28a6e2dee1599b4d86393f3dfcf363cc6ed922029885a9342b715994f6e86a",
+     "sha256_sorted": "41bf00e02e74b05eb90460a9ef73cd6864e16e3ba7fe83eb2e28fbb15fe13c41",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famA.freq": {
+     "sha256": "7f8f2669dd8f3c0039a272ab8e3152377ec008b2ff7654e56f2574e3ee84dda6",
+     "sha256_sorted": "fb425d8b6346125feff8dfbc9c6c43be5269abbd17945f8333555e77f3bcbc97",
+     "lines": 1082
+    },
+    "out_merlin/merlin_9_famA.in": {
+     "sha256": "bd3b185314f57229f924fa9776ed9b886facf66852177ea6b0342245cc3f0304",
+     "sha256_sorted": "3de898484ae0a43cc61cd41a435a329fdac2bb624ce1fc7427e8baa6cf14b5a6",
+     "lines": 8
+    },
+    "out_merlin/merlin_9_famA.map": {
+     "sha256": "25b60794ff3b620610bdcf3d40e0b09332056ada8b353a3928d80821288f8aea",
+     "sha256_sorted": "4f692f651edf5e053602866e5a72ff779e498f7a1e8368079eac17f82d0f4cae",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famA.ped": {
+     "sha256": "ee01a95d774f00a4a7fb62383eb4f83032f943d9cd55b010f11210ff5f14ec98",
+     "sha256_sorted": "ee01a95d774f00a4a7fb62383eb4f83032f943d9cd55b010f11210ff5f14ec98",
+     "lines": 9
+    },
+    "out_plink/plink.map": {
+     "sha256": "a037d5b719ddbd841fa47ffbc4211f066a2fd5b32cf8f0de3b944339615397b7",
+     "sha256_sorted": "ae6cf4eb957ad78d056735b85110d62d72b1973ee88f735d46a9c1256a84d456",
+     "lines": 12130
+    },
+    "out_plink/plink.ped": {
+     "sha256": "6a9e67bd430ddc0fdcf29cd59ae8db62eb1ae84d98238efa3a4da13face00ffd",
+     "sha256_sorted": "6a9e67bd430ddc0fdcf29cd59ae8db62eb1ae84d98238efa3a4da13face00ffd",
+     "lines": 1
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "9a943d00c513b4c9d20fb9dfbfa1abfe4c03175cef02f104d7edacffc2c9b9b5",
+     "sha256_sorted": "c638944eb3dc2ed55c3d2cd1716f9d1b7e0a7eff94f50d68ba5aef72765b9156",
+     "lines": 11
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "87340853ec942614dfe9ada7af7fc4f59c89d5285fb76a38ead412b34d9288d8",
+     "sha256_sorted": "b15c17d64769fcd74a48e7fcaf6dabb4b840177f6c6fa8b94cb9ad51eba44a82",
+     "lines": 10
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "718ad954bedaccab3fa5fb129e7cabd329b759521b835963cd7ab0496c84cf26",
+     "sha256_sorted": "a73fa1832af9ca92bbc6a317f31e0b463fc070f026637d9e1d03248e008f2b0d",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "13350dff102ac4f8c388e0c2742e3b2f4372ac072059d0f1d3466662cd4fa072",
+     "sha256_sorted": "15011381dcc5c70c4854c4152f2acf46161762c05a46bf03d9b3d2af7d41d091",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "480478bc16ff6b00d5eb56261a3dc3a42c49f1031dedf0d02ece641f9707902e",
+     "sha256_sorted": "ad37a13a4660108a70d4aa308906c8c9dd06d6843c2c8e6b9c97ccd809d72f71",
+     "lines": 10
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "8a5682bb236399859e50ac5caa805609459d01534ec005ca277fdb68a48cf427",
+     "sha256_sorted": "dc474ddfa1df7a5e8561bd6ec4f35628e449179b966803cd512b40214c12f072",
+     "lines": 14354
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "c77099533442e0debddcdb20325f11235b83e7c957f3f511cd6e7c011f27372a",
+     "sha256_sorted": "fb5e4ca20aade88d51227584938651aa9aa51c3a51014f9a24519aad4c1f69c7",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0a5ebb0829da7e49eb3576dd7b02695ef1caf860f562d3e76804bd097e1540dd",
+     "sha256_sorted": "3626f2c5e7697c274ef91a350ab6b52ca4bc6045de4a4e3d663e17eff9d54897",
+     "lines": 12342
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "2e91be2a2e5a0e66429a965c170832022c122ce76fa0ceba52a14d86f5d330d8",
+     "sha256_sorted": "f8fa1182e1020a87b5eb19c474954ae4f6c0dd20e7de4851ef177a968ff2d7d2",
+     "lines": 574548
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "a4fb742d59f749973f8ad42774a65745ccb67ee2bd21e1f8458398221633a0ae",
+     "sha256_sorted": "e64b3d38b389bf5203b1a1ed97d2a6d38588c4acdcbc884a642a2619a5f15a8e",
+     "lines": 10
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "cca6d82b9074b75cdc2f309eb80d2359e5663ff42567a3ba0db3caa296e141dd",
+     "sha256_sorted": "4a8019d8fd255b981b0823431a6f70bb14e0726d0d6ea0a0bf9499f47621a283",
+     "lines": 12130
+    }
+   },
+   "steps": [
+    {
+     "seconds": 2.15,
+     "max_rss_kib": 85632
+    },
+    {
+     "seconds": 15.4,
+     "max_rss_kib": 1263332
+    }
+   ]
+  },
   "illumina_famT_610": {
    "files": {
     "out_allegro/allegro_10_famT.dat": {
@@ -10219,6 +10943,730 @@
     {
      "seconds": 14.97,
      "max_rss_kib": 1263644
+    }
+   ]
+  },
+  "illumina_famT_610_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "03cd3fe5d0efb85f33b9399962c5d5de08de27620082fb27e8159a68a609a999",
+     "sha256_sorted": "2c3c2c6a1b6c3ba4ee81e349cc458850d00d9881dbc6e16cd43815585c289602",
+     "lines": 581025
+    },
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_famT.dat": {
+     "sha256": "daf21bce1f13734af51323f9f78c79ca23b7851ce97f3cab68c4c42ae842996f",
+     "sha256_sorted": "86e8a37e8daf1e21175fd91ed7e96eb98a28ea36a6ae4ece6bbe59d7e43c45d5",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_autosome_famT.dat": {
+     "sha256": "589f027461a81c71f717a02674e25cd09571110f3d4dabfc23275845ecf6c680",
+     "sha256_sorted": "e5835a0c5705d8f6c4ff05594e3c54857ea69f6604725a147f1add7660e6b9b1",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_genome_famT.freq": {
+     "sha256": "f9968b0c5802f2bc380ac7b47cf3720afa0f457f881aeeb40c8d1164c392a54f",
+     "sha256_sorted": "86ca0d5184e36c2d5750bf1ff642282ada57171e2ac846d79af740e40a973f18",
+     "lines": 24260
+    },
+    "out_merlin/genome/merlin_genome_famT.in": {
+     "sha256": "4bc55415053371afeacea2e7708b9b595f1e54a2c9713342868051661133fc9b",
+     "sha256_sorted": "ffc6b20abb19340a8579984c786b0b33cdcc16114a05128fcb31fae6cbcbb1a0",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_famT.map": {
+     "sha256": "006d6e9e93152b8040947c2c8f1836f4820f9c59cb96ef500686a5529ea495ea",
+     "sha256_sorted": "d95077ce9a2ac4fc2643b3f85d80948396e645a032eb6e72d79c7222b199e95a",
+     "lines": 12131
+    },
+    "out_merlin/genome/merlin_genome_famT.ped": {
+     "sha256": "3444928e47974a726129de009dfa106cf4b5f385c0a70f4a12ef6314fda6102e",
+     "sha256_sorted": "d176d190ab1a210f0056f6e22cbc9ef10e6aab0ec45df4ba115f3e0193ee2eaa",
+     "lines": 11
+    },
+    "out_merlin/merlin_10_famT.dat": {
+     "sha256": "cbf20a19e095a42223114aabeb1a6c6d0fae91b682598f68ca94153ced81e86c",
+     "sha256_sorted": "550da82a47390e6afa196181b0392581d43b7ccc53dc0281d6c862797b21f686",
+     "lines": 582
+    },
+    "out_merlin/merlin_10_famT.freq": {
+     "sha256": "2e843b9ad76250ffee1801c68cd40800404650aa886c97c52b8cfc9f2faf8bb8",
+     "sha256_sorted": "fcf0e0c57c2c22842b97bb7d6c737f9d2c069860cb22079e86498f61a2f76646",
+     "lines": 1162
+    },
+    "out_merlin/merlin_10_famT.in": {
+     "sha256": "573ca3f1ab046eba227b51531f5812deb40957ced3bd57c6052ea06fc04a91c0",
+     "sha256_sorted": "30bd22af1d18a6c7f949a8ffe9dd990fde69041fd61ea8c94fdac24210ee4b5b",
+     "lines": 8
+    },
+    "out_merlin/merlin_10_famT.map": {
+     "sha256": "27aa3331efbc6de57c67b280488ee782fb01fbf61b678fb043c3854fdde17d82",
+     "sha256_sorted": "e77ae82885632f508ed8c423a64dd88eae496324fdfc6d825fffb6ceee12e804",
+     "lines": 582
+    },
+    "out_merlin/merlin_10_famT.ped": {
+     "sha256": "2f2cbd6107520a72cb8da320ba24a19b551ae65d65bd94e8af86a7cb5acb3625",
+     "sha256_sorted": "9c6f036cf68ce04adb07c79c9e37b859506b4707b3618773bc5ec97e3666811a",
+     "lines": 11
+    },
+    "out_merlin/merlin_11_famT.dat": {
+     "sha256": "9a5ddeedba88afe844a964445f05d81cbb4970f16612daf1e9587e6c7b618af4",
+     "sha256_sorted": "750e9162486a128d9363e00b965cece7e670e627ce68e3288dfe302229f428a2",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famT.freq": {
+     "sha256": "5346766f5686569a96fd69a6113747018037160b23a5ff1a7d59c7052accc062",
+     "sha256_sorted": "e5dfd0893ef3b503a252b5cd0a69af72dd1c759f56493a43625c9e91ffcbca50",
+     "lines": 1054
+    },
+    "out_merlin/merlin_11_famT.in": {
+     "sha256": "4e55fa9a2d9a299b16da858e0ba7ddcd122599b5ba552579ca41965eb20c5da8",
+     "sha256_sorted": "92a975314d07e6be1c0cacf203a2ddb378f44a509115e7de5403393a4f5ef674",
+     "lines": 8
+    },
+    "out_merlin/merlin_11_famT.map": {
+     "sha256": "ec025ea7036c014826ddfb3919956273b8248c98c425f3cc9d3bc9a6ba9d9803",
+     "sha256_sorted": "b2e40ea3a919ed790e3bdc9f3111948d48f042f6be6f3219050c2496e6debc40",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famT.ped": {
+     "sha256": "5b663567dea309a2f6a2aaa9ab5cde5b1e10c87b043b23ca4b867192b5de939f",
+     "sha256_sorted": "483e2791125fefddf531e66cbff870b7e5be52c2e6996c690a74ef8922740b23",
+     "lines": 11
+    },
+    "out_merlin/merlin_12_famT.dat": {
+     "sha256": "c08b32a3366ac9be45440b7aca589eb11548d8fa3c360e617f815214aa69da06",
+     "sha256_sorted": "6438aacd40ce948e72ab4ff8dd3e2ca64e352553c1cf745527a66a3543c0ea22",
+     "lines": 580
+    },
+    "out_merlin/merlin_12_famT.freq": {
+     "sha256": "e323a4921c1c1191ea669f069d57c7bb1745032b02c4740f4565611043af322f",
+     "sha256_sorted": "df354928d15aa211ce6620012686e8003f09d22365ac5143525f0be9ae404e0a",
+     "lines": 1158
+    },
+    "out_merlin/merlin_12_famT.in": {
+     "sha256": "5efa5d166220867828293bbf765fe4206553f42f7dbadbbc5d211fa8dc446302",
+     "sha256_sorted": "902c9418a0535f6d93a43976c619b8a6555f60200b64e868717ca5bd6e951aea",
+     "lines": 8
+    },
+    "out_merlin/merlin_12_famT.map": {
+     "sha256": "f5b74962a1c91a6c4aa87f4de5f6ee7bb212ac910f778b0cb772567f18b06b2d",
+     "sha256_sorted": "0233e5e7c1b48ce589abcae27f65712ef9acd88ad4dbec64fda845e6020ab3d2",
+     "lines": 580
+    },
+    "out_merlin/merlin_12_famT.ped": {
+     "sha256": "244df5fdbc2e9a7f1ffd639d90fe9b27e6d8cb147a4c8e4a1d6637025dc99ae0",
+     "sha256_sorted": "b1589b84dce42e8e32ad0e721945494f934fec96ce45076aec817abca17091b7",
+     "lines": 11
+    },
+    "out_merlin/merlin_13_famT.dat": {
+     "sha256": "283c6068f46a756005d64ed8369b72cce6cd330b214e4fb790869140ce61884b",
+     "sha256_sorted": "83ad6bdc2f05218e0832eef52e6efa4454c354b7cb84cbc277b41d70e618ab52",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famT.freq": {
+     "sha256": "d832961946b10271499a4f1cf2f128d694521457bc5a35b58e54021b6bbf9025",
+     "sha256_sorted": "b9e2320df3a0ce31de8d07cb71aef56a9ab934e57a2f2155027da74727c66ad0",
+     "lines": 828
+    },
+    "out_merlin/merlin_13_famT.in": {
+     "sha256": "d15419ae304421501ac35dafcda34dc64e5e38ecc3c2525c3fdeb59a6f4de624",
+     "sha256_sorted": "4d0ca89b8feafbddb69ce05fa6f11fa870235d5afab7747bd35d5c4db5d7db19",
+     "lines": 8
+    },
+    "out_merlin/merlin_13_famT.map": {
+     "sha256": "690ea8a2a4660a1d94177af01f519c7b772d7b18428f8e7a08bf8004326d82b0",
+     "sha256_sorted": "5953ac4e8fe65915d6f025836ef16ddecff581f9659240e5e70b7e0758ca8f55",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famT.ped": {
+     "sha256": "0e23efc18ad37bd8ce4adc712edbfc8fc6f85ba380544bbc42c367a9924093c2",
+     "sha256_sorted": "957711532ba723999c7abcfa14e4b8c1cd686f6a258a5dd87dc7a691e8216078",
+     "lines": 11
+    },
+    "out_merlin/merlin_14_famT.dat": {
+     "sha256": "f31eb840776fc0734021c26d123cd6a3eb33531a20f23dbedfc7d34b52317656",
+     "sha256_sorted": "36261071e6aef7eb2326c14f218305da78a4be49ff5d116f247d02ae232764a1",
+     "lines": 386
+    },
+    "out_merlin/merlin_14_famT.freq": {
+     "sha256": "f7fff2a2302026ce755341cef419210c530b9b2c3c5fe039c51f17af54df5a8b",
+     "sha256_sorted": "0e035d97a5b8a9816a175979a828b16e9c00da46b71d72cdc794e80ab97e3f08",
+     "lines": 770
+    },
+    "out_merlin/merlin_14_famT.in": {
+     "sha256": "b034827ec53eb5a7d1462fa938d225e81f0c08a1f341d25640aa578884f372ab",
+     "sha256_sorted": "590ebdbc0a6634dc1c5c9765f048d09b5ddae48f449f8924a2e371192a5b2e87",
+     "lines": 8
+    },
+    "out_merlin/merlin_14_famT.map": {
+     "sha256": "548466f62f147da9b6df8d5a3edd72ddf38e8ef6cb1cf62fc2d474d2847113c7",
+     "sha256_sorted": "cfe1d9c2b295ccbf9708c837fc50ddff3d17479ee70d28bce45b0075c7c27df8",
+     "lines": 386
+    },
+    "out_merlin/merlin_14_famT.ped": {
+     "sha256": "ace1a288ea98116f343012684571d3b896b95b28f56ce7e4728f705e0180385b",
+     "sha256_sorted": "a5a0d205d9cf3626fbc6a0b919cc54e16e9a842e9ed7c5c086da75d3c5b539e7",
+     "lines": 11
+    },
+    "out_merlin/merlin_15_famT.dat": {
+     "sha256": "e6a06517544643b73a4902256e8ba8833288c03ae6086d876affcd53e0690070",
+     "sha256_sorted": "819bcf35244b3961b239f11b3214b3bac9167767238251b86701d6289d486d26",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famT.freq": {
+     "sha256": "700e238ba8b960ead9f7e9a4958197438b5dd56fe660066913985c988d0a4c18",
+     "sha256_sorted": "232a1ce6837e9673fdfea9788422f98a3d9d658c285bfeebc484b03a5c20a722",
+     "lines": 818
+    },
+    "out_merlin/merlin_15_famT.in": {
+     "sha256": "65becaa562f6878729e72b90ba6e6320b94ffd4387e7e55fcaa205540f84bdaa",
+     "sha256_sorted": "554e71e0d520c243c1eb6a01a515045366e335ee738c509f8b6b5da3e43b8c71",
+     "lines": 8
+    },
+    "out_merlin/merlin_15_famT.map": {
+     "sha256": "892ca2466557dfbfccb23a282dfb7313a186ac130e9a43f291ce23ac8f4c9295",
+     "sha256_sorted": "e55f5c1d2ce0ffe8f1689fe74e80131d98cc32af571af63fcd13886c505dba18",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famT.ped": {
+     "sha256": "cdfbd775517f7b3d843aef2c0eb7f3b5f7dbe587860bc0a01c26080753dbfe94",
+     "sha256_sorted": "7e5b9e96d6ec7d65786c398d01ce92a2981af2b61c2244792e09b8196c19e071",
+     "lines": 11
+    },
+    "out_merlin/merlin_16_famT.dat": {
+     "sha256": "8af3afed6f6e6dc4e941f4569999ea239f46224f2482deb8fc010066889b692e",
+     "sha256_sorted": "a70b9e25ba7c20513fc6fe42ae3c8115d6f6e02a52e10acf30439137741ba746",
+     "lines": 440
+    },
+    "out_merlin/merlin_16_famT.freq": {
+     "sha256": "443d83fb8d7c80cab28e23c9391acb0971d4afcf68dd32aea84bf23b4d3132af",
+     "sha256_sorted": "ff83cb90633368e8b1d0983ac770323cd6ad2eb450c1df5f73b6f615c2f749da",
+     "lines": 878
+    },
+    "out_merlin/merlin_16_famT.in": {
+     "sha256": "3a3f73dbe3b884059c5cb93fea1be87d892f73c21b1436ffc647c3142014aa18",
+     "sha256_sorted": "9275a061eab5a9b9496dd498f11be24db384e70a51434e1cb60f378bd556c499",
+     "lines": 8
+    },
+    "out_merlin/merlin_16_famT.map": {
+     "sha256": "947ce1c7cde623a93a72b9b938619e5d9dca5ef5f0d36093ab5c8aceaebbca63",
+     "sha256_sorted": "f5b12ed6486b9941774c7ce7cd684fe3c8a836d4c3f5f3316ec593e1fea67499",
+     "lines": 440
+    },
+    "out_merlin/merlin_16_famT.ped": {
+     "sha256": "c509099ac2a832293afee92208a8c604b18cf9d405b28a4a234895a0979712f2",
+     "sha256_sorted": "540039c220fecba6e06592ad44e0e30d773fccd1b8a5257edb14fdd3807ea182",
+     "lines": 11
+    },
+    "out_merlin/merlin_17_famT.dat": {
+     "sha256": "2ffaadf4d0ffd6d882f50fcb5d31b7aef99ea57d773388162b939ce0e59e4504",
+     "sha256_sorted": "261bf481929712e7381f3ecc075ea23670268242e5373dfd877a024394562268",
+     "lines": 424
+    },
+    "out_merlin/merlin_17_famT.freq": {
+     "sha256": "cb16d177724648aa972b96ca4de5af0ff5b95ee3ad52815c25dfa3ee540fed0b",
+     "sha256_sorted": "884b2e49420f5410f20d43a9a3ed49acb6d8d5ba7ea44214338b1c01e58df0d1",
+     "lines": 846
+    },
+    "out_merlin/merlin_17_famT.in": {
+     "sha256": "f5f0ab14861c4eb011a6560037c955b9da6057ff22dda41a274b5ef6df23bd71",
+     "sha256_sorted": "602594c202dcccebf5397767db816f1b43c29eecaf1dcc83ab25dcf4eb9180f1",
+     "lines": 8
+    },
+    "out_merlin/merlin_17_famT.map": {
+     "sha256": "571e332eb1a16544acf3057f1f8db06260d89bac0a5dace12a1752b7be4a04ce",
+     "sha256_sorted": "dd172f8d1f49a637b640e4c912a4990aecdcdac81592eb8a44eb75baee641dd8",
+     "lines": 424
+    },
+    "out_merlin/merlin_17_famT.ped": {
+     "sha256": "4516c55811d36306f8d5723015bbbf21698c3c9536d2828146e6b614763c6f14",
+     "sha256_sorted": "2d77edc72dc0c45c5be958e8ddfaf109bdb7c0ebe20ad3633498a885e872181d",
+     "lines": 11
+    },
+    "out_merlin/merlin_18_famT.dat": {
+     "sha256": "5f2f7475356adb1174985959efdea2ea97c59c1c3cc38499f4c3911802292efc",
+     "sha256_sorted": "9a33544c06d5ecb7ab89f7e6ffeacf77f7e6310f58e8fbac8c1c8f072d4babf2",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famT.freq": {
+     "sha256": "b49985ece3795c19a433f8490a697b153c49ce53f6c93deba89364e30c70b06f",
+     "sha256_sorted": "22bc4c819e7a9786d160fd23b0e186ae57d68b463d936e2be9afb477b84e7d3d",
+     "lines": 784
+    },
+    "out_merlin/merlin_18_famT.in": {
+     "sha256": "276ce33ec6bb96b3ea9f7fd422c96cd337e525c7e229c181f934e3934158cde2",
+     "sha256_sorted": "4e3432d41d27f0d176f522225bfa6e65aaa09ac71c6519df620cdd3c9ec6e9b3",
+     "lines": 8
+    },
+    "out_merlin/merlin_18_famT.map": {
+     "sha256": "af7683751b9f24f7e298228f1955b0a694a23d530d1134d5ab8554a4d68ad64f",
+     "sha256_sorted": "a43580f9c4f49dad336205390e611197e39fd6143bd5f19cd9677dd3c1728f89",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famT.ped": {
+     "sha256": "50ee5844500d80e560bd65834c2eac86d8a86ec0d575b814ea504fae1c1ae10c",
+     "sha256_sorted": "bddb32e5ed0ead8d6de64d26a1896d5e73aa6daf8fc0acec928ff842d21b8bdb",
+     "lines": 11
+    },
+    "out_merlin/merlin_19_famT.dat": {
+     "sha256": "2a7927b0e426eba4062c43aef7c302c8d5fc947ba172713e560916b5ba9f27fb",
+     "sha256_sorted": "6df487e70ad7feacfc4804800bb5a74dd7ccc21cc02185d1cf2746e2303f0d8e",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famT.freq": {
+     "sha256": "65725c9031f48c9a8c5f14e3def81b650e32964ca325062a1183ea56538b7d13",
+     "sha256_sorted": "38d3b28fa5838d76c934287a7e9a0bdae1b7ffa8d518511d97981f105a6c35b3",
+     "lines": 714
+    },
+    "out_merlin/merlin_19_famT.in": {
+     "sha256": "56433c1aa5558131c3dbc3aca96b1e68f304a30350f87e15368bf72976be2a0f",
+     "sha256_sorted": "215849bcd3d65d507847570b33c205349c0168b41cbcfbe4b461ca3b086acecf",
+     "lines": 8
+    },
+    "out_merlin/merlin_19_famT.map": {
+     "sha256": "467c5d3f95672f30db0fb3b7117367a5a5ba9c839bbec349cabecadacf404b96",
+     "sha256_sorted": "1fc3f512b951b6149b6fbdde8321f9c572e5426b767266ce107cd06299d8d0f0",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famT.ped": {
+     "sha256": "6f4deef8e303ddd1a685208e297202ab1182ce07902c87c0008571aef9d078f5",
+     "sha256_sorted": "624c22337ae4de3722a49d77ed45c270b234d74c2cc2f8443d6d9c8a17d40a8a",
+     "lines": 11
+    },
+    "out_merlin/merlin_1_famT.dat": {
+     "sha256": "2abe77a10d0f97a40693290a34e7d7d62ea8f32708a5d5e52b7c92219c7d8747",
+     "sha256_sorted": "9f5e835c338113e6b5965987520c29e9875322daa70e4f77f5d6578f05a17a63",
+     "lines": 915
+    },
+    "out_merlin/merlin_1_famT.freq": {
+     "sha256": "bc2a3f990b373caae07dfce33230ee802b0f243a9da36ee63afbc5ad61b21f42",
+     "sha256_sorted": "06a947028c18c9f324e0fdf92c216c827e4fb28c21b5ea6ef1fc0300b52307e4",
+     "lines": 1828
+    },
+    "out_merlin/merlin_1_famT.in": {
+     "sha256": "878d86b98b614c2f5aca9d34de1108c56d269e1b016288210381304dd5c14dce",
+     "sha256_sorted": "78139cbdbf3af6ee316c90f690d326f0a7f622425ffc084885aa1fa34fc41c22",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_famT.map": {
+     "sha256": "88737a5b7afcbb74431a48c5b9d413503aea89ca020651c6f6134c8c159bf312",
+     "sha256_sorted": "c3d16837cdff69611369a8cb3a3cd9fa1d32e8d65b76217a2a05a47ef0cc1b3a",
+     "lines": 915
+    },
+    "out_merlin/merlin_1_famT.ped": {
+     "sha256": "61d0010da7f90be4b5047e10698bb2f78f5e27d2f6af9c9dfd1639a8b7153f3d",
+     "sha256_sorted": "7f98324bbcec32515c7c26fd8c9069628f7162c0d3ee4c1bec6eecc588a344fe",
+     "lines": 11
+    },
+    "out_merlin/merlin_20_famT.dat": {
+     "sha256": "f38b0dd945a43e6f08d3ea9490dfdc3cddb179bd8b272b43aaa78172095eed7f",
+     "sha256_sorted": "555de8db3266cbb3f8f03f7937e930ea12d527018e7fa57cccc066410b37bbb3",
+     "lines": 361
+    },
+    "out_merlin/merlin_20_famT.freq": {
+     "sha256": "4c0f571b2a5ed3e5b7a9c4f294afa2f942c72aedc77f0ccfc6299b6bb21a1a10",
+     "sha256_sorted": "d083e00fd69ca1d24df3713e6432d0534ca75637943d33b2c22782696f468465",
+     "lines": 720
+    },
+    "out_merlin/merlin_20_famT.in": {
+     "sha256": "fd9b88e5c148ee95a7cb2f2c0acac12848af6c7cdd5d7a8b91ea4616de444de0",
+     "sha256_sorted": "4c74e05800f6c342d44cfd75cf4f6f87e486d72cb45813f792c75bbdd6daf9b9",
+     "lines": 8
+    },
+    "out_merlin/merlin_20_famT.map": {
+     "sha256": "673cd6e78101fb9ce1542aec971ae74eaa16dd87f1772bb83273663158c225a3",
+     "sha256_sorted": "203eb304fb5d12f81289a98663e0f6856b93866e7069995833110f3b3023f9fa",
+     "lines": 361
+    },
+    "out_merlin/merlin_20_famT.ped": {
+     "sha256": "f8a06abdcf2b6a04a238ff0cea320d281ec2483a476245d15e0a81ccd39da69e",
+     "sha256_sorted": "72e5a01ff775a94764086ff76795c8c89a70e6216ddfd81d75642dd1e06a026e",
+     "lines": 11
+    },
+    "out_merlin/merlin_21_famT.dat": {
+     "sha256": "3d1275875b082c439bbc07e3fe1caed9034a407b071b25ef8151f7f15f8efb8e",
+     "sha256_sorted": "11dfa8d2e4363ad101f5feeed705741b3048436a8111981007b44cfc257051c9",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famT.freq": {
+     "sha256": "a3c0a0e2a4af7d42d61ff5a308a00c831894a5de1d24f6dcdd9bcdf6e32da1bc",
+     "sha256_sorted": "fc4bcc38d75999da12447f9e7467d133984888e166b6a09505d39dd1b3174e98",
+     "lines": 404
+    },
+    "out_merlin/merlin_21_famT.in": {
+     "sha256": "02ad43743bf7319ccb58015e5382209c4e4097401bfd5d32ed3628776241367f",
+     "sha256_sorted": "e02bf44c4a0b9b9b4d3f0b3c48e1aef8f9d0a2fda0270df9a1a1f73306c4e9d3",
+     "lines": 8
+    },
+    "out_merlin/merlin_21_famT.map": {
+     "sha256": "50a38ea549c8ab2313851fe5648b630cfa4f73e96531fc63c946bd345c680b27",
+     "sha256_sorted": "1bf70fe6a598a5889206b21f869c0ff520bed42295ae5ed3823de2b96c0090cf",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famT.ped": {
+     "sha256": "524246dcc3addb868a1466d511b0e5502aaf1b36298e6bef6fe84d8b754f573c",
+     "sha256_sorted": "a6eec273be004766cc109e150b7e3fb1ec43aaa6c546f255a798ba6bdd552a9c",
+     "lines": 11
+    },
+    "out_merlin/merlin_22_famT.dat": {
+     "sha256": "083e84930aef0d2fc9f43b0d7303e3bec3b99e1687b1022a7d6c3ad0045c0137",
+     "sha256_sorted": "a1f43a2ff54ab22e75759f22cc57c62a54877fac7e9838291afc4734fbedca72",
+     "lines": 233
+    },
+    "out_merlin/merlin_22_famT.freq": {
+     "sha256": "4288f6eecbda3b1b0bafaa4f963f5d5d8806b3b60766fd790fe52a3d955c1a7f",
+     "sha256_sorted": "82ddd837d5b06b8034ed7d8ecc0a031141ffd3db51739ae0787c3cd3b41d6b51",
+     "lines": 464
+    },
+    "out_merlin/merlin_22_famT.in": {
+     "sha256": "313f09e9da99f05e985d0aa89729b0bd9e27c624eb61a437881127d66ae7c5de",
+     "sha256_sorted": "de50121a12e347ef1d53fdddb15a247deca8ab81259d37271ea65a512904bdc4",
+     "lines": 8
+    },
+    "out_merlin/merlin_22_famT.map": {
+     "sha256": "5ea0526c2d535f2ed2ce0bfaac2aef72a71f9ab20c05b5e8804750b16125b9bd",
+     "sha256_sorted": "ec3fbe84aa90e85b16f367dfed6f0a28a8e0b8a76477dd8c9e7bd74d2a0f68d2",
+     "lines": 233
+    },
+    "out_merlin/merlin_22_famT.ped": {
+     "sha256": "db68f896520e4b99765111682fb9e068e67296d452017fa851014a20f0817f55",
+     "sha256_sorted": "789c50499340ea7dfde5b0cf0d286c95ddcdbe555fb035debd779b1e0c140555",
+     "lines": 11
+    },
+    "out_merlin/merlin_23_famT.dat": {
+     "sha256": "9b4ec7bc1f32c4b33817b50c017363475bb9582c21d1fe131a6c71eb70828244",
+     "sha256_sorted": "bc0548d43f323d17992f6213921b88bc5e5c8b9c2ac943019d2b0621f8dd71e3",
+     "lines": 597
+    },
+    "out_merlin/merlin_23_famT.freq": {
+     "sha256": "68f9392a09c7f3d3eb32bcbc5b2b5adf3982f41f82eb15bdf538742316503e4c",
+     "sha256_sorted": "11bf602216e66a65b6cd596e4e7b878cc99eea6521d96f90b2b5158623f5a474",
+     "lines": 1192
+    },
+    "out_merlin/merlin_23_famT.in": {
+     "sha256": "1e4259ed210386fb16698890f95461ed9fde0d8187d035e4f6b89d869155b660",
+     "sha256_sorted": "78fe66b1146b8cbd31f6d96e05a00544cbd04ea290e47552df017b6b9f41737c",
+     "lines": 8
+    },
+    "out_merlin/merlin_23_famT.map": {
+     "sha256": "d5c079ce69a9f02e21551e21965bad42e1c8812d5a9a064e59b31d68d56b4d8b",
+     "sha256_sorted": "ac3c25ad566af95b05c86f908205973c2294ce3c425d040f5fd294a19200447b",
+     "lines": 597
+    },
+    "out_merlin/merlin_23_famT.ped": {
+     "sha256": "e9d644b89eb51f323e74cf620811513c1346cf1167280b38887af2ebe2d35f25",
+     "sha256_sorted": "08053938af4d7434c01d54ab84e7280c151f83d3f6c0ca63d4c7e6b6a2ba9435",
+     "lines": 11
+    },
+    "out_merlin/merlin_2_famT.dat": {
+     "sha256": "ea99df9bbdd80967e871c2d3cebf264938f78a2eda291155864bfd9d0d194639",
+     "sha256_sorted": "95dc3c1010bbec5b6c0fd3dcf7dc67323758af7a6bc0a77536edf7d2a6555536",
+     "lines": 864
+    },
+    "out_merlin/merlin_2_famT.freq": {
+     "sha256": "f4706f65e80c23f64676e3a6ac5606b2a441538a3afb8d0a7b01588f356011e9",
+     "sha256_sorted": "08ee8ca9a223550c16d96c92a4c5fc14b9a3821fc1a2a1c213e0b54086c57896",
+     "lines": 1726
+    },
+    "out_merlin/merlin_2_famT.in": {
+     "sha256": "868df95a9273176a59ab9b39a64edfeb54c24c7d2e02d90728325e15f2ab68a3",
+     "sha256_sorted": "a2b2a0df8a635c723e85314ce3bf63396fe9618856457caf07a533d921640667",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_famT.map": {
+     "sha256": "973215d0e764ea138e1180ad37fde7e5232bdc3b6e33002212a3448018a67fab",
+     "sha256_sorted": "efb8a10ed46b37298ce5c8d7049593626332c22aa837a10ea84b0ebfb0ff0484",
+     "lines": 864
+    },
+    "out_merlin/merlin_2_famT.ped": {
+     "sha256": "18ffebc369b8e252eb4d9e073c7f3c13bb5206ebd70df1617a07121e5acd6596",
+     "sha256_sorted": "5bd643c55d362c555b66055c9c91153d6a73d186da0c7f665448f91fa8570917",
+     "lines": 11
+    },
+    "out_merlin/merlin_3_famT.dat": {
+     "sha256": "ce58ef96aca6b70ce2a803b5df6253db578d3006d6a42e76808d63f3bf5487ba",
+     "sha256_sorted": "63bd26cfebc03443d8e79493823918a30c0e8254a0e1f64c2c19eb29e2f1bff6",
+     "lines": 744
+    },
+    "out_merlin/merlin_3_famT.freq": {
+     "sha256": "b3d2ad0a26cca35d9caedbf4059cb7aeacce4cc3325182ff4a9a7ff4cda8d412",
+     "sha256_sorted": "bc55f35a702fcc5d5bb30a30b2bb2a6f58ff58f5b2ba8897c80e0c9c23af661e",
+     "lines": 1486
+    },
+    "out_merlin/merlin_3_famT.in": {
+     "sha256": "8dd2b40bb6c7814843aea366ece7b065a776ea7c30d9761029f14cc404f4a2a9",
+     "sha256_sorted": "f841debac147f4efe6f436537d09e7036495a1fc50e4dba249fd95a9fa4af5ec",
+     "lines": 8
+    },
+    "out_merlin/merlin_3_famT.map": {
+     "sha256": "efe316ccae6cf762c9acfc347c10b42185caf1b396a3d0bde6ccffa5f2c4189b",
+     "sha256_sorted": "5960e8f24adf4f74729a1460af2d3b3f4be699431e62c1054f62e87ee4b9a8ec",
+     "lines": 744
+    },
+    "out_merlin/merlin_3_famT.ped": {
+     "sha256": "88593ad11d889dcaf255fec2f8dbaacc3644062cb2b97be1a18391aea962ba7b",
+     "sha256_sorted": "989bbfa160f243e67c1a6448a0e60c3e2fac05d301df05088414601f9a36317f",
+     "lines": 11
+    },
+    "out_merlin/merlin_4_famT.dat": {
+     "sha256": "df5665ed7038b5a250b8fedfe0b597ef2d06b31ac047208eb1fa422dba3a97f4",
+     "sha256_sorted": "9bf53aa260b46545111b7c1e8dddeb9ded8e78526fb269a21033a7047773c13e",
+     "lines": 704
+    },
+    "out_merlin/merlin_4_famT.freq": {
+     "sha256": "bd7936a0fe189f27f556d40e5706e81ddee4c1bbebe356a67ff1cd3582438fbb",
+     "sha256_sorted": "a367039ffec3e0e8ab7e0cd48ed5099d75695a9d87bb1b846b9c700fe0e3edf0",
+     "lines": 1406
+    },
+    "out_merlin/merlin_4_famT.in": {
+     "sha256": "fd15ed2a564ccd11c08279abfa8036a1dcb6dab02a9b37b59eb0dc6233292b0e",
+     "sha256_sorted": "49de51cbeed846871436905c17c356b30b292b6e68b996fe156578fcd150d9ba",
+     "lines": 8
+    },
+    "out_merlin/merlin_4_famT.map": {
+     "sha256": "cc100708be5a4331bd14e80f0d5db5d8eca33f7fe741c99e324ec426c851d648",
+     "sha256_sorted": "45c43dc3dbfc8e064305ee215078be196b9c5740775915dd2f099cf68de70fca",
+     "lines": 704
+    },
+    "out_merlin/merlin_4_famT.ped": {
+     "sha256": "bbe5e9ecfa282f9b7537cbf2ceeb8efea4d4f088ad92c040a2d84e8ad2fbd09d",
+     "sha256_sorted": "2cd91ce32b238d3bf605b44ee0002854205b47695623b0bdeb2d8c11c9c92662",
+     "lines": 11
+    },
+    "out_merlin/merlin_5_famT.dat": {
+     "sha256": "f35150563a22225afd014ebdebc2bc6cc8ecd663785b3490259860169c0958a3",
+     "sha256_sorted": "d50f8c834cdd55d91de6545684fcb808a8f8e353c197f7a8276fd02d4656cdf4",
+     "lines": 676
+    },
+    "out_merlin/merlin_5_famT.freq": {
+     "sha256": "b1be94e5e0b1b2975bab9c35f00fbc8ccbeb7630b8feea3cfe3b1db6580588d8",
+     "sha256_sorted": "5cb0095a4f50caec3f6d29bb90d9b68d27783a62075736fca457eba911004bfa",
+     "lines": 1350
+    },
+    "out_merlin/merlin_5_famT.in": {
+     "sha256": "9a133764e6634c03514e579125b52526a05ff95fad10d2900b6769c8c2179ea5",
+     "sha256_sorted": "4a86d196f8380ab6caceda0185ce2569f6309e23d5bf1df195357d6cdf15aa56",
+     "lines": 8
+    },
+    "out_merlin/merlin_5_famT.map": {
+     "sha256": "86d9dafd2b96b66c13acc0368db9dd11aabc045fbe3b4819cddc9039fbbebd77",
+     "sha256_sorted": "15cb6d0ab6570e6cb7213bc82df1fa1b8da388a3b427379e1a74517b75b85f1f",
+     "lines": 676
+    },
+    "out_merlin/merlin_5_famT.ped": {
+     "sha256": "98a184d86ef3df60aa945bc46c7adf49d82ab6115e8e347a75a0acebbba6518f",
+     "sha256_sorted": "4ebe4899a41115947d2158075573bbad2e3aa49a0811486fc5575c8828c71850",
+     "lines": 11
+    },
+    "out_merlin/merlin_6_famT.dat": {
+     "sha256": "b5d198132d6ca8f099be992920b5ec6e8c58edaf95dd0c1090b0d4afe266dedc",
+     "sha256_sorted": "0fa264872837880b96e03848152026b7990495b2057185d0a3c4733ec16cae6f",
+     "lines": 629
+    },
+    "out_merlin/merlin_6_famT.freq": {
+     "sha256": "3a216b340b5767c7106fe7e1b14c2eda5014ed126176547705c7b78cf006817e",
+     "sha256_sorted": "05e05685de30be5ed4a7b563a7c763da27302507306ee89b948a735a42ff9e0c",
+     "lines": 1256
+    },
+    "out_merlin/merlin_6_famT.in": {
+     "sha256": "8eb96665b759179639aa34255d5f97b09d854172ce207a447c07ab88d6d010bb",
+     "sha256_sorted": "1979cd1ec81c8c73896de2a4b194624c84b8783df2dcd5a8689a05db91e982bd",
+     "lines": 8
+    },
+    "out_merlin/merlin_6_famT.map": {
+     "sha256": "f761e00952f5788d5485b2db3deb06af980c80c1395e8b43132d46ab1081bc7a",
+     "sha256_sorted": "b910ec421b4bc692d328d49664a27a8ae9623566eeab3bc4050b12300e883e1b",
+     "lines": 629
+    },
+    "out_merlin/merlin_6_famT.ped": {
+     "sha256": "98ff72d4cbd71f2d8a11657deeb42030464008026e19cd79425700fc935a34b0",
+     "sha256_sorted": "0242a5b6a6fb6299c17d556213ee450eaaf8a6c545e3abc77c22783e01e1503e",
+     "lines": 11
+    },
+    "out_merlin/merlin_7_famT.dat": {
+     "sha256": "2b3665446cb3b9e3fe2d625c724c3b733e1dbccfb10e39ed9de4c167829a58f1",
+     "sha256_sorted": "80d2bfd703580976b1bc81b356781d5d7f749a401d387c540483ee9e792c415b",
+     "lines": 619
+    },
+    "out_merlin/merlin_7_famT.freq": {
+     "sha256": "4fc89028e5b26183a98f338479e408cc16b250745d20e93ee153a03009d9dcd8",
+     "sha256_sorted": "df945b022c0f0f388d9be45ce438ccd3eda6b7526e44b6fb966f4f6c9fb1d6d7",
+     "lines": 1236
+    },
+    "out_merlin/merlin_7_famT.in": {
+     "sha256": "cd8f78bbfdea9989a34404a2db6063870eff96746f4af6adca5eb04e0a3aaa53",
+     "sha256_sorted": "e200c2d437d670e0d7bb6f0190f9402103d91f837b4660f2926a9aceed781add",
+     "lines": 8
+    },
+    "out_merlin/merlin_7_famT.map": {
+     "sha256": "51eca51ee6a11ce1da215a043d9fcf1bb07024b9994885d9e0dc6854d410ada4",
+     "sha256_sorted": "fd1a7fc78d4c3f138faae07b59da92013b238cc943e0b3e575e62af827f44e8f",
+     "lines": 619
+    },
+    "out_merlin/merlin_7_famT.ped": {
+     "sha256": "81062eba144153eb185fe5ef29e80eb1df3372a05e641c5ee58628275a15d41b",
+     "sha256_sorted": "db536eeb3bdc48623abbc67eedee51298df34f8f92f273191dda010638add56d",
+     "lines": 11
+    },
+    "out_merlin/merlin_8_famT.dat": {
+     "sha256": "af9a9179c2408335ee13e1da534b457165053027bc34c3dde3417aba78953f2e",
+     "sha256_sorted": "a08f54c6793b4afca2739552144535259bb9cb7286c7b980516762fb9ba5b017",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famT.freq": {
+     "sha256": "5760aa2a514187a2b31c84ecf4a2a45455048065ce8d4e44aa9e11676e56bce3",
+     "sha256_sorted": "40cb689c7066131eee112ec8bffa6121e44f7ca18c4c397a4b09755b9c2500c2",
+     "lines": 1098
+    },
+    "out_merlin/merlin_8_famT.in": {
+     "sha256": "df24e0eb681eca352e83db240f8b31360471d87836912dd26448ecd0ee2dad62",
+     "sha256_sorted": "916726b55f926940a0cbf1a9a680566239c88492a01c564735bb11b7c6ac3064",
+     "lines": 8
+    },
+    "out_merlin/merlin_8_famT.map": {
+     "sha256": "88bd2295ec584ff3667443d0611d509faf65e07efa6aa22fb9b39d4574f7c5eb",
+     "sha256_sorted": "b99ab3a51d29931c10ee5fff0c30e94d293366a06e7d403f89bd8ac098c9edb1",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famT.ped": {
+     "sha256": "a1968669b0c79d71ed7426522f84fef360bef60fb17b90985d8ec196fed7db33",
+     "sha256_sorted": "103862d05021835a424d2167badf105c401843d4e22b328e502b7ee12be01e3b",
+     "lines": 11
+    },
+    "out_merlin/merlin_9_famT.dat": {
+     "sha256": "b394b413927136eb93b23fcaf6465a725254ebf34ca829af18aceab77e9b7dab",
+     "sha256_sorted": "68f7a12d3c4ea66166c15b2a3e80c9abef5950e317bc369927b13a509eae1e3e",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famT.freq": {
+     "sha256": "070408a66b0519c9c4b45a9b2df6793572e2e4388a4f31290d38952afce79af2",
+     "sha256_sorted": "f22e699d8b7bd9ae835cc8a1e143c8e9d641e4c758b214366a23e669c55a08a5",
+     "lines": 1082
+    },
+    "out_merlin/merlin_9_famT.in": {
+     "sha256": "6008bcca3edd6f36e43d5a533aedc9c3a4ed59485bc637231167a4666e64e525",
+     "sha256_sorted": "909f7acdbca6ea83f06036a9876e25a99e3d5f2666e93851ed38acc474ce3ada",
+     "lines": 8
+    },
+    "out_merlin/merlin_9_famT.map": {
+     "sha256": "5e220d2badfe7d824073595928858aca07f43860dcb268bdb524cdaaf8c499e4",
+     "sha256_sorted": "f8c90250869037647a82f5e4e9d9e92a3c0061291cf41cf5b3d759f725a14441",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famT.ped": {
+     "sha256": "c3403a2c9253978a4c13d3a4b44c2954b29a2b2451381ef827c8801f2798b049",
+     "sha256_sorted": "b83b90fc6079eebbd7ed19f2a7f44b76375ce6f39c56a257c205ad19869538bc",
+     "lines": 11
+    },
+    "out_plink/plink.map": {
+     "sha256": "c6307ebd4c6fd176dbd2e87f1762177f35810db3cbf15cfeae8fe83007338023",
+     "sha256_sorted": "58321d2df46d882974acf6ec0a80072ab09e95b200c2e7fa88413d8b4bacc30e",
+     "lines": 12130
+    },
+    "out_plink/plink.ped": {
+     "sha256": "dfbb60da9dfff1b0164999337f6c105810f5c71acdf5363f679706f6d1d0e70c",
+     "sha256_sorted": "dfbb60da9dfff1b0164999337f6c105810f5c71acdf5363f679706f6d1d0e70c",
+     "lines": 1
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "1e8214e76750d63f7dde782f64360270d0f588920a2198595d2e6a11b01f2a55",
+     "sha256_sorted": "4ba2b1d294ffd6fa19b49bb826f426db56819931b4e497341e1668f45f82d10d",
+     "lines": 6
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "1d372753654c08c0d0a98716be17305d71fbaeef39db80c1ee7095e8542b6b30",
+     "sha256_sorted": "9a6b975ba210b408e7f8215107e85435d8de81696677314f1bad8e61e57a68cf",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "ea53dca28a149676187fdbd5de1dae49756e562585a3767a4d765cb85c96160f",
+     "sha256_sorted": "6ade2158868037e2773eb085973eab6466676a9fbc5a4ead5d455776a17d9673",
+     "lines": 13
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "194faf3edfd5812e4ad73ea859976652ba04fcda874d6472e0dd1766a8399bfc",
+     "sha256_sorted": "02aaa37c819db3f46c377e39d862dafad2689128dab663c438bf846b4fd9455b",
+     "lines": 12
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "49366eb073940ab838ffb480007652cccf1e3f7d7d7f023a97304845f4a8568c",
+     "sha256_sorted": "158260ae66b22b9d3d5fe0d5edc31f75902593488917e5cabfb9d1d00ea7c453",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "6defa54e502beecf72d9b051da0061cb34177132d6f00297c3edab4411dd7dbd",
+     "sha256_sorted": "0ff94aa0d751b40999626e8c557169d7560fe167c5519703bc84cd9bc7821512",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "5703d644d905ae31a06b681615225c178cec7359cdb7a874498d969ac7fed141",
+     "sha256_sorted": "9c64cdf7bb3c01e9ab5a563ee9140b7748e963fa6da093aa22621bf1221cd394",
+     "lines": 12
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "60ae74f080bf2cf6e7993b0f1665cd683264d180978b872262a6e126f6f2f930",
+     "sha256_sorted": "ddc064af67187b692fb13d8189e6ba2dcf217e31175595bb391602c6ebbf4ba9",
+     "lines": 14326
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "ce72cecf9fb6d44335ba29d1607f0b009fa7cf87f879afbbfffb4a4d2aba80c9",
+     "sha256_sorted": "c8ec793bb3cd62f12c73fa24696e7a292c3130dc6b7b405217358c04ddb5ee3d",
+     "lines": 12
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "b28895a852edae0756b0d40b3be783eef0c6b44a4c341beeaf88bc17a7bb51db",
+     "sha256_sorted": "4048d26bf515f8a81aaba1bebe4a35dfeba7706a6879ed0ca246d3627037d57f",
+     "lines": 16
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "98efaa6b1af430416840fca2a62cb64cd487b93ba9ec8428c7fbfd2bfa17ab8a",
+     "sha256_sorted": "0978692140ae211afc399c7db942e795d14ac70cf4dc246846b65b9c7c9b4a85",
+     "lines": 12342
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "cdcfc5b1e1d37827b041589fa4af883f1853d6cae6ee8204e605bb50b4e853d1",
+     "sha256_sorted": "913e858ccca1c72a3ae11e883d8931dc58a65b3fca9f3c5bfc9358df130ed15b",
+     "lines": 574705
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "eadee15709111493a170c0308a4cda56d2dfef48e5d8a1815cfe9bff37a2b605",
+     "sha256_sorted": "9b2f46b3deb5d86e198833a5931395f880d8c39135d501b0cfe7179fd46ec3fe",
+     "lines": 12130
+    }
+   },
+   "steps": [
+    {
+     "seconds": 2.16,
+     "max_rss_kib": 85672
+    },
+    {
+     "seconds": 15.19,
+     "max_rss_kib": 1261324
     }
    ]
   },
@@ -11433,6 +12881,739 @@
     {
      "seconds": 180.18,
      "max_rss_kib": 1441484
+    }
+   ]
+  },
+  "illumina_famT_probe_ids_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "afd0cefbd4a3cd17ffdfbbb63b6219a2e97b35f01f79e3da6d5d212e85638c1f",
+     "sha256_sorted": "c631a599a3a723eb7cbf2e8079fda5341a2d3620bbaf65d2671efbf149b6b661",
+     "lines": 581025
+    },
+    "base/annot610.txt": {
+     "sha256": "d6f4cf33ca2c3d463519cf291bbf3431cc6b63d0270c8d2dadc4a6fcdf25eb59",
+     "sha256_sorted": "51b18ddcc883996842c586c9e890cca0717a0b229cf8fd6580d97f6fb0e61ca3",
+     "lines": 586878
+    },
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_famT.dat": {
+     "sha256": "aa57be02634f2730dd601aa10f98086025183ef7e3bd9285de7f95f9ffce44d1",
+     "sha256_sorted": "b929ebe57557841d0202f94af3dd700fabff51512e7a4e6688b5e5a0e23c8af1",
+     "lines": 12111
+    },
+    "out_merlin/genome/merlin_autosome_famT.dat": {
+     "sha256": "a3ba1eae0e650622556d750025459303d2bc8de4c0efd2c18afa31297347e2bf",
+     "sha256_sorted": "ba9fa312f93fa06796bbc848c3214842b4ef395190ba72f109d1053460b1c6dc",
+     "lines": 12111
+    },
+    "out_merlin/genome/merlin_genome_famT.freq": {
+     "sha256": "2675f9762fc27b826c7d5b4beb4bbf68ae6f84ca6be95af5b9a62239c0a5a045",
+     "sha256_sorted": "ed302b03c1e00634ccc8d5e6b33dff6766762ed3c560d416296b3e5e3cfac460",
+     "lines": 24220
+    },
+    "out_merlin/genome/merlin_genome_famT.in": {
+     "sha256": "4bc55415053371afeacea2e7708b9b595f1e54a2c9713342868051661133fc9b",
+     "sha256_sorted": "ffc6b20abb19340a8579984c786b0b33cdcc16114a05128fcb31fae6cbcbb1a0",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_famT.map": {
+     "sha256": "abcc263b7c8eb9079fae5c07b061cdf19451d068592b7679c72f715bf928b063",
+     "sha256_sorted": "a315573ab73d78c88dec13c0232f722e53e41f76ac1233d1caf085bcd96e3ee9",
+     "lines": 12111
+    },
+    "out_merlin/genome/merlin_genome_famT.ped": {
+     "sha256": "ee9bc414f95bbc95b7228e9eb13553647d7c41c5d619427b149b8facb8340f16",
+     "sha256_sorted": "7ad95db854d43cb3343f00a0a69572947c611eac5cf5d069c67f507df836cd34",
+     "lines": 11
+    },
+    "out_merlin/merlin_10_famT.dat": {
+     "sha256": "8793a00337756478e402bd6be3036c8ecc5fe9473793056756cba7fd2ae36033",
+     "sha256_sorted": "a6288d4414a71295535d7721e5195b289dfb364113fa6b24a09c03a041b3b430",
+     "lines": 581
+    },
+    "out_merlin/merlin_10_famT.freq": {
+     "sha256": "da598dbfb6fa468e1d3b6bc755f1921165bdcb96cfdcd5c3f12d131dcce82eb7",
+     "sha256_sorted": "42707b774284f71f472e341ae873d72c2ffe477dd606a190a3fb173f9703f319",
+     "lines": 1160
+    },
+    "out_merlin/merlin_10_famT.in": {
+     "sha256": "573ca3f1ab046eba227b51531f5812deb40957ced3bd57c6052ea06fc04a91c0",
+     "sha256_sorted": "30bd22af1d18a6c7f949a8ffe9dd990fde69041fd61ea8c94fdac24210ee4b5b",
+     "lines": 8
+    },
+    "out_merlin/merlin_10_famT.map": {
+     "sha256": "d3b19a2d46e087153a3f1aad0ed68addaa905ec4f98fd258e914f724b2a44c1d",
+     "sha256_sorted": "328a062465352a51b67cd0dbec14ad78f4cdb0c5e511b222ce29ae1ea3d6f63b",
+     "lines": 581
+    },
+    "out_merlin/merlin_10_famT.ped": {
+     "sha256": "b80570b63226ac927dbfcbeeffcb12751bf9754951dc63f72010c39b66603682",
+     "sha256_sorted": "29d429fb9dead9c4e9557d97796e1d75880eb5b6e4bd87a4a89523ad6a10394a",
+     "lines": 11
+    },
+    "out_merlin/merlin_11_famT.dat": {
+     "sha256": "5967f1d9692ceeb2066a8cc167ba985e312329e6218952f4ab6a87c33ee4a670",
+     "sha256_sorted": "3d2e01ce26c225749fd28c8490fd8e9c0a577bbf2e4d4a35a6d217b3fa62f619",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famT.freq": {
+     "sha256": "1e2719ff43333b126eecbe4db063c9aa55575bf73a208915f25c8f925dab4acd",
+     "sha256_sorted": "f203126d3f884ecf20872e678420a263cc2717bc405f4803166e25e0caed6df7",
+     "lines": 1054
+    },
+    "out_merlin/merlin_11_famT.in": {
+     "sha256": "4e55fa9a2d9a299b16da858e0ba7ddcd122599b5ba552579ca41965eb20c5da8",
+     "sha256_sorted": "92a975314d07e6be1c0cacf203a2ddb378f44a509115e7de5403393a4f5ef674",
+     "lines": 8
+    },
+    "out_merlin/merlin_11_famT.map": {
+     "sha256": "45fad22c7e237fd54dc7b07cfcb2d404a368bf40c205f8e01c5f04f1344ca5ba",
+     "sha256_sorted": "e5f8859dbeb4a87c1b89521e4eec5a586ebc0bf02c5ef1fe0c94720035ec22cf",
+     "lines": 528
+    },
+    "out_merlin/merlin_11_famT.ped": {
+     "sha256": "708012baf8123510705b961bdd911ea71eb9171651fcdf39205e127d5f4df078",
+     "sha256_sorted": "f20741a102be5a3543ccbf6aaef7dff257d31fa9966fa8ad7614b42156710df8",
+     "lines": 11
+    },
+    "out_merlin/merlin_12_famT.dat": {
+     "sha256": "f532f7fc4aceefec4535b99761f4a9768f30fb351328f98c99b656dc70bdeda3",
+     "sha256_sorted": "1aa8fa9630ecdb1017589e3bb891eaa9de33ada6a197bce2a1e7a4795b14afa0",
+     "lines": 579
+    },
+    "out_merlin/merlin_12_famT.freq": {
+     "sha256": "bfca48807aecc1061125a0f2f02d996559dbe21142e44be9e353ba5f4186d70f",
+     "sha256_sorted": "d57f8ddffe473b06babcae85c1b3abb9a8601c82dc986822aa2a27409c808ada",
+     "lines": 1156
+    },
+    "out_merlin/merlin_12_famT.in": {
+     "sha256": "5efa5d166220867828293bbf765fe4206553f42f7dbadbbc5d211fa8dc446302",
+     "sha256_sorted": "902c9418a0535f6d93a43976c619b8a6555f60200b64e868717ca5bd6e951aea",
+     "lines": 8
+    },
+    "out_merlin/merlin_12_famT.map": {
+     "sha256": "45f36bb5b63085b925f34801c8d5487a4c64e7345db096d187c0115c445f7d8e",
+     "sha256_sorted": "444bda3ca1922fe0fa6668edd42e6c5501e80d24256afeda5f9ca0d6c725a0b3",
+     "lines": 579
+    },
+    "out_merlin/merlin_12_famT.ped": {
+     "sha256": "90925bfaa80cd90cff07be991302f9d31efba55dd73afe96639dd253b24ed816",
+     "sha256_sorted": "63f0fec9ea570a700f6573f06abdabebde263dd905f5d15a47bf394e8ffeaffc",
+     "lines": 11
+    },
+    "out_merlin/merlin_13_famT.dat": {
+     "sha256": "2687e3e01b205fe577bba4ebd61989d1a52af8f770705c5885d5fb94ddc7b172",
+     "sha256_sorted": "d397338fc62535ff8099871be583c4e599497c77a53458bc111848e51a402814",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famT.freq": {
+     "sha256": "1944fb999f9bbcb6f3cf58b515891caf054f078c9458bde7b096b5d845bf3f0b",
+     "sha256_sorted": "78bdd974e9d233db867bc5c458e19f9e2b4496800dff7ea6460ec688085f5fcb",
+     "lines": 828
+    },
+    "out_merlin/merlin_13_famT.in": {
+     "sha256": "d15419ae304421501ac35dafcda34dc64e5e38ecc3c2525c3fdeb59a6f4de624",
+     "sha256_sorted": "4d0ca89b8feafbddb69ce05fa6f11fa870235d5afab7747bd35d5c4db5d7db19",
+     "lines": 8
+    },
+    "out_merlin/merlin_13_famT.map": {
+     "sha256": "ce93948bd08f63a4aae505337ac3449edde5940a02e40d32f4807e14ef712d8a",
+     "sha256_sorted": "674c9cc3919ebb21fa16fcba9d69edaa5b4b1caa82d7dee468cc6cbcabd2473f",
+     "lines": 415
+    },
+    "out_merlin/merlin_13_famT.ped": {
+     "sha256": "4b710202a4d84f8d3e65b0e977bc4934106e4dc7c65e76c1233814b965cba004",
+     "sha256_sorted": "dceac8a78ff35b7b43f7b5049eeb3c530b548127250e34ae9bc449c83303c4aa",
+     "lines": 11
+    },
+    "out_merlin/merlin_14_famT.dat": {
+     "sha256": "9c185675bd0b68e3ba05841ab19dc033da630bc9fcc59b7f87e0a0fd44632b9f",
+     "sha256_sorted": "d197df9ba51754822389f11b8835c7860eda1c65e38f11c3f14733be6e037a53",
+     "lines": 385
+    },
+    "out_merlin/merlin_14_famT.freq": {
+     "sha256": "3e01c13ebc59e918cd8e441e88598edbd2e50114a6b67effca7aec7495569f51",
+     "sha256_sorted": "215314efbfb6c94694ac79d29b1b763ee8570c236bfe2497e3d1ad470f568d10",
+     "lines": 768
+    },
+    "out_merlin/merlin_14_famT.in": {
+     "sha256": "b034827ec53eb5a7d1462fa938d225e81f0c08a1f341d25640aa578884f372ab",
+     "sha256_sorted": "590ebdbc0a6634dc1c5c9765f048d09b5ddae48f449f8924a2e371192a5b2e87",
+     "lines": 8
+    },
+    "out_merlin/merlin_14_famT.map": {
+     "sha256": "f3e9e3c3c7bf2e842720b8eb8cb163050aa87fb7b8fbc9d744519a5ae1c29c5e",
+     "sha256_sorted": "b43f16e35b6e3634eedc300afc1fd1e341d81a3bff0883a3d96864ed1963a878",
+     "lines": 385
+    },
+    "out_merlin/merlin_14_famT.ped": {
+     "sha256": "4155ea57a5f76098c2c2b88ae7dda021e1cf5d83520a8481e6311f4dc5bf70aa",
+     "sha256_sorted": "e20c52602c8b0c8592e0afd1c5d6d86df25e680fea09a44a483ca4f873d2c9fe",
+     "lines": 11
+    },
+    "out_merlin/merlin_15_famT.dat": {
+     "sha256": "aa5b470ee861b51cc577749558b6d9f7f55192230cabd735a188e62c34f5c6b4",
+     "sha256_sorted": "60880809e4716ab9c1a72e633c34ad6ba571c18d7e59d18efbdc8a8dbb9065f4",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famT.freq": {
+     "sha256": "1fbbf640ad758915de94ee8024d6346465023d88105bdb658e1b78f9d7facd1d",
+     "sha256_sorted": "62dd31c37463b03cba2915eeb8b9072090131d17170d8dd2aa2cd2c100fc7907",
+     "lines": 818
+    },
+    "out_merlin/merlin_15_famT.in": {
+     "sha256": "65becaa562f6878729e72b90ba6e6320b94ffd4387e7e55fcaa205540f84bdaa",
+     "sha256_sorted": "554e71e0d520c243c1eb6a01a515045366e335ee738c509f8b6b5da3e43b8c71",
+     "lines": 8
+    },
+    "out_merlin/merlin_15_famT.map": {
+     "sha256": "c3dcc778a081f982633f616c1d5a41cd179cdc678b01dcd5466cdbc3d9ff0c7a",
+     "sha256_sorted": "4ff177cd66b78d44f2717a5f970af31158debd26bad83503a23932ad234003a0",
+     "lines": 410
+    },
+    "out_merlin/merlin_15_famT.ped": {
+     "sha256": "c64667625ed5641d7c2e44bc6fa38445b5b4c8d18ee5b7da0d4681599d38802d",
+     "sha256_sorted": "243c059cb47c25dabef5d61d93f2fb20908b9285d23c2959511020ef1aa87c06",
+     "lines": 11
+    },
+    "out_merlin/merlin_16_famT.dat": {
+     "sha256": "b4aef05561ce837ef9264fe8b55d6e6c909b0154fe480a54819df8d6122b1f97",
+     "sha256_sorted": "96e7a23c06e80a38ae5e2b1b9b6c801e17d522573c9bdfbf4da157cd93013c56",
+     "lines": 438
+    },
+    "out_merlin/merlin_16_famT.freq": {
+     "sha256": "9bd34c19ff57650f5dd0efd5be6c46ff0fb1f5ccd1225aa38d8ac916ac7bd0e5",
+     "sha256_sorted": "a209f4b3d3f3875e685fb922a13e4aaaeaad351bab5b9f45ada421467e6a6278",
+     "lines": 874
+    },
+    "out_merlin/merlin_16_famT.in": {
+     "sha256": "3a3f73dbe3b884059c5cb93fea1be87d892f73c21b1436ffc647c3142014aa18",
+     "sha256_sorted": "9275a061eab5a9b9496dd498f11be24db384e70a51434e1cb60f378bd556c499",
+     "lines": 8
+    },
+    "out_merlin/merlin_16_famT.map": {
+     "sha256": "1cd393363aba3e38858ef4c69a5df636bb0b06c1eca32020fb0e37d16a0c8636",
+     "sha256_sorted": "0fda34ade19a3008719e1bac8178b8f9cdf041891c5cdbf17833a86b69a0af35",
+     "lines": 438
+    },
+    "out_merlin/merlin_16_famT.ped": {
+     "sha256": "84a3cb5d27b23cf871867bd719ea3ff88c0271e7840cc6b69bb5757eef7532b1",
+     "sha256_sorted": "d8f05eb7936fd83b2c6d14fe86cbf608debe558b2bce31a80ce19ab055d12c29",
+     "lines": 11
+    },
+    "out_merlin/merlin_17_famT.dat": {
+     "sha256": "4430387690907d5487ae96b00f2efe496f3a2bb7f2237ab33456aabfaeb44810",
+     "sha256_sorted": "3437fc678c1eb4d65e5ce2395db2c8c6af9112d17dbc2ac99e1a63705c7c6644",
+     "lines": 423
+    },
+    "out_merlin/merlin_17_famT.freq": {
+     "sha256": "a79c783599c8879f9d57adf87a73f5da9e7122eba2e3405f0db9d81162fbe1e1",
+     "sha256_sorted": "607269c939d9743b4a4eba905f6349337897692940e427f87b40cf609bef7056",
+     "lines": 844
+    },
+    "out_merlin/merlin_17_famT.in": {
+     "sha256": "f5f0ab14861c4eb011a6560037c955b9da6057ff22dda41a274b5ef6df23bd71",
+     "sha256_sorted": "602594c202dcccebf5397767db816f1b43c29eecaf1dcc83ab25dcf4eb9180f1",
+     "lines": 8
+    },
+    "out_merlin/merlin_17_famT.map": {
+     "sha256": "e6d967622794850b59b3df34d3b7b13f3f7ea71ac09b2bdf5fad539834a20102",
+     "sha256_sorted": "1622ed9ace7036e0081dbeaf8be73f282324e7159e369c22bce5bd8357bce107",
+     "lines": 423
+    },
+    "out_merlin/merlin_17_famT.ped": {
+     "sha256": "0d85e2c94625759d93ac71cf4b162d6494ff5ab41c4e72447323a81735dc155f",
+     "sha256_sorted": "bcf350f978b56ad40ab0df76e6766f7f09b2b9b1186a8b77f18aaacc753adc65",
+     "lines": 11
+    },
+    "out_merlin/merlin_18_famT.dat": {
+     "sha256": "0905f1aff5c96a6eb2c54fb9f2a8d0cbc0b6407dc51f95eeef25d952c19ea7b1",
+     "sha256_sorted": "dc64793961c26125099d5c1cf4ba9bd639fa73070c34ee7739d0adb6fa0326ac",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famT.freq": {
+     "sha256": "fca5eca87b12ece2836491ef13611e588eabaa6cd717951aa99a59894c91019c",
+     "sha256_sorted": "f4bb4300cb3d81294998a8f708e48f7925287cfe520149c6b7fd75bbe78b5f0a",
+     "lines": 784
+    },
+    "out_merlin/merlin_18_famT.in": {
+     "sha256": "276ce33ec6bb96b3ea9f7fd422c96cd337e525c7e229c181f934e3934158cde2",
+     "sha256_sorted": "4e3432d41d27f0d176f522225bfa6e65aaa09ac71c6519df620cdd3c9ec6e9b3",
+     "lines": 8
+    },
+    "out_merlin/merlin_18_famT.map": {
+     "sha256": "0736499a9f89a0262020e8b4a092a5287994220bbf079236d1e6c46f0caf3c56",
+     "sha256_sorted": "984d5e59a210e4be1bffe41ed6e5ee4f2bbdf17ba06c1faecfef90f772d73bb0",
+     "lines": 393
+    },
+    "out_merlin/merlin_18_famT.ped": {
+     "sha256": "c95fbc91113f73f11321eab88d3b2d663936576fa39124c4172222d291f4691b",
+     "sha256_sorted": "9c5e2fc203b02a255ba027689b0d5a39f178f2270fa569f6fc635fd2b5028728",
+     "lines": 11
+    },
+    "out_merlin/merlin_19_famT.dat": {
+     "sha256": "89d83f77e81475ffa8d4b6884997a2216ab5a70dd5de99329389bdee958b5ef6",
+     "sha256_sorted": "3e1694e0eff661009e7471e14ba31b2c6dacd9a6bfed287dde09ddf760ea12e8",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famT.freq": {
+     "sha256": "45993d44ce8898d0c3473ba012a2934709ab9a5b16ee1c886190042047fe5a5e",
+     "sha256_sorted": "955744e78998ab65e4eb9bc8a748c1f91b81a805c9ca1ca4f5b03b0467a7d508",
+     "lines": 714
+    },
+    "out_merlin/merlin_19_famT.in": {
+     "sha256": "56433c1aa5558131c3dbc3aca96b1e68f304a30350f87e15368bf72976be2a0f",
+     "sha256_sorted": "215849bcd3d65d507847570b33c205349c0168b41cbcfbe4b461ca3b086acecf",
+     "lines": 8
+    },
+    "out_merlin/merlin_19_famT.map": {
+     "sha256": "96244688238dcd9fe5615859a1dbfed6998ca7ac2ac0665de1650c89b8edd2e1",
+     "sha256_sorted": "00eddca659ca94eb7e11c8291fa1cc411e0f1fef5333d59f8fb65e18cc85b3e0",
+     "lines": 358
+    },
+    "out_merlin/merlin_19_famT.ped": {
+     "sha256": "4edaab4cda0216624da6840410b6f30a72ab86335596880c26a66c195375c498",
+     "sha256_sorted": "131ebcf70346dbe30892ffc8f7347193e7f6bef65b882eff19e3395bcdcdcc20",
+     "lines": 11
+    },
+    "out_merlin/merlin_1_famT.dat": {
+     "sha256": "575bbe62114fbfbf04b724b882858f19f2144c72f4d588963fa90966f9f5a0d7",
+     "sha256_sorted": "8e04c770e3cf9b2d9c22af0f0009c5ba9f74de2743fd8abbdf26abd78cffd735",
+     "lines": 914
+    },
+    "out_merlin/merlin_1_famT.freq": {
+     "sha256": "3a3819ded15967ec7ded0384ceccf6915ab3f919a5a79171e6a35fb8bbb36020",
+     "sha256_sorted": "72fe01f75140d2b3b1bc08ee8a4f15a903faae36a6f696a3b6a5d0fff1c31fca",
+     "lines": 1826
+    },
+    "out_merlin/merlin_1_famT.in": {
+     "sha256": "878d86b98b614c2f5aca9d34de1108c56d269e1b016288210381304dd5c14dce",
+     "sha256_sorted": "78139cbdbf3af6ee316c90f690d326f0a7f622425ffc084885aa1fa34fc41c22",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_famT.map": {
+     "sha256": "0ab7fdca6d1bdc5a6a8383486af56c7a18127eba802865a453231a6271802240",
+     "sha256_sorted": "a61b8bc4801b66fa4290c77fa8fb446e8ca06f7106810bd9ab75ff9a6f1e5165",
+     "lines": 914
+    },
+    "out_merlin/merlin_1_famT.ped": {
+     "sha256": "f71cb74420c984783a34ba4954acc5bda7d345c0668c4169f48d2384554591d1",
+     "sha256_sorted": "2b4280bd77633445fa697bcccd60eb704a32ab0558c564452658674f42e52f4d",
+     "lines": 11
+    },
+    "out_merlin/merlin_20_famT.dat": {
+     "sha256": "e14577cba025961dbdc43a7041352aa3a6612fdfa53cce3f75d745d0b8e9adac",
+     "sha256_sorted": "90c36b42b0f1ccd482293635fae96d5a587385c60930becdc1390f7b5d46c8e3",
+     "lines": 359
+    },
+    "out_merlin/merlin_20_famT.freq": {
+     "sha256": "fe10fed695c9f522020907d659abc924696502ce9485d1fad6dda43756ecce30",
+     "sha256_sorted": "e5595600634aba7f4ad9e8402f78995e870cfd589f2aab6511d59b73922f7a8a",
+     "lines": 716
+    },
+    "out_merlin/merlin_20_famT.in": {
+     "sha256": "fd9b88e5c148ee95a7cb2f2c0acac12848af6c7cdd5d7a8b91ea4616de444de0",
+     "sha256_sorted": "4c74e05800f6c342d44cfd75cf4f6f87e486d72cb45813f792c75bbdd6daf9b9",
+     "lines": 8
+    },
+    "out_merlin/merlin_20_famT.map": {
+     "sha256": "61a765178845fc58a249d010c336a8f0f1db24719f2cd7188f56aee7dd35d1d0",
+     "sha256_sorted": "9d0acf2670baaf294d16e1078e95cb6b00383684214e9d031a6ed466902219ed",
+     "lines": 359
+    },
+    "out_merlin/merlin_20_famT.ped": {
+     "sha256": "e72271aa64df784e5d2c9061ddca96c4da1b913fd4247b3de1b1d23c8e4aeb7b",
+     "sha256_sorted": "0c08c70f99cc95b3b038905b252f2afe442e7498a6463a595a40fe5ac60b94b5",
+     "lines": 11
+    },
+    "out_merlin/merlin_21_famT.dat": {
+     "sha256": "d1117a255fe31ffa1c8db4447fa092675f303a34a876b53207a661aadce79fb2",
+     "sha256_sorted": "5e9b56706663793d5f414ffd0b68f783e46f9befddc2a48b059a025658619831",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famT.freq": {
+     "sha256": "d8fb79d43669f7ed4928cecd8a216f8ba58a4a9f7d6aa521a507fa7e46e48435",
+     "sha256_sorted": "7f932140d1dc5cdf6a4a346f9f7581428db44ce2205255d2de7facc254bb856a",
+     "lines": 404
+    },
+    "out_merlin/merlin_21_famT.in": {
+     "sha256": "02ad43743bf7319ccb58015e5382209c4e4097401bfd5d32ed3628776241367f",
+     "sha256_sorted": "e02bf44c4a0b9b9b4d3f0b3c48e1aef8f9d0a2fda0270df9a1a1f73306c4e9d3",
+     "lines": 8
+    },
+    "out_merlin/merlin_21_famT.map": {
+     "sha256": "a9bab5d8bec36c52be81263e94a67fc3bab41e29db10cf13077f94cc26d17690",
+     "sha256_sorted": "080ba3da025a5e508a4fe34996930ab0abc4167a990db1f214b6b1bf241a65f4",
+     "lines": 203
+    },
+    "out_merlin/merlin_21_famT.ped": {
+     "sha256": "b85cb8aa7ab949b8ed35311dcd710ae522485190e09358d32eb44a5a38ad4db4",
+     "sha256_sorted": "d5480821caceedda502495a2c27e99a0d33fbdc95b0c4e956b4f4c97cdb457b0",
+     "lines": 11
+    },
+    "out_merlin/merlin_22_famT.dat": {
+     "sha256": "764f3fbd7012d2d7e4447e54e29a5a1c982be5d24ab52677732670221f257467",
+     "sha256_sorted": "b4d82d5b427d6264ee5a3058824c0b21c9f2bcec41aa0ab379dd811e701959b0",
+     "lines": 231
+    },
+    "out_merlin/merlin_22_famT.freq": {
+     "sha256": "9a7b9d912910df9dc38b10b4f584748fc7b9bd83f4c45907e6072609424ff0c8",
+     "sha256_sorted": "a1421ac3c5bfd9f257e6b939613166cace1c06ebddc51eb4fc834b1b2717a374",
+     "lines": 460
+    },
+    "out_merlin/merlin_22_famT.in": {
+     "sha256": "313f09e9da99f05e985d0aa89729b0bd9e27c624eb61a437881127d66ae7c5de",
+     "sha256_sorted": "de50121a12e347ef1d53fdddb15a247deca8ab81259d37271ea65a512904bdc4",
+     "lines": 8
+    },
+    "out_merlin/merlin_22_famT.map": {
+     "sha256": "23875888bf8c7ce27a613d0e409babfa860598064e9a1751307c332e0ca12b3a",
+     "sha256_sorted": "7111e780866fd6759dfd81c3a0d87217ed97e510e61eedb8b06f8d909a7f3dba",
+     "lines": 231
+    },
+    "out_merlin/merlin_22_famT.ped": {
+     "sha256": "6a654dd0bd0f7da1a4ae6840a131c1e6254daee822a9d9a315562e5c08b255d0",
+     "sha256_sorted": "daf96132f2a67e0a40e58d302d9e70701d77fb2a3f23768d6c7dfab4d5412d8a",
+     "lines": 11
+    },
+    "out_merlin/merlin_23_famT.dat": {
+     "sha256": "5e0f44d3651f37365e147389261bd193514fd0dce165f787828a050a277c2d19",
+     "sha256_sorted": "4165716da21b3a1e5cec0fd3ba9e1d832c77852ca5d920fc4f6e2d474e5c7f3f",
+     "lines": 594
+    },
+    "out_merlin/merlin_23_famT.freq": {
+     "sha256": "ae6f077867f7cee063d7cbb62ccc96257e69c1a8a719ba70ce663a00076cf2f9",
+     "sha256_sorted": "5f3baedd8a61f2430d1013516d3c9782a46e207e1066b37324469c9c04a15e08",
+     "lines": 1186
+    },
+    "out_merlin/merlin_23_famT.in": {
+     "sha256": "1e4259ed210386fb16698890f95461ed9fde0d8187d035e4f6b89d869155b660",
+     "sha256_sorted": "78fe66b1146b8cbd31f6d96e05a00544cbd04ea290e47552df017b6b9f41737c",
+     "lines": 8
+    },
+    "out_merlin/merlin_23_famT.map": {
+     "sha256": "dc35171f3192ffccb320fa618b707347e8b8332ee1b944a6d3e467568e77418c",
+     "sha256_sorted": "81c5d976be0739d0dfc30e1bf159f852f66ab2f07e6fab8722d6044b3fdf2f3d",
+     "lines": 594
+    },
+    "out_merlin/merlin_23_famT.ped": {
+     "sha256": "b95928f9ce5eb83dc1111af62ce07786d993ddf94c693f3cb6ae0585bd6c20e3",
+     "sha256_sorted": "43588da4c018fd2932cb80d6912b2f6fa0b3c328aa92b03e47be59b461401c0a",
+     "lines": 11
+    },
+    "out_merlin/merlin_2_famT.dat": {
+     "sha256": "a549bdebdc55d7ec73f2b481a3c9ad5029fe0310477294dff932f4ae75d5f19f",
+     "sha256_sorted": "bf1db9cebe3013e3870ba520c9bb7f9aa19289041e7acdd5dc9d22a31d3e9553",
+     "lines": 863
+    },
+    "out_merlin/merlin_2_famT.freq": {
+     "sha256": "ef9e7fdfc5875a114ec6c295a97e9181f42c7a6b77e6401d29e4231d9b7f4ff2",
+     "sha256_sorted": "06e69c75f5379aee3023db29fd0dbacbd6577096fd804c25261ab7ffe3a29efe",
+     "lines": 1724
+    },
+    "out_merlin/merlin_2_famT.in": {
+     "sha256": "868df95a9273176a59ab9b39a64edfeb54c24c7d2e02d90728325e15f2ab68a3",
+     "sha256_sorted": "a2b2a0df8a635c723e85314ce3bf63396fe9618856457caf07a533d921640667",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_famT.map": {
+     "sha256": "43ae8dbba0deae76cde6f598c39ec6851831342bef8f838b509f96e485e2cdfd",
+     "sha256_sorted": "07ffa559b684cf13a62e0ef348ec57a8b73a10cb28eea6f9b0672ea303ec9588",
+     "lines": 863
+    },
+    "out_merlin/merlin_2_famT.ped": {
+     "sha256": "89b16b7fb28613a6c3a5a4b3c5b152eafd07e79cfe861c61a2ed57afa9f6fa7e",
+     "sha256_sorted": "75d16356edc8074c680c1d05f54332583dd61f6f69c4d2e84f0faada2c22a7fd",
+     "lines": 11
+    },
+    "out_merlin/merlin_3_famT.dat": {
+     "sha256": "96c1fefb3177a596a4dc8df44c8a38f5e0aa83ba1c2e2a8016a0499c5b7c416b",
+     "sha256_sorted": "ffdb1edef6643d7685dba6991557b7224715b16d6a228a861720c53be236903e",
+     "lines": 742
+    },
+    "out_merlin/merlin_3_famT.freq": {
+     "sha256": "b9c845eac988f5e43baf25736a690dcd3f64069060af4d1175ceed25393fd7b4",
+     "sha256_sorted": "8d7e5ce6f2c094f34b26375814cc0a431b2688cde00a8402a29877f01f0e48c9",
+     "lines": 1482
+    },
+    "out_merlin/merlin_3_famT.in": {
+     "sha256": "8dd2b40bb6c7814843aea366ece7b065a776ea7c30d9761029f14cc404f4a2a9",
+     "sha256_sorted": "f841debac147f4efe6f436537d09e7036495a1fc50e4dba249fd95a9fa4af5ec",
+     "lines": 8
+    },
+    "out_merlin/merlin_3_famT.map": {
+     "sha256": "e9f2c5654f19a3c9564324182a7a9fa1ca83c8daecd63348f59a862db1b8cbcf",
+     "sha256_sorted": "799b515ce17fe98ff8b948df0cf79abe3a26b045229174e82fd24ef85886792d",
+     "lines": 742
+    },
+    "out_merlin/merlin_3_famT.ped": {
+     "sha256": "e785cac0ea0c13fc13c258138ede2586280c3c64987404f885060610d9f8c7df",
+     "sha256_sorted": "176074ff224aa8b978612a70195e9d819a068108acbe3bfe3875776f6648585b",
+     "lines": 11
+    },
+    "out_merlin/merlin_4_famT.dat": {
+     "sha256": "7b810273c8818995bebe27e711787add86200a365f28aa3aed28ecd3c1f415c3",
+     "sha256_sorted": "ba6565f3efb86ec3a76e54b1774229ef74d82f7df1604d777094fdd73ae24d69",
+     "lines": 703
+    },
+    "out_merlin/merlin_4_famT.freq": {
+     "sha256": "43f4ab5a6abad53ea78da458b880e06be86fda115a01160b3770359edcdd0d09",
+     "sha256_sorted": "279b165f7da30d6884f35fe7acb176f0f322baa2ba65eb78afcf90e6857d2242",
+     "lines": 1404
+    },
+    "out_merlin/merlin_4_famT.in": {
+     "sha256": "fd15ed2a564ccd11c08279abfa8036a1dcb6dab02a9b37b59eb0dc6233292b0e",
+     "sha256_sorted": "49de51cbeed846871436905c17c356b30b292b6e68b996fe156578fcd150d9ba",
+     "lines": 8
+    },
+    "out_merlin/merlin_4_famT.map": {
+     "sha256": "efdc1dcc9164a3989147b08b3926c1c8c66a5ce74b459f970d34635fee459369",
+     "sha256_sorted": "a3eeb7a0479f5efa877314b3763efe3076e6a2ee41ade00b6c6d622517bb8ed8",
+     "lines": 703
+    },
+    "out_merlin/merlin_4_famT.ped": {
+     "sha256": "9bf73ddb7a3d49e5035305e84332cf5695e08b0ab5aa3dd0c566164676e6df1d",
+     "sha256_sorted": "1d7368e5be9e3eafcbcc4224bc6cae71530769eac60eada1bbe5752a4085316a",
+     "lines": 11
+    },
+    "out_merlin/merlin_5_famT.dat": {
+     "sha256": "adcc91a4d16ce9f013fd3e2da3385f5bd1dc6e400de943a8aee229cce42733d8",
+     "sha256_sorted": "20b043d52e093ba91b4c626df4f78bd593d3482cf6a9db6e8d4099e0143fe069",
+     "lines": 674
+    },
+    "out_merlin/merlin_5_famT.freq": {
+     "sha256": "7d2e79a66558f1e2ad09e8263018ed3f28468c6c09da274a461f09248c88fec6",
+     "sha256_sorted": "2dc6fc43f810314b924634883407fbbae758a9d6ebb0b4a1de9ff47c991b162b",
+     "lines": 1346
+    },
+    "out_merlin/merlin_5_famT.in": {
+     "sha256": "9a133764e6634c03514e579125b52526a05ff95fad10d2900b6769c8c2179ea5",
+     "sha256_sorted": "4a86d196f8380ab6caceda0185ce2569f6309e23d5bf1df195357d6cdf15aa56",
+     "lines": 8
+    },
+    "out_merlin/merlin_5_famT.map": {
+     "sha256": "9840ed10b733c5b4dcd862dc02d777acf108d48d1802219de4466962204be7aa",
+     "sha256_sorted": "69493e3456a962d402b08a7e945f325396ee36d146d46992c705e9275560a53e",
+     "lines": 674
+    },
+    "out_merlin/merlin_5_famT.ped": {
+     "sha256": "69692959332259e20193c339de37e89f38e953c7ffecfc6fc3829e71b4c25725",
+     "sha256_sorted": "5ca5a4bcf8c4f9351ea5ebcdf7e96e0d8d9ae63e56521b5135580b24120c8f37",
+     "lines": 11
+    },
+    "out_merlin/merlin_6_famT.dat": {
+     "sha256": "d71e37cdec48981da782bb00ecd7a8854cc8a49f2c43adc4543de005a3c4c193",
+     "sha256_sorted": "fac07d81224e312b1bd5eccf5f1b760fc43e4718f7f60fa775130e4936ea8383",
+     "lines": 628
+    },
+    "out_merlin/merlin_6_famT.freq": {
+     "sha256": "feaa660934cb504f72a2ceeb3c8dc4e1c1d39c124b66df432009d6781ad9ea4f",
+     "sha256_sorted": "c48d727859d262efd897b823f55c7eedc7d20f2327ff9798b70581b941fafa39",
+     "lines": 1254
+    },
+    "out_merlin/merlin_6_famT.in": {
+     "sha256": "8eb96665b759179639aa34255d5f97b09d854172ce207a447c07ab88d6d010bb",
+     "sha256_sorted": "1979cd1ec81c8c73896de2a4b194624c84b8783df2dcd5a8689a05db91e982bd",
+     "lines": 8
+    },
+    "out_merlin/merlin_6_famT.map": {
+     "sha256": "9087919047626f7067565cadc71a15084ac23c196b616579ac865c8d6d893ad5",
+     "sha256_sorted": "a3ebd2beef97c9f6f3027571a8ecc9393c386f3b6947cbd7cb516595046dc0c7",
+     "lines": 628
+    },
+    "out_merlin/merlin_6_famT.ped": {
+     "sha256": "28cedd03f1e9b2ddbe93c36be07947bd6a414013b7f794cbdd60859f3b2b1ded",
+     "sha256_sorted": "239e15616861e66017d9628ae2697b99d49469e02b2d09d65689c43d0e756564",
+     "lines": 11
+    },
+    "out_merlin/merlin_7_famT.dat": {
+     "sha256": "9b75bd96a2d9d0109949e5425a42eec6da69d4a1573a105531b9a6428f258b94",
+     "sha256_sorted": "24f8e3d2283e0e7c8ac96dfa11b7d96ee022508be5da189646ffc19c7660ba22",
+     "lines": 620
+    },
+    "out_merlin/merlin_7_famT.freq": {
+     "sha256": "912e782599085d1069c982e7f2793e4e8cf63facb1ff62ba7c291f485be06f56",
+     "sha256_sorted": "827cc22fab51200c02f249b01fef31ea1fba27d8664012ddc6448deb06eb8e7f",
+     "lines": 1238
+    },
+    "out_merlin/merlin_7_famT.in": {
+     "sha256": "cd8f78bbfdea9989a34404a2db6063870eff96746f4af6adca5eb04e0a3aaa53",
+     "sha256_sorted": "e200c2d437d670e0d7bb6f0190f9402103d91f837b4660f2926a9aceed781add",
+     "lines": 8
+    },
+    "out_merlin/merlin_7_famT.map": {
+     "sha256": "01eb1ba6f0319490f30b4c1271f02e31f1ab316fedb01446a12b4d62bc2957b6",
+     "sha256_sorted": "2f245b00ea9ff9624b36361ea34b77c3ab72b74ea563cddc511a1fccd83f979d",
+     "lines": 620
+    },
+    "out_merlin/merlin_7_famT.ped": {
+     "sha256": "610438bcdf0e96195b4dcbf54924c30ef54a7a9d407104267a3fe8d1e10f1a43",
+     "sha256_sorted": "dbc3f36aafdfb5665af94f08580504f2541f4a6c496834af33922eb3f16a180d",
+     "lines": 11
+    },
+    "out_merlin/merlin_8_famT.dat": {
+     "sha256": "708d0b900a8895f310c8d3fde355ab29140aadf14ec47f5476f07b3c973a852f",
+     "sha256_sorted": "8ddb06e9eb7ff37ceb334778b3cb4735674c448fe399df7bf1b2859a1ef566c4",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famT.freq": {
+     "sha256": "0a7145a55ddcbd4e2ed5e730763eaa49f7753f769adf6918a1e48da5e69942be",
+     "sha256_sorted": "282f1d09bcdb79b164c09dd1800da7e4d4d81d92ca1b5784b032c19861ceb576",
+     "lines": 1098
+    },
+    "out_merlin/merlin_8_famT.in": {
+     "sha256": "df24e0eb681eca352e83db240f8b31360471d87836912dd26448ecd0ee2dad62",
+     "sha256_sorted": "916726b55f926940a0cbf1a9a680566239c88492a01c564735bb11b7c6ac3064",
+     "lines": 8
+    },
+    "out_merlin/merlin_8_famT.map": {
+     "sha256": "d1812257e131dbbc91c1326a300fea49dca71ec575ecc46b47865b45270d5883",
+     "sha256_sorted": "c71cda8f1fd84aaa56c37fd35daf70285c56bfec8a8d112f118eb28cd8170486",
+     "lines": 550
+    },
+    "out_merlin/merlin_8_famT.ped": {
+     "sha256": "c1518c789b0372b02d67f570e597ed41a74a42de6dd3ac1bcc838cfc2550f41d",
+     "sha256_sorted": "22071d0f58153c8e76052efb74403508e3bfa2ccc56a696408ac097ac6cbcb86",
+     "lines": 11
+    },
+    "out_merlin/merlin_9_famT.dat": {
+     "sha256": "236d91ca7e96487bd0dc11a56d9a2324c78ba6f76a08e3b928c65b870f7ac1dd",
+     "sha256_sorted": "8341a44da35b7c95749992bb0881044ebdc87286645fe03c8042b3c747aa0078",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famT.freq": {
+     "sha256": "8e99de43fa0242d460067797ddb5ceca39e4aac764ea8b14307d99ee77ef515f",
+     "sha256_sorted": "816093877ebca02164c201d3ddcf5103c3abe58e749010609b08f213f0987e75",
+     "lines": 1082
+    },
+    "out_merlin/merlin_9_famT.in": {
+     "sha256": "6008bcca3edd6f36e43d5a533aedc9c3a4ed59485bc637231167a4666e64e525",
+     "sha256_sorted": "909f7acdbca6ea83f06036a9876e25a99e3d5f2666e93851ed38acc474ce3ada",
+     "lines": 8
+    },
+    "out_merlin/merlin_9_famT.map": {
+     "sha256": "d62d88674c248879b6d28416aeb231196c6d85117a63486b008c1cb0284ed350",
+     "sha256_sorted": "3f25a9ee375ff445dd636f4c184a2272e530791671b983f77c37de7165739da7",
+     "lines": 542
+    },
+    "out_merlin/merlin_9_famT.ped": {
+     "sha256": "c0ed835ca333edb357802b4e72f09dee3266749d57c126575f14fc68e12c9015",
+     "sha256_sorted": "76f2f468faebe4a1b0e16eb1d300671b286d2fd08bf128c1f3596f105398e83a",
+     "lines": 11
+    },
+    "out_plink/plink.map": {
+     "sha256": "7c31ce02d7ef8561d53d6dba14aff165c1e7dde827bf6c48158d71914cab754b",
+     "sha256_sorted": "1a0a98325c2d99c0328836b6e97b36bf076399f741e75135ca129fdc1fd0c680",
+     "lines": 12110
+    },
+    "out_plink/plink.ped": {
+     "sha256": "7c85d85160662f76cc2f4e8c59eadac84aa83679c5631a1f4953eea32528563b",
+     "sha256_sorted": "7c85d85160662f76cc2f4e8c59eadac84aa83679c5631a1f4953eea32528563b",
+     "lines": 1
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "081812780e25e9db1d1ea25bdb733b16e587a7489f3fd98a1d4ff3f90982ed78",
+     "sha256_sorted": "b6b5da3739bb3e8878452ec20ffaac7b37077cf08f25859d6b7a736d7e55f124",
+     "lines": 6
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "1d372753654c08c0d0a98716be17305d71fbaeef39db80c1ee7095e8542b6b30",
+     "sha256_sorted": "9a6b975ba210b408e7f8215107e85435d8de81696677314f1bad8e61e57a68cf",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "ea53dca28a149676187fdbd5de1dae49756e562585a3767a4d765cb85c96160f",
+     "sha256_sorted": "6ade2158868037e2773eb085973eab6466676a9fbc5a4ead5d455776a17d9673",
+     "lines": 13
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "194faf3edfd5812e4ad73ea859976652ba04fcda874d6472e0dd1766a8399bfc",
+     "sha256_sorted": "02aaa37c819db3f46c377e39d862dafad2689128dab663c438bf846b4fd9455b",
+     "lines": 12
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "ed8b50f1e6e92ca12fda05e4f3f1f3e839305a4d4c110b51c3e1754a4bb71281",
+     "sha256_sorted": "aa1d90a47b873a228af65a3ebd478a86dbf1d70ff6696ae2d9c716b9fd8cea7a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "6defa54e502beecf72d9b051da0061cb34177132d6f00297c3edab4411dd7dbd",
+     "sha256_sorted": "0ff94aa0d751b40999626e8c557169d7560fe167c5519703bc84cd9bc7821512",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "5703d644d905ae31a06b681615225c178cec7359cdb7a874498d969ac7fed141",
+     "sha256_sorted": "9c64cdf7bb3c01e9ab5a563ee9140b7748e963fa6da093aa22621bf1221cd394",
+     "lines": 12
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "ce72cecf9fb6d44335ba29d1607f0b009fa7cf87f879afbbfffb4a4d2aba80c9",
+     "sha256_sorted": "c8ec793bb3cd62f12c73fa24696e7a292c3130dc6b7b405217358c04ddb5ee3d",
+     "lines": 12
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "10aff56bf3025a0022a57baa7a5befac49bb70e2cd10c7c6da1f7614912bb56b",
+     "sha256_sorted": "18548c90845651576056d900e5cb4a08712088a474ffc61b41df1897353d20cb",
+     "lines": 12336
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "fff814bf90867ba30ae2657f70f3d4bea5624ef655cf27570928b58f22b0cea6",
+     "sha256_sorted": "cd020dccbbbf5c9fcb62f751faaab810065253da0cc1899e9550e8a7b10d91ce",
+     "lines": 574705
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "b85b0f66a94dedee13d19c0c9d20c3801ff061d8cdea4e7e325571be4c1dd864",
+     "sha256_sorted": "865e4287fac0dad3cebb7550b56728a325d3298992aed061b5e32fae02415987",
+     "lines": 12110
+    }
+   },
+   "steps": [
+    {
+     "seconds": 1.37,
+     "max_rss_kib": 4140
+    },
+    {
+     "seconds": 1.77,
+     "max_rss_kib": 85752
+    },
+    {
+     "seconds": 141.4,
+     "max_rss_kib": 1439304
     }
    ]
   },

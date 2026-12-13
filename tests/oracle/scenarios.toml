@@ -131,6 +131,27 @@ steps = [
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir /data/annot/annotIllumina -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
+# Exact parity for `linkdatagen run --finalreport`. The port drops markers that no sample
+# has a call at (divergence 44) and the X pseudoautosomal markers (divergence 17), which
+# r997 keeps and bins. These scenarios give r997 the annotation without those markers
+# (exact_annot.pl, derived from the family's own FinalReports), so both programs bin the
+# same markers and every output can be compared byte for byte.
+[[scenario]]
+name = "illumina_famA_610_exact"
+copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famA.wsl famA.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famA.ped -whichSamplesList famA.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "illumina_famT_610_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
 # Divergence 9: r997 looks up the rows of the X, Y and MT tables by column 1 of a legacy
 # Illumina annotation (the probe ID) but stores them under column 2 (the rs name). The
 # public annotations have the two equal, so the first two scenarios cannot show it. This
@@ -145,6 +166,18 @@ copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
 steps = [
   '''mkdir annot && perl -F'\t' -ane 'if ($. > 1) {{ ($p = $F[0]) =~ tr/0-9/9876543210/; $F[0] = "P_$p"; if ($. % 7 == 0 && $F[2] eq $c) {{ $F[4] = $cm; $F[5] = $pos; }} ($c, $cm, $pos) = @F[2, 4, 5]; }} print join("\t", @F);' /data/annot/annotIllumina/annot610.txt > annot/annot610.txt''',
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,al,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+# The probe ID annotation of the scenario above without the markers of divergences 44 and
+# 17, as in the two scenarios named `_exact`, so that the port's `run --finalreport`
+# can be compared with r997 byte for byte when probe IDs differ from rs names too.
+[[scenario]]
+name = "illumina_famT_probe_ids_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  '''mkdir base annot && perl -F'\t' -ane 'if ($. > 1) {{ ($p = $F[0]) =~ tr/0-9/9876543210/; $F[0] = "P_$p"; if ($. % 7 == 0 && $F[2] eq $c) {{ $F[4] = $cm; $F[5] = $pos; }} ($c, $cm, $pos) = @F[2, 4, 5]; }} print join("\t", @F);' /data/annot/annotIllumina/annot610.txt > base/annot610.txt''',
+  "perl /oracle/exact_annot.pl base/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
 # The same annotation with -MendelErrors removeGPF, which writes the table of wiped

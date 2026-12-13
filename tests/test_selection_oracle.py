@@ -102,6 +102,7 @@ def test_tables_match_oracle(selection_run, table):
     assert actual_bytes == expected_bytes
 
 
+@pytest.mark.divergence(50)
 def test_selected_snps_match_oracle(selection_run):
     # r997 writes selectedSNPs.txt in hash order, so lines are compared as sets.
     # Arrange

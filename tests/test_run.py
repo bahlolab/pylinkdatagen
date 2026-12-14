@@ -376,6 +376,33 @@ def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
     assert not (inputs["out"] / "merlin" / "merlin_23_fam.ped").exists()
 
 
+def called_with(inputs: dict[str, Path], *extra: str) -> int:
+    """Markers called in a `run` of the fixture inputs with the extra options."""
+    result = CliRunner().invoke(app, run_args(inputs, *extra))
+    assert result.exit_code == 0, result.output
+    return run_markers(inputs)["called"]
+
+
+def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    total = called_with(inputs)
+
+    # Act
+    common = called_with(inputs, "--min-maf", "0.35")
+    rare = called_with(inputs, "--max-maf", "0.35")
+    between = called_with(inputs, "--min-maf", "0.3", "--max-maf", "0.4")
+    recorded = json.loads((inputs["out"] / "run.json").read_text())
+
+    # Assert
+    assert 0 < common < total
+    assert 0 < rare < total
+    assert common + rare >= total
+    assert 0 < between < total
+    assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -384,6 +411,9 @@ def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
         ("--binsize", "-0.3"),
         ("--prog", "merlin,lod"),
         ("--regions", "chr1:a-b"),
+        ("--min-maf", "0.6"),
+        ("--max-maf", "-0.1"),
+        ("--min-maf", "0.3", "--max-maf", "0.2"),
         ("--absent-window", "500"),
         ("--absent-as-ref", "--absent-window", "-1"),
         ("--absent-as-ref", "--callable", "P1=missing.bed"),

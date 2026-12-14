@@ -482,6 +482,24 @@ def run(
             help="Comma-separated chromosomes or ranges, e.g. 1,chr5:1-2000,X."
         ),
     ] = None,
+    min_maf: Annotated[
+        float | None,
+        typer.Option(
+            min=0.0,
+            max=0.5,
+            help="Drop annotation SNPs whose --pop minor allele frequency is below "
+            "this, before selection (r997 -minMAF).",
+        ),
+    ] = None,
+    max_maf: Annotated[
+        float | None,
+        typer.Option(
+            min=0.0,
+            max=0.5,
+            help="Drop annotation SNPs whose --pop minor allele frequency is above "
+            "this, before selection (r997 -maxMAF).",
+        ),
+    ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
@@ -500,6 +518,11 @@ def run(
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     require_one_genotype_input(vcf, finalreport)
+    if min_maf is not None and max_maf is not None and min_maf > max_maf:
+        raise typer.BadParameter(
+            f"--min-maf must be at most --max-maf; got {min_maf} and {max_maf}",
+            param_hint="--min-maf/--max-maf",
+        )
     if finalreport:
         reject_vcf_only_options(ctx)
     if common_snps and not finalreport:
@@ -541,6 +564,8 @@ def run(
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
+        min_maf=min_maf,
+        max_maf=max_maf,
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
     )

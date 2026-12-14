@@ -92,6 +92,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.populations` | text | Comma-separated populations with frequencies in the annotation. |
 | `annotation.created` | text | Build date and the tool that built the annotation. |
 | `population` | text | The `--pop` population used for allele frequencies and marker selection. |
+| `min_maf` | number or null | `--min-maf`, or `null` when not given. |
+| `max_maf` | number or null | `--max-maf`, or `null` when not given. |
 | `input_type` | text | The kind of genotype file read: `VCF` or `FinalReport`. |
 | `vcfs` | list of text | The `--vcf` files, in the order given. A file given twice is listed once. Empty in a `--finalreport` run. |
 | `final_reports` | list of text | The FinalReport files that `--finalreport` found, sorted by name. Empty in a `--vcf` run. |

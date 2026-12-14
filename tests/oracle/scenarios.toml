@@ -223,3 +223,22 @@ steps = [
   "{v2l} -idlist ids.txt -annotfile /data/annot/mps/annotHapMap2U.txt -vc mpileup -pop CEU > calls.brlmm",
   "{ldg} -data m -pedfile famM.ped -whichSamplesFile famM.ws -callFile calls.brlmm -chip 1 -annotDir /data/annot/mps -pop CEU -prog me -randomSNP -seed 2026 -binsize 0.2 -minDist 0.05 -MendelErrors removeSNPs -outputDir out",
 ]
+
+# -minMAF and -maxMAF for `linkdatagen run --finalreport`, on the annotation of the
+# `_exact` scenarios so that both programs bin the same markers. r997 drops annotation
+# SNPs by the minor allele frequency of the chosen population before any selection.
+[[scenario]]
+name = "illumina_famT_610_minmaf_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -minMAF 0.25 -outputDir out",
+]
+
+[[scenario]]
+name = "illumina_famT_610_maf_range_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -minMAF 0.1 -maxMAF 0.4 -outputDir out",
+]

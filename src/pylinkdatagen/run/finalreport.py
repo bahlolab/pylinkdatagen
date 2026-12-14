@@ -21,6 +21,7 @@ from pylinkdatagen.io.annotation import (
     check_frequency_range,
     dedupe_last,
     filter_annotation,
+    filter_maf,
     has_rs_id,
     read_annotation,
     sniff_format,
@@ -82,7 +83,9 @@ class FinalReportReport:
     """Paths that named a file already given, for example through a link; not read."""
 
 
-def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """An array annotation as the markers of a run, in either form.
 
     The original LINKDATAGEN Illumina annotation (`annotIllumina/annot610.txt`) is
@@ -92,7 +95,7 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     """
     fmt = sniff_format(path)
     if fmt is AnnotationFormat.LINKDATAGEN:
-        return v2_array_annotation(path, pop)
+        return v2_array_annotation(path, pop, min_maf, max_maf)
     if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
         raise InputError(
             f"{path} is not an array annotation for --finalreport "
@@ -100,7 +103,7 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
             "original LINKDATAGEN, such as annotIllumina/annot610.txt, or a "
             "version-2 one made by `linkdatagen annot convert-legacy`"
         )
-    return legacy_array_annotation(path, pop)
+    return legacy_array_annotation(path, pop, min_maf, max_maf)
 
 
 def check_array_population(pop: str, populations: Collection[str]) -> None:
@@ -124,7 +127,9 @@ def is_array_annotation(markers: Markers) -> bool:
     return frame["ref"].null_count() == frame.height == frame["alt"].null_count()
 
 
-def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def v2_array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """A version-2 array annotation as the markers of a run.
 
     The alleles are the Top-strand pair, alphabetical, and the frequencies are
@@ -151,6 +156,7 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
+    frame = filter_maf(frame, pop, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
@@ -228,7 +234,9 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
     return dataclasses.replace(markers.with_frame(frame), freq_allele="A")
 
 
-def legacy_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def legacy_array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """The original LINKDATAGEN Illumina annotation as the markers of a run.
 
     Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
@@ -238,7 +246,9 @@ def legacy_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHe
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
-    markers = dedupe_last(filter_annotation(markers, pop))
+    markers = dedupe_last(
+        filter_annotation(markers, pop, min_maf=min_maf, max_maf=max_maf)
+    )
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},
         columns=tuple(markers.frame.columns),

@@ -76,6 +76,8 @@ class Family:
     exact: str = ""
     """The `_exact` scenario whose annotation has the markers `run` bins (the whole
     annotation minus those of entries 44 and 17), as `exact_annot.pl` derives them."""
+    args: tuple[str, ...] = ()
+    """Further options of `linkdatagen run`, such as the r997 options of the scenario."""
 
 
 FAMILIES = [
@@ -511,6 +513,25 @@ EXACT_FAMILIES = [
     ),
 ]
 PROBE_ID_EXACT = [f for f in EXACT_FAMILIES if f.genotypes_lost]
+MAF_FAMILIES = [
+    Family(
+        "T_minmaf_exact",
+        "illumina_famT_610_minmaf_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_minmaf_exact"),
+        args=("--min-maf", "0.25"),
+    ),
+    Family(
+        "T_maf_range_exact",
+        "illumina_famT_610_maf_range_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_maf_range_exact"),
+        args=("--min-maf", "0.1", "--max-maf", "0.4"),
+    ),
+]
+"""Runs with `-minMAF` and `-maxMAF`, on the annotation of `illumina_famT_610_exact`."""
 READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
 """The `_exact` run that reads annotation names equal to rs names."""
 R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
@@ -561,6 +582,7 @@ def invoke_run(family: Family, run: Path, out: Path) -> None:
             "--pop", "CEU",
             "--out", str(out),
             "--sex-check", "off",
+            *family.args,
         ],
     )  # fmt: skip
     assert result.exit_code == 0, result.output
@@ -825,3 +847,52 @@ def test_exact_runs_keep_genotypes_that_r997_loses_when_probe_ids_differ(
     assert len(shared) > 0.9 * len(ours)
     assert genotypes_differ == []
     assert r997_genotypes == {"1 1"}
+
+
+@pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+@pytest.mark.divergence(44)
+def test_min_and_max_maf_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_outputs(runs.run)
+    ours = output_files(runs.r997_bins)
+    names = [n for n in theirs if n in ours and not exempt_from_bytes(family, n)]
+
+    # Act
+    differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+
+    # Assert
+    assert len(names) > 100
+    assert differing == []
+
+
+@pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
+def test_min_and_max_maf_leave_fewer_markers_than_the_run_without_them(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    filtered = exact_runs(family)
+    plain = Family(
+        "T_exact_plain",
+        "illumina_famT_610_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_exact"),
+    )
+
+    # Act
+    kept = len(table_rows(filtered.default / "orderedSNPs.txt", port_text))
+    all_markers = len(
+        table_rows(exact_runs(plain).default / "orderedSNPs.txt", port_text)
+    )
+    recorded = json.loads((filtered.default / "run.json").read_text())
+
+    # Assert
+    assert 0 < kept < all_markers
+    assert (recorded["min_maf"], recorded["max_maf"]) == (
+        float(family.args[1]),
+        float(family.args[3]) if len(family.args) > 3 else None,
+    )

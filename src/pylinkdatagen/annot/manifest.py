@@ -168,9 +168,9 @@ def assay_rows(path: Path) -> tuple[int, int]:
                 continue
             if line.startswith("["):
                 break
-            # Blank lines (or lines of commas) are not rows, and the reader skips them.
-            if line.strip(" ,\r\n"):
-                count += 1
+            # Blank lines and lines of commas are counted: the reader returns them as
+            # rows of nulls, which `read_manifest` drops.
+            count += 1
     if start is None:
         raise ManifestError(f"{path}: no [Assay] section with an IlmnID column line")
     return start, count
@@ -186,7 +186,7 @@ def read_manifest(path: Path) -> pl.DataFrame:
     missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
     if missing:
         raise ManifestError(f"{path}: missing columns {', '.join(missing)}")
-    return frame
+    return frame.filter(pl.col("Name").is_not_null())
 
 
 def name_kind() -> pl.Expr:
@@ -271,11 +271,13 @@ def count_manifest(frame: pl.DataFrame) -> dict[str, int]:
         zip(kinds["kind"], kinds["count"], strict=True)
     )
     is_indel = pl.col("SNP").str.contains(r"^\[[ID]/[ID]\]$")
-    alleles = top_alleles(frame)
+    # From the `SNP` bases, since a PLUS or MINUS probe has no Top alleles here.
+    pair = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
+    is_ambiguous = complement(pair.struct.field("1")) == pair.struct.field("2")
     return {
         **{f"name_{k}": v for k, v in names.items()},
         "indels": frame.select(is_indel.sum()).item(),
-        "ambiguous": alleles.select(ambiguous().sum()).item(),
+        "ambiguous": frame.select(is_ambiguous.sum()).item(),
         "duplicate_names": frame.select(pl.col("Name").is_duplicated().sum()).item(),
     }
 
@@ -298,13 +300,13 @@ def select_markers(
         return kept
 
     # Some rows of the v2.0 manifest say `37.2`, a patch of the same build.
+    # A null or empty `GenomeBuild` is not the wanted build either.
     other_build = frame.filter(
-        pl.col("GenomeBuild").str.split(".").list.first() != wanted
+        pl.col("GenomeBuild").fill_null("").str.split(".").list.first() != wanted
     )
     if other_build.height:
-        raise ManifestError(
-            f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
-        )
+        found = other_build["GenomeBuild"][0] or "(empty)"
+        raise ManifestError(f"the manifest is on build {found}, not {build}")
     unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
     # A SNV on a PLUS or MINUS strand (some v4 probes) has no Top alleles here.
     stranded = keep(
@@ -414,19 +416,16 @@ def add_maps(
 
 
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
-    """The place of every probe with a unique name, before any filtering: `id`,
-    `chrom` and `pos` as the manifest gives them, and the Top alleles (null for a
-    probe that has none).
-
-    Names repeated within the manifest are left out, as `select_markers` does.
-    """
-    unique = probes.filter(~pl.col("Name").is_duplicated())
-    return top_alleles(unique).select(
+    """The place of every probe, before any filtering: `id`, `chrom` and `pos` as the
+    manifest gives them, the Top alleles (null for a probe that has none), and
+    `repeated`, whether the manifest holds the name more than once."""
+    return top_alleles(probes).select(
         pl.col("Name").alias("id"),
         bare_chroms(pl.col("Chr")).alias("chrom"),
         pl.col("MapInfo").cast(pl.Int64, strict=False).alias("pos"),
         pl.col("first").alias("allele_a"),
         pl.col("second").alias("allele_b"),
+        pl.col("Name").is_duplicated().alias("repeated"),
     )
 
 
@@ -437,16 +436,25 @@ def union_markers(
 
     `places` holds `probe_places` of every manifest. A name that every manifest
     holding it agrees on (the same chromosome, position and Top alleles, whether or
-    not that manifest kept it) is one marker. A name whose place or alleles differ
-    between manifests is left out, even when only one manifest kept it, since another
-    placed it elsewhere (on Y, XY or 0, say). Returns the markers, the number of
-    markers by how many manifests kept them, and the number of kept names left out.
+    not that manifest kept it) is one marker. Top alleles are compared only where
+    both probes have them, since a PLUS or MINUS strand probe has none. A name whose
+    place or alleles differ between manifests is left out, even when only one manifest
+    kept it, since another placed it elsewhere (on Y, XY or 0, say). So is a name
+    that any manifest repeats. Returns the markers, the number of markers by how many
+    manifests kept them, and the number of kept names left out.
     """
     conflicting = (
         pl.concat(places, how="vertical")
         .group_by("id")
-        .agg(pl.struct("chrom", "pos", "allele_a", "allele_b").n_unique().alias("n"))
-        .filter(pl.col("n") > 1)
+        .agg(
+            pl.col("repeated").any().alias("repeated"),
+            pl.struct("chrom", "pos").n_unique().alias("places"),
+            pl.struct("allele_a", "allele_b")
+            .filter(pl.col("allele_a").is_not_null())
+            .n_unique()
+            .alias("alleles"),
+        )
+        .filter(pl.col("repeated") | (pl.col("places") > 1) | (pl.col("alleles") > 1))
         .select("id")
     )
     stacked = pl.concat(per_manifest, how="vertical")

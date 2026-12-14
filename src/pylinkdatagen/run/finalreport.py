@@ -159,7 +159,9 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "selected population."
         )
     check_frequency_range(frame, pop)
+    everything = frozenset(markers.frame["id"].to_list())
     markers = dedupe_last(allele_a_frequencies(markers.with_frame(frame), header))
+    markers = dataclasses.replace(markers, unfiltered_ids=everything)
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
 
@@ -333,7 +335,9 @@ def read_files(
     skipped: set[str] = set()
     for path in paths:
         try:
-            parsed = parse_final_report(path, wanted, reference)
+            parsed = parse_final_report(
+                path, wanted, reference, pass_through=markers.unfiltered_ids
+            )
             if not parsed.names:
                 raise InputError(f"{path}: no data rows after the [Data] header")
         except (
@@ -430,7 +434,10 @@ def read_genotypes(
                 f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
                 "or names of annotation markers"
             )
-    if found.skipped_names:
+    # A version-2 annotation can hold any name, so a skipped name may be a probe the
+    # user expected. An original annotation holds rs names only, and r997 skips the
+    # others (`cnvi...`) silently, so the run only records them.
+    if found.skipped_names and markers.format is AnnotationFormat.LINKDATAGEN:
         warnings.warn(
             f"{found.skipped_names} SNP names in the FinalReports are neither rs "
             "IDs nor markers of the annotation, and their rows were not read "

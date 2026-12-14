@@ -156,6 +156,7 @@ def parse_final_report(
     wanted: Collection[str] | None = None,
     reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
+    pass_through: Collection[str] | None = None,
 ) -> ParsedFinalReport:
     """Read a FinalReport once, keeping SNPs that are not insertions or deletions
     and are named like `rs123` or are a marker of `reference`, for each sample in
@@ -167,7 +168,9 @@ def parse_final_report(
     r997. `reference` maps SNP names to chromosome and position; it also lets a SNP
     with another name through, such as the `GSA-rs123` or `1:103380393` probes of a
     Global Screening Array. Rows of the file's first sample are compared with it,
-    when the file has `Chr` and `Position`.
+    when the file has `Chr` and `Position`. `pass_through` names more SNPs to keep,
+    the markers of the annotation that its filters removed, so that they are counted
+    as absent from the annotation as rs-named ones are.
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -223,8 +226,10 @@ def parse_final_report(
             if kept:
                 accumulated.setdefault(sample, _Calls())
             snp = fields[snp_col]
-            if RS_ID.fullmatch(snp) is None and (
-                reference is None or snp not in reference
+            if (
+                RS_ID.fullmatch(snp) is None
+                and (reference is None or snp not in reference)
+                and (pass_through is None or snp not in pass_through)
             ):
                 parsed.skipped.add(snp)
                 continue

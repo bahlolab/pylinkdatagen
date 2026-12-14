@@ -54,6 +54,9 @@ class Markers:
     frame: pl.DataFrame
     format: AnnotationFormat
     freq_allele: str = "A"
+    unfiltered_ids: frozenset[str] | None = None
+    """Every marker ID of the annotation file, set by the reader of a version-2 array
+    annotation, whose filters remove some markers; None otherwise."""
 
     def with_frame(self, frame: pl.DataFrame) -> "Markers":
         """The same layout and frequency allele over a different frame."""

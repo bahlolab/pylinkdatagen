@@ -240,8 +240,12 @@ def annot_from_manifest(
         ),
     ] = None,
     frequencies: Annotated[
-        str, typer.Option(help="Frequency source description.")
-    ] = "1000G_30x",
+        str | None,
+        typer.Option(
+            help="Frequency source description. Default for GRCh38: 1000G_30x. "
+            "Required for other builds."
+        ),
+    ] = None,
     report: Annotated[
         Path | None,
         typer.Option(help="Write the marker counts to this JSON file as well."),
@@ -272,7 +276,11 @@ def annot_from_manifest(
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
     # The header text describes the GRCh38 inputs, so it is not guessed for GRCh37.
-    for value, option in ((panel, "--panel"), (map_name, "--map-name")):
+    for value, option in (
+        (panel, "--panel"),
+        (map_name, "--map-name"),
+        (frequencies, "--frequencies"),
+    ):
         if value is None and canonical != "GRCh38":
             raise typer.BadParameter(
                 f"give {option} to describe the {canonical} inputs", param_hint=option
@@ -284,7 +292,7 @@ def annot_from_manifest(
         build=canonical,
         panel=panel or "1000G_30x_biallelic_snv_maf0.05",
         map_name=map_name or "decode2019_avg_hg38 (interpolated; X is female)",
-        frequencies=frequencies,
+        frequencies=frequencies or "1000G_30x",
         male_map=male_map,
         female_map=female_map,
     )

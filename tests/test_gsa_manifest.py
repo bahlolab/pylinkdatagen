@@ -18,8 +18,10 @@ from typer.testing import CliRunner, Result
 
 from pylinkdatagen.annot.manifest import (
     ManifestConfig,
+    ManifestError,
     ManifestResult,
     build_from_manifest,
+    count_manifest,
     read_manifest,
     select_markers,
     top_alleles,
@@ -503,7 +505,7 @@ def test_a_build_mismatch_names_the_manifest_file(tmp_path: Path) -> None:
     args = [
         "annot", "from-manifest", str(DATA / "sites.tsv"), "--manifest", str(manifest),
         "--map", str(DATA / "map.txt"), "--out", str(tmp_path / "a.tsv.gz"),
-        "--build", "GRCh37", "--panel", "p", "--map-name", "m",
+        "--build", "GRCh37", "--panel", "p", "--map-name", "m", "--frequencies", "f",
     ]  # fmt: skip
 
     # Act
@@ -515,12 +517,12 @@ def test_a_build_mismatch_names_the_manifest_file(tmp_path: Path) -> None:
     assert "not GRCh37" in result.output
 
 
-@pytest.mark.parametrize("missing", ["--panel", "--map-name"])
+@pytest.mark.parametrize("missing", ["--panel", "--map-name", "--frequencies"])
 def test_a_grch37_build_needs_its_own_header_descriptions(
     tmp_path: Path, missing: str
 ) -> None:
     # Arrange
-    given = {"--panel": "p", "--map-name": "m"}
+    given = {"--panel": "p", "--map-name": "m", "--frequencies": "f"}
     del given[missing]
     args = [
         "annot", "from-manifest", str(DATA / "sites.tsv"),
@@ -611,3 +613,93 @@ def test_common_snps_runs_on_the_markers_every_version_has(
     summary = json.loads((route["out"] / "run.json").read_text())
     assert summary["markers"]["called"] == USABLE - 1
     assert "left out" in result.stderr
+
+
+def test_blank_and_comma_lines_inside_the_assay_rows_keep_the_last_probes(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a blank line and a `,,` line before the last probes of the section.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    first = next(i for i, x in enumerate(lines) if x.startswith("rs1000-"))
+    lines[first + 2 : first + 2] = ["", ",,"]
+    path = tmp_path / "gaps.csv"
+    path.write_text("\n".join(lines) + "\n")
+
+    # Act
+    probes = read_manifest(path)
+
+    # Assert
+    assert probes.height == 34
+    assert probes["Name"].null_count() == 0
+    assert (
+        probes["Name"].to_list()
+        == read_manifest(DATA / "manifest.csv")["Name"].to_list()
+    )
+
+
+def test_a_name_repeated_in_one_manifest_is_left_out_of_the_union(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the second manifest holds rs1000 twice, the first once.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    twin = next(x for x in lines if x.startswith("rs1000-"))
+    repeated = edited_manifest(tmp_path, "m2.csv", {}, extra=(twin,))
+
+    # Act
+    result = build_with((DATA / "manifest.csv", repeated))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_plus_strand_probe_without_top_alleles_does_not_conflict_with_a_top_one(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1000 is on a PLUS strand in the second manifest, at the same place.
+    plus = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", plus))
+
+    # Assert: the first manifest's copy is kept, and nothing is a conflict.
+    assert "rs1000" in set(result.annotation["id"])
+    assert result.union.conflicting_names == 0
+
+
+def test_a_plus_strand_probe_at_another_position_still_conflicts(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    moved = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS", 10: "1000001"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", moved))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_manifest_without_a_build_is_a_stop(tmp_path: Path) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "nobuild.csv", {"rs1000": {8: ""}})
+    probes = read_manifest(path)
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="not GRCh38"):
+        select_markers(probes, "GRCh38")
+
+
+def test_ambiguous_probes_are_counted_from_the_snp_bases_on_any_strand(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a PLUS strand probe with an A/T SNP has no Top alleles.
+    path = edited_manifest(tmp_path, "plus_at.csv", {"rs1000": {2: "PLUS", 3: "[A/T]"}})
+    expected = count_manifest(read_manifest(DATA / "manifest.csv"))["ambiguous"]
+
+    # Act
+    counts = count_manifest(read_manifest(path))
+
+    # Assert
+    assert counts["ambiguous"] == expected + 1

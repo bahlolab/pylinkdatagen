@@ -18,6 +18,7 @@ from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_repo
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
+    read_files,
     warn_of_build,
 )
 
@@ -1481,3 +1482,51 @@ def test_a_spec_ending_in_a_slash_that_is_not_a_folder_stops(
     # Assert
     assert isinstance(result.exception, InputError)
     assert f"folder {spec} does not exist" in str(result.exception)
+
+
+def skipped_names_of(annotation: Path, tmp_path: Path) -> int:
+    """Distinct names `read_files` skips in a report that has a name the annotation
+    filters out (`cnv5`, no CEU frequency) and a name it never had (`cnvi9`)."""
+    report = tmp_path / "P1.FinalReport.txt"
+    write_final_report(
+        report, "P1", ["AG"], extra=(("cnv5", "AC"), ("cnvi9", "AC"), ("rs99", "AC"))
+    )
+    markers, _ = array_annotation(annotation, "CEU")
+
+    found = read_files([report], {"P1"}, markers)
+
+    return found.skipped_names
+
+
+def test_a_marker_the_array_annotation_filters_out_is_not_a_skipped_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    rows = [
+        v2_row("rs1", 100, ("A", "G")),
+        v2_row("cnv5", 500, ("A", "C"), ceu=None),  # filtered: no CEU frequency
+    ]
+    annotation = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+
+    # Act
+    skipped = skipped_names_of(annotation, tmp_path)
+
+    # Assert: only `cnvi9` is in neither the annotation nor rs-like.
+    assert skipped == 1
+
+
+def test_an_original_annotation_skips_non_rs_names_without_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text() + "P1\tcnvi0001\tA\tG\n")
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FinalReportWarning)
+        result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["skipped_names"] == 1

@@ -47,9 +47,15 @@ Each probe is counted once, for the first reason below that applies. The termina
 - Disagreement between the Top alleles and `TopGenomicSeq`, and a first Top allele that is not A.
 - A chromosome that the sites tables do not cover, a site that conflicts with the full panel (only with `--panel-vcf`), no site at the position, a site with other alleles, or a site with no frequency.
 
-The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and markers that share a chromosome and position with another marker. Markers at the same position stay in the annotation.
+The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and markers that share a chromosome and position with another marker.
 
-The `--panel` and `--map-name` header descriptions default to the GRCh38 inputs (the 1000 Genomes 30x panel and the deCODE 2019 map). With `--build GRCh37` you must give both, so that the header does not describe the wrong inputs.
+## Markers at one position
+
+A chip can hold one SNP under two names, such as `rs123` and `GSA-rs123`, or as a second `_ilmndup` probe, and the run would treat the copies as independent markers at one position (with `--binsize 0` both would go into the MERLIN files). The annotation therefore keeps one marker for each chromosome, position and pair of Top alleles. The kept name is, in this order, a plain `rs123` name, the name that the most of the given manifests hold, and the first name in alphabetical order. Markers at one position with different alleles are all kept. The terminal and the `--report` file (`union.reduced_markers`) count the markers left out this way.
+
+The FinalReport reader matches rows by name, so a FinalReport that reports only the name that was left out loses that marker, as it loses any name that the annotation lacks. For the public GSA manifests v1.0 to v4.0 together, 36,393 names are left out on GRCh38 and 36,669 on GRCh37. A name is left out only where another name of the same SNP is kept, so a chip version that reports the kept name loses nothing. Give every version's manifest in one run, so that the preferred name is the one that most versions report.
+
+The `--panel`, `--map-name` and `--frequencies` header descriptions default to the GRCh38 inputs (the 1000 Genomes 30x panel, the deCODE 2019 map and the 1000 Genomes 30x frequencies). With `--build GRCh37` you must give all three, so that the header does not describe the wrong inputs.
 
 The command refuses an `--out` that does not end in `.gz`.
 

@@ -137,6 +137,9 @@ class UnionCounts:
     """Markers by the number of manifests that have them, over the union."""
     conflicting_names: int
     """Names whose position or alleles differ between manifests, left out."""
+    reduced_markers: int
+    """Markers left out because another marker has the same chromosome, position and
+    alleles and was preferred (see `reduce_shared_positions`)."""
     dropped: dict[str, int]
     """Markers left out when frequencies were joined, by reason."""
 
@@ -445,7 +448,8 @@ def union_markers(
     both probes have them, since a PLUS or MINUS strand probe has none. A name whose
     place or alleles differ between manifests is left out, even when only one manifest
     kept it, since another placed it elsewhere (on Y, XY or 0, say). So is a name
-    that any manifest repeats. Returns the markers, the number of markers by how many
+    that any manifest repeats. The markers have the extra column `manifests`, the
+    number of manifests that hold the name. Returns the markers,the number of markers by how many
     manifests kept them, and the number of kept names left out.
     """
     conflicting = (
@@ -465,12 +469,48 @@ def union_markers(
     stacked = pl.concat(per_manifest, how="vertical")
     summary = stacked.group_by("id").agg(pl.len().alias("n"))
     consistent = summary.join(conflicting, on="id", how="anti")
-    markers = stacked.join(consistent.select("id"), on="id", how="semi").unique(
-        subset="id", keep="first", maintain_order=True
+    markers = (
+        stacked.join(consistent.select("id"), on="id", how="semi")
+        .unique(subset="id", keep="first", maintain_order=True)
+        .join(
+            summary.rename({"n": "manifests"}),
+            on="id",
+            how="left",
+            maintain_order="left",
+        )
     )
     by_count = consistent["n"].value_counts()
     in_manifests = dict(sorted(zip(by_count["n"], by_count["count"], strict=True)))
     return markers, in_manifests, summary.height - consistent.height
+
+
+def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
+    """One marker for each chromosome, position and pair of Top alleles.
+
+    A chip can hold a SNP under two names, such as `rs123` and `GSA-rs123`, or as a
+    second `_ilmndup` probe, and the run would treat the copies as independent markers
+    at one position. The kept name is, in order, a plain `rs123` name, the name that
+    the most manifests hold, and the first by name. Markers at one position with
+    different alleles are all kept. `markers` needs the column `manifests`. Returns
+    the markers in their order and the number left out.
+    """
+    plain = pl.col("id").str.contains(r"^rs\d+$")
+    kept = (
+        markers.with_row_index("order")
+        .sort(
+            [plain, "manifests", "id"],
+            descending=[True, True, False],
+            maintain_order=True,
+        )
+        .unique(
+            subset=["chrom", "pos", "allele_a", "allele_b"],
+            keep="first",
+            maintain_order=True,
+        )
+        .sort("order")
+        .drop("order")
+    )
+    return kept, markers.height - kept.height
 
 
 def manifest_counts(
@@ -526,7 +566,8 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         counts[path.name] = manifest_counts(probes, markers, dropped, mismatch)
         selected.append(markers)
         places.append(probe_places(probes))
-    combined, in_manifests, conflicting = union_markers(selected, places)
+    united, in_manifests, conflicting = union_markers(selected, places)
+    combined, reduced = reduce_shared_positions(united)
     sites = read_sites(config.sites)
     chroms = set(sites.select(bare_chroms(pl.col("chrom")).unique())["chrom"])
     inside = combined.filter(pl.col("chrom").is_in(chroms))
@@ -589,5 +630,5 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         "manifest": ",".join(names),
         "manifest_sha256": ",".join(file_sha256(p) for p in config.manifests),
     }
-    union = UnionCounts(in_manifests, conflicting, left_out)
+    union = UnionCounts(in_manifests, conflicting, reduced, left_out)
     return ManifestResult(annotation, meta, counts, union)

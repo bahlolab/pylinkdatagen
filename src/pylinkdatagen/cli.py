@@ -136,7 +136,12 @@ def check_output_file(path: Path, option: str, inputs: Sequence[Path]) -> None:
         )
     if path.is_dir():
         raise typer.BadParameter("it is a folder, not a file", param_hint=option)
-    if path.exists() and any(path.samefile(p) for p in inputs if p.exists()):
+    # `samefile` sees hard links of files that exist. The resolved path also catches
+    # a file that does not exist yet, such as a `--report` that names the `--out` file.
+    resolved = path.resolve()
+    same_path = any(resolved == p.resolve() for p in inputs)
+    same_file = path.exists() and any(path.samefile(p) for p in inputs if p.exists())
+    if same_path or same_file:
         raise typer.BadParameter("it would overwrite an input file", param_hint=option)
 
 
@@ -288,7 +293,7 @@ def annot_from_manifest(
     from pylinkdatagen.errors import InputError
 
     canonical = canonical_build(build)
-    if canonical is None:
+    if canonical not in ("GRCh37", "GRCh38"):
         raise typer.BadParameter(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
@@ -337,10 +342,13 @@ def annot_from_manifest(
         raise typer.BadParameter(str(error), param_hint=hint) from error
     try:
         write_manifest_annotation(out, result)
-        if report is not None:
-            write_manifest_report(report, result)
     except OSError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
+    if report is not None:
+        try:
+            write_manifest_report(report, result)
+        except OSError as error:
+            raise typer.BadParameter(str(error), param_hint="--report") from error
     for line in count_lines(result):
         typer.echo(line)
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")

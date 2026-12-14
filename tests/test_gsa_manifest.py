@@ -10,6 +10,7 @@ Top alleles A/G or A/C, from a TOP or BOT probe.
 
 import json
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 
 import polars as pl
@@ -23,9 +24,11 @@ from pylinkdatagen.annot.manifest import (
     build_from_manifest,
     count_manifest,
     read_manifest,
+    reduce_shared_positions,
     select_markers,
     top_alleles,
 )
+from pylinkdatagen.annot.output import count_lines
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
@@ -123,7 +126,9 @@ def test_every_probe_left_out_is_counted_once_with_its_reason(
     assert dropped["ambiguous"] == 2
     assert joined["no_site_at_position"] == 1
     assert joined["site_alleles_differ"] == 1
-    left_out = sum(dropped.values()) + sum(joined.values())
+    left_out = (
+        sum(dropped.values()) + sum(joined.values()) + built.union.reduced_markers
+    )
     assert left_out == 34 - built.annotation.height
 
 
@@ -198,7 +203,7 @@ def test_the_annotation_is_an_array_annotation_with_provenance(
     assert header.populations == ("ALL", "EUR", "CEU")
     counts = json.loads((tmp_path / "counts.json").read_text())
     assert counts["manifests"]["manifest.csv"]["with_rs"] == 21
-    assert "Wrote 25 markers" in result.output
+    assert "Wrote 24 markers" in result.output
 
 
 def test_a_manifest_on_another_build_is_a_stop() -> None:
@@ -297,7 +302,7 @@ def test_reported_snps_the_annotation_lacks_are_counted_or_skipped(
     report = json.loads((route["out"] / "run.json").read_text())["finalreport"]
     assert report["snps_in_reports"] == 29
     assert report["absent_from_annotation"] == 5
-    assert report["absent_from_reports"] == 1
+    assert report["absent_from_reports"] == 0
 
 
 def test_outputs_name_markers_by_the_manifest_name_and_print_rs_where_known(
@@ -322,9 +327,9 @@ def test_outputs_name_markers_by_the_manifest_name_and_print_rs_where_known(
 
 def second_version(tmp_path: Path) -> Path:
     """A second manifest, as a later chip version might be: it lacks `rs1000` and
-    `kgp1035`, has one new marker, and gives `exm1021` another position."""
+    `kgp1035`, renames `exm1063` to `GSA-rs6001`, and gives `exm1021` another position."""
     lines = (DATA / "manifest.csv").read_text().splitlines()
-    kept = [x for x in lines if not x.startswith(("rs1000-", "kgp1035-"))]
+    kept = [x for x in lines if not x.startswith(("rs1000-", "kgp1035-", "exm1063-"))]
     kept = [
         x.replace(",1300000,", ",1300001,") if x.startswith("exm1021-") else x
         for x in kept
@@ -359,7 +364,7 @@ def test_several_manifests_give_the_union_of_their_markers(
 
     # Assert: markers of one manifest only stay, and so do those in both.
     assert {"rs1000", "kgp1035", "GSA-rs6001", "GSA-rs1007"} <= ids
-    assert union.union.in_manifests == {1: 3, 2: 24}
+    assert union.union.in_manifests == {1: 4, 2: 23}
 
 
 def test_a_name_that_changes_place_between_manifests_is_left_out(
@@ -452,7 +457,9 @@ def test_a_name_placed_off_the_autosomes_by_another_manifest_is_left_out(
     assert result.union.in_manifests == {2: 24}  # 27 kept by the first, less 3
 
 
-def test_a_prefixed_name_and_its_rs_name_keep_distinct_rsids(tmp_path: Path) -> None:
+def test_a_prefixed_name_at_the_position_of_its_rs_name_is_left_out(
+    tmp_path: Path,
+) -> None:
     # Arrange: `GSA-rs1000` as well as `rs1000`, at the same position.
     lines = (DATA / "manifest.csv").read_text().splitlines()
     template = next(x for x in lines if x.startswith("rs1000-"))
@@ -461,15 +468,79 @@ def test_a_prefixed_name_and_its_rs_name_keep_distinct_rsids(tmp_path: Path) -> 
 
     # Act
     result = build_with((path,))
-    frame = result.annotation.filter(pl.col("id").is_in(["rs1000", "GSA-rs1000"]))
+    text = "\n".join(count_lines(result))
 
-    # Assert: both are kept, each with its manifest name as `rsid`.
-    assert dict(zip(frame["id"], frame["rsid"], strict=True)) == {
-        "rs1000": "rs1000",
-        "GSA-rs1000": "GSA-rs1000",
-    }
+    # Assert: the plain rs name stays, and the left out copy is counted.
+    ids = set(result.annotation["id"])
+    assert "rs1000" in ids
+    assert "GSA-rs1000" not in ids
+    assert result.union.reduced_markers == 2  # the fixture has GSA-rs5010 at rs1000
+    assert "copies of another marker at the same position and alleles: 2" in text
+    assert asdict(result.union)["reduced_markers"] == 2
     rsids = result.annotation["rsid"].drop_nulls()
     assert rsids.n_unique() == rsids.len()
+
+
+def marker_rows(*rows: tuple[str, int, str, str, int]) -> pl.DataFrame:
+    return pl.DataFrame(
+        rows,
+        schema=["id", "pos", "allele_a", "allele_b", "manifests"],
+        orient="row",
+    ).with_columns(pl.lit("1").alias("chrom"))
+
+
+def test_the_kept_name_is_a_plain_rs_name_then_the_most_held_then_the_first() -> None:
+    # Arrange: copies of one SNP at three positions.
+    markers = marker_rows(
+        ("GSA-rs1", 100, "A", "G", 4),
+        ("rs1", 100, "A", "G", 1),  # plain rs beats a name that more manifests hold
+        ("b-rs2", 200, "A", "C", 2),
+        ("a-rs2", 200, "A", "C", 2),  # a tie in manifests: the first by name
+        ("z-rs3", 300, "C", "T", 1),
+        ("y-rs3", 300, "C", "T", 3),  # the most manifests
+        ("kgp4", 400, "A", "G", 1),  # alone
+    )
+
+    # Act
+    kept, reduced = reduce_shared_positions(markers)
+
+    # Assert: the order of the markers is kept.
+    assert kept["id"].to_list() == ["rs1", "a-rs2", "y-rs3", "kgp4"]
+    assert reduced == 3
+
+
+def test_markers_at_one_position_with_different_alleles_are_all_kept() -> None:
+    # Arrange
+    markers = marker_rows(("rs1", 100, "A", "G", 1), ("rs2", 100, "A", "C", 1))
+
+    # Act
+    kept, reduced = reduce_shared_positions(markers)
+
+    # Assert
+    assert kept["id"].to_list() == ["rs1", "rs2"]
+    assert reduced == 0
+
+
+def test_a_name_held_by_more_manifests_is_kept_over_its_copy(tmp_path: Path) -> None:
+    # Arrange: manifest 1 holds `GSA-rs1000` and `ilmnseq-rs1000` in place of rs1000,
+    # and manifest 2 holds `GSA-rs1000` only.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    template = next(x for x in lines if x.startswith("rs1000-"))
+    one = edited_manifest(
+        tmp_path,
+        "m1.csv",
+        {"rs1000": {1: "GSA-rs1000"}},
+        extra=(template.replace("rs1000", "ilmnseq-rs1000"),),
+    )
+    two = edited_manifest(tmp_path, "m2.csv", {"rs1000": {1: "GSA-rs1000"}})
+
+    # Act
+    result = build_with((one, two))
+
+    # Assert
+    ids = set(result.annotation["id"])
+    assert "GSA-rs1000" in ids
+    assert "ilmnseq-rs1000" not in ids
 
 
 def test_blank_lines_before_the_controls_are_not_probe_rows(tmp_path: Path) -> None:
@@ -755,7 +826,7 @@ def test_a_marker_at_a_panel_conflict_gets_no_frequency(tmp_path: Path) -> None:
     assert "GSA-rs5010" not in ids
     assert "rs1014.1" not in ids
     assert "GSA-rs1007" in ids  # 1.1 Mb, before the deletion starts at 1.15 Mb
-    assert "Left out, panel_conflict: 3" in result.output
+    assert "Left out, panel_conflict: 2" in result.output
 
 
 def test_the_header_records_the_panel_filter(tmp_path: Path) -> None:
@@ -817,3 +888,75 @@ def test_a_bad_report_path_is_refused_before_building(tmp_path: Path) -> None:
     assert result.exit_code == 2
     assert "does not exist" in result.output
     assert not out.exists()
+
+
+def test_a_report_that_names_the_output_is_refused_before_building(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the file does not exist yet, so `samefile` cannot compare it.
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(out))
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "would overwrite an input" in result.output
+    assert not out.exists()
+
+
+def test_a_report_that_names_an_input_by_another_path_is_refused(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    same_map = DATA / ".." / "gsa" / "map.txt"
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        from_manifest_args(
+            tmp_path, tmp_path / "gsa.tsv.gz", "--report", str(same_map)
+        ),
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "would overwrite an input" in result.output
+
+
+def test_a_report_that_cannot_be_written_is_blamed_on_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse(path: Path, result: ManifestResult) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pylinkdatagen.annot.output.write_manifest_report", refuse)
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(tmp_path / "r.json"))
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--report" in result.output
+    assert "disk full" in result.output
+
+
+def test_an_unsupported_build_is_refused_before_the_description_options(
+    tmp_path: Path,
+) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app,
+        from_manifest_args(tmp_path, tmp_path / "gsa.tsv.gz", "--build", "hg18"),
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "unknown build" in result.output
+    assert "to describe" not in result.output

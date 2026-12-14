@@ -64,6 +64,11 @@ def count_lines(result: ManifestResult) -> list[str]:
         lines.append(
             f"Names left out for a different place or alleles: {union.conflicting_names}"
         )
+    if union.reduced_markers:
+        lines.append(
+            "Markers left out as copies of another marker at the same position and "
+            f"alleles: {union.reduced_markers}"
+        )
     lines += [f"Left out, {why}: {n}" for why, n in union.dropped.items() if n]
     return lines
 

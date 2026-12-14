@@ -672,7 +672,8 @@ def test_a_converted_annotation_gives_the_same_run_as_the_legacy_one(
     assert run_json(inputs)["annotation"]["linkdatagen_annotation"] == "2"
 
 
-def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
+@pytest.mark.divergence(58)
+def test_a_version_2_array_annotation_keeps_non_rs_names_but_drops_unusable_rows(
     tmp_path: Path,
 ) -> None:
     # Arrange

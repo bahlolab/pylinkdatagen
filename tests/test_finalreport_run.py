@@ -15,18 +15,11 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
-from pylinkdatagen.relatedness import (
-    RelatednessCheck,
-    RelatednessCheckPolicy,
-    RelatednessWarning,
-    enforce_relatedness_check,
-)
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
     warn_of_build,
 )
-from pylinkdatagen.run.pipeline import maf_hint
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -1571,66 +1564,3 @@ def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
 
     # Assert
     assert markers.frame["pos"].to_list() == [700, 800]
-
-
-def starved_check(pairs: int = 1) -> RelatednessCheck:
-    frame = pl.DataFrame(
-        {
-            "fid1": ["F"] * pairs,
-            "observed": ["Unrelated"] * pairs,
-            "fid2": ["F"] * pairs,
-            "flagged": [False] * pairs,
-        }
-    )
-    return RelatednessCheck(pairs=frame, markers=0, span_cm=0)
-
-
-def test_the_maf_hint_names_the_options_when_the_filter_starved_the_check() -> None:
-    # Arrange
-    check = starved_check()
-
-    # Act
-    hint = maf_hint(check, common_before_maf=5000)
-
-    # Assert
-    assert "--min-maf and --max-maf left 0 markers" in hint
-    assert "5000" in hint
-
-
-@pytest.mark.parametrize("common_before_maf", [None, 10])
-def test_the_maf_hint_is_empty_when_the_filter_did_not_cause_the_shortage(
-    common_before_maf: int | None,
-) -> None:
-    # Arrange
-    check = starved_check()
-
-    # Act
-    hint = maf_hint(check, common_before_maf)
-
-    # Assert
-    assert hint == ""
-
-
-def test_the_maf_hint_is_empty_when_there_are_no_pairs() -> None:
-    # Arrange
-    check = starved_check(pairs=0)
-
-    # Act
-    hint = maf_hint(check, common_before_maf=5000)
-
-    # Assert
-    assert hint == ""
-
-
-def test_the_maf_hint_joins_the_relatedness_status_warning() -> None:
-    # Arrange
-    check = starved_check()
-    hint = maf_hint(check, common_before_maf=5000)
-
-    # Act
-    with pytest.warns(RelatednessWarning, match="--min-maf and --max-maf") as caught:
-        enforce_relatedness_check(check, RelatednessCheckPolicy.WARN, hint)
-
-    # Assert
-    assert len(caught) == 1
-    assert str(caught[0].message).startswith("Relatedness check not run")

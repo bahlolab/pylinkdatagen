@@ -76,6 +76,10 @@ class Family:
     exact: str = ""
     """The `_exact` scenario whose annotation has the markers `run` bins (the whole
     annotation minus those of entries 44 and 17), as `exact_annot.pl` derives them."""
+    min_maf: float | None = None
+    """The `--min-maf` that `args` give, which `run.json` records."""
+    max_maf: float | None = None
+    """The `--max-maf` that `args` give, which `run.json` records."""
     args: tuple[str, ...] = ()
     """Further options of `linkdatagen run`, such as the r997 options of the scenario."""
 
@@ -520,6 +524,7 @@ MAF_FAMILIES = [
         "T-1",
         "famT.ped",
         exact_annotation("illumina_famT_610_minmaf_exact"),
+        min_maf=0.25,
         args=("--min-maf", "0.25"),
     ),
     Family(
@@ -528,6 +533,8 @@ MAF_FAMILIES = [
         "T-1",
         "famT.ped",
         exact_annotation("illumina_famT_610_maf_range_exact"),
+        min_maf=0.1,
+        max_maf=0.4,
         args=("--min-maf", "0.1", "--max-maf", "0.4"),
     ),
     Family(
@@ -536,6 +543,8 @@ MAF_FAMILIES = [
         "T-1",
         "famT.ped",
         exact_annotation("illumina_famT_610_maf_boundary_exact"),
+        min_maf=0.07,
+        max_maf=0.33,
         args=("--min-maf", "0.07", "--max-maf", "0.33"),
     ),
 ]
@@ -883,24 +892,39 @@ def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
     assert differing == []
 
 
+BASELINE_FAMILY = next(f for f in EXACT_FAMILIES if f.name == "T_exact")
+"""The run on the same data without MAF options."""
+
+
 @pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
 def test_maf_filtered_runs_leave_fewer_markers_than_the_run_without_them(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
 ) -> None:
     # Arrange
     filtered = exact_runs(family)
-    plain = EXACT_FAMILIES[1]
 
     # Act
     kept = len(table_rows(filtered.default / "orderedSNPs.txt", port_text))
     all_markers = len(
-        table_rows(exact_runs(plain).default / "orderedSNPs.txt", port_text)
+        table_rows(exact_runs(BASELINE_FAMILY).default / "orderedSNPs.txt", port_text)
     )
-    recorded = json.loads((filtered.default / "run.json").read_text())
 
     # Assert
     assert 0 < kept < all_markers
+
+
+@pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
+def test_maf_filtered_runs_record_the_maf_options_in_run_json(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    run = exact_runs(family).default
+
+    # Act
+    recorded = json.loads((run / "run.json").read_text())
+
+    # Assert
     assert (recorded["min_maf"], recorded["max_maf"]) == (
-        float(family.args[1]),
-        float(family.args[3]) if len(family.args) > 3 else None,
+        family.min_maf,
+        family.max_maf,
     )

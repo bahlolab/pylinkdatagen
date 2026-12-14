@@ -151,13 +151,13 @@ class RunConfig:
     """Lower bound on the minor allele frequency in `pop`, from 0 to 0.5.
 
     The VCF route compares the minor allele frequency. The FinalReport route compares
-    the stored allele-A frequency as r997 does (entry 55 of the divergences).
+    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
     """
     max_maf: float | None = None
     """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5.
 
     The VCF route compares the minor allele frequency. The FinalReport route compares
-    the stored allele-A frequency as r997 does (entry 55 of the divergences).
+    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
     """
     duplicate_vcfs: tuple[Path, ...] = ()
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
@@ -398,22 +398,31 @@ def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> M
 
 
 def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Markers:
-    """Apply `--min-maf` and `--max-maf` to the minor allele frequency before selection.
+    """Keep the markers whose minor allele frequency is within the MAF options.
 
-    Bins then form from the kept markers only. A marker at a threshold is kept
-    whichever allele the annotation lists. A FinalReport run is left alone, since its
-    annotation reader has applied the options to the allele-A frequency, as r997
-    does, before it drops duplicate rows. With either option, every usable `pop`
-    frequency must first be a number from 0 to 1 (divergence 55); without one the
-    frequencies are not checked here.
+    A marker at a threshold is kept whichever allele the annotation lists.
+    """
+    frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
+    return markers.with_frame(frame)
+
+
+def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
+    """The VCF route's `--min-maf` and `--max-maf`, with the checks that go with them.
+
+    A FinalReport run is left alone, since its annotation reader has applied the
+    options to the allele-A frequency, as r997 does, before it drops duplicate rows.
+    Without either option the markers pass unchanged and the frequencies are not
+    checked. With either, every usable `pop` frequency must first be a number from 0
+    to 1 (divergence 55), and the options must leave some marker.
     """
     if config.final_reports or (config.min_maf is None and config.max_maf is None):
         return markers
     check_frequency_range(markers.frame, pop)
-    before = markers.frame.height
-    frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
-    stop_if_maf_emptied(before, frame, config.min_maf, config.max_maf)
-    return markers.with_frame(frame)
+    kept = filter_maf_on_vcf_route(markers, pop, config)
+    stop_if_maf_emptied(
+        markers.frame.height, kept.frame, config.min_maf, config.max_maf
+    )
+    return kept
 
 
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
@@ -603,7 +612,7 @@ def run_pipeline(
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
-        usable = filter_maf_on_vcf_route(
+        usable = apply_maf_options(
             filter_chromosomes(raw.markers, config.pop, config.regions),
             config.pop,
             config,

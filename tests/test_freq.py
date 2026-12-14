@@ -12,7 +12,7 @@ from test_run import AUTOSOMAL, X_SITES, make_inputs, run_args
 from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
-from pylinkdatagen.founder_freqs import HEADER, founder_counts
+from pylinkdatagen.founder_freqs import HEADER, FounderCounts, founder_counts
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.model import Genotypes, SampleMap
 
@@ -28,7 +28,7 @@ PEDIGREE = pl.DataFrame(
 )
 
 
-def counts_for(calls: list[list[int]], on_x: list[bool]):
+def counts_for(calls: list[list[int]], on_x: list[bool]) -> FounderCounts:
     """Founder counts for P1 (male), P2 (female) and their son C1, one row per marker."""
     array = np.array(calls, dtype=np.int8)
     genotypes = Genotypes(

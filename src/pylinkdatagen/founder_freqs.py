@@ -22,7 +22,7 @@ import polars as pl
 
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
-from pylinkdatagen.selection import OrderedMarkers
+from pylinkdatagen.selection import OrderedMarkers, heterozygosity
 from pylinkdatagen.tables import format_field, sex_chromosome_fields
 from pylinkdatagen.writers.common import allele_one_frequency
 
@@ -98,7 +98,7 @@ def allele_freq_lines(
     name, cm, pos = (fields[c].to_list() for c in ("f0", "f3", "f7"))
     freq = ordered.markers.frame[pop].to_numpy()
     panel = allele_one_frequency(freq, ordered.markers.freq_allele)
-    het = 2 * freq * (1 - freq)
+    het = heterozygosity(ordered.markers, pop)
     founders = counts.frequency()
     for chrom in ordered.included:
         for row in ordered.rows(chrom):

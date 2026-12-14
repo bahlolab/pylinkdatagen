@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from oracle_support import (
     ORACLE_RUNS,
+    PROBE_NAME,
     ReaderRun,
     checked_markers,
     oracle_run_dir,
@@ -28,7 +29,11 @@ from pylinkdatagen.tables import Table
 
 pytestmark = pytest.mark.oracle
 
-FREQ_RUNS = ("affy_freq_keep", "affy_freq_regions", "affy_freq_pophet")
+FREQ_RUNS = (
+    "affy_freq_keep",
+    "affy_freq_regions",
+    "affy_freq_pophet",
+)
 """Oracle runs that gave r997 `-freq`."""
 FOUNDER_RUNS = FREQ_RUNS[:2]
 """Runs whose pedigree has genotyped founders, so the counts are not all zero."""
@@ -36,7 +41,9 @@ FOUNDER_RUNS = FREQ_RUNS[:2]
 
 @pytest.fixture(scope="module", params=FREQ_RUNS)
 def freq_run(
-    request, tmp_path_factory, oracle_readers: Callable[[str, Path], ReaderRun]
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
 ) -> tuple[str, Path, Path]:
     name = request.param
     run = oracle_run_dir(name)
@@ -78,3 +85,41 @@ def test_oracle_counts_founders_where_the_pedigree_has_them(
 
     # Assert
     assert bool(estimated) == (name in FOUNDER_RUNS)
+
+
+@pytest.mark.divergence(48)
+def test_allele_freqs_name_markers_by_rs_name_and_count_founders_with_probe_ids(
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> None:
+    # Bug 48: r997 prints Probe_set_ID in alleleFreqs.txt and looks the founder counts
+    # up by it in a table keyed by rs name, so every count is empty and every founder
+    # frequency NA. The port prints the rs name and the counts (all zero here, because
+    # no founder of famT is genotyped).
+    # Arrange
+    name = "illumina_famT_probe_ids_freq"
+    run = oracle_run_dir(name)
+    oracle = ORACLE_RUNS[name]
+    read = oracle_readers(oracle.inputs, run)
+    markers, genotypes = checked_markers(oracle, read)
+    ordered = sort_markers(markers, scenario_regions(oracle.scenario))
+    counts = founder_counts(
+        genotypes, read.pedigree, read.samples, on_x_chromosome(markers)
+    )
+    out = tmp_path_factory.mktemp(name) / Table.ALLELE_FREQS
+
+    # Act
+    write_allele_freqs(
+        out, ordered, counts.take(ordered.source_rows), oracle.scenario.pop
+    )
+    expected = run / "out_tables" / Table.ALLELE_FREQS
+    raw = expected.read_bytes()
+    r997 = [row.split("\t") for row in r997_bytes(expected).decode().splitlines()]
+    ours = [row.split("\t") for row in out.read_text().splitlines()]
+
+    # Assert
+    assert PROBE_NAME.search(raw)
+    assert not PROBE_NAME.search(out.read_bytes())
+    assert [row[:5] + row[10:] for row in r997] == [row[:5] + row[10:] for row in ours]
+    assert all(row[5] == "NA" and not any(row[6:10]) for row in r997[1:])
+    assert all(row[6:10] == ["0"] * 4 for row in ours[1:])

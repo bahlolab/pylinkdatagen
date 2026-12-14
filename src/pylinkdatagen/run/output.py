@@ -5,6 +5,11 @@ from collections.abc import Callable, Collection
 from dataclasses import asdict
 from pathlib import Path
 
+from pylinkdatagen.founder_freqs import (
+    founder_counts,
+    on_x_chromosome,
+    write_allele_freqs,
+)
 from pylinkdatagen.io.output import write_lines, write_text
 from pylinkdatagen.options import MendelAction, Program
 from pylinkdatagen.population_fit import POPULATION_FIT_TABLE, PopulationFit
@@ -38,11 +43,18 @@ from pylinkdatagen.writers.common import (
     output_directory,
 )
 from pylinkdatagen.writers.merlin import write_merlin
-from pylinkdatagen.writers.plink import write_plink
+from pylinkdatagen.writers.plink import write_plink, write_plink_frequencies
+
+
+def write_plink_files(directory: Path, data: LinkageData) -> None:
+    """`plink.map` and `plink.ped`, then the panel frequencies beside them."""
+    write_plink(directory, data)
+    write_plink_frequencies(directory, data)
+
 
 WRITERS: dict[Program, Callable[[Path, LinkageData], None]] = {
     Program.MERLIN: write_merlin,
-    Program.PLINK: write_plink,
+    Program.PLINK: write_plink_files,
 }
 """Each program's writer, in the order r997 writes them."""
 
@@ -80,6 +92,20 @@ def write_selection_tables(out: Path, result: RunResult, pop: str) -> None:
     write_selected_snps(out / Table.SELECTED_SNPS, ordered, selection)
     write_selected_counts(out / Table.SELECTED_COUNTS, ordered, selection)
     write_missing_markers(out / Table.MISSING_MARKERS, ordered, selection)
+
+
+def write_founder_frequencies(out: Path, result: RunResult, pop: str) -> None:
+    """`alleleFreqs.txt`: founder allele counts at every marker left before selection."""
+    counts = founder_counts(
+        result.genotypes,
+        result.inputs.pedigree,
+        result.inputs.samples,
+        on_x_chromosome(result.markers),
+    )
+    ordered = result.ordered
+    write_allele_freqs(
+        out / Table.ALLELE_FREQS, ordered, counts.take(ordered.source_rows), pop
+    )
 
 
 def fit_value(value: float | None) -> str:
@@ -137,6 +163,8 @@ def write_run(
     if result.relatedness is not None:
         write_relatedness_table(out, result.relatedness)
     write_selection_tables(out, result, config.pop)
+    if config.founder_frequencies:
+        write_founder_frequencies(out, result, config.pop)
     write_population_fit(out / POPULATION_FIT_TABLE, result.population_fit)
     write_programs(out, result.linkage, programs)
     record = asdict(summary)

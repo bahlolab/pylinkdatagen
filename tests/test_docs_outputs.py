@@ -67,12 +67,14 @@ def field_paths(record: dict[str, object], prefix: str = "") -> set[str]:
 
 
 def test_outputs_page_lists_every_file_and_field(tmp_path: Path) -> None:
-    # Arrange: removeGPF also writes the wiped-genotypes table.
+    # Arrange: removeGPF also writes the wiped-genotypes table, --freq the founder table.
     inputs = make_inputs(tmp_path)
     page = OUTPUTS_PAGE.read_text()
 
     # Act
-    result = CliRunner().invoke(app, run_args(inputs, "--mendel", "removeGPF"))
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--mendel", "removeGPF", "--freq")
+    )
     out = inputs["out"]
     files = {generic_name(p.name) for p in out.rglob("*") if p.is_file()}
     fields = field_paths(json.loads((out / "run.json").read_text()))

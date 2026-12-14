@@ -53,11 +53,14 @@ PROBE_ID_GPF_ANNOT = RUNS / "illumina_famT_probe_ids_gpf" / "annot" / "annot610.
 """The annotation r997 read in the probe ID scenario: `annot610.txt` with each probe ID
 changed, and every seventh marker moved onto its neighbour's position. It is read from
 the cached oracle run, so the port and r997 read the same bytes."""
+PROBE_ID_FREQ_ANNOT = RUNS / "illumina_famT_probe_ids_freq" / "annot" / "annot610.txt"
+"""The same kind of annotation as `PROBE_ID_ANNOT`, from the `-freq` probe ID run."""
 REVERSED_DIGITS = bytes.maketrans(b"0123456789", b"9876543210")
 PROBE_ID_RUNS = (
     "illumina_famT_probe_ids",
     "illumina_famT_probe_ids_gpf",
     "illumina_famT_probe_ids_exact",
+    "illumina_famT_probe_ids_freq",
 )
 """Oracle runs that read the probe ID annotation, so r997 prints probe IDs in most
 outputs."""
@@ -138,6 +141,16 @@ SCENARIOS = {
     ),
     "affy_freq_pophet": dataclasses.replace(AFFY, pop="YRI", pop_het_test=True, log={}),
     "affy_regions_x": dataclasses.replace(AFFY, regions="2,7,X", log={}),
+    "affy_freq_keep": dataclasses.replace(
+        AFFY, ped="affy_founders.ped", samples="affy_founders.ws", log={}
+    ),
+    "affy_freq_regions": dataclasses.replace(
+        AFFY,
+        ped="affy_founders.ped",
+        samples="affy_founders.ws",
+        regions="1,22,X",
+        log={},
+    ),
     "affy_wfhbs_union_fams": dataclasses.replace(
         AFFY, ped="affy_fams.ped", samples="affy_fams.ws"
     ),
@@ -154,6 +167,9 @@ SCENARIOS = {
     "illumina_famT_probe_ids": Scenario("i", "famT.ped", "famT.wsl", PROBE_ID_ANNOT),
     "illumina_famT_probe_ids_gpf": Scenario(
         "i", "famT.ped", "famT.wsl", PROBE_ID_GPF_ANNOT
+    ),
+    "illumina_famT_probe_ids_freq": Scenario(
+        "i", "famT.ped", "famT.wsl", PROBE_ID_FREQ_ANNOT
     ),
     "illumina_famT_610": Scenario(
         "i",
@@ -198,6 +214,8 @@ ORACLE_RUNS = {
         "affy_wfhbs_inter_fams", wfhbs=WfhbsMode.INTERSECTION
     ),
     "affy_freq_pophet": OracleRun("affy_freq_pophet"),
+    "affy_freq_keep": OracleRun("affy_freq_keep", MendelAction.KEEP),
+    "affy_freq_regions": OracleRun("affy_freq_regions"),
     "affy_regions_maf": OracleRun("affy_regions_maf", binsize=0.5, min_dist=0.3),
     "affy_random_seed7_bin05": OracleRun("affy_all", binsize=0.5, min_dist=0.1, seed=7),
     "affy_random_default_seed_regions": OracleRun("affy_regions_x", seed=12345),
@@ -212,6 +230,7 @@ ORACLE_RUNS = {
     "illumina_famT_probe_ids_gpf": OracleRun(
         "illumina_famT_probe_ids_gpf", MendelAction.REMOVE_GPF
     ),
+    "illumina_famT_probe_ids_freq": OracleRun("illumina_famT_probe_ids_freq"),
 }
 
 

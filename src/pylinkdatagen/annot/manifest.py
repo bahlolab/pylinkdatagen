@@ -316,7 +316,15 @@ def select_markers(
     build_text = pl.col("GenomeBuild").fill_null("").str.strip_chars()
     placed_probes = unique.filter(bare_chroms(pl.col("Chr")) != "0")
     with_build = placed_probes.filter(build_text != "")
-    other_build = with_build.filter(build_text.str.split(".").list.first() != wanted)
+    # `GenomeBuild` is `37`, `38` or a patch such as `37.2`; GRCh38 and hg38 are read too.
+    number = (
+        build_text.str.to_lowercase()
+        .str.replace(r"^(?:grch|hg|b)", "")
+        .str.replace(r"^19", "37")
+        .str.split(".")
+        .list.first()
+    )
+    other_build = with_build.filter(number != wanted)
     if other_build.height:
         raise ManifestError(
             f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
@@ -419,18 +427,6 @@ def duplicate_positions(markers: pl.DataFrame) -> int:
     return markers.select((pl.len().over("chrom", "pos") > 1).sum()).item()
 
 
-def add_maps(
-    frame: pl.DataFrame,
-    genetic_map: pl.DataFrame,
-    sex_maps: dict[str, pl.DataFrame],
-) -> pl.DataFrame:
-    """Add `cm` and any sex-specific maps, ordering rows by chromosome and position."""
-    with_cm = add_genetic_positions(frame, genetic_map)
-    for column, sex_map in sex_maps.items():
-        with_cm = add_genetic_positions(with_cm, sex_map, column, required=False)
-    return with_cm
-
-
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
     """The place of every probe, before any filtering: `id`, `chrom` and `pos` as the
     manifest gives them, the Top alleles (null for a probe that has none), and
@@ -503,8 +499,8 @@ def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
 
     A chip can hold a SNP under two names, such as `rs123` and `GSA-rs123`, or as a
     second `_ilmndup` probe, and the run would treat the copies as independent markers
-    at one position. The kept name is, in order, a plain `rs123` name, the name that
-    the most manifests hold, and the first by name. Markers at one position with
+    at one position. The kept name is, in order, the name that the most manifests hold,
+    then a plain `rs123` name, and the first by name. Markers at one position with
     different alleles are all kept. `markers` needs the column `manifests`. Returns
     the markers in their order and the number left out.
     """
@@ -512,7 +508,7 @@ def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
     kept = (
         markers.with_row_index("order")
         .sort(
-            [plain, "manifests", "id"],
+            ["manifests", plain, "id"],
             descending=[True, True, False],
             maintain_order=True,
         )
@@ -649,7 +645,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             "no manifest marker has a frequency in the sites tables", "SITES"
         )
     sex_maps = {
-        column: at_stage(option, read_eagle_map, path)
+        column: (option, at_stage(option, read_eagle_map, path))
         for column, option, path in (
             ("cm_male", "--male-map", config.male_map),
             ("cm_female", "--female-map", config.female_map),
@@ -658,11 +654,14 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     }
     mapped = at_stage(
         "--map",
-        add_maps,
+        add_genetic_positions,
         has_frequency.drop("has_site", "matched"),
         at_stage("--map", read_eagle_map, config.genetic_map),
-        sex_maps,
     )
+    for column, (option, sex_map) in sex_maps.items():
+        mapped = at_stage(
+            option, add_genetic_positions, mapped, sex_map, column, required=False
+        )
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]
     annotation = chromosome_order(
         mapped.with_columns(

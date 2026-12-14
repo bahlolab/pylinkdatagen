@@ -363,8 +363,9 @@ def test_several_manifests_give_the_union_of_their_markers(
     # Act
     ids = set(union.annotation["id"])
 
-    # Assert: markers of one manifest only stay, and so do those in both.
-    assert {"rs1000", "kgp1035", "GSA-rs6001", "GSA-rs1007"} <= ids
+    # Assert: markers of one manifest only stay, and so do those in both. `rs1000`
+    # is only in the first manifest, so `GSA-rs5010` at its position stays instead.
+    assert {"GSA-rs5010", "kgp1035", "GSA-rs6001", "GSA-rs1007"} <= ids
     assert union.union.in_manifests == {1: 4, 2: 23}
 
 
@@ -490,15 +491,15 @@ def marker_rows(*rows: tuple[str, int, str, str, int]) -> pl.DataFrame:
     ).with_columns(pl.lit("1").alias("chrom"))
 
 
-def test_the_kept_name_is_a_plain_rs_name_then_the_most_held_then_the_first() -> None:
-    # Arrange: copies of one SNP at three positions.
+def test_the_kept_name_is_the_most_held_then_a_plain_rs_name_then_the_first() -> None:
+    # Arrange: copies of one SNP at four positions.
     markers = marker_rows(
-        ("GSA-rs1", 100, "A", "G", 4),
-        ("rs1", 100, "A", "G", 1),  # plain rs beats a name that more manifests hold
+        ("GSA-rs1", 100, "A", "G", 4),  # the most manifests beats a plain rs name
+        ("rs1", 100, "A", "G", 1),
         ("b-rs2", 200, "A", "C", 2),
-        ("a-rs2", 200, "A", "C", 2),  # a tie in manifests: the first by name
-        ("z-rs3", 300, "C", "T", 1),
-        ("y-rs3", 300, "C", "T", 3),  # the most manifests
+        ("rs2", 200, "A", "C", 2),  # a tie in manifests: the plain rs name
+        ("z-rs3", 300, "C", "T", 2),
+        ("y-rs3", 300, "C", "T", 2),  # a tie in both: the first by name
         ("kgp4", 400, "A", "G", 1),  # alone
     )
 
@@ -506,7 +507,7 @@ def test_the_kept_name_is_a_plain_rs_name_then_the_most_held_then_the_first() ->
     kept, reduced = reduce_shared_positions(markers)
 
     # Assert: the order of the markers is kept.
-    assert kept["id"].to_list() == ["rs1", "a-rs2", "y-rs3", "kgp4"]
+    assert kept["id"].to_list() == ["GSA-rs1", "rs2", "y-rs3", "kgp4"]
     assert reduced == 3
 
 
@@ -1134,3 +1135,29 @@ def test_a_manifest_without_usable_markers_is_blamed_on_the_manifest(
     with pytest.raises(ManifestError, match="no manifest probe is a usable") as raised:
         build_with((path,))
     assert raised.value.param_hint == "--manifest"
+
+
+@pytest.mark.parametrize("text", ["GRCh38", "hg38", "grch38.p14", "38.2", "38"])
+def test_a_build_written_as_a_name_or_a_patch_is_read(text: str) -> None:
+    # Arrange
+    probes = read_manifest(DATA / "manifest.csv").with_columns(
+        pl.lit(text).alias("GenomeBuild")
+    )
+
+    # Act
+    markers, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert
+    assert dropped["no_genome_build"] == 0
+    assert markers.height > 0
+
+
+def test_a_build_text_for_another_build_is_a_stop_that_quotes_it() -> None:
+    # Arrange
+    probes = read_manifest(DATA / "manifest.csv").with_columns(
+        pl.lit("hg19").alias("GenomeBuild")
+    )
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="build hg19, not GRCh38"):
+        select_markers(probes, "GRCh38")

@@ -19,7 +19,7 @@ from test_run import (
 from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
-from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers
+from pylinkdatagen.model import MISSING, AnnotationFormat, Genotypes, Markers
 from pylinkdatagen.options import (
     MendelAction,
     PopHetMode,
@@ -33,6 +33,7 @@ from pylinkdatagen.pop_test_tables import (
 )
 from pylinkdatagen.pop_tests import (
     Individual,
+    Tally,
     best_pop_test,
     individual,
     pop_het_test,
@@ -63,15 +64,26 @@ FEMALE = individual("F", "0", "2", 0)
 MALE = individual("F", "1", "1", 1)
 
 
-def test_window_is_closed_and_leaves_out_missing_frequencies() -> None:
+def test_window_is_closed() -> None:
     # Arrange
-    markers = small_markers(["1"] * 6, {"CEU": [0.39, 0.4, 0.5, 0.6, 0.61, None]})
+    markers = small_markers(["1"] * 5, {"CEU": [0.39, 0.4, 0.5, 0.6, 0.61]})
 
     # Act
     inside = window_rows(markers, "CEU")
 
     # Assert
-    assert inside.tolist() == [False, True, True, True, False, False]
+    assert inside.tolist() == [False, True, True, True, False]
+
+
+def test_window_leaves_out_missing_frequencies() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 2, {"CEU": [None, 0.5]})
+
+    # Act
+    inside = window_rows(markers, "CEU")
+
+    # Assert
+    assert inside.tolist() == [False, True]
 
 
 def test_chi_square_compares_observed_with_hardy_weinberg_counts() -> None:
@@ -137,20 +149,30 @@ def test_frequencies_of_allele_b_are_turned_into_those_of_allele_a() -> None:
     assert expected[0].genome.exp_aa == pytest.approx(expected[1].genome.exp_aa)
 
 
-def test_male_x_calls_are_hemizygous_and_a_heterozygous_one_is_missing() -> None:
-    # Arrange: two X markers at p = 0.5. The male has an AA call and a heterozygous call.
+def male_on_x() -> Tally:
+    """The X row of a male with an AA call and a heterozygous call at p = 0.5."""
     markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})
     genotypes = small_genotypes([[0], [1]])
-
-    # Act
     test = pop_het_test(markers, genotypes, (individual("F", "1", "1", 0),), "CEU")
+    assert test is not None
+    assert test.autosome is None
+    return test.chromosomes[-1].tallies[0]
+
+
+def test_male_x_calls_are_hemizygous() -> None:
+    # Arrange and act
+    x = male_on_x()
+
+    # Assert: expected AA with probability p and BB with 1 - p, and no AB.
+    assert (x.exp_aa, x.exp_het, x.exp_bb) == (0.5, 0.0, 0.5)
+
+
+def test_a_heterozygous_male_x_call_is_missing() -> None:
+    # Arrange and act
+    x = male_on_x()
 
     # Assert
-    assert test is not None
-    x = test.chromosomes[-1].tallies[0]
     assert (x.geno, x.miss, x.hom_aa, x.het, x.hom_bb) == (1, 1, 1, 0, 0)
-    assert (x.exp_aa, x.exp_het, x.exp_bb) == (0.5, 0.0, 0.5)
-    assert test.autosome is None
 
 
 def test_chromosome_without_markers_has_no_chi_square() -> None:
@@ -589,24 +611,79 @@ def test_a_males_heterozygous_x_calls_do_not_change_his_autosomal_chi_square() -
     assert (x_row.geno, x_row.miss, x_row.het) == (0, 2, 0)
 
 
-def test_population_tests_note_low_call_coverage(tmp_path: Path) -> None:
-    # Arrange: a run with a population test, then the same fit with low coverage.
-    inputs = window_inputs(tmp_path)
-    result = run_pipeline(pop_config(inputs, pop_het_test=PopHetMode.SUMMARY))
-    config = pop_config(inputs, pop_het_test=PopHetMode.SUMMARY)
-    plain = pop_config(inputs)
-    low = dataclasses.replace(result.population_fit, coverage={"F 1": 0.45})
-    high = dataclasses.replace(result.population_fit, coverage={"F 1": 0.95})
+def test_population_tests_note_names_an_individual_with_low_coverage() -> None:
+    # Arrange: ten autosomal sites. Two founders are called at every site and a
+    # child at three of them.
+    markers = small_markers(["1"] * 10, {"CEU": [0.5] * 10})
+    rows = [[0, 1, 0]] * 3 + [[0, 1, MISSING]] * 7
+    genotypes = small_genotypes(rows)
+    people = (
+        individual("F", "P1", "1", 0),
+        individual("F", "P2", "2", 1),
+        individual("F", "C1", "1", 2),
+    )
+    asked = RunConfig(
+        ped=Path("x"),
+        vcfs=(),
+        annotation=Path("x"),
+        pop="CEU",
+        pop_het_test=PopHetMode.SUMMARY,
+    )
 
     # Act
-    notes = [
-        population_test_note(low, config),
-        population_test_note(high, config),
-        population_test_note(low, plain),
-    ]
+    note = population_test_note(markers, genotypes, people, 10, asked)
+    plain = population_test_note(
+        markers, genotypes, people, 10, dataclasses.replace(asked, pop_het_test=None)
+    )
 
-    # Assert: only a run that asked for a test, with low coverage, has a note.
-    assert notes == ["low call coverage (0.45 in F 1)", None, None]
+    # Assert: the founders are fine, so only the child is named.
+    assert note == "low call coverage (0.30 in F C1)"
+    assert plain is None
+
+
+def test_population_tests_note_is_empty_when_every_individual_is_covered() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 4, {"CEU": [0.5] * 4})
+    genotypes = small_genotypes([[0, 1]] * 4)
+    people = (individual("F", "P1", "1", 0), individual("F", "P2", "2", 1))
+    asked = RunConfig(
+        ped=Path("x"),
+        vcfs=(),
+        annotation=Path("x"),
+        pop="CEU",
+        best_pop_test=True,
+    )
+
+    # Act
+    note = population_test_note(markers, genotypes, people, 4, asked)
+
+    # Assert
+    assert note is None
+
+
+def test_no_marker_in_the_window_stops_the_run_before_the_genotypes_are_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: no site has a frequency in the window, and reading fails if reached.
+    inputs = make_inputs(tmp_path)
+    sites = site_table().with_columns(pl.lit(0.1).alias("ALL"))
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+
+    def unreachable(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the genotypes were read")
+
+    monkeypatch.setattr("pylinkdatagen.run.pipeline.read_genotypes", unreachable)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", "summary"))
+
+    # Assert
+    assert result.exit_code != 0
+    assert "from 0.4 to 0.6" in str(result.exception) + result.output
 
 
 def test_run_json_records_the_population_tests_asked_for(tmp_path: Path) -> None:

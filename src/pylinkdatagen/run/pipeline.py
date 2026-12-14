@@ -58,10 +58,12 @@ from pylinkdatagen.pop_tests import (
     best_pop_test,
     individual,
     pop_het_test,
+    window_rows,
 )
 from pylinkdatagen.population_fit import (
     PopulationFit,
     autosomal_rows,
+    call_coverage,
     low_coverage,
     population_fit,
 )
@@ -248,6 +250,8 @@ class RunResult:
     """`--pop-het-test`'s result, if asked for."""
     best_pop: BestPopTest | None = None
     """`--best-pop-test`'s result, if asked for."""
+    population_test_note: str | None = None
+    """Why the population tests are not reliable (low call coverage), if so."""
 
 
 @dataclass(frozen=True)
@@ -489,16 +493,32 @@ def population_tests(
     return het, best
 
 
-def population_test_note(fit: PopulationFit, config: RunConfig) -> str | None:
+def population_test_note(
+    markers: Markers,
+    genotypes: Genotypes,
+    people: tuple[Individual, ...],
+    usable_sites: int,
+    config: RunConfig,
+) -> str | None:
     """Why the population tests cannot be trusted, if one was asked for.
 
     The tests count only the markers that have a call, so a variant-only VCF, with
     no calls where everyone matches the reference, gives them chi-squares that mean
-    little. The check is the one that marks the population fit unreliable.
+    little. The coverage is each tested individual's share of the `usable_sites`
+    autosomal annotation sites with a call, on the calls the tests use, and the
+    threshold is the one that marks the population fit unreliable.
     """
     if config.pop_het_test is None and not config.best_pop_test:
         return None
-    return low_coverage(fit.coverage)
+    columns = [person.column for person in people]
+    covered = call_coverage(
+        genotypes.calls[autosomal_rows(markers)][:, columns], usable_sites
+    )
+    coverage = {
+        f"{person.fid} {person.iid}": float(value)
+        for person, value in zip(people, covered, strict=True)
+    }
+    return low_coverage(coverage, every=True)
 
 
 RelatednessReport = Callable[[RelatednessCheck], None]
@@ -643,6 +663,14 @@ def run_pipeline(
             usable, raw.header.meta.get("build", "")
         )
         require_map_order(markers.frame, str(config.annotation))
+        if (
+            config.pop_het_test is not None
+            and not window_rows(markers, config.pop).any()
+        ):
+            raise InputError(
+                f"no annotation marker has a {config.pop} frequency from 0.4 to 0.6, "
+                "so --pop-het-test has nothing to test"
+            )
         read = read_genotypes(config, source, inputs, markers, raw.header)
     if read.vcf is not None:
         check_ref_mismatch(read.vcf, config.filters.max_ref_mismatch)
@@ -655,6 +683,13 @@ def run_pipeline(
     enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
     pop_het, best_pop = population_tests(
         called, called_genotypes, inputs, raw.header, config
+    )
+    test_note = population_test_note(
+        called,
+        called_genotypes,
+        genotyped_individuals(inputs),
+        autosomal_rows(read.markers).size,
+        config,
     )
     masked_x: list[MaskedX] = []
     if config.sex_check is SexCheckPolicy.WARN:
@@ -711,6 +746,7 @@ def run_pipeline(
         relatedness=relatedness,
         pop_het=pop_het,
         best_pop=best_pop,
+        population_test_note=test_note,
     )
 
 
@@ -751,6 +787,6 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
         pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
         best_pop_test=config.best_pop_test,
-        population_test_note=population_test_note(result.population_fit, config),
+        population_test_note=result.population_test_note,
         merlin_bits=family_bits(result.linkage.pedigree),
     )

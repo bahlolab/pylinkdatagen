@@ -267,12 +267,19 @@ def left_out_score(population: str, count: int, markers: int) -> PopulationScore
     return PopulationScore(population, None, None, None, None, note)
 
 
-def low_coverage(coverage: dict[str, float]) -> str | None:
-    """`low call coverage (0.45 in F1 I1)` when an individual is below `MIN_COVERAGE`."""
-    low = min(coverage, key=lambda i: coverage[i], default=None)
-    if low is not None and coverage[low] < MIN_COVERAGE:
-        return f"low call coverage ({coverage[low]:.2f} in {low})"
-    return None
+def low_coverage(coverage: dict[str, float], *, every: bool = False) -> str | None:
+    """`low call coverage (0.45 in F1 I1)` when an individual is below `MIN_COVERAGE`.
+
+    The message names the lowest individual, or with `every` each one below
+    `MIN_COVERAGE`, lowest first, as `low call coverage (0.30 in A; 0.45 in B)`.
+    """
+    below = sorted(
+        (value, name) for name, value in coverage.items() if value < MIN_COVERAGE
+    )
+    if not below:
+        return None
+    named = below if every else below[:1]
+    return "low call coverage (" + "; ".join(f"{v:.2f} in {n}" for v, n in named) + ")"
 
 
 def fit_status(markers: int, coverage: dict[str, float]) -> str:

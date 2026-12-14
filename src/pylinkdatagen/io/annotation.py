@@ -398,9 +398,9 @@ def filter_maf(
     return frame
 
 
-# Annotation frequencies have a few decimals, so rounding the computed minor allele
-# frequency to this many digits removes float error such as 1 - 0.93 = 0.0699...95.
-MAF_DIGITS = 12
+# Annotation frequencies have a few decimals, so a tolerance this small absorbs float
+# error such as 1 - 0.93 = 0.0699...95 without moving a threshold by a real amount.
+MAF_TOLERANCE = 1e-12
 
 
 def filter_minor_allele(
@@ -408,11 +408,11 @@ def filter_minor_allele(
 ) -> pl.DataFrame:
     """Keep min_maf <= MAF <= max_maf, whichever allele the `pop` frequency is for."""
     p = pl.col(pop)
-    maf = pl.min_horizontal(p, 1 - p).round(MAF_DIGITS)
+    maf = pl.min_horizontal(p, 1 - p)
     if min_maf is not None:
-        frame = frame.filter(maf >= min_maf)
+        frame = frame.filter(maf >= min_maf - MAF_TOLERANCE)
     if max_maf is not None:
-        frame = frame.filter(maf <= max_maf)
+        frame = frame.filter(maf <= max_maf + MAF_TOLERANCE)
     return frame
 
 

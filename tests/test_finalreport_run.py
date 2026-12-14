@@ -15,13 +15,18 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
-from pylinkdatagen.relatedness import RelatednessCheck, RelatednessWarning
+from pylinkdatagen.relatedness import (
+    RelatednessCheck,
+    RelatednessCheckPolicy,
+    RelatednessWarning,
+    enforce_relatedness_check,
+)
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
     warn_of_build,
 )
-from pylinkdatagen.run.pipeline import RunConfig, warn_if_maf_starves
+from pylinkdatagen.run.pipeline import maf_hint
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -882,7 +887,7 @@ def test_a_version_2_frequency_out_of_range_is_a_stop(
         array_annotation(path, "CEU")
 
     # Assert
-    assert "Allele frequency out of 0 to 1 range" in str(refused.value)
+    assert f"Allele frequency out of 0 to 1 range: {frequency}." in str(refused.value)
 
 
 def test_a_version_2_annotation_without_populations_says_so(tmp_path: Path) -> None:
@@ -1568,40 +1573,64 @@ def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
     assert markers.frame["pos"].to_list() == [700, 800]
 
 
-def starved_check() -> RelatednessCheck:
-    return RelatednessCheck(pairs=pl.DataFrame(), markers=0, span_cm=0)
-
-
-def bare_config(max_maf: float | None = None) -> RunConfig:
-    return RunConfig(
-        ped=Path("fam.ped"),
-        vcfs=(),
-        annotation=Path("annot.tsv.gz"),
-        pop="CEU",
-        max_maf=max_maf,
+def starved_check(pairs: int = 1) -> RelatednessCheck:
+    frame = pl.DataFrame(
+        {
+            "fid1": ["F"] * pairs,
+            "observed": ["Unrelated"] * pairs,
+            "fid2": ["F"] * pairs,
+            "flagged": [False] * pairs,
+        }
     )
+    return RelatednessCheck(pairs=frame, markers=0, span_cm=0)
 
 
-def test_a_narrow_maf_filter_warns_that_the_relatedness_check_has_no_markers() -> None:
+def test_the_maf_hint_names_the_options_when_the_filter_starved_the_check() -> None:
     # Arrange
-    config = bare_config(max_maf=0.04)
+    check = starved_check()
+
+    # Act
+    hint = maf_hint(check, common_before_maf=5000)
+
+    # Assert
+    assert "--min-maf and --max-maf left 0 markers" in hint
+    assert "5000" in hint
+
+
+@pytest.mark.parametrize("common_before_maf", [None, 10])
+def test_the_maf_hint_is_empty_when_the_filter_did_not_cause_the_shortage(
+    common_before_maf: int | None,
+) -> None:
+    # Arrange
+    check = starved_check()
+
+    # Act
+    hint = maf_hint(check, common_before_maf)
+
+    # Assert
+    assert hint == ""
+
+
+def test_the_maf_hint_is_empty_when_there_are_no_pairs() -> None:
+    # Arrange
+    check = starved_check(pairs=0)
+
+    # Act
+    hint = maf_hint(check, common_before_maf=5000)
+
+    # Assert
+    assert hint == ""
+
+
+def test_the_maf_hint_joins_the_relatedness_status_warning() -> None:
+    # Arrange
+    check = starved_check()
+    hint = maf_hint(check, common_before_maf=5000)
 
     # Act
     with pytest.warns(RelatednessWarning, match="--min-maf and --max-maf") as caught:
-        warn_if_maf_starves(starved_check(), config)
+        enforce_relatedness_check(check, RelatednessCheckPolicy.WARN, hint)
 
     # Assert
     assert len(caught) == 1
-
-
-def test_no_maf_filter_gives_no_relatedness_marker_warning() -> None:
-    # Arrange
-    config = bare_config()
-
-    # Act
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        warn_if_maf_starves(starved_check(), config)
-
-    # Assert
-    assert caught == []
+    assert str(caught[0].message).startswith("Relatedness check not run")

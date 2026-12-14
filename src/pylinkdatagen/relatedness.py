@@ -618,18 +618,21 @@ def cross_family_message(pairs: pl.DataFrame) -> str:
 
 
 def enforce_relatedness_check(
-    check: RelatednessCheck, policy: RelatednessCheckPolicy
+    check: RelatednessCheck, policy: RelatednessCheckPolicy, hint: str = ""
 ) -> None:
     """Warn about, or stop on, pairs whose relatedness disagrees with the pedigree.
 
     Flagged pairs and individuals without heterozygous calls give one warning
     each with `warn`; `fail` stops with all of them in the message. A check that
-    could not run, and relatives across families, only ever warn.
+    could not run, and relatives across families, only ever warn; `hint`, if given,
+    is added to the warning that says the check could not run.
     """
     if policy is RelatednessCheckPolicy.OFF:
         return
     if check.status != RUN:
-        message = f"Relatedness check {check.status}."
+        message = " ".join(
+            part for part in (f"Relatedness check {check.status}.", hint) if part
+        )
         warnings.warn(message, RelatednessWarning, stacklevel=2)
     problems = [
         no_heterozygous_message(fid, iid, check.markers)

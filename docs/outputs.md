@@ -53,7 +53,7 @@ Read the outputs in this order after every run. Each step tells you whether the 
 4. `chrX_HetRatioPerSample.txt`. The last column is `ok` for an individual whose X heterozygosity agrees with the recorded sex.
 5. `relatedness.txt`. A `Yes` in the `Flagged` column marks a pair whose genotypes disagree with the pedigree.
 6. `MendelErrorsPerSample.txt`. Look for one individual with many more errors than the others.
-7. `populationFit.txt`. The `--pop` population is marked `yes` in the `chosen` column. If another population is far above it, its frequencies fit the family better.
+7. `populationFit.txt`. The `--pop` population is marked `yes` in the `chosen` column. If another population is far above it, its frequencies fit the family better. With `--min-maf` or `--max-maf`, the fit uses only the markers that passed the filter, so it can favour a different population than it would on all markers. The genotypes of the dropped markers are never read, so the fit cannot be repeated on them.
 8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
 9. The MERLIN or PLINK files. Run the linkage analysis.
 

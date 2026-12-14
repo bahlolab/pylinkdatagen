@@ -489,7 +489,8 @@ def run(
             min=0.0,
             max=0.5,
             help="Drop annotation SNPs whose --pop minor allele frequency is below "
-            "this, before selection (r997 -minMAF).",
+            "this, before selection (r997 -minMAF). The population fit then sees "
+            "only the kept markers.",
         ),
     ] = None,
     max_maf: Annotated[
@@ -498,7 +499,8 @@ def run(
             min=0.0,
             max=0.5,
             help="Drop annotation SNPs whose --pop minor allele frequency is above "
-            "this, before selection (r997 -maxMAF).",
+            "this, before selection (r997 -maxMAF). The population fit then sees "
+            "only the kept markers.",
         ),
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",

@@ -9,7 +9,6 @@ writers need. Nothing here writes files.
 """
 
 import dataclasses
-import warnings
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -82,11 +81,12 @@ from pylinkdatagen.qc import (
 from pylinkdatagen.relatedness import (
     MIN_MAF,
     MIN_PAIR_MARKERS,
+    RUN,
     RelatednessCheck,
     RelatednessSummary,
-    RelatednessWarning,
     enforce_relatedness_check,
     relatedness_check,
+    relatedness_markers,
     summarise_relatedness,
 )
 from pylinkdatagen.run.complexity import family_bits
@@ -464,43 +464,60 @@ def check_relatedness(
     inputs: PedigreeInput,
     config: RunConfig,
     report: RelatednessReport | None = None,
+    common_before_maf: int | None = None,
 ) -> RelatednessCheck | None:
     """Compare observed relatedness with the pedigree, unless the check is off.
 
     `report` sees the check before `fail` can stop the run, so its table can be
-    written first.
+    written first. `common_before_maf` is the number of markers the check could have
+    used before the MAF filter, when there is one to blame.
     """
     if config.relatedness_check is RelatednessCheckPolicy.OFF:
         return None
     check = relatedness_check(
         markers, genotypes, inputs.pedigree, inputs.samples, config.pop
     )
-    warn_if_maf_starves(check, config)
     if report is not None:
         report(check)
-    enforce_relatedness_check(check, config.relatedness_check)
+    enforce_relatedness_check(
+        check, config.relatedness_check, maf_hint(check, common_before_maf)
+    )
     return check
 
 
-def warn_if_maf_starves(check: RelatednessCheck, config: RunConfig) -> None:
-    """Warn when the MAF filter leaves the relatedness check too few markers.
+def maf_hint(check: RelatednessCheck, common_before_maf: int | None) -> str:
+    """Name the MAF options as the cause when they, and not the data, starved the check.
 
     The check uses markers with a minor allele frequency of at least
-    `relatedness.MIN_MAF`, so a narrow `--max-maf` can leave it none. The check is the
-    port's own, not r997's, and it sees only the markers the filter kept, as do the
-    sex check and the population fit.
+    `relatedness.MIN_MAF`, so a narrow `--max-maf` can leave it none. The hint is given
+    only when pairs exist, the check could not run, and the markers before the filter
+    would have been enough. The sex check and the population fit also see only the
+    filtered markers.
     """
-    filtered = config.min_maf is not None or config.max_maf is not None
-    if not filtered or check.markers >= MIN_PAIR_MARKERS:
-        return
-    warnings.warn(
-        f"--min-maf and --max-maf leave {check.markers} markers for the relatedness "
-        f"check, which needs at least {MIN_PAIR_MARKERS} with a minor allele "
-        f"frequency of {MIN_MAF} or more, so it cannot classify pairs. The sex check "
-        "and the population fit also see only the filtered markers.",
-        RelatednessWarning,
-        stacklevel=2,
+    if common_before_maf is None or common_before_maf < MIN_PAIR_MARKERS:
+        return ""
+    if check.status == RUN or check.pairs.is_empty():
+        return ""
+    return (
+        f"--min-maf and --max-maf left {check.markers} markers for it, where "
+        f"{common_before_maf} had a minor allele frequency of {MIN_MAF} or more before "
+        f"the filter and {MIN_PAIR_MARKERS} are needed."
     )
+
+
+def common_markers(markers: Markers, config: RunConfig) -> int | None:
+    """Markers the relatedness check could use if the MAF filter were off.
+
+    None when there is no filter to blame: none is set, or a FinalReport run, whose
+    annotation reader applies it, or the check is off.
+    """
+    unset = config.min_maf is None and config.max_maf is None
+    if config.final_reports or unset:
+        return None
+    if config.relatedness_check is RelatednessCheckPolicy.OFF:
+        return None
+    unfiltered = filter_chromosomes(markers, config.pop, config.regions)
+    return int(relatedness_markers(unfiltered, config.pop).size)
 
 
 @dataclass(frozen=True)
@@ -646,7 +663,12 @@ def run_pipeline(
         tallies = tally(called_genotypes.calls)
         qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     relatedness = check_relatedness(
-        called, called_genotypes, inputs, config, relatedness_report
+        called,
+        called_genotypes,
+        inputs,
+        config,
+        relatedness_report,
+        common_markers(raw.markers, config),
     )
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)

@@ -403,6 +403,7 @@ def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
     assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
 
 
+@pytest.mark.divergence(53)
 @pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
 def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
     threshold: float,
@@ -418,6 +419,17 @@ def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
     # Assert
     assert above.height == 2
     assert below.height == 2
+
+
+def test_minor_allele_filter_drops_a_marker_just_below_the_threshold() -> None:
+    # Arrange: 1e-9 below 0.07 is a real miss, not float error
+    frame = pl.DataFrame({"CEU": [0.07 - 1e-9, 1 - (0.07 - 1e-9), 0.07]})
+
+    # Act
+    kept = filter_minor_allele(frame, "CEU", 0.07, None)
+
+    # Assert
+    assert kept["CEU"].to_list() == [0.07]
 
 
 @pytest.mark.parametrize(

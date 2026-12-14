@@ -653,6 +653,14 @@ def run(
         ),
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
+    freq: Annotated[
+        bool,
+        typer.Option(
+            help="Also write alleleFreqs.txt: for every marker left before selection, "
+            "the allele frequency estimated from the genotyped founders beside the "
+            "panel's, with the allele counts."
+        ),
+    ] = False,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -713,6 +721,7 @@ def run(
         regions=parse_region_option(regions),
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
+        founder_frequencies=freq,
     )
     programs = parse_programs(prog)
 

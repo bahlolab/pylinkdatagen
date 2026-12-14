@@ -45,6 +45,7 @@ class Table(StrEnum):
     SELECTED_SNPS = "selectedSNPs.txt"
     SELECTED_COUNTS = "SNP_SelectedCountPerChromosome.txt"
     MISSING_MARKERS = "missingMarkers.txt"
+    ALLELE_FREQS = "alleleFreqs.txt"
 
 
 SEX_CHROMOSOME_TABLES = {"X": Table.X_SNPS, "Y": Table.Y_SNPS, "M": Table.MT_SNPS}

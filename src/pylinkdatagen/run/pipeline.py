@@ -149,6 +149,8 @@ class RunConfig:
     """Repeats of files in `final_reports`, dropped before the run."""
     common_snps: bool = False
     """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
+    founder_frequencies: bool = False
+    """Write `alleleFreqs.txt`, the allele frequencies estimated from the founders."""
 
     @property
     def genotype_kind(self) -> str:

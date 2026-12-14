@@ -490,6 +490,20 @@ def test_a_vcf_annotation_frequency_out_of_range_stops_before_the_maf_filter(
     assert "Allele frequency out of 0 to 1 range" in str(result.exception)
 
 
+@pytest.mark.divergence(55)
+def test_a_vcf_run_without_maf_options_does_not_check_the_frequency_range(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: a NaN frequency at one site, as an ordinary run has always accepted
+    write_frequencies(inputs, {0: float("nan")})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
 @pytest.mark.parametrize(
     ("extra", "named"),
     [

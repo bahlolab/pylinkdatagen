@@ -27,12 +27,15 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `sample <name> has records at <chr>:<pos> in both <file 1> and <file 2>; give each sample's calls at a site in one VCF`
 - `<N> of <M> annotation markers have no REF allele, so VCF genotypes cannot be matched to them`: the annotation was made for array data (for example by `annot convert-legacy`), or by hand, and some markers have no REF allele. Use an annotation with a REF allele at every marker for VCF input.
 - `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
+- `--min-maf <x> and --max-maf <y> removed every annotation marker for the selected population; widen the range.` (with one option, only that option is named), or `Allele frequency out of 0 to 1 range: <value>` when `--min-maf` or `--max-maf` is given
 
 **Likely causes.**
 
 - The pedigree uses PLINK's `-9` for a missing affection status, or another code.
 - The same sample is in two VCFs that cover the same sites. This happens, for example, when a family VCF and a single-sample gVCF of one member are both given. A file given twice with `--vcf` does not cause this error: the run reads it once, prints a warning, and lists the repeat in `duplicate_vcfs`.
 - A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
+- The minor allele frequency range given by `--min-maf` and `--max-maf` is too narrow for the `--pop` frequencies in the annotation, so no marker is left. Widen the range or check `--pop`.
+- With `--min-maf` or `--max-maf`, a `--pop` frequency in the annotation is outside 0 to 1 or is not a number. Fix the annotation row.
 
 **What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
 

@@ -403,9 +403,11 @@ def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Ma
     Bins then form from the kept markers only. A marker at a threshold is kept
     whichever allele the annotation lists. A FinalReport run is left alone, since its
     annotation reader has applied the options to the allele-A frequency, as r997
-    does, before it drops duplicate rows.
+    does, before it drops duplicate rows. With either option, every usable `pop`
+    frequency must first be a number from 0 to 1 (divergence 55); without one the
+    frequencies are not checked here.
     """
-    if config.final_reports:
+    if config.final_reports or (config.min_maf is None and config.max_maf is None):
         return markers
     check_frequency_range(markers.frame, pop)
     before = markers.frame.height

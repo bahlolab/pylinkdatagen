@@ -22,6 +22,7 @@ import polars as pl
 
 from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
+from pylinkdatagen.qc import MALE, pedigree_sexes
 from pylinkdatagen.selection import OrderedMarkers, heterozygosity
 from pylinkdatagen.tables import format_field, sex_chromosome_fields
 from pylinkdatagen.writers.common import allele_one_frequency
@@ -30,8 +31,6 @@ HEADER = (
     "Chr\tSNP\tbp\tcM\tpopAlleleFreq\tfndrsAlleleFreq\tcntAllele1\tcntHets\t"
     "cntAllele2\tcntMiss\tpopHetero"
 )
-MALE = "1"
-"""The pedigree's sex code of a male."""
 
 
 @dataclass(frozen=True)
@@ -68,7 +67,7 @@ def founder_counts(
     """
     rows = np.array(samples.genotyped(), dtype=int)
     founder = pedigree.father_idx[rows] < 0
-    male = (pedigree.frame["sex"].to_numpy() == MALE)[rows]
+    male = (pedigree_sexes(pedigree) == MALE)[rows]
     calls = genotypes.calls[:, founder]
     hemizygous = on_x[:, None] & male[founder][None, :]
     ploidy = np.where(hemizygous, 1, 2)
@@ -84,7 +83,8 @@ def founder_counts(
 
 def on_x_chromosome(markers: Markers) -> np.ndarray:
     """Whether each marker's chromosome name ends in X, as r997 tests it."""
-    return markers.frame.select(pl.col("chrom").str.ends_with("X"))["chrom"].to_numpy()
+    ends_with_x = pl.col("chrom").str.ends_with("X").fill_null(False)
+    return markers.frame.select(ends_with_x)["chrom"].to_numpy()
 
 
 def allele_freq_lines(

@@ -91,8 +91,8 @@ plink2 read the file with any value."""
 def write_plink_frequencies(directory: Path, data: LinkageData) -> None:
     """`plink.frq`: the panel frequency of allele 1 of each marker in `plink.map`.
 
-    The layout is that of PLINK 1.9 `--freq`, which PLINK 1.9 and plink2 read with
-    `--read-freq`. A1 and A2 are the allele codes of `plink.ped` (1 is allele A, 2 is
+    The layout is that of PLINK 1.9 `--freq`, which PLINK 1.9 reads with `--read-freq`
+    and plink2 reads once every marker has both allele codes (see docs/outputs.md). A1 and A2 are the allele codes of `plink.ped` (1 is allele A, 2 is
     B), and MAF is the frequency of A1, which may be above 0.5.
     """
     directory.mkdir(parents=True, exist_ok=True)

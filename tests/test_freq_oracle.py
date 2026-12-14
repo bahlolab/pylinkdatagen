@@ -87,16 +87,14 @@ def test_oracle_counts_founders_where_the_pedigree_has_them(
     assert bool(estimated) == (name in FOUNDER_RUNS)
 
 
-@pytest.mark.divergence(48)
-def test_allele_freqs_name_markers_by_rs_name_and_count_founders_with_probe_ids(
+def probe_id_tables(
     tmp_path_factory: pytest.TempPathFactory,
     oracle_readers: Callable[[str, Path], ReaderRun],
-) -> None:
-    # Bug 48: r997 prints Probe_set_ID in alleleFreqs.txt and looks the founder counts
-    # up by it in a table keyed by rs name, so every count is empty and every founder
-    # frequency NA. The port prints the rs name and the counts (all zero here, because
-    # no founder of famT is genotyped).
-    # Arrange
+) -> tuple[bytes, list[list[str]], list[list[str]], bytes]:
+    """r997's raw `alleleFreqs.txt`, its rows, the port's rows and the port's bytes.
+
+    The port writes the table from the same inputs as the `-freq` probe ID scenario.
+    """
     name = "illumina_famT_probe_ids_freq"
     run = oracle_run_dir(name)
     oracle = ORACLE_RUNS[name]
@@ -107,19 +105,45 @@ def test_allele_freqs_name_markers_by_rs_name_and_count_founders_with_probe_ids(
         genotypes, read.pedigree, read.samples, on_x_chromosome(markers)
     )
     out = tmp_path_factory.mktemp(name) / Table.ALLELE_FREQS
-
-    # Act
     write_allele_freqs(
         out, ordered, counts.take(ordered.source_rows), oracle.scenario.pop
     )
     expected = run / "out_tables" / Table.ALLELE_FREQS
-    raw = expected.read_bytes()
     r997 = [row.split("\t") for row in r997_bytes(expected).decode().splitlines()]
     ours = [row.split("\t") for row in out.read_text().splitlines()]
+    return expected.read_bytes(), r997, ours, out.read_bytes()
+
+
+@pytest.mark.divergence(48)
+def test_allele_freqs_name_markers_by_rs_name_with_probe_ids(
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> None:
+    # Bug 48: r997 prints Probe_set_ID in alleleFreqs.txt; the port prints the rs name.
+    # Arrange: the table of r997 and the port from the same inputs
+
+    # Act
+    raw, r997, ours, written = probe_id_tables(tmp_path_factory, oracle_readers)
 
     # Assert
     assert PROBE_NAME.search(raw)
-    assert not PROBE_NAME.search(out.read_bytes())
+    assert not PROBE_NAME.search(written)
     assert [row[:5] + row[10:] for row in r997] == [row[:5] + row[10:] for row in ours]
+
+
+@pytest.mark.divergence(48)
+def test_allele_freqs_count_founders_with_probe_ids(
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> None:
+    # Bug 48: r997 looks the founder counts up by probe ID in a table keyed by rs
+    # name, so every count is empty and every founder frequency NA. The port prints
+    # the counts (all zero here, because no founder of famT is genotyped).
+    # Arrange: the table of r997 and the port from the same inputs
+
+    # Act
+    _, r997, ours, _ = probe_id_tables(tmp_path_factory, oracle_readers)
+
+    # Assert
     assert all(row[5] == "NA" and not any(row[6:10]) for row in r997[1:])
     assert all(row[6:10] == ["0"] * 4 for row in ours[1:])

@@ -448,7 +448,7 @@ The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --p
 
 ## PLINK files
 
-When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
+When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read `plink.ped` and `plink.map` as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
 
 | File | Contents |
 | --- | --- |
@@ -456,4 +456,14 @@ When `--prog` includes `plink`, as it does by default, the run writes the PLINK 
 | `plink.ped` | One line per genotyped individual (ungenotyped individuals are left out): the six pedigree columns, then two alleles per marker, `1` for A and `2` for B. A missing call is `0 0`. |
 | `plink.frq` | The panel frequencies of the selected markers, in the layout of PLINK 1.9 `--freq`: the header `CHR SNP A1 A2 MAF NCHROBS`, then one line per marker of `plink.map`, in the same order. `A1` is `1` and `A2` is `2`, the allele codes of `plink.ped`. `MAF` is the `--pop` frequency of allele 1 (A), which can be above 0.5, so it is one minus the annotation's frequency for a version-2 annotation. `NCHROBS` is 0, because the panel's sample size is not recorded. |
 
-The frequency file is for programs that need allele frequencies and would otherwise estimate them from the few individuals in the family. Give it to PLINK 1.9 or PLINK 2 with `--read-freq plink/plink.frq`, as in `plink --file plink/plink --read-freq plink/plink.frq`. Both programs read it with the allele codes of `plink.ped`, so a command that uses frequencies, such as `--het` or the imputation of missing calls by `--score`, takes the panel's.
+The frequency file is for programs that need allele frequencies and would otherwise estimate them from the few individuals in the family. PLINK 1.9 reads it as written, with `--read-freq plink/plink.frq`, as in `plink --file plink/plink --read-freq plink/plink.frq`. A command that uses frequencies, such as `--het` or the imputation of missing calls by `--score`, then takes the panel's.
+
+plink2 needs one more step. When it reads `plink.ped`, it gives a marker its two allele codes only if the family shows both alleles. At a marker where the family shows one allele or none, which is where the panel frequency matters most, the second code stays unset. `--read-freq` then finds that `A1` and `A2` do not match, skips the entry with a warning about mismatching allele codes, and treats the marker as monomorphic. To use every entry, first write a PLINK 2 file set in which every marker has both codes, taken from `plink.frq`, and then read the frequencies with that file set:
+
+```sh
+plink2 --pedmap plink/plink --make-pgen --out plink/alleles \
+  --ref-allele force plink/plink.frq 3 2 --alt1-allele force plink/plink.frq 4 2
+plink2 --pfile plink/alleles --read-freq plink/plink.frq
+```
+
+The first command sets the reference allele to `1` and the alternate allele to `2` at every marker. It warns twice that a variant ID is missing from the main dataset, because it reads the header line of `plink.frq` as a marker. These two warnings do not matter. The second command takes the frequency of every marker from the file with no skipped entries. Add your analysis options, such as `--score`, to the second command.

@@ -44,7 +44,7 @@ def counts_for(calls: list[list[int]], on_x: list[bool]) -> FounderCounts:
     )
 
 
-def test_autosomal_founders_add_two_alleles_each_and_children_none() -> None:
+def test_autosomal_founders_add_two_alleles_each() -> None:
     # Arrange
     calls = [[0, 1, 1], [-1, 2, 0]]
 
@@ -59,18 +59,52 @@ def test_autosomal_founders_add_two_alleles_each_and_children_none() -> None:
     assert counts.frequency()[0] == pytest.approx(0.75)
 
 
-def test_a_male_adds_one_allele_on_x_and_a_het_male_call_is_ignored() -> None:
-    # Arrange: P1 is the male founder
-    calls = [[0, 1, 0], [1, 2, 0], [-1, -1, 0]]
+def test_children_add_no_alleles() -> None:
+    # Arrange: both founders are 2 and the child is 0
+    calls = [[2, 2, 0]]
 
     # Act
-    counts = counts_for(calls, [True, True, True])
+    counts = counts_for(calls, [False])
 
     # Assert
-    assert counts.allele1.tolist() == [2, 0, 0]
-    assert counts.hets.tolist() == [1, 0, 0]
-    assert counts.allele2.tolist() == [1, 2, 0]
-    assert counts.missing.tolist() == [0, 0, 3]
+    assert counts.allele1.tolist() == [0]
+    assert counts.allele2.tolist() == [4]
+
+
+def test_a_male_adds_one_allele_on_x() -> None:
+    # Arrange: P1 is the male founder, P2 the female founder
+    calls = [[0, 2, 0], [2, 2, 0]]
+
+    # Act
+    counts = counts_for(calls, [True, True])
+
+    # Assert
+    assert counts.allele1.tolist() == [1, 0]
+    assert counts.allele2.tolist() == [2, 3]
+
+
+def test_a_het_male_call_on_x_is_ignored() -> None:
+    # Arrange: P1 is a het male, P2 is 2
+    calls = [[1, 2, 0]]
+
+    # Act
+    counts = counts_for(calls, [True])
+
+    # Assert
+    assert counts.allele1.tolist() == [0]
+    assert counts.hets.tolist() == [0]
+    assert counts.allele2.tolist() == [2]
+
+
+def test_a_missing_male_call_on_x_adds_one_missing_observation() -> None:
+    # Arrange: P1 is a male with no call, P2 is a female with no call
+    calls = [[-1, -1, 0]]
+
+    # Act
+    counts = counts_for(calls, [True])
+
+    # Assert
+    assert counts.missing.tolist() == [3]
 
 
 def test_no_observed_allele_gives_no_frequency() -> None:
@@ -195,25 +229,6 @@ needs_plink = pytest.mark.skipif(
 )
 
 
-def first_polymorphic_marker(plink: Path) -> tuple[str, float]:
-    """The first autosomal marker with both allele codes in `plink.ped`, and its MAF.
-
-    PLINK names the alleles of a score file by their codes, so a marker needs both.
-    """
-    lines = (plink / "plink.map").read_text().splitlines()
-    markers = [line.split()[1] for line in lines]
-    calls = [
-        line.split()[6:] for line in (plink / "plink.ped").read_text().splitlines()
-    ]
-    frq = (plink / "plink.frq").read_text().splitlines()[1:]
-    frequencies = {row[1]: float(row[4]) for row in map(str.split, frq)}
-    for j, marker in enumerate(markers[:AUTOSOMAL]):
-        alleles = {a for person in calls for a in person[2 * j : 2 * j + 2]}
-        if {"1", "2"} <= alleles:
-            return marker, frequencies[marker]
-    raise AssertionError("no polymorphic autosomal marker")
-
-
 def with_unobserved_person(plink: Path, work: Path) -> Path:
     """Copies of the PLINK files plus one person whose calls are all missing."""
     work.mkdir()
@@ -225,17 +240,46 @@ def with_unobserved_person(plink: Path, work: Path) -> Path:
     return work
 
 
-def run_plink(
-    tool: str, work: Path, args: list[str]
-) -> subprocess.CompletedProcess[str]:
-    """Run PLINK in `work`, writing `<tool>.*` outputs there."""
-    return subprocess.run(
-        [str(shutil.which(tool)), *args, "--out", tool],
-        cwd=work,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def autosomal_markers(plink: Path) -> list[str]:
+    """The markers of `plink.map` that are not on X."""
+    rows = [line.split() for line in (plink / "plink.map").read_text().splitlines()]
+    return [row[1] for row in rows if row[0] != "23"]
+
+
+def monomorphic_markers(plink: Path) -> int:
+    """How many markers of `plink.ped` show fewer than two alleles in the family."""
+    rows = [line.split()[6:] for line in (plink / "plink.ped").read_text().splitlines()]
+    sites = np.array(rows).reshape(len(rows), -1, 2).transpose(1, 0, 2)
+    return sum(len({a for a in site.ravel() if a != "0"}) < 2 for site in sites)
+
+
+def expected_unobserved_score(plink: Path) -> float:
+    """The sum over autosomal markers of 2 * (1 - MAF), a no-call person's score."""
+    frq = (plink / "plink.frq").read_text().splitlines()[1:]
+    maf = {row[1]: float(row[4]) for row in map(str.split, frq)}
+    return sum(2 * (1 - maf[marker]) for marker in autosomal_markers(plink))
+
+
+class Plink:
+    """A PLINK program run in one directory, with everything each run said."""
+
+    def __init__(self, tool: str, work: Path) -> None:
+        self.tool = str(shutil.which(tool))
+        self.work = work
+        self.said: dict[str, str] = {}
+
+    def run(self, out: str, *args: str) -> int:
+        """Run with `--out out`; return the exit code and keep the messages."""
+        done = subprocess.run(
+            [self.tool, *args, "--out", out],
+            cwd=self.work,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        log = (self.work / f"{out}.log").read_text()
+        self.said[out] = done.stdout + done.stderr + log
+        return done.returncode
 
 
 def last_field(path: Path, person: str) -> float:
@@ -244,41 +288,99 @@ def last_field(path: Path, person: str) -> float:
     return float(line.split()[-1])
 
 
-@needs_plink
-def test_plink_1_and_2_read_the_frequencies_as_allele_1_frequencies(
-    tmp_path: Path,
-) -> None:
-    # Arrange: a score on allele 2 gives a person with no calls 2 * (1 - MAF)
+@pytest.fixture
+def unobserved(tmp_path: Path) -> Path:
+    """PLINK files of a run whose family has monomorphic markers, plus a no-call person.
+
+    The score file asks for allele 2 at every autosomal marker.
+    """
     inputs = make_inputs(tmp_path)
     ran = CliRunner().invoke(app, run_args(inputs, "--binsize", "0"))
+    assert ran.exit_code == 0, ran.output
     plink = inputs["out"] / "plink"
     work = with_unobserved_person(plink, tmp_path / "check")
-    marker, maf = first_polymorphic_marker(plink)
-    (work / "score.txt").write_text(f"{marker} 2 1\n")
+    markers = autosomal_markers(plink)
+    (work / "score.txt").write_text("".join(f"{m} 2 1\n" for m in markers))
+    return work
+
+
+def test_the_plink_files_have_markers_with_one_allele(unobserved: Path) -> None:
+    # Arrange: plink2 sets the missing allele code of such markers when it reads .ped
 
     # Act
-    one = run_plink(
-        "plink",
-        work,
-        ["--file", "plink", "--read-freq", "plink.frq", "--score", "score.txt", "sum"],
-    )
-    two = run_plink(
-        "plink2",
-        work,
-        [
-            "--pedmap", "plink", "--read-freq", "plink.frq",
-            "--score", "score.txt", "cols=+scoresums",
-        ],
-    )  # fmt: skip
+    count = monomorphic_markers(unobserved)
 
     # Assert
-    assert ran.exit_code == 0, ran.output
-    assert one.returncode == 0, one.stdout
-    assert two.returncode == 0, two.stdout
-    assert "Warning" not in one.stdout + two.stdout
-    assert last_field(work / "plink.profile", "UNSEEN") == pytest.approx(
-        2 * (1 - maf), abs=1e-4
+    assert count > 0
+
+
+@needs_plink
+def test_plink_1_reads_the_frequency_of_every_marker(unobserved: Path) -> None:
+    # Arrange: a score on allele 2 gives a person with no calls 2 * (1 - MAF)
+    plink = Plink("plink", unobserved)
+
+    # Act
+    code = plink.run(
+        "one",
+        *("--file", "plink", "--read-freq", "plink.frq"),
+        *("--score", "score.txt", "sum"),
     )
-    assert last_field(work / "plink2.sscore", "UNSEEN") == pytest.approx(
-        2 * (1 - maf), abs=1e-4
+
+    # Assert
+    assert code == 0, plink.said["one"]
+    assert "Warning" not in plink.said["one"]
+    assert last_field(unobserved / "one.profile", "UNSEEN") == pytest.approx(
+        expected_unobserved_score(unobserved), abs=1e-2
     )
+
+
+@needs_plink
+def test_plink_2_reads_the_frequency_of_every_marker_after_setting_the_alleles(
+    unobserved: Path,
+) -> None:
+    # Arrange: the documented recipe. Step 1 gives every marker both allele codes,
+    # which plink2 leaves unset where the family shows one allele.
+    plink = Plink("plink2", unobserved)
+    step_1 = plink.run(
+        "alleles",
+        *("--pedmap", "plink", "--make-pgen"),
+        *("--ref-allele", "force", "plink.frq", "3", "2"),
+        *("--alt1-allele", "force", "plink.frq", "4", "2"),
+    )
+
+    # Act
+    step_2 = plink.run(
+        "two",
+        *("--pfile", "alleles", "--read-freq", "plink.frq"),
+        *("--score", "score.txt", "cols=+scoresums"),
+    )
+
+    # Assert
+    assert step_1 == 0, plink.said["alleles"]
+    assert step_2 == 0, plink.said["two"]
+    assert "skipped" not in plink.said["two"]
+    assert "mismatch" not in plink.said["two"]
+    assert "Warning" not in plink.said["two"]
+    assert last_field(unobserved / "two.sscore", "UNSEEN") == pytest.approx(
+        expected_unobserved_score(unobserved), abs=1e-2
+    )
+
+
+@needs_plink
+def test_plink_2_skips_markers_with_one_allele_when_reading_the_ped_directly(
+    unobserved: Path,
+) -> None:
+    # Arrange: why the recipe has two steps; reading .ped sets the allele codes
+    # only where the family shows both alleles.
+    plink = Plink("plink2", unobserved)
+
+    # Act
+    code = plink.run(
+        "direct",
+        *("--pedmap", "plink", "--read-freq", "plink.frq"),
+        *("--score", "score.txt", "cols=+scoresums"),
+    )
+
+    # Assert
+    assert code == 0, plink.said["direct"]
+    assert "mismatching allele" in plink.said["direct"]

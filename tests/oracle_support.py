@@ -50,10 +50,11 @@ HAPMAP3U = DATA / "annot" / "mps" / "annotHapMap3U.txt"
 ILLUMINA_610 = DATA / "annot" / "annotIllumina" / "annot610.txt"
 PROBE_ID_ANNOT = RUNS / "illumina_famT_probe_ids" / "annot" / "annot610.txt"
 PROBE_ID_GPF_ANNOT = RUNS / "illumina_famT_probe_ids_gpf" / "annot" / "annot610.txt"
-PROBE_ID_FREQ_ANNOT = RUNS / "illumina_famT_probe_ids_freq" / "annot" / "annot610.txt"
 """The annotation r997 read in the probe ID scenario: `annot610.txt` with each probe ID
 changed, and every seventh marker moved onto its neighbour's position. It is read from
 the cached oracle run, so the port and r997 read the same bytes."""
+PROBE_ID_FREQ_ANNOT = RUNS / "illumina_famT_probe_ids_freq" / "annot" / "annot610.txt"
+"""The same kind of annotation as `PROBE_ID_ANNOT`, from the `-freq` probe ID run."""
 REVERSED_DIGITS = bytes.maketrans(b"0123456789", b"9876543210")
 PROBE_ID_RUNS = (
     "illumina_famT_probe_ids",

@@ -860,7 +860,7 @@ def test_exact_runs_keep_genotypes_that_r997_loses_when_probe_ids_differ(
 @pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
-def test_min_and_max_maf_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
+def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
 ) -> None:
     # Arrange
@@ -878,7 +878,7 @@ def test_min_and_max_maf_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
 
 
 @pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
-def test_min_and_max_maf_leave_fewer_markers_than_the_run_without_them(
+def test_maf_filtered_runs_leave_fewer_markers_than_the_run_without_them(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
 ) -> None:
     # Arrange

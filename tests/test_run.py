@@ -383,7 +383,29 @@ def called_with(inputs: dict[str, Path], *extra: str) -> int:
     return run_markers(inputs)["called"]
 
 
-def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--min-maf", "0.35"),
+        ("--max-maf", "0.35"),
+        ("--min-maf", "0.3", "--max-maf", "0.4"),
+    ],
+    ids=["min", "max", "range"],
+)
+def test_maf_options_keep_some_but_not_all_markers(
+    inputs: dict[str, Path], extra: tuple[str, ...]
+) -> None:
+    # Arrange
+    total = called_with(inputs)
+
+    # Act
+    kept = called_with(inputs, *extra)
+
+    # Assert
+    assert 0 < kept < total
+
+
+def test_the_two_maf_options_overlap_at_the_threshold(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange
@@ -392,14 +414,20 @@ def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
     # Act
     common = called_with(inputs, "--min-maf", "0.35")
     rare = called_with(inputs, "--max-maf", "0.35")
-    between = called_with(inputs, "--min-maf", "0.3", "--max-maf", "0.4")
+
+    # Assert
+    assert common + rare >= total
+
+
+def test_maf_options_are_recorded_in_run_json(inputs: dict[str, Path]) -> None:
+    # Arrange
+    extra = ("--min-maf", "0.3", "--max-maf", "0.4")
+
+    # Act
+    called_with(inputs, *extra)
     recorded = json.loads((inputs["out"] / "run.json").read_text())
 
     # Assert
-    assert 0 < common < total
-    assert 0 < rare < total
-    assert common + rare >= total
-    assert 0 < between < total
     assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
 
 

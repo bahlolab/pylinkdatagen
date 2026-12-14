@@ -883,6 +883,24 @@ def test_a_version_2_frequency_out_of_range_is_a_stop(
     assert f"Allele frequency out of 0 to 1 range: {frequency}." in str(refused.value)
 
 
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
+def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
+    tmp_path: Path, option: str
+) -> None:
+    # Arrange: rs2 is out of range and is dropped by the filter, which must not hide it
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=1.2)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **{option: 0.3})
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
+
+
 def test_a_version_2_annotation_without_populations_says_so(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "chip.tsv.gz"
@@ -1521,29 +1539,27 @@ def r997_max_maf_keeps(max_maf: float) -> list[str]:
     ]
 
 
+@pytest.mark.parametrize("form", ["legacy", "converted"])
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
 @pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
-def test_min_and_max_maf_keep_the_same_boundary_markers_as_r997_in_both_forms(
-    tmp_path: Path, threshold: float
+def test_maf_option_keeps_the_boundary_markers_r997_keeps(
+    tmp_path: Path, threshold: float, option: str, form: str
 ) -> None:
     # Arrange
     legacy = tmp_path / "legacy.txt"
     write_boundary_annotation(legacy)
     converted = tmp_path / "converted.tsv.gz"
     write_legacy_conversion(converted, convert_legacy(legacy))
+    path = {"legacy": legacy, "converted": converted}[form]
+    expected = (r997_min_maf_keeps if option == "min_maf" else r997_max_maf_keeps)(
+        threshold
+    )
 
     # Act
-    kept = {
-        (form, option): array_annotation(path, "CEU", **{option: threshold})[0]
-        .frame["id"]
-        .to_list()
-        for form, path in (("legacy", legacy), ("converted", converted))
-        for option in ("min_maf", "max_maf")
-    }
+    kept = array_annotation(path, "CEU", **{option: threshold})[0].frame["id"]
 
     # Assert
-    for form in ("legacy", "converted"):
-        assert kept[(form, "min_maf")] == r997_min_maf_keeps(threshold)
-        assert kept[(form, "max_maf")] == r997_max_maf_keeps(threshold)
+    assert kept.to_list() == expected
 
 
 def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(

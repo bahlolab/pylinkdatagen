@@ -146,9 +146,17 @@ class RunConfig:
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
     min_maf: float | None = None
-    """Drop annotation SNPs whose `pop` frequency is below this or above 1 minus it."""
+    """Lower bound on the minor allele frequency in `pop`, from 0 to 0.5.
+
+    The VCF route compares the minor allele frequency. The FinalReport route compares
+    the stored allele-A frequency as r997 does (entry 55 of the divergences).
+    """
     max_maf: float | None = None
-    """Drop annotation SNPs whose `pop` frequency is strictly between this and 1 minus it."""
+    """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5.
+
+    The VCF route compares the minor allele frequency. The FinalReport route compares
+    the stored allele-A frequency as r997 does (entry 55 of the divergences).
+    """
     duplicate_vcfs: tuple[Path, ...] = ()
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN

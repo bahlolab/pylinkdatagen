@@ -162,6 +162,9 @@ def v2_array_annotation(
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
     stored = frame.with_row_index(ROW_COLUMN)
+    # The range check reads the stored frequencies of every usable row, so its message
+    # quotes the file and does not depend on `min_maf` or `max_maf`.
+    check_frequency_range(stored, pop)
     markers = allele_a_frequencies(markers.with_frame(stored), header)
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
     if frame.is_empty():
@@ -169,8 +172,6 @@ def v2_array_annotation(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    # The range check reads the stored frequencies, so its message quotes the file.
-    check_frequency_range(stored[frame[ROW_COLUMN]], pop)
     markers = dedupe_last(markers.with_frame(frame.drop(ROW_COLUMN)))
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header

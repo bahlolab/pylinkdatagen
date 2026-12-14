@@ -137,8 +137,8 @@ def pop_het_details(
     if test.autosome is not None:
         text += "\n" + rule_row(test)
         text += "\n" + block_row(test.autosome, mode, name="autosome")
-        text += "\n"
-    text += rule_row(test) + "\n" + block_row(test.genome, mode, name="genome")
+    # r997 ends the line only after an autosome row (divergence 53).
+    text += "\n" + rule_row(test) + "\n" + block_row(test.genome, mode, name="genome")
     text += "\n" + rule_row(test)
     text += (
         "\nFor samples with missing genotypes, the expected counts are adjusted "

@@ -25,6 +25,8 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 14 | `-bestPopTest` reuses genotypes that earlier steps have already wiped: a Mendel action that sets genotypes missing in one population's pass is still in effect in the next. | `--best-pop-test` works on the genotypes as called, the same for every population. | Done |
 | 51 | `-bestPopTest` must be used alone: it runs no other program, and r997 refuses it with `-prog`, `-popHetTest` or `-freq`. It also stops after the table, so it cannot be combined with a run that writes linkage files, and `-pop` is refused. | `--best-pop-test` can be combined with any other option. The run goes on to write its other outputs for the `--pop` population. | Done |
 | 52 | The summary table of `-popHetTest` spells the sex of an individual with none recorded `Unkown`. | `Unknown`. | Done |
+| 53 | When no autosomal marker is in the test, the details table of `-popHetTest` runs the dashed rule above the genome row onto the end of the previous line. | The rule starts a new line. | Done |
+| 54 | `-bestPopTest` names the first population in the `BEST` column for an individual with no autosomal chi-square in any population. | The column shows `N/A`. | Done |
 | 15 | fastPHASE output ignores `-regions`. | Respects `-regions`. | Planned |
 
 ## Quality checks

@@ -292,6 +292,9 @@ class RunSummary:
     sample_matching: SampleMatching
     population_fit: PopulationFit
     relatedness: RelatednessSummary | None = None
+    pop_het_test: str | None = None
+    """The `--pop-het-test` mode, or None when the test was not asked for."""
+    best_pop_test: bool = False
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
@@ -460,8 +463,9 @@ def population_tests(
 ) -> tuple[PopHetTest | None, BestPopTest | None]:
     """The population tests the run asked for, on the genotypes as called.
 
-    They run before the sex check, the Mendel action and the marker selection can
-    change a call or remove a marker (divergences 2 and 14).
+    They run after the checks that can stop the run. They run before the sex-check
+    masking, the Mendel action and the marker selection can change a call or remove a
+    marker (divergences 2 and 14).
     """
     people = genotyped_individuals(inputs)
     het = None
@@ -624,15 +628,15 @@ def run_pipeline(
     if read.vcf is not None:
         check_ref_mismatch(read.vcf, config.filters.max_ref_mismatch)
     called, called_genotypes = keep_called(read.markers, read.genotypes, source.kind)
-    pop_het, best_pop = population_tests(
-        called, called_genotypes, inputs, raw.header, config
-    )
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc, config.sex_check)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
+    pop_het, best_pop = population_tests(
+        called, called_genotypes, inputs, raw.header, config
+    )
     masked_x: list[MaskedX] = []
     if config.sex_check is SexCheckPolicy.WARN:
         masked_x = masked_individuals(sex, inputs.pedigree)
@@ -726,5 +730,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         sample_matching=result.inputs.matching,
         population_fit=result.population_fit,
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
+        pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
+        best_pop_test=config.best_pop_test,
         merlin_bits=family_bits(result.linkage.pedigree),
     )

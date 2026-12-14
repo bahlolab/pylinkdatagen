@@ -129,15 +129,16 @@ class BestPopTest:
     def best(self, row: int) -> str:
         """The population with the smallest autosomal chi-square for individual `row`.
 
-        The first population wins a tie, and is returned when none has a value.
+        The first population wins a tie. `N/A` is returned when no population has a
+        value, where r997 names the first one (divergence 54).
         """
-        best = 0
+        best: int | None = None
         best_value: float | None = None
         for index, test in enumerate(self.tests):
             value = None if test is None else test.autosome_chi2()[row]
             if value is not None and (best_value is None or value < best_value):
                 best, best_value = index, value
-        return self.populations[best]
+        return "N/A" if best is None else self.populations[best]
 
 
 def window_rows(markers: Markers, population: str) -> np.ndarray:

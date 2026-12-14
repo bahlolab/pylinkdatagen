@@ -2,6 +2,7 @@
 population's frequencies, and the tables that report it."""
 
 import dataclasses
+import json
 from pathlib import Path
 
 import numpy as np
@@ -494,3 +495,55 @@ def test_individual_keeps_its_genotype_column() -> None:
     # Assert
     assert person.male
     assert person.column == 3
+
+
+@pytest.mark.divergence(53)
+@pytest.mark.parametrize("mode", [PopHetMode.VERBOSE, PopHetMode.PER_CHR])
+def test_details_table_starts_a_line_for_the_genome_rule_without_autosomal_markers(
+    mode: PopHetMode,
+) -> None:
+    # Arrange: two X markers at p = 0.5 and no autosomal marker.
+    markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[1], [1]])
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+    assert test is not None
+    assert test.autosome is None
+
+    # Act
+    lines = pop_het_details(test, mode, {"X"}).splitlines()
+
+    # Assert: every dashed rule is a line of its own.
+    rules = [line for line in lines if "-------" in line]
+    assert len(rules) >= 2
+    assert all(set(line.replace("\t", "")) == {"-"} for line in rules)
+
+
+@pytest.mark.divergence(54)
+def test_best_population_is_not_available_when_no_population_has_a_value() -> None:
+    # Arrange: every frequency is outside the window, so no population has a test.
+    markers = small_markers(["1"] * 2, {"AAA": [0.1] * 2, "BBB": [0.9] * 2})
+    genotypes = small_genotypes([[1], [1]])
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB"))
+
+    # Act
+    text = best_pop_text(best)
+
+    # Assert
+    assert best.best(0) == "N/A"
+    assert "F\t0\tN/A\tN/A\t\tN/A" in text.splitlines()
+
+
+def test_run_json_records_the_population_tests_asked_for(tmp_path: Path) -> None:
+    # Arrange
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--pop-het-test", "per-chr", "--best-pop-test")
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["pop_het_test"] == "per-chr"
+    assert summary["best_pop_test"] is True

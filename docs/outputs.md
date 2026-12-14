@@ -145,6 +145,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `mendel_action` | text | The `--mendel` action: `keep`, `removeSNPs` or `removeGPF`. |
 | `mendel_errors` | integer | Genotype calls flagged as Mendel errors over all markers and individuals, before the action. Heterozygous calls of males on X count as errors. |
 | `wfhbs` | text | The `--wfhbs` mode: `off`, `union` or `intersection`. |
+| `pop_het_test` | text | The `--pop-het-test` mode: `summary`, `verbose`, `per-chr` or `per-chr-verbose`. `null` when the test was not asked for. |
+| `best_pop_test` | boolean | Whether `--best-pop-test` was used. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
@@ -297,7 +299,7 @@ Written with `--pop-het-test verbose`, `per-chr` or `per-chr-verbose`, and laid 
 
 ### `bestPopTest.txt`
 
-Written with `--best-pop-test`. It is r997's `-bestPopTest`: the autosomal chi-square of `popHetTest.txt` for every population in the annotation, in annotation order, and the population with the smallest value for each individual in the `BEST` column. A population with no marker in the window shows `N/A`. Under the table, `Number of SNPs` gives the autosomal markers used for each population and `Mean heterozyg` their mean expected heterozygosity.
+Written with `--best-pop-test`. It is r997's `-bestPopTest`: the autosomal chi-square of `popHetTest.txt` for every population in the annotation, in annotation order, and the population with the smallest value for each individual in the `BEST` column. A population with no marker in the window shows `N/A`. An individual with no autosomal value in any population has `N/A` in `BEST` (divergence 54). Under the table, `Number of SNPs` gives the autosomal markers used for each population and `Mean heterozyg` their mean expected heterozygosity.
 
 Only markers that have a frequency for the `--pop` population are tested, for every population. With the original LINKDATAGEN Illumina annotations, which have `NA` for some populations, r997 tests every population on the markers that have a frequency for it, so the counts differ slightly from r997's.
 

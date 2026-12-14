@@ -338,7 +338,7 @@ def annot_from_manifest(
     try:
         result = build_from_manifest(config)
     except InputError as error:
-        hint = getattr(error, "param_hint", "SITES or --map")
+        hint = getattr(error, "param_hint", "--manifest")
         raise typer.BadParameter(str(error), param_hint=hint) from error
     try:
         write_manifest_annotation(out, result)

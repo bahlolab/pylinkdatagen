@@ -18,7 +18,7 @@ Nothing here writes files or prints.
 
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,7 +134,8 @@ class UnionCounts:
     """What combining the manifests and joining the sites left out or kept."""
 
     in_manifests: dict[int, int]
-    """Markers by the number of manifests that have them, over the union."""
+    """Markers by the number of manifests that kept them, over the union. A manifest
+    that holds a name but left its probe out (an unsupported strand, say) does not count."""
     conflicting_names: int
     """Names whose position or alleles differ between manifests, left out."""
     reduced_markers: int
@@ -308,14 +309,20 @@ def select_markers(
         return kept
 
     # Some rows of the v2.0 manifest say `37.2`, a patch of the same build.
-    # A null or empty `GenomeBuild` is not the wanted build either.
-    other_build = frame.filter(
-        pl.col("GenomeBuild").fill_null("").str.split(".").list.first() != wanted
+    # The build is decided from the rows that have one. A row with a null or empty
+    # `GenomeBuild` is left out and counted, like an unplaced probe.
+    has_build = pl.col("GenomeBuild").fill_null("").str.strip_chars() != ""
+    built = keep(frame, "no_genome_build", has_build)
+    other_build = built.filter(
+        pl.col("GenomeBuild").str.strip_chars().str.split(".").list.first() != wanted
     )
     if other_build.height:
-        found = other_build["GenomeBuild"][0] or "(empty)"
-        raise ManifestError(f"the manifest is on build {found}, not {build}")
-    unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
+        raise ManifestError(
+            f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
+        )
+    if built.is_empty() and frame.height:
+        raise ManifestError(f"the manifest has no GenomeBuild, so not {build}")
+    unique = keep(built, "duplicate_name", ~pl.col("Name").is_duplicated())
     # A SNV on a PLUS or MINUS strand (some v4 probes) has no Top alleles here.
     stranded = keep(
         unique,
@@ -449,7 +456,8 @@ def union_markers(
     place or alleles differ between manifests is left out, even when only one manifest
     kept it, since another placed it elsewhere (on Y, XY or 0, say). So is a name
     that any manifest repeats. The markers have the extra column `manifests`, the
-    number of manifests that hold the name. Returns the markers,the number of markers by how many
+    number of manifests that hold the name in any probe, kept or not, which is how many
+    FinalReports can report it. Returns the markers, the number of markers by how many
     manifests kept them, and the number of kept names left out.
     """
     conflicting = (
@@ -468,12 +476,17 @@ def union_markers(
     )
     stacked = pl.concat(per_manifest, how="vertical")
     summary = stacked.group_by("id").agg(pl.len().alias("n"))
+    holders = (
+        pl.concat([p.select("id").unique() for p in places], how="vertical")
+        .group_by("id")
+        .agg(pl.len().alias("manifests"))
+    )
     consistent = summary.join(conflicting, on="id", how="anti")
     markers = (
         stacked.join(consistent.select("id"), on="id", how="semi")
         .unique(subset="id", keep="first", maintain_order=True)
         .join(
-            summary.rename({"n": "manifests"}),
+            holders,
             on="id",
             how="left",
             maintain_order="left",
@@ -537,6 +550,18 @@ def manifest_counts(
     )
 
 
+def at_stage[**P, T](
+    param_hint: str, step: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """Call `step`; an `InputError` that names no parameter gets `param_hint`."""
+    try:
+        return step(*args, **kwargs)
+    except ManifestError:
+        raise
+    except InputError as error:
+        raise ManifestError(str(error), param_hint) from error
+
+
 def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     """Read manifests, sites tables and maps and build the array annotation.
 
@@ -552,6 +577,12 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             f"unknown build {config.build!r}; use GRCh37 or GRCh38", "--build"
         )
     names = [path.name for path in config.manifests]
+    commas = [n for n in names if "," in n]
+    if commas:
+        raise ManifestError(
+            f"the manifest file name {commas[0]!r} contains a comma, which the header "
+            "uses to separate manifest names; rename the file"
+        )
     if len(set(names)) != len(names):
         raise ManifestError("the manifests must have different file names")
     counts: dict[str, ManifestCounts] = {}
@@ -568,13 +599,26 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         places.append(probe_places(probes))
     united, in_manifests, conflicting = union_markers(selected, places)
     combined, reduced = reduce_shared_positions(united)
-    sites = read_sites(config.sites)
+    sites = at_stage("SITES", read_sites, config.sites)
+    pops = population_columns(sites)
+    if not pops:
+        raise ManifestError(
+            "the sites tables have no frequency columns after chrom, pos, id, ref "
+            "and alt",
+            "SITES",
+        )
     chroms = set(sites.select(bare_chroms(pl.col("chrom")).unique())["chrom"])
     inside = combined.filter(pl.col("chrom").is_in(chroms))
     left_out = {"chromosome_not_in_sites": combined.height - inside.height}
     panel_filter = None
     if config.panel_vcfs:
-        exclusions = panel_conflicts(sites, config.panel_vcfs, config.min_span_af)
+        exclusions = at_stage(
+            "--panel-vcf",
+            panel_conflicts,
+            sites,
+            config.panel_vcfs,
+            config.min_span_af,
+        )
         # A site that conflicts with the full panel may sit on an indel or inside a
         # common deletion that the biallelic sites table lacks, so its marker gets
         # no frequency.
@@ -587,7 +631,6 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         )
         panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
     joined = forward_frequencies(inside, sites)
-    pops = population_columns(sites)
     sited = joined.filter(pl.col("has_site"))
     left_out["no_site_at_position"] = joined.height - sited.height
     agreeing = sited.filter(pl.col("matched"))
@@ -599,16 +642,16 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             "no manifest marker has a frequency in the sites tables", "SITES"
         )
     sex_maps = {
-        column: read_eagle_map(path)
-        for column, path in (
-            ("cm_male", config.male_map),
-            ("cm_female", config.female_map),
+        column: at_stage(option, read_eagle_map, path)
+        for column, option, path in (
+            ("cm_male", "--male-map", config.male_map),
+            ("cm_female", "--female-map", config.female_map),
         )
         if path is not None
     }
     mapped = add_maps(
         has_frequency.drop("has_site", "matched"),
-        read_eagle_map(config.genetic_map),
+        at_stage("--map", read_eagle_map, config.genetic_map),
         sex_maps,
     )
     sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]

@@ -10,6 +10,7 @@ Top alleles A/G or A/C, from a TOP or BOT probe.
 
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -522,7 +523,7 @@ def test_markers_at_one_position_with_different_alleles_are_all_kept() -> None:
 
 
 def test_a_name_held_by_more_manifests_is_kept_over_its_copy(tmp_path: Path) -> None:
-    # Arrange: manifest 1 holds `GSA-rs1000` and `ilmnseq-rs1000` in place of rs1000,
+    # Arrange: manifest 1 holds `GSA-rs1000` and `A-rs1000` in place of rs1000,
     # and manifest 2 holds `GSA-rs1000` only.
     lines = (DATA / "manifest.csv").read_text().splitlines()
     template = next(x for x in lines if x.startswith("rs1000-"))
@@ -530,7 +531,7 @@ def test_a_name_held_by_more_manifests_is_kept_over_its_copy(tmp_path: Path) -> 
         tmp_path,
         "m1.csv",
         {"rs1000": {1: "GSA-rs1000"}},
-        extra=(template.replace("rs1000", "ilmnseq-rs1000"),),
+        extra=(template.replace("rs1000", "A-rs1000"),),
     )
     two = edited_manifest(tmp_path, "m2.csv", {"rs1000": {1: "GSA-rs1000"}})
 
@@ -540,7 +541,7 @@ def test_a_name_held_by_more_manifests_is_kept_over_its_copy(tmp_path: Path) -> 
     # Assert
     ids = set(result.annotation["id"])
     assert "GSA-rs1000" in ids
-    assert "ilmnseq-rs1000" not in ids
+    assert "A-rs1000" not in ids
 
 
 def test_blank_lines_before_the_controls_are_not_probe_rows(tmp_path: Path) -> None:
@@ -753,14 +754,113 @@ def test_a_plus_strand_probe_at_another_position_still_conflicts(
     assert result.union.conflicting_names == 1
 
 
-def test_a_manifest_without_a_build_is_a_stop(tmp_path: Path) -> None:
+def test_a_probe_without_a_build_is_left_out_and_counted(tmp_path: Path) -> None:
     # Arrange
     path = edited_manifest(tmp_path, "nobuild.csv", {"rs1000": {8: ""}})
     probes = read_manifest(path)
 
+    # Act
+    markers, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert: the other probes decide the build.
+    assert dropped["no_genome_build"] == 1
+    assert "rs1000" not in markers["id"].to_list()
+
+
+def test_a_manifest_with_no_build_at_all_is_a_stop() -> None:
+    # Arrange
+    probes = read_manifest(DATA / "manifest.csv").with_columns(
+        pl.lit("").alias("GenomeBuild")
+    )
+
     # Act and assert
-    with pytest.raises(ManifestError, match="not GRCh38"):
+    with pytest.raises(ManifestError, match="no GenomeBuild"):
         select_markers(probes, "GRCh38")
+
+
+def test_a_manifest_name_with_a_comma_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "GSA,v3.csv"
+    shutil.copy(DATA / "manifest.csv", path)
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="contains a comma"):
+        build_with((path,))
+
+
+def test_a_sites_table_without_frequency_columns_is_a_stop(tmp_path: Path) -> None:
+    # Arrange
+    sites = tmp_path / "bare.tsv"
+    sites.write_text("chrom\tpos\tid\tref\talt\nchr1\t1000000\trs0\tA\tG\n")
+    config = ManifestConfig(
+        manifests=(DATA / "manifest.csv",),
+        sites=(sites,),
+        genetic_map=DATA / "map.txt",
+        build="GRCh38",
+        panel="synthetic",
+        map_name="synthetic",
+        frequencies="synthetic",
+    )
+
+    # Act
+    with pytest.raises(ManifestError, match="no frequency columns") as raised:
+        build_from_manifest(config)
+
+    # Assert
+    assert raised.value.param_hint == "SITES"
+
+
+def test_a_bad_genetic_map_is_blamed_on_the_map_option(tmp_path: Path) -> None:
+    # Arrange
+    bad = tmp_path / "bad_map.txt"
+    bad.write_text("a b c\n1 2 3\n")
+    args = from_manifest_args(tmp_path, tmp_path / "gsa.tsv.gz")
+    args[args.index("--map") + 1] = str(bad)
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--map" in result.output
+
+
+def test_a_bad_male_map_is_blamed_on_the_male_map_option(tmp_path: Path) -> None:
+    # Arrange
+    bad = tmp_path / "bad_male.txt"
+    bad.write_text("a b c\n1 2 3\n")
+    args = from_manifest_args(tmp_path, tmp_path / "gsa.tsv.gz", "--male-map", str(bad))
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--male-map" in result.output
+
+
+def test_the_kept_name_counts_manifests_that_hold_it_not_those_that_kept_it(
+    tmp_path: Path,
+) -> None:
+    # Arrange: manifest 1 holds `GSA-rs1000` and `A-rs1000` at one SNP.
+    # Manifest 2 holds `GSA-rs1000` as a PLUS probe, which is not kept there.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    template = next(x for x in lines if x.startswith("rs1000-"))
+    one = edited_manifest(
+        tmp_path,
+        "m1.csv",
+        {"rs1000": {1: "A-rs1000"}},
+        extra=(template.replace("rs1000", "GSA-rs1000"),),
+    )
+    two = edited_manifest(tmp_path, "m2.csv", {"rs1000": {1: "GSA-rs1000", 2: "PLUS"}})
+
+    # Act
+    result = build_with((one, two))
+
+    # Assert: `GSA-rs1000` is held by two manifests though kept by one, and wins.
+    ids = set(result.annotation["id"])
+    assert "GSA-rs1000" in ids
+    assert "A-rs1000" not in ids
 
 
 def test_ambiguous_probes_are_counted_from_the_snp_bases_on_any_strand(
@@ -864,7 +964,7 @@ def from_manifest_args(tmp_path: Path, out: Path, *extra: str) -> list[str]:
     ],
 )
 def test_a_bad_out_path_is_refused_before_building(
-    tmp_path: Path, make, message: str
+    tmp_path: Path, make: Callable[[Path], Path], message: str
 ) -> None:
     # Act
     result = CliRunner().invoke(app, from_manifest_args(tmp_path, make(tmp_path)))

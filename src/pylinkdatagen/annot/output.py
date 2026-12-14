@@ -57,7 +57,7 @@ def count_lines(result: ManifestResult) -> list[str]:
     union = result.union
     total = len(result.counts)
     lines += [
-        f"Markers in {n} of {total} manifests: {count}"
+        f"Markers kept by {n} of {total} manifests: {count}"
         for n, count in union.in_manifests.items()
     ]
     if union.conflicting_names:

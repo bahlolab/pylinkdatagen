@@ -291,7 +291,7 @@ The test runs on the genotypes as called, after the sex check (which can stop th
 | `GenomeChi^2` | The chi-square over the autosomes and X. |
 | `AutosomeChi^2` | The chi-square over the autosomes. |
 
-Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count. The run stops when no marker with a call has a frequency in the window.
+Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count (divergence 59). The run stops when no marker with a call has a frequency in the window.
 
 ### `popHetTestDetails.txt`
 

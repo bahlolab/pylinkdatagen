@@ -534,6 +534,7 @@ def test_best_population_is_not_available_when_no_population_has_a_value() -> No
     assert "F\t0\tN/A\tN/A\t\tN/A" in text.splitlines()
 
 
+@pytest.mark.divergence(59)
 def test_a_male_with_no_autosomal_marker_has_no_genome_or_autosome_chi_square() -> None:
     # Arrange: two X markers at p = 0.5 and a male with an AA and a BB call.
     markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})

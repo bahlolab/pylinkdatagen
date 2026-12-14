@@ -1,0 +1,73 @@
+# Building the annotations
+
+`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. Both use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
+
+| | GRCh38 | GRCh37 |
+| --- | --- | --- |
+| File | `grch38_1kg30x_decode2019.tsv.gz` | `grch37_1kg_p3_decode2019.tsv.gz` |
+| `##build` | GRCh38 | GRCh37 |
+| Panel | 1000 Genomes 30x (NYGC), 3,202 samples, of which the 2,504 unrelated give the frequencies | 1000 Genomes phase 3 (release 20130502), 2,504 samples |
+| Genetic map | deCODE 2019, native GRCh38 | deCODE 2019, lifted from GRCh38 to GRCh37 |
+| Sites script | `scripts/annotation/grch38_1kg_sites.sbatch` | `scripts/annotation/grch37_1kg_sites.sbatch` |
+| Map script | `scripts/annotation/decode_map.py` | `decode_map.py`, then `lift_map.py` |
+
+Both annotations name chromosomes 1 to 22 and X without a `chr` prefix, whatever the panel uses, because `annot build` strips the prefix. `linkdatagen run` matches VCF chromosomes with or without the prefix, so either naming in the calls works with either annotation. The run takes the X pseudoautosomal regions from the `##build` line and knows them for both builds (on GRCh37, X:60,001-2,699,520 and X:154,931,044-155,260,560).
+
+## GRCh38
+
+The sites come from the phased 1000 Genomes 30x panel. `grch38_1kg_sites.sbatch` downloads one chromosome per array task, writes a sites table with the ALT allele frequency for all samples, each continental group and each population, and writes a copy of the panel without genotypes for the conflict filter. `decode_map.py` integrates the deCODE 2019 recombination-rate tracks that UCSC hosts into Eagle-format maps (sex-averaged, paternal and maternal). `release_annotation.sbatch` runs `annot build` on all of them.
+
+## GRCh37
+
+### Sources
+
+- Panel: 1000 Genomes phase 3, `http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/`. Autosomes are `ALL.chr<N>.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz`, X is `ALL.chrX.phase3_shapeit2_mvncall_integrated_v1c.20130502.genotypes.vcf.gz`, and the sample groups come from `integrated_call_samples_v3.20130502.ALL.panel`. EBI publishes no checksums for this release, so the sites script checks each download against the server's size and gzip integrity and writes a `.sha256` file beside it as the record.
+- Genetic map: the deCODE 2019 GRCh38 maps from `decode_map.py`, lifted with the UCSC chain `https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19.over.chain.gz`.
+
+### Frequencies on X
+
+Phase 3 calls males as haploid on X outside the pseudoautosomal regions, and both sexes as diploid inside them. `bcftools +fill-tags`, which recomputes the frequencies from the genotypes, counts one allele for a haploid call, so a male counts once and a female twice. The recomputed `AF` matched the panel's own `INFO/AF` at all 26,496 biallelic SNVs in two test regions of X (one at the edge of PAR1, one in the X-specific region). The sample panel file gives one sample (HG02300) the wrong sex, as EBI's 2025 README notes, but the frequencies use the ploidy of the calls, not that file.
+
+### Structural variants in the conflict filter
+
+Phase 3 writes deletions as `<CN0>` alleles with `SVTYPE=DEL`, and also as the `<CN0>` allele of multiallelic copy-number records (`SVTYPE=CNV`, and a few with `SVTYPE=DUP`). Its deletion records carry `INFO/END`, and its `INFO/SVLEN` is filled only for mobile-element insertions. `annot build` treats every `<CN0>` allele as a deletion that covers the bases up to `END`, so common deletions and copy-number losses remove the SNVs inside them, as `<DEL>` records do on GRCh38. On phase 3 chromosome 22 the panel has 502 `<CN0>` deletion records and 63 copy-number records with a `<CN0>` allele. There the filter removes 7,356 of the 148,626 sites in the sites table (4.9%). Of these, 2,174 lie only inside the `<CN0>` alleles of copy-number records, such as the common GSTT1 deletion (allele frequency 0.51) and the losses around 25.7 to 25.9 Mb, and would be kept if those alleles were not counted as deletions.
+
+### Lifting the genetic map
+
+deCODE published its 2019 maps on GRCh38 only. `scripts/annotation/lift_map.py` moves each map point to GRCh37 with the UCSC chain and keeps its genetic position. It drops a point that does not map, maps to more than one place, maps to another chromosome (including the alternative haplotypes of hg19), or breaks the order of position and genetic position on GRCh37. For the last rule it keeps the largest set of points in which the genetic position never decreases as the GRCh37 position rises, so a segment that is inverted or moved between the builds loses its points and the interpolation runs straight across it. The rate column is recomputed from the kept points. The script writes the counts per map and chromosome to `decode2019_hg19_liftover_counts.tsv`.
+
+Lifting the December 2026 copies of the maps gave these counts:
+
+| Map | Points | Unmapped | Another chromosome | Out of order | Kept |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sex-averaged | 2,292,394 | 3,123 | 184 | 1,767 | 2,287,320 |
+| Paternal | 2,244,446 | 3,031 | 184 | 1,737 | 2,239,494 |
+| Maternal | 2,292,394 | 3,123 | 184 | 1,769 | 2,287,318 |
+
+No point mapped to more than one place. The drops are 0.2% of the points, and the total length of every chromosome in cM is unchanged, since the end points of each chromosome map. Chromosomes 1, 10 and 9 lose the most points (1,038, 918 and 764 on the sex-averaged map). The paternal map has no X, as on GRCh38.
+
+### Building it
+
+The person running the build sets `OUT` to a new folder for the GRCh37 inputs and `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`). From a checkout of the release tag:
+
+```sh
+# 1. Sites tables, panel copies and checksums, one task per chromosome.
+sbatch --export=ALL,OUT=$OUT scripts/annotation/grch37_1kg_sites.sbatch
+
+# 2. The lifted maps (about a minute; the chain is downloaded into $OUT/meta).
+sbatch --mem=4G --time=0:30:00 --output=lift_map_%j.log \
+  --wrap "module load uv && uv run scripts/annotation/lift_map.py $G38/meta $OUT/meta"
+
+# 3. The annotation, after both jobs finish.
+sbatch --export=ALL,BUILD=GRCh37,OUT=$OUT/release,SRC=$PWD,INPUTS=$OUT \
+  scripts/annotation/release_annotation.sbatch
+```
+
+The annotation is written to `$OUT/release/annot/grch37_1kg_p3_decode2019.tsv.gz` with its SHA-256 and a `compare.txt` summary. Its header names the build as GRCh37, the panel as `1000G_phase3_biallelic_snv_maf0.05`, the frequencies as `1000G_phase3`, and the map as the deCODE sex-averaged map lifted from hg38 to hg19.
+
+### Known differences from GRCh38
+
+- Phase 3 comes from low-coverage sequencing (about 7x) imputed and phased with SHAPEIT2 and MVNcall, while the 30x panel was called from high-coverage genomes. Phase 3 genotypes, and so its allele frequencies, are less accurate, most of all for rarer alleles and in regions that are hard to map. The 0.05 frequency floor keeps most of the affected sites out.
+- The two panels hold different variant sets. Sites in one annotation but not the other, and frequencies that differ at shared sites, are expected.
+- The genetic map is lifted, not native. Interpolated genetic positions closely match the GRCh38 ones at the same SNP, except near the dropped points, where the GRCh37 interpolation runs straight across the gap.
+- Phase 3 has fewer and coarser structural variant calls than the 30x panel, so the conflict filter removes fewer sites inside deletions.

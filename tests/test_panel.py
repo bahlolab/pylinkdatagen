@@ -90,6 +90,57 @@ def test_read_panel_records_rejects_a_fractional_end(tmp_path: Path) -> None:
         read_panel_records([vcf])
 
 
+PHASE3_STYLE = """\
+##fileformat=VCFv4.2
+##contig=<ID=22>
+##INFO=<ID=AF,Number=A,Type=Float,Description="ALT allele frequency">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Structural variant type">
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position of the variant">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO
+22\t100\t.\tA\t<CN0>\t.\tPASS\tSVTYPE=DEL;END=200;AF=0.05
+22\t300\t.\tC\t<CN0>,<CN2>\t.\tPASS\tSVTYPE=CNV;END=400;AF=0.02,0.3
+22\t500\t.\tG\t<CN2>\t.\tPASS\tSVTYPE=DUP;END=600;AF=0.3
+22\t700\t.\tT\t<DEL>\t.\tPASS\tSVLEN=-100;AF=0.05
+22\t900\t.\tA\t<INS:ME:ALU>\t.\tPASS\tSVTYPE=ALU;SVLEN=280;AF=0.3
+"""
+"""Structural variants as 1000 Genomes phase 3 writes them: deletions as `<CN0>`,
+copy-number records with several alleles, and an END-less deletion with SVLEN."""
+
+
+def test_read_panel_records_takes_the_end_from_svlen_when_end_is_absent(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    vcf = tmp_path / "phase3.vcf"
+    vcf.write_text(PHASE3_STYLE)
+
+    # Act
+    records = read_panel_records([vcf])
+
+    # Assert
+    ends = dict(zip(records["pos"], records["end"], strict=True))
+    assert ends[700] == 800
+    assert ends[900] == 1180
+    assert ends[100] == 200
+
+
+def test_spanning_conflicts_treat_cn0_alleles_as_deletions(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "phase3.vcf"
+    vcf.write_text(PHASE3_STYLE)
+    records = read_panel_records([vcf])
+    covered = [150, 350, 750]  # <CN0> DEL, <CN0> allele of a CNV, SVLEN-only <DEL>
+    outside = [250, 550, 950]  # gap, inside <CN2>, inside the span of an insertion
+    sites = pl.DataFrame({"chrom": ["22"] * 6, "pos": covered + outside})
+
+    # Act
+    conflicts = spanning_conflicts(sites, records, min_af=0.01)
+
+    # Assert
+    assert sorted(conflicts["pos"].to_list()) == covered
+
+
 def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
     # Act
     values = [allele_frequency((0.1, 0.2), 1), allele_frequency(0.5, 0)]

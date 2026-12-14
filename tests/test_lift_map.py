@@ -1,0 +1,149 @@
+"""`scripts/annotation/lift_map.py` on tiny synthetic maps and chain files."""
+
+import gzip
+import importlib.util
+from collections.abc import Sequence
+from pathlib import Path
+from types import ModuleType
+
+import numpy as np
+import polars as pl
+import pytest
+
+from pylinkdatagen.resources.build import read_eagle_map
+
+SCRIPT = Path(__file__).parents[1] / "scripts" / "annotation" / "lift_map.py"
+
+
+@pytest.fixture(scope="module")
+def lift_map() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("lift_map", SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# hg38 position -> hits on hg19. 1000 is unmapped, 2000 maps to chromosome 2, 3000
+# maps twice, and 6000 and 7000 sit in a segment that is inverted and moved upstream
+# on hg19, so they come before every other point out of cM order.
+HITS: dict[int, list[tuple[str, int, str]]] = {
+    500: [("chr1", 400, "+")],
+    1000: [],
+    2000: [("chr2", 2100, "+")],
+    3000: [("chr1", 2900, "+"), ("chr5", 10, "+")],
+    4000: [("chr1", 3900, "+")],
+    5000: [("chr1", 4900, "+")],
+    6000: [("chr1", 310, "-")],
+    7000: [("chr1", 300, "-")],
+    8000: [("chr1", 5900, "+")],
+    9000: [("chr1", 8900, "+")],
+}
+
+
+def fake_lift(chrom: str, pos: int) -> Sequence[tuple[str, int, str]]:
+    return HITS[pos] if chrom == "1" else []
+
+
+def synthetic_map() -> pl.DataFrame:
+    positions = sorted(HITS)
+    return pl.DataFrame(
+        {
+            "chrom": ["1"] * len(positions),
+            "pos": positions,
+            "cm": [0.1 * i for i in range(len(positions))],
+        }
+    )
+
+
+def test_monotone_subset_drops_the_fewest_points(lift_map: ModuleType) -> None:
+    # Arrange: points 3 and 4 (cM 5 and 6) moved before point 2.
+    pos = np.array([10, 20, 15, 16, 30, 40])
+    cm = np.array([1.0, 2.0, 5.0, 6.0, 3.0, 4.0])
+
+    # Act
+    keep = lift_map.monotone_subset(pos, cm)
+
+    # Assert
+    assert keep.tolist() == [True, True, False, False, True, True]
+
+
+def test_monotone_subset_keeps_one_point_per_position(lift_map: ModuleType) -> None:
+    # Arrange
+    pos = np.array([10, 20, 20, 20, 30])
+    cm = np.array([1.0, 2.0, 2.0, 2.5, 3.0])
+
+    # Act
+    keep = lift_map.monotone_subset(pos, cm)
+
+    # Assert
+    assert keep.sum() == 3
+    assert sorted(pos[keep].tolist()) == [10, 20, 30]
+
+
+def test_lift_map_counts_each_kind_of_drop(lift_map: ModuleType) -> None:
+    # Act
+    lifted, counts = lift_map.lift_map(synthetic_map(), fake_lift)
+
+    # Assert
+    assert counts.row(0, named=True) == {
+        "chrom": "1",
+        "input": 10,
+        "unmapped": 1,
+        "multiple": 1,
+        "other_chrom": 1,
+        "non_monotone": 2,
+        "kept": 5,
+    }
+    assert lifted["pos"].to_list() == [400, 3900, 4900, 5900, 8900]
+    assert lifted["cm"].to_list() == pytest.approx([0.0, 0.4, 0.5, 0.8, 0.9])
+
+
+def test_lift_map_recomputes_the_rate_to_the_next_point(lift_map: ModuleType) -> None:
+    # Act
+    lifted, _ = lift_map.lift_map(synthetic_map(), fake_lift)
+
+    # Assert: 0.4 cM over 3,500 bp, ..., and 0 at the last point.
+    expected = [0.4 / 3500 * 1e6, 0.1 / 1000 * 1e6, 0.3 / 1000 * 1e6, 0.1 / 3000 * 1e6]
+    assert lifted["rate"].to_list() == pytest.approx([*expected, 0.0])
+
+
+def test_written_map_reads_back_as_an_ordered_eagle_map(
+    lift_map: ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    lifted, _ = lift_map.lift_map(synthetic_map(), fake_lift)
+    path = tmp_path / "decode2019_avg_hg19.txt.gz"
+
+    # Act
+    lift_map.write_map(path, lifted)
+
+    # Assert
+    with gzip.open(path, "rt") as handle:
+        assert handle.readline() == lift_map.HEADER
+    read = read_eagle_map(path)
+    assert read["pos"].to_list() == lifted["pos"].to_list()
+    assert read["chrom"].unique().to_list() == ["1"]
+
+
+def test_chain_lifter_reads_one_based_positions_from_a_chain_file(
+    lift_map: ModuleType, tmp_path: Path
+) -> None:
+    # Arrange: chr1 bases 1-200 map 100 bases on, a 50-base gap opens on the hg19 side,
+    # and bases 201-500 follow; chr2 maps to chr2 on the minus strand.
+    chain = tmp_path / "toy.over.chain"
+    chain.write_text(
+        "chain 1000 chr1 1000 + 0 500 chr1 1000 + 100 650 1\n200 0 50\n300\n\n"
+        "chain 1000 chr2 1000 + 0 100 chr2 1000 - 0 100 2\n100\n\n"
+    )
+
+    # Act
+    lift = lift_map.chain_lifter(chain)
+
+    # Assert
+    assert lift("1", 1)[0][:2] == ("chr1", 101)
+    assert lift("1", 201)[0][:2] == ("chr1", 351)
+    assert lift("1", 501) == []
+    assert lift("2", 1)[0] == ("chr2", 1000, "-")
+    assert lift("3", 1) == []

@@ -10,8 +10,12 @@ panel (sites only, no genotypes) and lists the sites to drop:
    frequency (`same_pos_other`);
 3. a record whose span covers the site from upstream with allele frequency at
    least `min_af` (`inside_deletion`). A short deletion, MNP or complex record
-   covers POS+1 to POS+len(REF)-1; a symbolic `<DEL>` covers POS+1 to END. Other
-   structural variants (duplications, inversions, insertions) never cover a site.
+   covers POS+1 to POS+len(REF)-1; a symbolic deletion covers POS+1 to END, or to
+   POS+|SVLEN| when END is absent. A symbolic allele is a deletion when the record's
+   SVTYPE is DEL, when the allele is `<DEL>` or one of its subtypes, or when it is
+   `<CN0>` (no copies; 1000 Genomes phase 3 writes deletions this way, and also as an
+   allele of multiallelic CNV records). Other structural variants (duplications,
+   inversions, insertions, other copy numbers) never cover a site.
 
 Records are keyed on chromosome, position, REF and ALT; IDs are ignored.
 """
@@ -55,6 +59,17 @@ def allele_frequency(value: object, index: int) -> float | None:
     return float(value)  # ty: ignore[invalid-argument-type]
 
 
+def symbolic_end(
+    pos: int, alt: str, end: int | None, svlen: object, index: int
+) -> int | None:
+    """`INFO/END`, else POS + |SVLEN| for a symbolic allele (SVLEN scalar or per-ALT)."""
+    if end is not None or not alt.startswith("<"):
+        return end
+    if isinstance(svlen, tuple):
+        svlen = svlen[index] if index < len(svlen) else None
+    return None if svlen is None else pos + abs(int(svlen))  # ty: ignore[invalid-argument-type]
+
+
 def read_panel_file(path: Path) -> pl.DataFrame:
     """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`)."""
     columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
@@ -62,13 +77,14 @@ def read_panel_file(path: Path) -> pl.DataFrame:
         for variant in vcf:
             info = variant.INFO
             af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
+            svlen = info.get("SVLEN")
             for index, alt in enumerate(variant.ALT):
                 columns["chrom"].append(variant.CHROM)
                 columns["pos"].append(variant.POS)
                 columns["ref"].append(variant.REF)
                 columns["alt"].append(alt)
                 columns["svtype"].append(svtype)
-                columns["end"].append(end)
+                columns["end"].append(symbolic_end(variant.POS, alt, end, svlen, index))
                 columns["af"].append(allele_frequency(af, index))
     return pl.DataFrame(columns, schema=RECORD_SCHEMA)
 
@@ -103,8 +119,13 @@ def same_position_conflicts(sites: pl.DataFrame, records: pl.DataFrame) -> pl.Da
 def deletion_spans(records: pl.DataFrame, min_af: float) -> pl.DataFrame:
     """Covered intervals (chrom, start, stop) of records with AF >= `min_af`."""
     symbolic = pl.col("alt").str.starts_with("<")
+    deletion = (
+        (pl.col("svtype") == "DEL")
+        | pl.col("alt").str.starts_with("<DEL")
+        | (pl.col("alt") == "<CN0>")
+    )
     stop = (
-        pl.when(symbolic & (pl.col("svtype") == "DEL"))
+        pl.when(symbolic & deletion)
         .then(pl.col("end"))
         .when(~symbolic)
         .then(pl.col("pos") + pl.col("ref").str.len_bytes() - 1)

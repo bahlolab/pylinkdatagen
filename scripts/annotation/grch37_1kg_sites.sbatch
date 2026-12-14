@@ -1,0 +1,108 @@
+#!/bin/bash
+# Extract GRCh37 marker sites and allele frequencies from the 1000 Genomes phase 3
+# release (20130502, 2,504 samples), one chromosome per array task. This is the
+# GRCh37 counterpart of grch38_1kg_sites.sbatch and writes the same files.
+#
+#   sbatch --export=ALL,OUT=<output folder> scripts/annotation/grch37_1kg_sites.sbatch
+#
+# Writes $OUT/sites/chr<N>.tsv.gz: chrom, pos, id, ref, alt, then AF of the ALT allele
+# for ALL, each superpopulation and each population. Only biallelic SNVs with
+# MAF >= $MIN_MAF in at least one superpopulation are kept. Chromosomes are named as in
+# the panel (1 to 22 and X, no chr prefix); the annotation build strips the prefix
+# anyway, so the GRCh37 and GRCh38 annotations name chromosomes the same way.
+#
+# Frequencies are recomputed from the genotypes with bcftools +fill-tags, which counts
+# one allele for a haploid call. Phase 3 calls males haploid on X outside the
+# pseudoautosomal regions, so X frequencies count each male once and each female twice,
+# as the panel's own INFO/AF does.
+#
+# Also writes $OUT/panel/chr<N>.sites.bcf, the whole panel without genotypes, for
+# `linkdatagen annot build --panel-vcf`. Phase 3 writes deletions as <CN0> alleles
+# (SVTYPE=DEL, or within multiallelic CNV records), which the build treats as
+# deletions. Each downloaded file gets a .sha256 file beside it, since EBI publishes
+# no checksums for this release.
+#SBATCH --job-name=grch37-1kg-sites
+#SBATCH --array=1-23
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=8G
+#SBATCH --time=6:00:00
+#SBATCH --output=%x_%A_%a.log
+
+set -euo pipefail
+
+: "${OUT:?set OUT to the output directory}"
+MIN_MAF="${MIN_MAF:-0.05}"
+BASE=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502
+SAMPLES_URL="$BASE/integrated_call_samples_v3.20130502.ALL.panel"
+
+module load bcftools/1.23
+
+chrom=$([ "$SLURM_ARRAY_TASK_ID" -eq 23 ] && echo X || echo "$SLURM_ARRAY_TASK_ID")
+vcf_name="ALL.chr${chrom}.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz"
+[ "$chrom" = X ] && vcf_name="ALL.chrX.phase3_shapeit2_mvncall_integrated_v1c.20130502.genotypes.vcf.gz"
+
+mkdir -p "$OUT/vcf" "$OUT/sites" "$OUT/panel" "$OUT/meta"
+cd "$OUT"
+
+# Sample groups: "sample<TAB>superpop,pop", shared by all tasks. The panel file has
+# columns sample, pop, super_pop, gender (and trailing tabs).
+groups=meta/groups.txt
+if [ ! -s "$groups" ]; then
+    curl -sSfL --retry 5 -o "meta/samples.$SLURM_ARRAY_TASK_ID.txt" "$SAMPLES_URL"
+    awk -F'\t' 'NR > 1 { print $1 "\t" $3 "," $2 }' "meta/samples.$SLURM_ARRAY_TASK_ID.txt" \
+        > "$groups.$SLURM_ARRAY_TASK_ID"
+    mv -f "meta/samples.$SLURM_ARRAY_TASK_ID.txt" meta/samples.txt
+    mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
+fi
+
+# A file counts as good when its size matches the server's Content-Length and it
+# decompresses cleanly (VCFs and .tbi indexes are both BGZF). Bad files are deleted
+# and fetched again from scratch, as in grch38_1kg_sites.sbatch.
+valid() { # file expected_bytes
+    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq "$2" ] && gzip -t "$1" 2>/dev/null
+}
+fetch() { # url dest
+    local expected attempt
+    expected=$(curl -sSfIL --retry 5 "$1" \
+        | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+    for attempt in 1 2 3; do
+        valid "$2" "$expected" && return 0
+        rm -f "$2" "$2.part" "$2.sha256"
+        curl -sSfL --retry 5 --retry-all-errors -o "$2.part" "$1" && mv "$2.part" "$2"
+    done
+    valid "$2" "$expected" || { echo "no valid download of $1" >&2; return 1; }
+}
+checksum() { # file: write file.sha256 once
+    [ -s "$1.sha256" ] && return 0
+    (cd "$(dirname "$1")" && { sha256sum "$(basename "$1")" 2>/dev/null \
+        || shasum -a 256 "$(basename "$1")"; } > "$(basename "$1").sha256")
+}
+for f in "$vcf_name" "$vcf_name.tbi"; do
+    fetch "$BASE/$f" "vcf/$f"
+    checksum "vcf/$f"
+done
+
+# Genotype-free copy of the whole panel, for the build step's conflict check.
+panel="panel/chr${chrom}.sites.bcf"
+if [ ! -s "$panel.csi" ]; then
+    bcftools view --threads 3 -G -Ob -o "$panel.part" "vcf/$vcf_name"
+    mv "$panel.part" "$panel"
+    bcftools index -f "$panel"
+fi
+
+superpops=$(cut -f2 "$groups" | cut -d, -f1 | sort -u)
+pops=$(cut -f2 "$groups" | cut -d, -f2 | sort -u)
+keep=$(for p in $superpops; do printf 'INFO/MAF_%s>=%s || ' "$p" "$MIN_MAF"; done | sed 's/ || $//')
+fields=$(for p in $superpops $pops; do printf '\t%%INFO/AF_%s' "$p"; done)
+header=$(for p in $superpops $pops; do printf '\t%s' "$p"; done)
+
+tmp="sites/chr${chrom}.tsv.gz.part"
+{
+    printf 'chrom\tpos\tid\tref\talt\tALL%s\n' "$header"
+    bcftools view --threads 3 -v snps -m2 -M2 -f PASS,. "vcf/$vcf_name" -Ou \
+        | bcftools +fill-tags -Ou -- -S "$groups" -t AF,MAF \
+        | bcftools view -i "$keep" -Ou \
+        | bcftools query -f "%CHROM\t%POS\t%ID\t%REF\t%ALT\t%INFO/AF${fields}\n"
+} | gzip -c > "$tmp"
+mv "$tmp" "sites/chr${chrom}.tsv.gz"
+echo "chr${chrom}: $(($(gzip -dc "sites/chr${chrom}.tsv.gz" | wc -l) - 1)) sites"

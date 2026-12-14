@@ -1,17 +1,24 @@
 #!/bin/bash
-# Build the genome-wide GRCh38 annotation for a release, and compare it with an earlier
-# build of the same inputs. The build command is the one in validate_1kg_trio.sbatch,
-# without the trio run. The script writes only under OUT, never into the shared inputs.
+# Build a genome-wide annotation for a release (GRCh38, or GRCh37 with BUILD=GRCh37), and
+# compare it with an earlier build of the same inputs. The build command is the one in
+# validate_1kg_trio.sbatch, without the trio run. The script writes only under OUT, never into the shared inputs.
 #
 #   sbatch --export=ALL,OUT=<out>,SRC=<checkout at the release tag>,\
 #   INPUTS=<folder with sites/ panel/ meta/>,PREVIOUS=<earlier annotation> \
 #     scripts/annotation/release_annotation.sbatch
 #
-# INPUTS holds sites/chr<N>.tsv.gz from grch38_1kg_sites.sbatch, panel/chr<N>.sites.bcf
-# from grch38_1kg_panel.sbatch, and the deCODE 2019 maps in meta/ from decode_map.py.
+# BUILD (default GRCh38) picks the inputs, the header and the name:
+#
+#   GRCh38: INPUTS holds sites/chr<N>.tsv.gz from grch38_1kg_sites.sbatch,
+#     panel/chr<N>.sites.bcf from grch38_1kg_panel.sbatch, and meta/decode2019_*_hg38
+#     maps from decode_map.py. Writes grch38_1kg30x_decode2019.tsv.gz.
+#   GRCh37: INPUTS holds sites/ and panel/ from grch37_1kg_sites.sbatch, and
+#     meta/decode2019_*_hg19 maps from lift_map.py. Writes grch37_1kg_p3_decode2019.tsv.gz
+#     with a header naming the 1000 Genomes phase 3 panel and the lifted map.
+#
 # CHROMS (default 1 to 22 and X) sets the chromosomes. PREVIOUS is optional. The default
-# set writes the release name, grch38_1kg30x_decode2019.tsv.gz. Any other CHROMS value
-# adds a _chr<list> suffix to the name, as in grch38_1kg30x_decode2019_chr1_2.tsv.gz.
+# set writes the release name. Any other CHROMS value adds a _chr<list> suffix to the
+# name, as in grch38_1kg30x_decode2019_chr1_2.tsv.gz.
 #
 # The header date comes from the commit time of SRC (SOURCE_DATE_EPOCH), so two builds
 # at one commit give the same bytes. The job writes OUT/annot/<name>.tsv.gz, its
@@ -37,6 +44,25 @@ fi
 SOURCE_DATE_EPOCH=$(git -C "$SRC" log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 
+# The GRCh38 build passes no header options, so it keeps the command's defaults.
+BUILD="${BUILD:-GRCh38}"
+case "$BUILD" in
+GRCh38)
+    stem=grch38_1kg30x_decode2019 map_build=hg38 header_options=()
+    ;;
+GRCh37)
+    stem=grch37_1kg_p3_decode2019 map_build=hg19
+    header_options=(--build GRCh37
+        --panel 1000G_phase3_biallelic_snv_maf0.05
+        --frequencies 1000G_phase3
+        --map-name "decode2019_avg_hg38 lifted to hg19 (hg38ToHg19 chain; interpolated; X is female)")
+    ;;
+*)
+    echo "BUILD must be GRCh38 or GRCh37, not $BUILD" >&2
+    exit 1
+    ;;
+esac
+
 DEFAULT_CHROMS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 X"
 CHROMS="${CHROMS:-$DEFAULT_CHROMS}"
 CHROMS=$(echo $CHROMS)
@@ -46,9 +72,9 @@ for c in $CHROMS; do
     panel+=(--panel-vcf "$INPUTS/panel/chr$c.sites.bcf")
 done
 if [ "$CHROMS" = "$DEFAULT_CHROMS" ]; then
-    name="grch38_1kg30x_decode2019.tsv.gz"
+    name="$stem.tsv.gz"
 else
-    name="grch38_1kg30x_decode2019_chr$(echo $CHROMS | tr ' ' '_').tsv.gz"
+    name="${stem}_chr$(echo $CHROMS | tr ' ' '_').tsv.gz"
 fi
 annot="annot/$name"
 if [ -n "${PREVIOUS:-}" ]; then
@@ -60,10 +86,10 @@ cd "$OUT"
 mkdir -p annot
 
 uv run --locked --project "$SRC" linkdatagen annot build "${sites[@]}" \
-    --map "$INPUTS/meta/decode2019_avg_hg38.txt.gz" \
-    --male-map "$INPUTS/meta/decode2019_pat_hg38.txt.gz" \
-    --female-map "$INPUTS/meta/decode2019_mat_hg38.txt.gz" \
-    "${panel[@]}" --out "$annot"
+    --map "$INPUTS/meta/decode2019_avg_$map_build.txt.gz" \
+    --male-map "$INPUTS/meta/decode2019_pat_$map_build.txt.gz" \
+    --female-map "$INPUTS/meta/decode2019_mat_$map_build.txt.gz" \
+    "${panel[@]}" ${header_options[@]+"${header_options[@]}"} --out "$annot"
 (cd annot && sha256sum "$name" > "$name.sha256")
 
 header() { zcat "$1" | grep '^##' || true; }

@@ -138,6 +138,16 @@ SCENARIOS = {
     ),
     "affy_freq_pophet": dataclasses.replace(AFFY, pop="YRI", pop_het_test=True, log={}),
     "affy_regions_x": dataclasses.replace(AFFY, regions="2,7,X", log={}),
+    "affy_freq_keep": dataclasses.replace(
+        AFFY, ped="affy_founders.ped", samples="affy_founders.ws", log={}
+    ),
+    "affy_freq_regions": dataclasses.replace(
+        AFFY,
+        ped="affy_founders.ped",
+        samples="affy_founders.ws",
+        regions="1,22,X",
+        log={},
+    ),
     "affy_wfhbs_union_fams": dataclasses.replace(
         AFFY, ped="affy_fams.ped", samples="affy_fams.ws"
     ),
@@ -198,6 +208,8 @@ ORACLE_RUNS = {
         "affy_wfhbs_inter_fams", wfhbs=WfhbsMode.INTERSECTION
     ),
     "affy_freq_pophet": OracleRun("affy_freq_pophet"),
+    "affy_freq_keep": OracleRun("affy_freq_keep", MendelAction.KEEP),
+    "affy_freq_regions": OracleRun("affy_freq_regions"),
     "affy_regions_maf": OracleRun("affy_regions_maf", binsize=0.5, min_dist=0.3),
     "affy_random_seed7_bin05": OracleRun("affy_all", binsize=0.5, min_dist=0.1, seed=7),
     "affy_random_default_seed_regions": OracleRun("affy_regions_x", seed=12345),

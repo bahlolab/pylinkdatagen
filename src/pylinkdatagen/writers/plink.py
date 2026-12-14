@@ -13,7 +13,11 @@ from pathlib import Path
 import numpy as np
 
 from pylinkdatagen.io.output import write_lines
-from pylinkdatagen.writers.common import LinkageData, individual_calls
+from pylinkdatagen.writers.common import (
+    LinkageData,
+    allele_one_frequency,
+    individual_calls,
+)
 
 CALL_TEXT = np.array(["0 0 ", "1 1 ", "1 2 ", "2 2 "])
 """Printed call by code + 1 (missing, AA, AB, BB)."""
@@ -74,4 +78,33 @@ def write_ped(
             for i, (row, text) in enumerate(pairs)
             if keep_all or i in genotyped
         ),
+    )
+
+
+FREQUENCY_FILE = "plink.frq"
+FREQUENCY_HEADER = "CHR SNP A1 A2 MAF NCHROBS"
+NO_OBSERVATIONS = 0
+"""`NCHROBS` of every marker. The panel's sample size is not known, and PLINK 1.9 and
+plink2 read the file with any value."""
+
+
+def write_plink_frequencies(directory: Path, data: LinkageData) -> None:
+    """`plink.frq`: the panel frequency of allele 1 of each marker in `plink.map`.
+
+    The layout is that of PLINK 1.9 `--freq`, which PLINK 1.9 and plink2 read with
+    `--read-freq`. A1 and A2 are the allele codes of `plink.ped` (1 is allele A, 2 is
+    B), and MAF is the frequency of A1, which may be above 0.5.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    markers = data.markers[data.written_rows()]
+    freq = allele_one_frequency(markers["freq"].to_numpy(), data.freq_allele)
+    write_lines(
+        directory / FREQUENCY_FILE,
+        (
+            f"{slot} {rsid} 1 2 {p:.6g} {NO_OBSERVATIONS}"
+            for slot, rsid, p in zip(
+                markers["slot"], markers["rsid"], freq, strict=True
+            )
+        ),
+        header=FREQUENCY_HEADER,
     )

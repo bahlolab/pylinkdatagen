@@ -62,6 +62,24 @@ steps = [
   "{ldg} -data a -pedfile ped1.ped -whichSamplesFile wsf -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me -freq -popHetTest verbose -pop YRI -MendelErrors removeSNPs -outputDir out",
 ]
 
+# Genotyped founders, so `-freq` has counts to report: 23 and 26 (a male, hemizygous
+# on X) and 9 are founders in affy_founders.ped. `keep` leaves the heterozygous male X
+# calls that r997 ignores when counting; the second run removes Mendel-error SNPs and
+# keeps three chromosomes, X among them.
+[[scenario]]
+name = "affy_freq_keep"
+copy = ["/oracle/pedigrees/affy_founders.ped", "/oracle/pedigrees/affy_founders.ws"]
+steps = [
+  "{ldg} -data a -pedfile affy_founders.ped -whichSamplesFile affy_founders.ws -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,pl -freq -MendelErrors keep -outputDir out",
+]
+
+[[scenario]]
+name = "affy_freq_regions"
+copy = ["/oracle/pedigrees/affy_founders.ped", "/oracle/pedigrees/affy_founders.ws"]
+steps = [
+  "{ldg} -data a -pedfile affy_founders.ped -whichSamplesFile affy_founders.ws -callFile /data/affy/testdata/calls.txt -chip 6 -annotDir /data/annot/mappingfiles_affy_build37 -prog me,pl -freq -regions 1,22,X -MendelErrors removeSNPs -outputDir out",
+]
+
 [[scenario]]
 name = "affy_bestpop"
 copy = ["/data/affy/testdata/ped1.ped", "/data/affy/testdata/wsf"]

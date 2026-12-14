@@ -242,3 +242,14 @@ steps = [
   "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -minMAF 0.1 -maxMAF 0.4 -outputDir out",
 ]
+
+# A threshold on frequencies that `1 - m` does not reproduce in floats (0.07, 0.33 and
+# their complements 0.93 and 0.67 are all in the annotation), so a port that tested the
+# complement instead of allele A would keep a different marker set.
+[[scenario]]
+name = "illumina_famT_610_maf_boundary_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -minMAF 0.07 -maxMAF 0.33 -outputDir out",
+]

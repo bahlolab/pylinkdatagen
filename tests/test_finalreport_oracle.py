@@ -530,6 +530,14 @@ MAF_FAMILIES = [
         exact_annotation("illumina_famT_610_maf_range_exact"),
         args=("--min-maf", "0.1", "--max-maf", "0.4"),
     ),
+    Family(
+        "T_maf_boundary_exact",
+        "illumina_famT_610_maf_boundary_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_maf_boundary_exact"),
+        args=("--min-maf", "0.07", "--max-maf", "0.33"),
+    ),
 ]
 """Runs with `-minMAF` and `-maxMAF`, on the annotation of `illumina_famT_610_exact`."""
 READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
@@ -875,13 +883,7 @@ def test_min_and_max_maf_leave_fewer_markers_than_the_run_without_them(
 ) -> None:
     # Arrange
     filtered = exact_runs(family)
-    plain = Family(
-        "T_exact_plain",
-        "illumina_famT_610_exact",
-        "T-1",
-        "famT.ped",
-        exact_annotation("illumina_famT_610_exact"),
-    )
+    plain = EXACT_FAMILIES[1]
 
     # Act
     kept = len(table_rows(filtered.default / "orderedSNPs.txt", port_text))

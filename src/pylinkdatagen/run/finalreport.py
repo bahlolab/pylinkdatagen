@@ -137,7 +137,10 @@ def v2_array_annotation(
     `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
     markers with a frequency for `pop`, with two different bases as alleles (no indels), not
     strand-ambiguous (A/T or C/G), with an rs-like name, and duplicates reduced to
-    the last. The header is the file's own.
+    the last. `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to
+    the allele-A frequency after `allele_a_frequencies` and before the duplicates are
+    reduced, so a marker is kept or dropped exactly as r997 does for the same text.
+    The header is the file's own.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -156,14 +159,15 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    frame = filter_maf(frame, pop, min_maf, max_maf)
+    markers = allele_a_frequencies(markers.with_frame(frame), header)
+    frame = filter_maf(markers.frame, pop, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
     check_frequency_range(frame, pop)
-    markers = dedupe_last(allele_a_frequencies(markers.with_frame(frame), header))
+    markers = dedupe_last(markers.with_frame(frame))
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
 
@@ -241,6 +245,8 @@ def legacy_array_annotation(
 
     Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
     only markers with a frequency for `pop`), with duplicate rows reduced to the last.
+    `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A
+    frequency before the duplicates are reduced (see `filter_annotation`).
     The header lists every HapMap population and names the build, which the
     annotation files do not state (see `ARRAY_BUILD`).
     """

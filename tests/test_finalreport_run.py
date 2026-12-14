@@ -15,11 +15,13 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
+from pylinkdatagen.relatedness import RelatednessCheck, RelatednessWarning
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
     warn_of_build,
 )
+from pylinkdatagen.run.pipeline import RunConfig, warn_if_maf_starves
 
 SNPS = 120
 """Annotation SNPs rs1 to rs120 on chromosome 1, every 1 kb and 0.05 cM."""
@@ -1481,3 +1483,125 @@ def test_a_spec_ending_in_a_slash_that_is_not_a_folder_stops(
     # Assert
     assert isinstance(result.exception, InputError)
     assert f"folder {spec} does not exist" in str(result.exception)
+
+
+BOUNDARY_FREQUENCIES = (0.01, 0.07, 0.93, 0.33, 0.67, 0.43, 0.57, 0.5, 0.96)
+"""Allele-A frequencies whose `1 - m` differs from the decimal in floats."""
+
+
+def write_boundary_annotation(path: Path) -> None:
+    """A legacy annotation of one A/G SNP per boundary frequency (rs1, rs2, ...)."""
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [columns] + [
+        f"rs{i + 1}\trs{i + 1}\t1\t*\t{0.1 * (i + 1):.1f}\t{1000 * (i + 1)}"
+        f"\tA/G\t{freq}\t{na}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+    ]
+    path.write_text("\n".join(rows) + "\n")
+
+
+def r997_min_maf_keeps(min_maf: float) -> list[str]:
+    """Names r997 keeps for `-minMAF`, from the allele-A text and float arithmetic."""
+    return [
+        f"rs{i + 1}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+        if not (freq < min_maf or freq > (1 - min_maf))
+    ]
+
+
+def r997_max_maf_keeps(max_maf: float) -> list[str]:
+    """Names r997 keeps for `-maxMAF`."""
+    return [
+        f"rs{i + 1}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+        if not (freq > max_maf and freq < (1 - max_maf))
+    ]
+
+
+@pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
+def test_min_and_max_maf_keep_the_same_boundary_markers_as_r997_in_both_forms(
+    tmp_path: Path, threshold: float
+) -> None:
+    # Arrange
+    legacy = tmp_path / "legacy.txt"
+    write_boundary_annotation(legacy)
+    converted = tmp_path / "converted.tsv.gz"
+    write_legacy_conversion(converted, convert_legacy(legacy))
+
+    # Act
+    kept = {
+        (form, option): array_annotation(path, "CEU", **{option: threshold})[0]
+        .frame["id"]
+        .to_list()
+        for form, path in (("legacy", legacy), ("converted", converted))
+        for option in ("min_maf", "max_maf")
+    }
+
+    # Assert
+    for form in ("legacy", "converted"):
+        assert kept[(form, "min_maf")] == r997_min_maf_keeps(threshold)
+        assert kept[(form, "max_maf")] == r997_max_maf_keeps(threshold)
+
+
+def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 is outside the range, so the earlier one stays, as in r997
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C"), ceu=0.4),
+            v2_row("rs7", 710, ("A", "C"), ceu=0.01),
+            v2_row("rs8", 800, ("A", "C"), ceu=0.4),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", min_maf=0.1)
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700, 800]
+
+
+def starved_check() -> RelatednessCheck:
+    return RelatednessCheck(pairs=pl.DataFrame(), markers=0, span_cm=0)
+
+
+def bare_config(max_maf: float | None = None) -> RunConfig:
+    return RunConfig(
+        ped=Path("fam.ped"),
+        vcfs=(),
+        annotation=Path("annot.tsv.gz"),
+        pop="CEU",
+        max_maf=max_maf,
+    )
+
+
+def test_a_narrow_maf_filter_warns_that_the_relatedness_check_has_no_markers() -> None:
+    # Arrange
+    config = bare_config(max_maf=0.04)
+
+    # Act
+    with pytest.warns(RelatednessWarning, match="--min-maf and --max-maf") as caught:
+        warn_if_maf_starves(starved_check(), config)
+
+    # Assert
+    assert len(caught) == 1
+
+
+def test_no_maf_filter_gives_no_relatedness_marker_warning() -> None:
+    # Arrange
+    config = bare_config()
+
+    # Act
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warn_if_maf_starves(starved_check(), config)
+
+    # Assert
+    assert caught == []

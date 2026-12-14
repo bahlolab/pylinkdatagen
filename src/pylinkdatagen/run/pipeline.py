@@ -9,6 +9,7 @@ writers need. Nothing here writes files.
 """
 
 import dataclasses
+import warnings
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -74,8 +75,11 @@ from pylinkdatagen.qc import (
     wfhbs_mask,
 )
 from pylinkdatagen.relatedness import (
+    MIN_MAF,
+    MIN_PAIR_MARKERS,
     RelatednessCheck,
     RelatednessSummary,
+    RelatednessWarning,
     enforce_relatedness_check,
     relatedness_check,
     summarise_relatedness,
@@ -380,7 +384,9 @@ def filter_chromosomes(
     """Markers on autosomes and X with a `pop` frequency, inside `regions` if given.
 
     `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied here before
-    any selection so that bins form from the kept markers only.
+    any selection so that bins form from the kept markers only. A FinalReport run
+    passes none, since its annotation reader has applied them to the allele-A
+    frequency, as r997 does, before it drops duplicate rows.
     """
     frame = markers.frame.filter(
         pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()
@@ -462,10 +468,32 @@ def check_relatedness(
     check = relatedness_check(
         markers, genotypes, inputs.pedigree, inputs.samples, config.pop
     )
+    warn_if_maf_starves(check, config)
     if report is not None:
         report(check)
     enforce_relatedness_check(check, config.relatedness_check)
     return check
+
+
+def warn_if_maf_starves(check: RelatednessCheck, config: RunConfig) -> None:
+    """Warn when the MAF filter leaves the relatedness check too few markers.
+
+    The check uses markers with a minor allele frequency of at least
+    `relatedness.MIN_MAF`, so a narrow `--max-maf` can leave it none. The check is the
+    port's own, not r997's, and it sees only the markers the filter kept, as do the
+    sex check and the population fit.
+    """
+    filtered = config.min_maf is not None or config.max_maf is not None
+    if not filtered or check.markers >= MIN_PAIR_MARKERS:
+        return
+    warnings.warn(
+        f"--min-maf and --max-maf leave {check.markers} markers for the relatedness "
+        f"check, which needs at least {MIN_PAIR_MARKERS} with a minor allele "
+        f"frequency of {MIN_MAF} or more, so it cannot classify pairs. The sex check "
+        "and the population fit also see only the filtered markers.",
+        RelatednessWarning,
+        stacklevel=2,
+    )
 
 
 @dataclass(frozen=True)
@@ -578,7 +606,11 @@ def run_pipeline(
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
         usable = filter_chromosomes(
-            raw.markers, config.pop, config.regions, config.min_maf, config.max_maf
+            raw.markers,
+            config.pop,
+            config.regions,
+            None if config.final_reports else config.min_maf,
+            None if config.final_reports else config.max_maf,
         )
         require_markers(usable.frame)
         markers, dropped_par = drop_pseudoautosomal(

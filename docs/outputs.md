@@ -282,7 +282,7 @@ Numbers have six decimals, and `NA` means that the value cannot be computed. Whe
 
 Written with `--pop-het-test`. It is r997's `-popHetTest`: a chi-square test of each genotyped individual's genotypes against the `--pop` population's allele frequencies. The test uses the markers whose frequency of allele A is from 0.4 to 0.6, and counts the individual's observed AA, AB and BB genotypes against the counts that Hardy-Weinberg proportions expect from the frequencies. A larger value is a worse fit. Linked markers and the choice of markers make the value a score to compare populations by, not a test to read a p-value from.
 
-The test runs on the genotypes as called, after the sex check (which can stop the run) and before the X masking, the Mendel action, the removal of markers and the selection change anything. It sees every marker in the window, including those that a later step removes, and it never changes the markers or genotypes that the run goes on to use ([Differences from the Perl](divergences.md), entries 2 and 14). On X a male is expected AA with probability p and BB with probability 1 - p, and a heterozygous male call counts as missing.
+The test runs on the genotypes as called, after the sex check (which can stop the run) and before the X masking, the Mendel action, the removal of markers and the selection change anything. It sees every marker in the window, including those that a later step removes, and it never changes the markers or genotypes that the run goes on to use ([Differences from the Perl](divergences.md), entries 2 and 14). On X a male is expected AA with probability p and BB with probability 1 - p, and a heterozygous male call counts as missing. An individual with no recorded sex is tested as diploid on X, like a female.
 
 | Column | Meaning |
 | --- | --- |
@@ -291,7 +291,7 @@ The test runs on the genotypes as called, after the sex check (which can stop th
 | `GenomeChi^2` | The chi-square over the autosomes and X. |
 | `AutosomeChi^2` | The chi-square over the autosomes. |
 
-Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. The run stops when no marker with a call has a frequency in the window.
+Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count. The run stops when no marker with a call has a frequency in the window.
 
 ### `popHetTestDetails.txt`
 

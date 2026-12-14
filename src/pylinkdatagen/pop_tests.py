@@ -331,17 +331,22 @@ def pop_het_test(
     genotypes: Genotypes,
     individuals: tuple[Individual, ...],
     population: str,
+    codes: np.ndarray | None = None,
 ) -> PopHetTest | None:
     """Test every individual's genotypes against `population`'s frequencies.
 
     `markers` and `genotypes` are row-aligned. Only markers with a frequency of A
-    inside `WINDOW` count. Returns None when there are none.
+    inside `WINDOW` count. Returns None when there are none. `codes` is
+    `chromosome_codes(markers)`, which a caller testing several populations can
+    compute once.
     """
     inside = window_rows(markers, population)
     if not inside.any():
         return None
     p = allele_a_frequency(markers, population)[inside]
-    codes = chromosome_codes(markers)[inside]
+    if codes is None:
+        codes = chromosome_codes(markers)
+    codes = codes[inside]
     calls = genotypes.calls[inside][:, [i.column for i in individuals]]
     males = np.array([i.male for i in individuals], dtype=bool)
     counts: dict[int, Counts] = {}
@@ -390,10 +395,18 @@ def best_pop_test(
     genotypes: Genotypes,
     individuals: tuple[Individual, ...],
     populations: tuple[str, ...],
+    done: dict[str, PopHetTest | None] | None = None,
 ) -> BestPopTest:
-    """Test every individual against each of `populations`."""
+    """Test every individual against each of `populations`.
+
+    `done` holds tests that are already made, by population, and are reused.
+    """
+    done = done or {}
+    codes = chromosome_codes(markers)
     tests = tuple(
-        pop_het_test(markers, genotypes, individuals, population)
+        done[population]
+        if population in done
+        else pop_het_test(markers, genotypes, individuals, population, codes)
         for population in populations
     )
     return BestPopTest(populations, individuals, tests)

@@ -534,6 +534,23 @@ def test_best_population_is_not_available_when_no_population_has_a_value() -> No
     assert "F\t0\tN/A\tN/A\t\tN/A" in text.splitlines()
 
 
+def test_a_male_with_no_autosomal_marker_has_no_genome_or_autosome_chi_square() -> None:
+    # Arrange: two X markers at p = 0.5 and a male with an AA and a BB call.
+    markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[0], [2]])
+    male = dataclasses.replace(MALE, column=0)
+
+    # Act
+    test = pop_het_test(markers, genotypes, (male,), "CEU")
+
+    # Assert: the X row has a value, the genome has none (no expected het count).
+    assert test is not None
+    assert test.autosome is None
+    assert test.autosome_chi2() == (None,)
+    assert test.genome.tallies[0].chi2 is None
+    assert test.chromosomes[-1].tallies[0].chi2 is not None
+
+
 @pytest.mark.divergence(54)
 def test_best_population_skips_a_population_with_no_value_unlike_r997() -> None:
     # Arrange: the first population has no marker in the window, the second has.

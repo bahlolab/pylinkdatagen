@@ -330,7 +330,8 @@ def normaliser(name: str, chromosomes: set[str]) -> Normaliser:
         return chromosome_rows(chromosomes)
     if name == "missingMarkers.txt":
         return missing_sections(chromosomes)
-    if name == "selectedSNPs.txt":
+    # r997 writes both tables in hash order (see tests/test_qc_oracle.py).
+    if name in {"selectedSNPs.txt", "familySpecificMendelianErrorGenotypesWiped.txt"}:
         return as_sets
     if name == "orderedSNPs.txt":
         return ordered_columns

@@ -34,6 +34,14 @@
 # DeepVariant vs DRAGEN genotype concordance into families/report.md; it runs after any
 # outcome so that failures are reported too. MERLIN, MINX and pedstats must be on PATH
 # or in ~/bin. SIF is the amd64 oracle image (see compare_r997_trio.sbatch).
+#
+# MENDEL (default removeSNPs) and BINSIZE (default 0.3) set the options of the r997
+# comparison in step 2. COMPARE_ONLY=1 runs step 2 only, so that other settings can be
+# compared cheaply; use a separate OUT for each setting. For example:
+#
+#   sbatch --parsable --array=1,4 --export=ALL,OUT=<out>,SRC=<checkout>,SIF=<sif>,\
+#   ANNOT=<annotation>,MENDEL=removeGPF,COMPARE_ONLY=1 \
+#     scripts/annotation/validate_families.sbatch
 #SBATCH --job-name=families
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=64G
@@ -43,6 +51,9 @@
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 REGIONS="${REGIONS:-22,X}"
+MENDEL="${MENDEL:-removeSNPs}"
+BINSIZE="${BINSIZE:-0.3}"
+COMPARE_ONLY="${COMPARE_ONLY:-0}"
 module load apptainer uv plink plink2
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 export PATH="$HOME/bin:$PATH"
@@ -62,9 +73,13 @@ if [ "$CASE" = report ]; then
         printf '# Family validation\n\nCode %s, annotation %s.\n\n' \
             "$(git -C "$SRC" rev-parse --short HEAD)" "${ANNOT:-see run.json}"
         runs=()
-        for c in "${CASES[@]}"; do runs+=(--run "$c=families/$c/port/run.json"); done
-        fc counts "${runs[@]}"
-        printf '\n'
+        for c in "${CASES[@]}"; do
+            [ -s "families/$c/port/run.json" ] && runs+=(--run "$c=families/$c/port/run.json")
+        done
+        if [ ${#runs[@]} -gt 0 ]; then
+            fc counts "${runs[@]}"
+            printf '\n'
+        fi
         for c in "${CASES[@]}"; do
             [ -s "families/$c/summary.md" ] && cat "families/$c/summary.md" && printf '\n'
         done
@@ -104,12 +119,15 @@ dir=families/$CASE
 rm -rf "$dir" && mkdir -p "$dir"
 summary=$dir/summary.md
 failed=0
-printf '## %s\n\nPedigree %s, VCF %s, --pop %s%s.\n\n' "$CASE" "$ped" "$(basename "$vcf")" \
-    "$pop" "${absent:+, ${absent[*]}}" > "$summary"
+printf '## %s\n\nPedigree %s, VCF %s, --pop %s%s. Comparison with --mendel %s --binsize %s.\n\n' \
+    "$CASE" "$ped" "$(basename "$vcf")" "$pop" "${absent:+, ${absent[*]}}" "$MENDEL" \
+    "$BINSIZE" > "$summary"
 
 # 1. The port, genome-wide.
-uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
-    --annot "$ANNOT" --pop "$pop" "${absent[@]}" --out "$dir/port"
+if [ "$COMPARE_ONLY" != 1 ]; then
+    uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
+        --annot "$ANNOT" --pop "$pop" "${absent[@]}" --out "$dir/port"
+fi
 
 # 2. r997-tiebreak against the port on REGIONS, from the port's called markers.
 cmp=$dir/cmp
@@ -121,18 +139,23 @@ cp "$cmp/in/$ped.ped" "$cmp/in/$ped.ws" "$cmp/perl/"
 (cd "$cmp/perl" && apptainer exec --bind ../in:/in "$SIF" \
     perl /opt/ldg/r997-tiebreak/linkdatagen.pl -data m -pedfile "$ped.ped" \
     -whichSamplesFile "$ped.ws" -callFile /in/calls.brlmm -chip 1 -annotDir /in \
-    -pop "$perl_pop" -prog me,pl -binsize 0.3 -MendelErrors removeSNPs \
+    -pop "$perl_pop" -prog me,pl -binsize "$BINSIZE" -MendelErrors "$MENDEL" \
     -outputDir out > perl.log 2>&1)
 # --sex-check off keeps the X calls of unknown-sex individuals, as r997 does (divergence 37).
 uv run --project "$SRC" linkdatagen run --ped "$peds/$ped.ped" --vcf "$vcf" \
-    --annot "$ANNOT" --pop "$pop" "${absent[@]}" --regions "$REGIONS" --binsize 0.3 \
-    --mendel removeSNPs --sex-check off --out "$cmp/port"
+    --annot "$ANNOT" --pop "$pop" "${absent[@]}" --regions "$REGIONS" --binsize "$BINSIZE" \
+    --mendel "$MENDEL" --sex-check off --out "$cmp/port"
 if uv run "$SRC/scripts/oracle_vcf.py" compare --perl "$cmp/perl" --port "$cmp/port" \
     --names "$cmp/in/names.tsv" > "$cmp/compare.txt"; then
     printf -- '- r997-tiebreak on %s: PASS (`cmp/compare.txt`).\n' "$REGIONS" >> "$summary"
 else
     printf -- '- r997-tiebreak on %s: FAIL, see `cmp/compare.txt`.\n' "$REGIONS" >> "$summary"
     failed=1
+fi
+
+if [ "$COMPARE_ONLY" = 1 ]; then
+    cat "$summary"
+    exit $failed
 fi
 
 # 3. pedstats and MERLIN (MINX on X) error checks on each sub-pedigree.

@@ -463,7 +463,9 @@ def population_tests(
 ) -> tuple[PopHetTest | None, BestPopTest | None]:
     """The population tests the run asked for, on the genotypes as called.
 
-    They run after the checks that can stop the run. They run before the sex-check
+    They run after the sex checks that can stop the run, but before the relatedness
+    check, whose `fail` policy can still stop it (it sees the sex-masked calls, so the
+    tests cannot follow it). They run before the sex-check
     masking, the Mendel action and the marker selection can change a call or remove a
     marker (divergences 2 and 14).
     """

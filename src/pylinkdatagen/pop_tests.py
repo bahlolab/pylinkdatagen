@@ -129,8 +129,9 @@ class BestPopTest:
     def best(self, row: int) -> str:
         """The population with the smallest autosomal chi-square for individual `row`.
 
-        The first population wins a tie. `N/A` is returned when no population has a
-        value, where r997 names the first one (divergence 54).
+        The first population wins a tie. Populations with no value are skipped, so
+        `N/A` is returned when none has one. r997 names the first population whenever
+        the first has no value (divergence 54).
         """
         best: int | None = None
         best_value: float | None = None

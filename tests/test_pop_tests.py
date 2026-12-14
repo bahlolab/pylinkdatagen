@@ -318,7 +318,8 @@ def test_pop_het_test_does_not_restrict_the_other_outputs(tmp_path: Path) -> Non
     # last third of the markers are in the window.
     inputs = make_inputs(tmp_path)
     plain = inputs["out"].with_name("plain")
-    CliRunner().invoke(app, run_args(inputs, "--out", str(plain)))
+    baseline = CliRunner().invoke(app, run_args(inputs, "--out", str(plain)))
+    assert baseline.exit_code == 0, baseline.output
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", "summary"))
@@ -531,6 +532,43 @@ def test_best_population_is_not_available_when_no_population_has_a_value() -> No
     # Assert
     assert best.best(0) == "N/A"
     assert "F\t0\tN/A\tN/A\t\tN/A" in text.splitlines()
+
+
+@pytest.mark.divergence(54)
+def test_best_population_skips_a_population_with_no_value_unlike_r997() -> None:
+    # Arrange: the first population has no marker in the window, the second has.
+    markers = small_markers(["1"] * 2, {"AAA": [0.1] * 2, "BBB": [0.5] * 2})
+    genotypes = small_genotypes([[0], [2]])
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB"))
+
+    # Act
+    name = best.best(0)
+
+    # Assert: r997 would name AAA, the first population.
+    assert name == "BBB"
+
+
+@pytest.mark.divergence(57)
+def test_a_males_heterozygous_x_calls_do_not_change_his_autosomal_chi_square() -> None:
+    # Arrange: four autosomal markers and two X markers, all at p = 0.5. In r997
+    # the male's two heterozygous X calls would be taken off his autosomal count of
+    # heterozygotes (2 less 2 leaves 0 against 2 expected), so his autosomal
+    # chi-square would be 2.0 rather than 0.
+    markers = small_markers(["1"] * 4 + ["X"] * 2, {"CEU": [0.5] * 6})
+    male = dataclasses.replace(MALE, column=0)
+    het_x = small_genotypes([[0], [1], [1], [2], [1], [1]])
+    hom_x = small_genotypes([[0], [1], [1], [2], [0], [2]])
+
+    # Act
+    with_het = pop_het_test(markers, het_x, (male,), "CEU")
+    without = pop_het_test(markers, hom_x, (male,), "CEU")
+
+    # Assert
+    assert with_het is not None and without is not None
+    assert with_het.autosome_chi2() == pytest.approx((0.0,))
+    assert without.autosome_chi2() == pytest.approx((0.0,))
+    x_row = with_het.chromosomes[-1].tallies[0]
+    assert (x_row.geno, x_row.miss, x_row.het) == (0, 2, 0)
 
 
 def test_run_json_records_the_population_tests_asked_for(tmp_path: Path) -> None:

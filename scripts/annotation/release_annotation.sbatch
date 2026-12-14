@@ -14,7 +14,8 @@
 #     maps from decode_map.py. Writes grch38_1kg30x_decode2019.tsv.gz.
 #   GRCh37: INPUTS holds sites/ and panel/ from grch37_1kg_sites.sbatch, and
 #     meta/decode2019_*_hg19 maps from lift_map.py. Writes grch37_1kg_p3_decode2019.tsv.gz
-#     with a header naming the 1000 Genomes phase 3 panel and the lifted map.
+#     with a header naming the 1000 Genomes phase 3 panel and the lifted map. It also
+#     passes --phase3-deletions, so <CN0> alleles in the panel count as deletions.
 #
 # CHROMS (default 1 to 22 and X) sets the chromosomes. PREVIOUS is optional. The default
 # set writes the release name. Any other CHROMS value adds a _chr<list> suffix to the
@@ -55,6 +56,7 @@ GRCh37)
     header_options=(--build GRCh37
         --panel 1000G_phase3_biallelic_snv_maf0.05
         --frequencies 1000G_phase3
+        --phase3-deletions
         --map-name "decode2019_avg_hg38 lifted to hg19 (hg38ToHg19 chain; interpolated; X is female)")
     ;;
 *)

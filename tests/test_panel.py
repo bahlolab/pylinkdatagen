@@ -72,6 +72,7 @@ def test_read_panel_records_gives_one_row_per_record(records: pl.DataFrame) -> N
         "svtype": "DEL",
         "end": 700,
         "af": pytest.approx(0.05),
+        "svlen": None,
     }
 
 
@@ -108,37 +109,61 @@ PHASE3_STYLE = """\
 copy-number records with several alleles, and an END-less deletion with SVLEN."""
 
 
-def test_read_panel_records_takes_the_end_from_svlen_when_end_is_absent(
+def test_read_panel_records_keeps_end_and_svlen_as_written(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "phase3.vcf"
+    vcf.write_text(PHASE3_STYLE)
+
+    # Act
+    records = read_panel_records([vcf])
+
+    # Assert
+    rows = {r["pos"]: (r["end"], r["svlen"]) for r in records.iter_rows(named=True)}
+    assert rows[100] == (200, None)
+    assert rows[700] == (None, 100)
+    assert rows[900] == (None, 280)  # an insertion gets no end
+
+
+# <CN0> DEL, the <CN0> allele of a CNV, and a <DEL> with only SVLEN; then a gap,
+# a site inside a <CN2>, and one inside an insertion's SVLEN.
+PHASE3_COVERED = [150, 350, 750]
+PHASE3_OUTSIDE = [250, 550, 950]
+
+
+def phase3_sites() -> pl.DataFrame:
+    return pl.DataFrame({"chrom": ["22"] * 6, "pos": PHASE3_COVERED + PHASE3_OUTSIDE})
+
+
+def test_spanning_conflicts_with_phase3_deletions_follow_cn0_and_svlen(
     tmp_path: Path,
 ) -> None:
     # Arrange
     vcf = tmp_path / "phase3.vcf"
     vcf.write_text(PHASE3_STYLE)
-
-    # Act
     records = read_panel_records([vcf])
 
+    # Act
+    conflicts = spanning_conflicts(
+        phase3_sites(), records, min_af=0.01, phase3_deletions=True
+    )
+
     # Assert
-    ends = dict(zip(records["pos"], records["end"], strict=True))
-    assert ends[700] == 800
-    assert ends[900] == 1180
-    assert ends[100] == 200
+    assert sorted(conflicts["pos"].to_list()) == PHASE3_COVERED
 
 
-def test_spanning_conflicts_treat_cn0_alleles_as_deletions(tmp_path: Path) -> None:
+def test_spanning_conflicts_by_default_follow_only_svtype_del_with_end(
+    tmp_path: Path,
+) -> None:
     # Arrange
     vcf = tmp_path / "phase3.vcf"
     vcf.write_text(PHASE3_STYLE)
     records = read_panel_records([vcf])
-    covered = [150, 350, 750]  # <CN0> DEL, <CN0> allele of a CNV, SVLEN-only <DEL>
-    outside = [250, 550, 950]  # gap, inside <CN2>, inside the span of an insertion
-    sites = pl.DataFrame({"chrom": ["22"] * 6, "pos": covered + outside})
 
     # Act
-    conflicts = spanning_conflicts(sites, records, min_af=0.01)
+    conflicts = spanning_conflicts(phase3_sites(), records, min_af=0.01)
 
     # Assert
-    assert sorted(conflicts["pos"].to_list()) == covered
+    assert conflicts["pos"].to_list() == [150]
 
 
 def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
@@ -188,9 +213,9 @@ def test_spanning_conflicts_stay_on_their_own_chromosome() -> None:
     # Arrange
     records = pl.DataFrame(
         [
-            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5),
-            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5),
-            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5),
+            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5, None),
+            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5, None),
+            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5, None),
         ],
         schema=RECORD_SCHEMA,
         orient="row",
@@ -297,3 +322,30 @@ def test_annot_build_reports_panel_conflicts_before_a_map_failure(
     assert result.exit_code != 0
     assert "Panel conflicts, total:" in result.output
     assert not out.exists()
+
+
+def test_annot_build_with_phase3_deletions_records_it_in_the_header(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n1 0 1 0\n1 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    result = CliRunner().invoke(
+        app, [*args, "--panel-vcf", str(PANEL), "--phase3-deletions"]
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    with gzip.open(out, "rt") as handle:
+        header = [line for line in handle if line.startswith("##panel_filter")]
+    assert header == [
+        "##panel_filter=conflicts_removed; min_span_af=0.01; phase3_deletions\n"
+    ]

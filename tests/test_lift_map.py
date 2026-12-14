@@ -147,3 +147,35 @@ def test_chain_lifter_reads_one_based_positions_from_a_chain_file(
     assert lift("1", 501) == []
     assert lift("2", 1)[0] == ("chr2", 1000, "-")
     assert lift("3", 1) == []
+
+
+def test_lift_map_keeps_going_when_no_point_of_a_chromosome_lifts(
+    lift_map: ModuleType,
+) -> None:
+    # Arrange: chromosome 7 has no hits at all (fake_lift maps only chromosome 1).
+    lost = pl.DataFrame({"chrom": ["7", "7"], "pos": [100, 200], "cm": [0.0, 0.5]})
+    genetic_map = pl.concat([synthetic_map(), lost])
+
+    # Act
+    lifted, counts = lift_map.lift_map(genetic_map, fake_lift)
+
+    # Assert
+    assert lifted.schema == pl.Schema(lift_map.MAP_SCHEMA)
+    assert lifted["chrom"].unique().to_list() == ["1"]
+    assert counts.filter(pl.col("chrom") == "7").row(0, named=True) == {
+        "chrom": "7",
+        "input": 2,
+        "unmapped": 2,
+        "multiple": 0,
+        "other_chrom": 0,
+        "non_monotone": 0,
+        "kept": 0,
+    }
+
+
+def test_monotone_subset_of_no_points_is_empty(lift_map: ModuleType) -> None:
+    # Act
+    keep = lift_map.monotone_subset(np.zeros(0, dtype=np.int64), np.zeros(0))
+
+    # Assert
+    assert keep.shape == (0,)

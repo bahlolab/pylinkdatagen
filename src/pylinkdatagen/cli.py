@@ -89,6 +89,14 @@ def annot_build(
             max=1.0,
         ),
     ] = MIN_SPAN_AF,
+    phase3_deletions: Annotated[
+        bool,
+        typer.Option(
+            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
+            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
+            "deletion without END ends at POS + |SVLEN|.",
+        ),
+    ] = False,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
     import polars as pl
@@ -115,6 +123,7 @@ def annot_build(
         female_map=female_map,
         panel_vcfs=tuple(panel_vcf or ()),
         min_span_af=min_span_af,
+        phase3_deletions=phase3_deletions,
     )
 
     def echo_conflicts(exclusions: pl.DataFrame) -> None:

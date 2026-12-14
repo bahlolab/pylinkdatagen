@@ -44,6 +44,8 @@ CHAIN_URL = (
 )
 MAPS = ("avg", "pat", "mat")
 HEADER = "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n"
+MAP_SCHEMA = {"chrom": pl.String, "pos": pl.Int64, "rate": pl.Float64, "cm": pl.Float64}
+"""Columns of a lifted map, so that a chromosome with no point left still stacks."""
 DROPS = ("unmapped", "multiple", "other_chrom", "non_monotone")
 """Reasons a map point is dropped, in the order they are tested and reported."""
 
@@ -120,6 +122,8 @@ def monotone_subset(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
     of cM from high to low within a position, so that two points at one position
     cannot both be chosen unless they share a cM; such ties keep the first.
     """
+    if len(pos) == 0:
+        return np.zeros(0, dtype=bool)
     order = np.lexsort((-cm, pos))
     tails: list[float] = []  # smallest last cM of a kept run of each length
     tail_index: list[int] = []
@@ -175,7 +179,8 @@ def lift_chromosome(
             "pos": new_pos,
             "rate": rates(new_pos, new_cm),
             "cm": new_cm,
-        }
+        },
+        schema=MAP_SCHEMA,
     )
     return frame, counts
 

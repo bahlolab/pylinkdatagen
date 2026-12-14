@@ -18,8 +18,8 @@
 #
 # Also writes $OUT/panel/chr<N>.sites.bcf, the whole panel without genotypes, for
 # `linkdatagen annot build --panel-vcf`. Phase 3 writes deletions as <CN0> alleles
-# (SVTYPE=DEL, or within multiallelic CNV records), which the build treats as
-# deletions. Each downloaded file gets a .sha256 file beside it, since EBI publishes
+# (SVTYPE=DEL, or within multiallelic CNV records); give the build --phase3-deletions
+# so that all of them count as deletions (release_annotation.sbatch does). Each downloaded file gets a .sha256 file beside it, since EBI publishes
 # no checksums for this release.
 #SBATCH --job-name=grch37-1kg-sites
 #SBATCH --array=1-23

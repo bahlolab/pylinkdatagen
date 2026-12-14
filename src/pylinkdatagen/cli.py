@@ -14,6 +14,7 @@ from pylinkdatagen.options import (
     MAX_REF_MISMATCH,
     MIN_SPAN_AF,
     MendelAction,
+    PopHetMode,
     Program,
     RelatednessCheckPolicy,
     SexCheckPolicy,
@@ -483,6 +484,25 @@ def run(
         ),
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
+    pop_het_test: Annotated[
+        PopHetMode | None,
+        typer.Option(
+            help="Test each individual's genotypes against the --pop frequencies "
+            "at markers with a frequency from 0.4 to 0.6 and write popHetTest.txt "
+            "(r997's -popHetTest). summary writes one chi-square for each "
+            "individual; the other modes also write popHetTestDetails.txt. The "
+            "test uses the genotypes as called, before any marker is removed."
+        ),
+    ] = None,
+    best_pop_test: Annotated[
+        bool,
+        typer.Option(
+            help="Run the same test against every population in the annotation and "
+            "write bestPopTest.txt, with the best population for each individual "
+            "(r997's -bestPopTest). Unlike r997, the run goes on to write its "
+            "other outputs."
+        ),
+    ] = False,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -543,6 +563,8 @@ def run(
         regions=parse_region_option(regions),
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
+        pop_het_test=pop_het_test,
+        best_pop_test=best_pop_test,
     )
     programs = parse_programs(prog)
 

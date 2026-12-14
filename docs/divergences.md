@@ -13,7 +13,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | # | r997 | pylinkdatagen | Status |
 | --- | --- | --- | --- |
 | 1 | `-minDist 0` selects no SNPs. | Selects the best SNP in each bin. | Done |
-| 2 | `-popHetTest` restricts every output to SNPs with 0.4 ≤ p ≤ 0.6, not just the test. | Only the test uses the restriction. | Planned |
+| 2 | `-popHetTest` restricts every output to SNPs with 0.4 ≤ p ≤ 0.6, not just the test. Its test then sees only the SNPs that survive the Mendel action, WFHBS removal and selection, so r997 warns that `-removeWFHBS` and `-randomSNP` bias it. | `--pop-het-test` restricts only the test. The test sees every SNP in the window, as called, so it has no such warnings. | Done |
 | 3 | Missing genotypes at selected SNPs are written as homozygous AA. | Written as missing. | Planned |
 | 4 | The last SNP of each chromosome is put in a bin on its own. | Binned like any other SNP. | Done |
 | 5 | The MERLIN writer compares each chromosome's first marker with its last, so a chromosome whose first and last markers share a genetic position gets a numbered first position. | Compares adjacent markers only. | Done |
@@ -22,7 +22,9 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | - | SNPs with equal heterozygosity, or at the same position, are ordered by Perl's hash order, which changes between runs. | Ties are broken by heterozygosity, then position, then SNP name. | Done |
 | 49 | r997 leaves the Y and MT markers out of the ordered, selected and linkage files, but still reads them. It writes `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt`, gives each individual a Y call rate in `chrY_CallRatePerSample.txt`, and counts the Y markers that have a call in the zero row of `MendelErrorsPerSNP.txt` (the test annotation has no MT markers, so MT is not checked). | `linkdatagen run` reads autosomes and X only. It writes none of the three marker tables, leaves `chrY_CallRatePerSample.txt` empty, and does not count Y markers in `MendelErrorsPerSNP.txt`. | Done |
 | 50 | `selectedSNPs.txt` lists the selected markers in Perl's hash order, which the tie-break patch does not fix and which Python cannot reproduce. | The markers are listed in selection order, by chromosome and then position. The set of markers is the same. | Done |
-| 14 | `-bestPopTest` reuses genotypes that earlier steps have already wiped. | Works on an unmodified copy. | Planned |
+| 14 | `-bestPopTest` reuses genotypes that earlier steps have already wiped: a Mendel action that sets genotypes missing in one population's pass is still in effect in the next. | `--best-pop-test` works on the genotypes as called, the same for every population. | Done |
+| 51 | `-bestPopTest` must be used alone: it runs no other program, and r997 refuses it with `-prog`, `-popHetTest` or `-freq`. It also stops after the table, so it cannot be combined with a run that writes linkage files, and `-pop` is refused. | `--best-pop-test` can be combined with any other option. The run goes on to write its other outputs for the `--pop` population. | Done |
+| 52 | The summary table of `-popHetTest` spells the sex of an individual with none recorded `Unkown`. | `Unknown`. | Done |
 | 15 | fastPHASE output ignores `-regions`. | Respects `-regions`. | Planned |
 
 ## Quality checks

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pylinkdatagen.io.output import write_lines, write_text
 from pylinkdatagen.options import MendelAction, Program
+from pylinkdatagen.pop_test_tables import write_best_pop_table, write_pop_het_tables
 from pylinkdatagen.population_fit import POPULATION_FIT_TABLE, PopulationFit
 from pylinkdatagen.qc_tables import (
     X_HET_RATIOS,
@@ -111,6 +112,16 @@ def write_population_fit(path: Path, fit: PopulationFit) -> None:
     write_lines(path, rows, header=header)
 
 
+def write_population_tests(out: Path, result: RunResult, config: RunConfig) -> None:
+    """`popHetTest.txt` and `bestPopTest.txt`, for the tests the run asked for."""
+    if result.pop_het is not None and config.pop_het_test is not None:
+        write_pop_het_tables(
+            out, result.pop_het, config.pop_het_test, config.region_chromosomes
+        )
+    if result.best_pop is not None:
+        write_best_pop_table(out, result.best_pop)
+
+
 def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
     """Linkage program inputs, each in its own directory, in `WRITERS` order."""
     for program, write in WRITERS.items():
@@ -138,6 +149,7 @@ def write_run(
         write_relatedness_table(out, result.relatedness)
     write_selection_tables(out, result, config.pop)
     write_population_fit(out / POPULATION_FIT_TABLE, result.population_fit)
+    write_population_tests(out, result, config)
     write_programs(out, result.linkage, programs)
     record = asdict(summary)
     if record["absent_window"] is None:

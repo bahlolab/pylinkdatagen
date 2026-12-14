@@ -46,9 +46,18 @@ from pylinkdatagen.model import (
 from pylinkdatagen.options import (
     ABSENT_WINDOW,
     MendelAction,
+    PopHetMode,
     RelatednessCheckPolicy,
     SexCheckPolicy,
     WfhbsMode,
+)
+from pylinkdatagen.pop_tests import (
+    BestPopTest,
+    Individual,
+    PopHetTest,
+    best_pop_test,
+    individual,
+    pop_het_test,
 )
 from pylinkdatagen.population_fit import (
     PopulationFit,
@@ -149,6 +158,10 @@ class RunConfig:
     """Repeats of files in `final_reports`, dropped before the run."""
     common_snps: bool = False
     """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
+    pop_het_test: PopHetMode | None = None
+    """Test the genotypes against `pop`'s frequencies, and how much to report."""
+    best_pop_test: bool = False
+    """Test the genotypes against every annotation population."""
 
     @property
     def genotype_kind(self) -> str:
@@ -228,6 +241,10 @@ class RunResult:
     population_fit: PopulationFit
     relatedness: RelatednessCheck | None = None
     """None when the relatedness check is off."""
+    pop_het: PopHetTest | None = None
+    """`--pop-het-test`'s result, if asked for."""
+    best_pop: BestPopTest | None = None
+    """`--best-pop-test`'s result, if asked for."""
 
 
 @dataclass(frozen=True)
@@ -423,6 +440,44 @@ def linkage_input(
     )
 
 
+def genotyped_individuals(inputs: PedigreeInput) -> tuple[Individual, ...]:
+    """Each genotyped individual with the pedigree's sex and genotype column."""
+    rows = inputs.frame.rows()
+    return tuple(
+        individual(
+            rows[row][0], rows[row][1], rows[row][4], inputs.samples.columns[row] - 1
+        )
+        for row in inputs.samples.genotyped()
+    )
+
+
+def population_tests(
+    markers: Markers,
+    genotypes: Genotypes,
+    inputs: PedigreeInput,
+    header: AnnotationHeader,
+    config: RunConfig,
+) -> tuple[PopHetTest | None, BestPopTest | None]:
+    """The population tests the run asked for, on the genotypes as called.
+
+    They run before the sex check, the Mendel action and the marker selection can
+    change a call or remove a marker (divergences 2 and 14).
+    """
+    people = genotyped_individuals(inputs)
+    het = None
+    if config.pop_het_test is not None:
+        het = pop_het_test(markers, genotypes, people, config.pop)
+        if het is None:
+            raise InputError(
+                f"no annotation marker with a {config.pop} frequency from 0.4 to 0.6 "
+                "has a genotype call, so --pop-het-test has nothing to test"
+            )
+    best = None
+    if config.best_pop_test:
+        best = best_pop_test(markers, genotypes, people, header.populations)
+    return het, best
+
+
 RelatednessReport = Callable[[RelatednessCheck], None]
 """Called with the relatedness check before its policy is applied."""
 
@@ -569,6 +624,9 @@ def run_pipeline(
     if read.vcf is not None:
         check_ref_mismatch(read.vcf, config.filters.max_ref_mismatch)
     called, called_genotypes = keep_called(read.markers, read.genotypes, source.kind)
+    pop_het, best_pop = population_tests(
+        called, called_genotypes, inputs, raw.header, config
+    )
     tallies = tally(called_genotypes.calls)
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
@@ -628,6 +686,8 @@ def run_pipeline(
         dropped_par=dropped_par,
         population_fit=fit,
         relatedness=relatedness,
+        pop_het=pop_het,
+        best_pop=best_pop,
     )
 
 

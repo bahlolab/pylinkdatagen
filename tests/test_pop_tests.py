@@ -1,0 +1,496 @@
+"""`--pop-het-test` and `--best-pop-test`: the chi-square of genotypes against a
+population's frequencies, and the tables that report it."""
+
+import dataclasses
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from test_run import (
+    AUTOSOMAL,
+    X_SITES,
+    genetic_map,
+    make_inputs,
+    run_args,
+    site_table,
+)
+from typer.testing import CliRunner
+
+from pylinkdatagen.cli import app
+from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers
+from pylinkdatagen.options import (
+    MendelAction,
+    PopHetMode,
+    RelatednessCheckPolicy,
+    SexCheckPolicy,
+)
+from pylinkdatagen.pop_test_tables import (
+    best_pop_text,
+    pop_het_details,
+    pop_het_summary,
+)
+from pylinkdatagen.pop_tests import (
+    Individual,
+    best_pop_test,
+    individual,
+    pop_het_test,
+    window_rows,
+)
+from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
+
+
+def small_markers(
+    chrom: list[str], frequencies: dict[str, list[float | None]]
+) -> Markers:
+    """Markers with `frequencies` of allele A, one list for each population."""
+    frame = pl.DataFrame(
+        {"id": [f"m{i}" for i in range(len(chrom))], "chrom": chrom, **frequencies}
+    )
+    return Markers(frame, AnnotationFormat.ILLUMINA_LEGACY, freq_allele="A")
+
+
+def small_genotypes(rows: list[list[int]]) -> Genotypes:
+    """Genotypes with a row for each marker and a column for each individual."""
+    calls = np.array(rows, dtype=np.int8)
+    ids = pl.Series([f"m{i}" for i in range(len(rows))])
+    return Genotypes(ids, tuple(("F", str(k)) for k in range(calls.shape[1])), calls)
+
+
+FEMALE = individual("F", "0", "2", 0)
+MALE = individual("F", "1", "1", 1)
+
+
+def test_window_is_closed_and_leaves_out_missing_frequencies() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 6, {"CEU": [0.39, 0.4, 0.5, 0.6, 0.61, None]})
+
+    # Act
+    inside = window_rows(markers, "CEU")
+
+    # Assert
+    assert inside.tolist() == [False, True, True, True, False, False]
+
+
+def test_chi_square_compares_observed_with_hardy_weinberg_counts() -> None:
+    # Arrange: four markers at p = 0.5 expect 1 AA, 2 AB and 1 BB.
+    markers = small_markers(["1"] * 4, {"CEU": [0.5] * 4})
+    genotypes = small_genotypes([[0, 0], [1, 0], [1, 0], [2, 0]])
+
+    # Act
+    test = pop_het_test(
+        markers, genotypes, (FEMALE, dataclasses.replace(FEMALE, column=1)), "CEU"
+    )
+
+    # Assert
+    assert test is not None
+    assert test.autosome_chi2() == pytest.approx((0.0, 12.0))
+    assert test.genome.tallies[1].chi2 == pytest.approx(12.0)
+    assert test.autosome is not None
+    assert test.autosome.snps == 4
+    assert test.autosome.mean_het == pytest.approx(0.5)
+
+
+def test_markers_outside_the_window_are_not_tested() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 3, {"CEU": [0.5, 0.1, 0.9]})
+    genotypes = small_genotypes([[1], [0], [2]])
+
+    # Act
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+
+    # Assert
+    assert test is not None
+    assert test.genome.snps == 1
+
+
+def test_no_marker_in_the_window_gives_no_test() -> None:
+    # Arrange
+    markers = small_markers(["1"], {"CEU": [0.1]})
+    genotypes = small_genotypes([[0]])
+
+    # Act
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+
+    # Assert
+    assert test is None
+
+
+def test_frequencies_of_allele_b_are_turned_into_those_of_allele_a() -> None:
+    # Arrange: both rows of one marker, p(B) = 0.45 and p(A) = 0.55 with 0 = AA.
+    legacy = small_markers(["1"] * 2, {"CEU": [0.55] * 2})
+    version2 = dataclasses.replace(
+        small_markers(["1"] * 2, {"CEU": [0.45] * 2}), freq_allele="B"
+    )
+    genotypes = small_genotypes([[0], [1]])
+
+    # Act
+    expected = [
+        pop_het_test(m, genotypes, (FEMALE,), "CEU") for m in (legacy, version2)
+    ]
+
+    # Assert
+    assert expected[0] is not None
+    assert expected[1] is not None
+    assert expected[0].genome.exp_aa == pytest.approx(expected[1].genome.exp_aa)
+
+
+def test_male_x_calls_are_hemizygous_and_a_heterozygous_one_is_missing() -> None:
+    # Arrange: two X markers at p = 0.5. The male has an AA call and a heterozygous call.
+    markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[0], [1]])
+
+    # Act
+    test = pop_het_test(markers, genotypes, (individual("F", "1", "1", 0),), "CEU")
+
+    # Assert
+    assert test is not None
+    x = test.chromosomes[-1].tallies[0]
+    assert (x.geno, x.miss, x.hom_aa, x.het, x.hom_bb) == (1, 1, 1, 0, 0)
+    assert (x.exp_aa, x.exp_het, x.exp_bb) == (0.5, 0.0, 0.5)
+    assert test.autosome is None
+
+
+def test_chromosome_without_markers_has_no_chi_square() -> None:
+    # Arrange
+    markers = small_markers(["1"], {"CEU": [0.5]})
+    genotypes = small_genotypes([[1]])
+
+    # Act
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+
+    # Assert
+    assert test is not None
+    empty = test.chromosomes[1]
+    assert (empty.label, empty.snps, empty.mean_het) == ("2", 0, -9.0)
+    assert empty.tallies[0].chi2 == -9.0
+
+
+def test_best_population_is_the_one_with_the_smallest_chi_square() -> None:
+    # Arrange: genotypes of heterozygotes fit p = 0.5 better than p = 0.4.
+    markers = small_markers(["1"] * 4, {"AAA": [0.4] * 4, "BBB": [0.5] * 4})
+    genotypes = small_genotypes([[1], [1], [1], [1]])
+
+    # Act
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB"))
+
+    # Assert
+    assert best.best(0) == "BBB"
+
+
+def test_best_population_is_the_first_on_a_tie_and_when_there_is_no_value() -> None:
+    # Arrange
+    markers = small_markers(
+        ["1"] * 2, {"AAA": [0.5] * 2, "BBB": [0.5] * 2, "CCC": [0.1] * 2}
+    )
+    genotypes = small_genotypes([[1], [1]])
+
+    # Act
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB", "CCC"))
+
+    # Assert
+    assert best.best(0) == "AAA"
+    assert best.tests[2] is None
+
+
+def test_summary_table_has_a_row_for_each_individual() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 4, {"CEU": [0.5] * 4})
+    genotypes = small_genotypes([[0, 1], [1, 1], [1, 1], [2, 1]])
+    test = pop_het_test(markers, genotypes, (FEMALE, MALE), "CEU")
+    assert test is not None
+
+    # Act
+    text = pop_het_summary(test)
+
+    # Assert
+    assert text.splitlines() == [
+        "Family\tMember\tSex\tGenomeChi^2\tAutosomeChi^2",
+        "F\t0\tFemale\t  0.000\t   0.000",
+        "F\t1\tMale\t  4.000\t   4.000",
+    ]
+
+
+def test_sex_of_an_individual_with_no_recorded_sex_is_spelled_unknown() -> None:
+    # Arrange
+    markers = small_markers(["1"], {"CEU": [0.5]})
+    genotypes = small_genotypes([[1]])
+    test = pop_het_test(markers, genotypes, (individual("F", "9", "0", 0),), "CEU")
+    assert test is not None
+
+    # Act
+    text = pop_het_summary(test)
+
+    # Assert
+    assert text.splitlines()[1].split("\t")[2] == "Unknown"
+
+
+def test_details_table_depends_on_the_mode() -> None:
+    # Arrange
+    markers = small_markers(["1", "2"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[1], [1]])
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+    assert test is not None
+
+    # Act
+    texts = {m: pop_het_details(test, m, None) for m in PopHetMode if m != "summary"}
+
+    # Assert
+    assert "Hom_AA" in texts[PopHetMode.VERBOSE]
+    assert "   1\t      1" not in texts[PopHetMode.VERBOSE]
+    assert "ObsGeno" in texts[PopHetMode.PER_CHR]
+    assert "Expect" not in texts[PopHetMode.PER_CHR]
+    assert "   1\t      1" in texts[PopHetMode.PER_CHR_VERBOSE]
+    assert "Expect" in texts[PopHetMode.PER_CHR_VERBOSE]
+
+
+def test_details_table_lists_only_the_chromosomes_asked_for() -> None:
+    # Arrange
+    markers = small_markers(["1", "2"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[1], [1]])
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+    assert test is not None
+
+    # Act
+    text = pop_het_details(test, PopHetMode.PER_CHR, {"2"})
+
+    # Assert
+    rows = [line.split("\t")[0].strip() for line in text.splitlines()]
+    assert "2" in rows
+    assert "1" not in rows
+    assert "3" not in rows
+
+
+def test_best_table_marks_populations_with_no_marker_as_not_available() -> None:
+    # Arrange
+    markers = small_markers(["1"] * 2, {"AAA": [0.5] * 2, "BBB": [0.1] * 2})
+    genotypes = small_genotypes([[1], [1]])
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB"))
+
+    # Act
+    lines = best_pop_text(best).splitlines()
+
+    # Assert
+    assert lines[3] == "Family\tMember\tAAA\tBBB\t\tBEST"
+    assert lines[5] == "F\t0\t2.000\tN/A\t\tAAA"
+    assert lines[7] == "Number of SNPs\t\t2\t0"
+    assert lines[8] == "Mean heterozyg\t\t0.500\tN/A"
+
+
+# ---- `linkdatagen run` ---------------------------------------------------------------
+
+
+def window_inputs(tmp_path: Path) -> dict[str, Path]:
+    """The synthetic family with every site's frequency in the window.
+
+    `ALL` is 0.5 at every site, so the Mendel-error site at index 10 is in the window;
+    `OTHER` is 0.45.
+    """
+    inputs = make_inputs(tmp_path)
+    sites = site_table().with_columns(
+        pl.lit(0.5).alias("ALL"), pl.lit(0.45).alias("OTHER")
+    )
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+    return inputs
+
+
+def pop_config(inputs: dict[str, Path], **options: object) -> RunConfig:
+    return RunConfig(
+        ped=inputs["ped"],
+        vcfs=(inputs["vcf"],),
+        annotation=inputs["annot"],
+        pop="ALL",
+        sex_check=SexCheckPolicy.OFF,
+        relatedness_check=RelatednessCheckPolicy.OFF,
+        **options,  # ty: ignore[invalid-argument-type]
+    )
+
+
+@pytest.mark.divergence(2)
+def test_pop_het_test_does_not_restrict_the_other_outputs(tmp_path: Path) -> None:
+    # Arrange: the default annotation has frequencies from 0.2 to 0.5, so only the
+    # last third of the markers are in the window.
+    inputs = make_inputs(tmp_path)
+    plain = inputs["out"].with_name("plain")
+    CliRunner().invoke(app, run_args(inputs, "--out", str(plain)))
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", "summary"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    out = inputs["out"]
+    for name in ("orderedSNPs.txt", "selectedSNPs.txt", "MendelErrors.txt"):
+        assert (out / name).read_bytes() == (plain / name).read_bytes(), name
+    ordered = (out / "orderedSNPs.txt").read_text().splitlines()
+    assert len(ordered) > AUTOSOMAL // 2
+    assert (out / "popHetTest.txt").exists()
+    assert not (plain / "popHetTest.txt").exists()
+
+
+@pytest.mark.divergence(2)
+def test_pop_het_test_counts_markers_that_a_mendel_action_removes(
+    tmp_path: Path,
+) -> None:
+    # Arrange: site 10 has a Mendelian error and is in the window.
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = run_pipeline(
+        pop_config(
+            inputs, pop_het_test=PopHetMode.SUMMARY, mendel=MendelAction.REMOVE_SNPS
+        )
+    )
+
+    # Assert
+    assert result.pop_het is not None
+    assert result.pop_het.autosome is not None
+    assert result.pop_het.autosome.snps == AUTOSOMAL
+    assert result.pop_het.genome.snps == AUTOSOMAL + X_SITES
+    assert result.after_mendel == AUTOSOMAL + X_SITES - 1
+
+
+@pytest.mark.divergence(14)
+@pytest.mark.parametrize("action", [MendelAction.REMOVE_SNPS, MendelAction.REMOVE_GPF])
+def test_best_pop_test_does_not_see_what_the_mendel_action_changes(
+    tmp_path: Path, action: MendelAction
+) -> None:
+    # Arrange: removeGPF sets the genotypes of the Mendel-error site missing.
+    inputs = window_inputs(tmp_path)
+    kept = run_pipeline(
+        pop_config(inputs, best_pop_test=True, mendel=MendelAction.KEEP)
+    )
+
+    # Act
+    acted = run_pipeline(pop_config(inputs, best_pop_test=True, mendel=action))
+
+    # Assert
+    assert acted.best_pop is not None
+    assert kept.best_pop is not None
+    assert acted.best_pop.populations == ("ALL", "OTHER")
+    for ours, theirs in zip(acted.best_pop.tests, kept.best_pop.tests, strict=True):
+        assert ours is not None
+        assert theirs is not None
+        assert ours.autosome_chi2() == theirs.autosome_chi2()
+        assert ours.genome.tallies == theirs.genome.tallies
+    wiped = (
+        acted.genotypes.calls.shape[0] != kept.genotypes.calls.shape[0]
+        or (acted.genotypes.calls != kept.genotypes.calls).any()
+    )
+    assert wiped
+
+
+@pytest.mark.divergence(51)
+def test_best_pop_test_runs_with_the_other_options(tmp_path: Path) -> None:
+    # Arrange
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        run_args(
+            inputs, "--best-pop-test", "--pop-het-test", "per-chr", "--prog", "merlin"
+        ),
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    out = inputs["out"]
+    assert (out / "bestPopTest.txt").exists()
+    assert (out / "popHetTest.txt").exists()
+    assert (out / "popHetTestDetails.txt").exists()
+    assert (out / "merlin" / "merlin_1_fam.ped").exists()
+    assert (out / "selectedSNPs.txt").exists()
+
+
+@pytest.mark.divergence(52)
+def test_sex_with_no_recorded_value_is_spelled_unknown_in_the_summary(
+    tmp_path: Path,
+) -> None:
+    # Arrange: an individual whose pedigree sex is 0.
+    inputs = window_inputs(tmp_path)
+    inputs["ped"].write_text(
+        "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 0 2\nF C2 P1 P2 2 2\n"
+    )
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--pop-het-test", "summary", "--sex-check", "off")
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    rows = (inputs["out"] / "popHetTest.txt").read_text().splitlines()[1:]
+    assert [r.split("\t")[2] for r in rows] == ["Male", "Female", "Unknown", "Female"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "details"),
+    [
+        ("summary", False),
+        ("verbose", True),
+        ("per-chr", True),
+        ("per-chr-verbose", True),
+    ],
+)
+def test_pop_het_test_writes_the_details_table_for_every_mode_but_summary(
+    tmp_path: Path, mode: str, details: bool
+) -> None:
+    # Arrange
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", mode))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    out = inputs["out"]
+    assert (out / "popHetTest.txt").exists()
+    assert (out / "popHetTestDetails.txt").exists() is details
+    assert not (out / "bestPopTest.txt").exists()
+
+
+def test_run_writes_no_population_test_table_unless_asked(tmp_path: Path) -> None:
+    # Arrange
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    names = {p.name for p in inputs["out"].iterdir()}
+    assert not names & {"popHetTest.txt", "popHetTestDetails.txt", "bestPopTest.txt"}
+
+
+def test_pop_het_test_stops_when_no_marker_is_in_the_window(tmp_path: Path) -> None:
+    # Arrange: the default annotation's frequencies are 0.2 to 0.5, so use a population
+    # with frequencies outside the window.
+    inputs = window_inputs(tmp_path)
+    sites = site_table().with_columns(pl.lit(0.1).alias("ALL"))
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", "summary"))
+
+    # Assert
+    assert result.exit_code != 0
+    assert "from 0.4 to 0.6" in str(result.exception)
+
+
+def test_individual_keeps_its_genotype_column() -> None:
+    # Arrange and act
+    person = Individual("F", "1", "Male", 3)
+
+    # Assert
+    assert person.male
+    assert person.column == 3

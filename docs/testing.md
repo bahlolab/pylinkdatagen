@@ -79,6 +79,14 @@ The same file also converts `annot610.txt` with `linkdatagen annot convert-legac
 
 The synthetic tests in `tests/test_finalreport_run.py` run without the oracle cache. They cover sample matching, a missing sample, a SNP absent from the annotation, a mislabelled file, version-2 array annotations and each stop.
 
+## Population tests
+
+`--pop-het-test` and `--best-pop-test` are compared with the scenarios `illumina_famT_610_pophet_exact`, `illumina_famA_610_pophet_exact`, `illumina_famT_610_bestpop_exact` and `illumina_famA_610_bestpop_exact`. Each reads the Smith et al. FinalReport of the one typed individual (T-1, a male, and A-7, a female) with the annotation that `exact_annot.pl` derives, so r997 and the port test the same markers. r997 runs with `-binsize 0` and `-MendelErrors keep`, so it has removed no marker and wiped no genotype before its test, which is what the port's test sees in every run (divergences 2 and 14). The first scenario runs the four `-popHetTest` modes in separate output folders. The `bestpop` scenarios first drop the markers that lack a frequency for any population, because the port tests only markers that have a frequency for `--pop`.
+
+`tests/test_pop_tests_oracle.py` runs the pipeline on the same inputs and requires `popHetTest.txt`, `popHetTestDetails.txt` and `bestPopTest.txt` to match r997 line by line. Three differences are allowed. The port's files end with a newline and r997's do not. The first line of `bestPopTest.txt` names the port's option. The details table ends with notes, and the port words two of them differently or leaves them out. The tests carry the `oracle` marker.
+
+The synthetic tests in `tests/test_pop_tests.py` run without the oracle cache. They check hand-computed chi-squares, the window, a male's X chromosome, the best population and the tables. They also run `linkdatagen run` on a family whose every marker is in the window, with a Mendel error that `--mendel removeSNPs` removes and `--mendel removeGPF` wipes, to show that the tests are unaffected (divergences 2 and 14).
+
 ## Loading the PLINK files into PLINK
 
 A byte-for-byte match with r997 cannot catch a fault that r997 shares, so `scripts/plink_check.py` loads `plink.ped` and `plink.map` into PLINK 1.9 and plink2:

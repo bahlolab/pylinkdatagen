@@ -9157,6 +9157,119 @@
     }
    ]
   },
+  "illumina_famA_610_bestpop_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "0c5fbb9266682cce8590708c538a629d2b554c6d76c5beb411107a8e8cc9af08",
+     "sha256_sorted": "286b061c7918a7066c06e0873ebb1341a44be9d0070c083c709902ce4ed11546",
+     "lines": 459708
+    },
+    "base/annot610.txt": {
+     "sha256": "e9605c333184170320af9db6bc62396e811ec1c2e040b9f5ede462710db8ab22",
+     "sha256_sorted": "f25204a4b90026c24a475917787206d3d6fac912a17c5a108f84f440b21e810f",
+     "lines": 461262
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "510c3d6a0114f4599dff0acd7b9046b3baa739bbf0cee09ab34ebb7175051682",
+     "sha256_sorted": "ec6ab4b47ae6d195acb974fa81dc1e01af5b4595c2af54c21c98d95742b12e57",
+     "lines": 11
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "87340853ec942614dfe9ada7af7fc4f59c89d5285fb76a38ead412b34d9288d8",
+     "sha256_sorted": "b15c17d64769fcd74a48e7fcaf6dabb4b840177f6c6fa8b94cb9ad51eba44a82",
+     "lines": 10
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "8520c5aecb42c596d06808b8c59be91f8cca6e129f33b1bee1ed967e71e14e48",
+     "sha256_sorted": "82d3334525cc81ab03115b01c05fb59a14209d0533410f0701cf1dd908762258",
+     "lines": 24
+    },
+    "out_tables/bestPopTest.txt": {
+     "sha256": "40b3a05c954a9db5ded5132a14e4377bfb0b4fb4bc9dbe018aceae15d8f0e8e1",
+     "sha256_sorted": "f6422a31902a5f2b59221348a52723845094deaf189e2c2a224930f7581e8681",
+     "lines": 10
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "f7a1e10643ac1a4d523961c127b8f65e321291fdbb3ff04bae257d386f1e66d7",
+     "sha256_sorted": "615e37d3cd121495ea78a4da4a2d8b27b9d9df381f3791228d487555a23e4b3c",
+     "lines": 10
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "4580a3f5a5bd642642029f87c4b66b405dbc5919f0d4b9602a1bd63b4f0d1dc2",
+     "sha256_sorted": "db1b81676b496eaabde555ff4eb6cc4d6b8582cd8624f43696943eac2f1e60c9",
+     "lines": 791
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "c77099533442e0debddcdb20325f11235b83e7c957f3f511cd6e7c011f27372a",
+     "sha256_sorted": "fb5e4ca20aade88d51227584938651aa9aa51c3a51014f9a24519aad4c1f69c7",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "a6c51d90430d8f3111756bcc7806a73f51b79b93642974aca10c3f950a785c72",
+     "sha256_sorted": "9c94219119830f9644a7aacbe2722acf91dee3c78d424718b57421944cbe618c",
+     "lines": 83025
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "a4fb742d59f749973f8ad42774a65745ccb67ee2bd21e1f8458398221633a0ae",
+     "sha256_sorted": "e64b3d38b389bf5203b1a1ed97d2a6d38588c4acdcbc884a642a2619a5f15a8e",
+     "lines": 10
+    },
+    "out_tables/popHetTest.txt": {
+     "sha256": "62ecfbbe6d07a99ac3835db6cdf64ef387e0c111e1d3a9828cf325a1fdb28e8d",
+     "sha256_sorted": "b6b4c20796a6a646808276d1a89d4698e46c66c6320cecc3075bf67843389f00",
+     "lines": 2
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "8e08eb6bc01cd3865330ffad3fcdeab067cd0ad0a3022cc7f51eb3124052fc74",
+     "sha256_sorted": "9b7b4cb6f2efc43856f4a9ddfafa4515650067bb9d0c4548321b4c34e2032d9f",
+     "lines": 82955
+    }
+   },
+   "steps": [
+    {
+     "seconds": 3.19,
+     "max_rss_kib": 1456
+    },
+    {
+     "seconds": 5.52,
+     "max_rss_kib": 307232
+    },
+    {
+     "seconds": 82.87,
+     "max_rss_kib": 565996
+    }
+   ]
+  },
   "illumina_famA_610_exact": {
    "files": {
     "annot/annot610.txt": {
@@ -9878,6 +9991,110 @@
     {
      "seconds": 15.4,
      "max_rss_kib": 1263332
+    }
+   ]
+  },
+  "illumina_famA_610_pophet_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "2bd69ae9565ebe30267d96e7ceee1f1d23346c2ea6f8bb19317e8c6bd6a3fdb9",
+     "sha256_sorted": "98bb2dc5459fbfb769456c0e7a2c35dbf4f644063ff2cd9f62ab4f91b72cd1b5",
+     "lines": 580694
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "7aba0bfcfb90ddedc8714e4ec73c3d01fa9a102c84ae8a4f35ce42d48b80f4e9",
+     "sha256_sorted": "13cf15ec9a0e54b34c9f71102896b15e2af480fa517df2468a3f09d01c9841b8",
+     "lines": 11
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "87340853ec942614dfe9ada7af7fc4f59c89d5285fb76a38ead412b34d9288d8",
+     "sha256_sorted": "b15c17d64769fcd74a48e7fcaf6dabb4b840177f6c6fa8b94cb9ad51eba44a82",
+     "lines": 10
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "8439eabb8455ca32950a57d230d6e8f89ce664ea2ef8e1b7c77b0800218a1b13",
+     "sha256_sorted": "c376d4e7c5b97dcc5f2dc92d8e092efd2f798cee738c8e3ab1e9b21919a82221",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "f7a76dea4202aef67c4cfe22b3220fc8ab51d333ab0960b969cc86e3c4c6d5fe",
+     "sha256_sorted": "4c2aa74405375fb93c16aae96024fad67b380ee53b790be30e3b91a60fb13a68",
+     "lines": 10
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "de4fec45b39467a745451fe6336c78458bc4c0b89ad04d22c47c9e0f2a5dd031",
+     "sha256_sorted": "a6413f4614140c4ad0c517230f4b86247ecdc024d0ed4d7b2e1817483be3b63c",
+     "lines": 882
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "c77099533442e0debddcdb20325f11235b83e7c957f3f511cd6e7c011f27372a",
+     "sha256_sorted": "fb5e4ca20aade88d51227584938651aa9aa51c3a51014f9a24519aad4c1f69c7",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "7fad8a28e0d6655872d4e4bb671d0081e605598a4e7e705c333e9c2f8a767449",
+     "sha256_sorted": "c0660aa8170251c7cbc632d04c18385694fc4419d0b6c94f35da018f0de238f7",
+     "lines": 98105
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "a4fb742d59f749973f8ad42774a65745ccb67ee2bd21e1f8458398221633a0ae",
+     "sha256_sorted": "e64b3d38b389bf5203b1a1ed97d2a6d38588c4acdcbc884a642a2619a5f15a8e",
+     "lines": 10
+    },
+    "out_tables/popHetTest.txt": {
+     "sha256": "1cead78f0568dcaae158e569d979c00b784cb2735e43a2cea24b118528de90c1",
+     "sha256_sorted": "93ff5c5cd42ef1e6cfe82bf0a94d6881475d150bf42409e073c384adf3342c95",
+     "lines": 2
+    },
+    "out_tables/popHetTestDetails.txt": {
+     "sha256": "2dd7de627db0e3dead90acd28093052e4c0b661371bca72587dddc8bccb758ee",
+     "sha256_sorted": "83f63ebdf17bad3be39d3571698057a4fb0cc89ad9b966a1792c0c5294355e1c",
+     "lines": 60
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "c88f7704d548770be7be5a45b35c6b5f0bf66482be5dbaa8da429529ab34692a",
+     "sha256_sorted": "37c8522b6398ccbbc4317303fa7c6e30902ae9f6c5615e4c09c33c361265f825",
+     "lines": 98035
+    }
+   },
+   "steps": [
+    {
+     "seconds": 4.39,
+     "max_rss_kib": 353448
+    },
+    {
+     "seconds": 5.09,
+     "max_rss_kib": 489020
     }
    ]
   },
@@ -10946,6 +11163,119 @@
     }
    ]
   },
+  "illumina_famT_610_bestpop_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "82f4ddbfb61fba2f7d8db286eec72f24d8e06fe4a36d47fbedaa9f8a9338bfef",
+     "sha256_sorted": "7230757dd63145b399535f85f0b85747b211f3cb65a091025a26eabbf4833ccb",
+     "lines": 459704
+    },
+    "base/annot610.txt": {
+     "sha256": "e9605c333184170320af9db6bc62396e811ec1c2e040b9f5ede462710db8ab22",
+     "sha256_sorted": "f25204a4b90026c24a475917787206d3d6fac912a17c5a108f84f440b21e810f",
+     "lines": 461262
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "7ead5deead337d24da9a75f7d8599e222c0035632291241662c74f33a1627395",
+     "sha256_sorted": "dfae1e27faad40f79e4656e41b04b8846f5e3402c2a9aaf64c2b4b40a2330713",
+     "lines": 13
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "99d26bc1396d0f122fb3ae30c0db463e6511e8919919d82a00b32192a7dc7649",
+     "sha256_sorted": "971cd003c47536713b65b6d42276f7891c4c40cbfae5d965aa065c52d481a28d",
+     "lines": 12
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "436d7bc326c7ff476123ed3469df8ae53b83e2cf821d195fd0d285d3a7dec2af",
+     "sha256_sorted": "f0ee783c0b028dd84f142b2a668a55d27207e2728a1c25da28ba8a0cc6139eda",
+     "lines": 24
+    },
+    "out_tables/bestPopTest.txt": {
+     "sha256": "e532bf39eb19e222c002e57359b70d2679a686972f2b2bc5933b9844c82ea271",
+     "sha256_sorted": "77ce0471a92671b371ff5787ce3733ef26429d4ef56eb84d4d71f56b47848920",
+     "lines": 10
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "dee30a92354691d63657388934c8f9d1c63cf33d84481960c50fd7d90f63beb8",
+     "sha256_sorted": "2f98c8326e4bd900ee3be5a7c09472ac9b3165706c6adefceef09501c466cd9e",
+     "lines": 12
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "76edabd71505bf35bc12a9f4fe8cf790de4bbebbce74b56f58ccb148f8ccdc13",
+     "sha256_sorted": "3813900dd6478565e8ac400da30b7a4d8eddb2fc018f1276c96ea279034283fb",
+     "lines": 789
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "c2caec8048b0454fc2e8b9940a023c3e0b923281b5c7609d15841b647ef96709",
+     "sha256_sorted": "e16d6ac5ad59deaf6d38fed2fcf12f9ca8215b893b5accae16d9558194283419",
+     "lines": 83028
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_tables/popHetTest.txt": {
+     "sha256": "04b34af61c31f28a38fc3f92b469639226f3a72da6a2469dc28cbb7b0ae8e7e0",
+     "sha256_sorted": "04b34af61c31f28a38fc3f92b469639226f3a72da6a2469dc28cbb7b0ae8e7e0",
+     "lines": 2
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "5a221cf5eeaefc082b15bb9974d87fb5a57d68d4b123e2624614c8a39b25a8a5",
+     "sha256_sorted": "e44e2e390c666a2256dfd5b694444843d7b48b61f327368cb06f31d1277cf68b",
+     "lines": 82958
+    }
+   },
+   "steps": [
+    {
+     "seconds": 3.2,
+     "max_rss_kib": 1432
+    },
+    {
+     "seconds": 5.49,
+     "max_rss_kib": 302192
+    },
+    {
+     "seconds": 84.2,
+     "max_rss_kib": 563264
+    }
+   ]
+  },
   "illumina_famT_610_exact": {
    "files": {
     "annot/annot610.txt": {
@@ -11667,6 +11997,372 @@
     {
      "seconds": 15.19,
      "max_rss_kib": 1261324
+    }
+   ]
+  },
+  "illumina_famT_610_pophet_exact": {
+   "files": {
+    "annot/annot610.txt": {
+     "sha256": "03cd3fe5d0efb85f33b9399962c5d5de08de27620082fb27e8159a68a609a999",
+     "sha256_sorted": "2c3c2c6a1b6c3ba4ee81e349cc458850d00d9881dbc6e16cd43815585c289602",
+     "lines": 581025
+    },
+    "out_perchr_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_perchr_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_perchr_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2d0a33e8e6be2e60a289ad93860fff250489a9bad6b4c2f0673de2971c8315f5",
+     "sha256_sorted": "5f1324fc2672fd34c159ddb9c6bcd35c0f741b70ca20ffced9cca709184ef3f3",
+     "lines": 13
+    },
+    "out_perchr_tables/MendelErrorsPerSample.txt": {
+     "sha256": "99d26bc1396d0f122fb3ae30c0db463e6511e8919919d82a00b32192a7dc7649",
+     "sha256_sorted": "971cd003c47536713b65b6d42276f7891c4c40cbfae5d965aa065c52d481a28d",
+     "lines": 12
+    },
+    "out_perchr_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "96877a0a375e817aaf1b36c843889dc08764319676181963b4cecc0ba2a10dba",
+     "sha256_sorted": "2cc0c7506854bcfa18024a1bc9c8f5135a7509860aad88ced6cd70de3fd4202f",
+     "lines": 24
+    },
+    "out_perchr_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchr_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "dee30a92354691d63657388934c8f9d1c63cf33d84481960c50fd7d90f63beb8",
+     "sha256_sorted": "2f98c8326e4bd900ee3be5a7c09472ac9b3165706c6adefceef09501c466cd9e",
+     "lines": 12
+    },
+    "out_perchr_tables/chrX_SNPs.txt": {
+     "sha256": "27275b1b33034f125cac79691de7fbab1abfeb01e1c71cb212a338c77ea7d696",
+     "sha256_sorted": "85d3179095adee86e6f40fb137bea63d45898d6ca4ff2863e4bc30ed8ee5cdba",
+     "lines": 2303
+    },
+    "out_perchr_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchr_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchr_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_perchr_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_perchr_tables/orderedSNPs.txt": {
+     "sha256": "4cae70e1731c9c2a5385a95227e403e541fefdd5a7506aff746219f12d7da83b",
+     "sha256_sorted": "0a1dfdf60111c6a659b1b0033173602e7e08cc40fd4caef70c9d1bee3445b383",
+     "lines": 99622
+    },
+    "out_perchr_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_perchr_tables/popHetTest.txt": {
+     "sha256": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "sha256_sorted": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "lines": 2
+    },
+    "out_perchr_tables/popHetTestDetails.txt": {
+     "sha256": "46981e2251049dede05769ef68fb0d12ed57c72256602fc839d3f565af6d6699",
+     "sha256_sorted": "1a7c9cd86cda1bb8fc9c1814a02308b84b5113c3736f58cd0bc7b18c94a4fb93",
+     "lines": 36
+    },
+    "out_perchr_tables/selectedSNPs.txt": {
+     "sha256": "6c90b8825d6963b6dd9c656118bc44906a831280c4504fba0daca46c8e158ece",
+     "sha256_sorted": "09a5696bf0fb4af3abba48aa22f7c7e7b5b580b01731177dcdfcb16f84aa4894",
+     "lines": 99552
+    },
+    "out_perchrverbose_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_perchrverbose_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_perchrverbose_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2d0a33e8e6be2e60a289ad93860fff250489a9bad6b4c2f0673de2971c8315f5",
+     "sha256_sorted": "5f1324fc2672fd34c159ddb9c6bcd35c0f741b70ca20ffced9cca709184ef3f3",
+     "lines": 13
+    },
+    "out_perchrverbose_tables/MendelErrorsPerSample.txt": {
+     "sha256": "99d26bc1396d0f122fb3ae30c0db463e6511e8919919d82a00b32192a7dc7649",
+     "sha256_sorted": "971cd003c47536713b65b6d42276f7891c4c40cbfae5d965aa065c52d481a28d",
+     "lines": 12
+    },
+    "out_perchrverbose_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "96877a0a375e817aaf1b36c843889dc08764319676181963b4cecc0ba2a10dba",
+     "sha256_sorted": "2cc0c7506854bcfa18024a1bc9c8f5135a7509860aad88ced6cd70de3fd4202f",
+     "lines": 24
+    },
+    "out_perchrverbose_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchrverbose_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "dee30a92354691d63657388934c8f9d1c63cf33d84481960c50fd7d90f63beb8",
+     "sha256_sorted": "2f98c8326e4bd900ee3be5a7c09472ac9b3165706c6adefceef09501c466cd9e",
+     "lines": 12
+    },
+    "out_perchrverbose_tables/chrX_SNPs.txt": {
+     "sha256": "27275b1b33034f125cac79691de7fbab1abfeb01e1c71cb212a338c77ea7d696",
+     "sha256_sorted": "85d3179095adee86e6f40fb137bea63d45898d6ca4ff2863e4bc30ed8ee5cdba",
+     "lines": 2303
+    },
+    "out_perchrverbose_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchrverbose_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_perchrverbose_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_perchrverbose_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_perchrverbose_tables/orderedSNPs.txt": {
+     "sha256": "4cae70e1731c9c2a5385a95227e403e541fefdd5a7506aff746219f12d7da83b",
+     "sha256_sorted": "0a1dfdf60111c6a659b1b0033173602e7e08cc40fd4caef70c9d1bee3445b383",
+     "lines": 99622
+    },
+    "out_perchrverbose_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_perchrverbose_tables/popHetTest.txt": {
+     "sha256": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "sha256_sorted": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "lines": 2
+    },
+    "out_perchrverbose_tables/popHetTestDetails.txt": {
+     "sha256": "1214b304ab2fa2613c73a6fde6789c48cf2a4d774624e9ec59e5bd1d3f5da296",
+     "sha256_sorted": "3829b649c0e7b0b48f5869f32454f3193e80196ce62121615fd966ad7469bd50",
+     "lines": 60
+    },
+    "out_perchrverbose_tables/selectedSNPs.txt": {
+     "sha256": "6c90b8825d6963b6dd9c656118bc44906a831280c4504fba0daca46c8e158ece",
+     "sha256_sorted": "09a5696bf0fb4af3abba48aa22f7c7e7b5b580b01731177dcdfcb16f84aa4894",
+     "lines": 99552
+    },
+    "out_summary_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_summary_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_summary_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2d0a33e8e6be2e60a289ad93860fff250489a9bad6b4c2f0673de2971c8315f5",
+     "sha256_sorted": "5f1324fc2672fd34c159ddb9c6bcd35c0f741b70ca20ffced9cca709184ef3f3",
+     "lines": 13
+    },
+    "out_summary_tables/MendelErrorsPerSample.txt": {
+     "sha256": "99d26bc1396d0f122fb3ae30c0db463e6511e8919919d82a00b32192a7dc7649",
+     "sha256_sorted": "971cd003c47536713b65b6d42276f7891c4c40cbfae5d965aa065c52d481a28d",
+     "lines": 12
+    },
+    "out_summary_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "96877a0a375e817aaf1b36c843889dc08764319676181963b4cecc0ba2a10dba",
+     "sha256_sorted": "2cc0c7506854bcfa18024a1bc9c8f5135a7509860aad88ced6cd70de3fd4202f",
+     "lines": 24
+    },
+    "out_summary_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_summary_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "dee30a92354691d63657388934c8f9d1c63cf33d84481960c50fd7d90f63beb8",
+     "sha256_sorted": "2f98c8326e4bd900ee3be5a7c09472ac9b3165706c6adefceef09501c466cd9e",
+     "lines": 12
+    },
+    "out_summary_tables/chrX_SNPs.txt": {
+     "sha256": "27275b1b33034f125cac79691de7fbab1abfeb01e1c71cb212a338c77ea7d696",
+     "sha256_sorted": "85d3179095adee86e6f40fb137bea63d45898d6ca4ff2863e4bc30ed8ee5cdba",
+     "lines": 2303
+    },
+    "out_summary_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_summary_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_summary_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_summary_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_summary_tables/orderedSNPs.txt": {
+     "sha256": "4cae70e1731c9c2a5385a95227e403e541fefdd5a7506aff746219f12d7da83b",
+     "sha256_sorted": "0a1dfdf60111c6a659b1b0033173602e7e08cc40fd4caef70c9d1bee3445b383",
+     "lines": 99622
+    },
+    "out_summary_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_summary_tables/popHetTest.txt": {
+     "sha256": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "sha256_sorted": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "lines": 2
+    },
+    "out_summary_tables/selectedSNPs.txt": {
+     "sha256": "6c90b8825d6963b6dd9c656118bc44906a831280c4504fba0daca46c8e158ece",
+     "sha256_sorted": "09a5696bf0fb4af3abba48aa22f7c7e7b5b580b01731177dcdfcb16f84aa4894",
+     "lines": 99552
+    },
+    "out_verbose_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_verbose_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "9790fa96438a8773f1fb8c08306da2886337f8e2499f17268cf40e12c2421bf8",
+     "sha256_sorted": "019ea04ab671788814bc730291dc3f00e19cf63a60b8483114af527eebd64925",
+     "lines": 24
+    },
+    "out_verbose_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2d0a33e8e6be2e60a289ad93860fff250489a9bad6b4c2f0673de2971c8315f5",
+     "sha256_sorted": "5f1324fc2672fd34c159ddb9c6bcd35c0f741b70ca20ffced9cca709184ef3f3",
+     "lines": 13
+    },
+    "out_verbose_tables/MendelErrorsPerSample.txt": {
+     "sha256": "99d26bc1396d0f122fb3ae30c0db463e6511e8919919d82a00b32192a7dc7649",
+     "sha256_sorted": "971cd003c47536713b65b6d42276f7891c4c40cbfae5d965aa065c52d481a28d",
+     "lines": 12
+    },
+    "out_verbose_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "96877a0a375e817aaf1b36c843889dc08764319676181963b4cecc0ba2a10dba",
+     "sha256_sorted": "2cc0c7506854bcfa18024a1bc9c8f5135a7509860aad88ced6cd70de3fd4202f",
+     "lines": 24
+    },
+    "out_verbose_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_verbose_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "dee30a92354691d63657388934c8f9d1c63cf33d84481960c50fd7d90f63beb8",
+     "sha256_sorted": "2f98c8326e4bd900ee3be5a7c09472ac9b3165706c6adefceef09501c466cd9e",
+     "lines": 12
+    },
+    "out_verbose_tables/chrX_SNPs.txt": {
+     "sha256": "27275b1b33034f125cac79691de7fbab1abfeb01e1c71cb212a338c77ea7d696",
+     "sha256_sorted": "85d3179095adee86e6f40fb137bea63d45898d6ca4ff2863e4bc30ed8ee5cdba",
+     "lines": 2303
+    },
+    "out_verbose_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_verbose_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_verbose_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "sha256_sorted": "2808ab2455a1568e01d7dec9fb9710779832a9d858e77b62f52f0c28510563f3",
+     "lines": 2
+    },
+    "out_verbose_tables/missingMarkers.txt": {
+     "sha256": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "sha256_sorted": "73bdc27fa875ce0ea4691443d668cfe3b14ca2d7993c98be912c94a7861f87cb",
+     "lines": 1
+    },
+    "out_verbose_tables/orderedSNPs.txt": {
+     "sha256": "4cae70e1731c9c2a5385a95227e403e541fefdd5a7506aff746219f12d7da83b",
+     "sha256_sorted": "0a1dfdf60111c6a659b1b0033173602e7e08cc40fd4caef70c9d1bee3445b383",
+     "lines": 99622
+    },
+    "out_verbose_tables/pedigree.txt": {
+     "sha256": "4719a433d4fe80f0fefa6b790826649e9f77b0a5cd766f58d45ea613bb1675ae",
+     "sha256_sorted": "c5d13362a4f0b586931843b6bb12d2130a6a86034044f74b339bf0135e951cb4",
+     "lines": 12
+    },
+    "out_verbose_tables/popHetTest.txt": {
+     "sha256": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "sha256_sorted": "9891199812bfc2142c08b6712ff102d29ea2169caa42d39810d786500d14bc63",
+     "lines": 2
+    },
+    "out_verbose_tables/popHetTestDetails.txt": {
+     "sha256": "03cfcd5f7e72bf86dbb56ffe543185cfb3fd5749bb93c3c45601c57a551fae13",
+     "sha256_sorted": "723a9d011116c4b554c0d4795a6461593f4fb3b6b236ac2f9ca31ee28f6d04df",
+     "lines": 12
+    },
+    "out_verbose_tables/selectedSNPs.txt": {
+     "sha256": "6c90b8825d6963b6dd9c656118bc44906a831280c4504fba0daca46c8e158ece",
+     "sha256_sorted": "09a5696bf0fb4af3abba48aa22f7c7e7b5b580b01731177dcdfcb16f84aa4894",
+     "lines": 99552
+    }
+   },
+   "steps": [
+    {
+     "seconds": 4.17,
+     "max_rss_kib": 348588
+    },
+    {
+     "seconds": 5.2,
+     "max_rss_kib": 490156
+    },
+    {
+     "seconds": 4.94,
+     "max_rss_kib": 490020
+    },
+    {
+     "seconds": 5.04,
+     "max_rss_kib": 490172
+    },
+    {
+     "seconds": 5.02,
+     "max_rss_kib": 490172
     }
    ]
   },

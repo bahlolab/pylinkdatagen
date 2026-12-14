@@ -287,7 +287,7 @@ def test_a_position_that_the_annotation_lacks_is_not_compared(tmp_path: Path) ->
     reference = {"rs1": ("1", 100), "rs2": ("1", None)}
 
     # Act
-    parsed = illumina.parse_final_report(path, None, reference)
+    parsed = illumina.parse_final_report(path, None, reference, pass_through=reference)
 
     # Assert
     assert (parsed.compared, parsed.agreeing) == (1, 1)
@@ -333,7 +333,7 @@ def test_a_gsa_final_report_with_an_empty_sample_name_is_read_from_the_top_colum
     reference = {"rs1": ("1", 100), "1:103380393": ("1", 103380393)}
 
     # Act
-    parsed = illumina.parse_final_report(path, None, reference)
+    parsed = illumina.parse_final_report(path, None, reference, pass_through=reference)
 
     # Assert: the sample is named by `Sample ID`, the calls are the Top alleles, the
     # position-style name is matched through the reference, and the other is counted.

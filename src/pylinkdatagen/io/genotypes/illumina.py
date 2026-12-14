@@ -159,18 +159,17 @@ def parse_final_report(
     pass_through: Collection[str] | None = None,
 ) -> ParsedFinalReport:
     """Read a FinalReport once, keeping SNPs that are not insertions or deletions
-    and are named like `rs123` or are a marker of `reference`, for each sample in
+    and are named like `rs123` or are in `pass_through`, for each sample in
     `wanted` (every sample if None).
 
     A file holds one or several samples, told apart by the `Sample ID` column
     wherever it is. A file without that column is one sample, named from the file
     name (`name_from_file`). With `by_sample` false, every row is one sample, as in
-    r997. `reference` maps SNP names to chromosome and position; it also lets a SNP
-    with another name through, such as the `GSA-rs123` or `1:103380393` probes of a
-    Global Screening Array. Rows of the file's first sample are compared with it,
-    when the file has `Chr` and `Position`. `pass_through` names more SNPs to keep,
-    the markers of the annotation that its filters removed, so that they are counted
-    as absent from the annotation as rs-named ones are.
+    r997. `reference` maps SNP names to chromosome and position; rows of the file's
+    first sample are compared with it, when the file has `Chr` and `Position`.
+    `pass_through` names the SNPs with other names to keep, such as the `GSA-rs123`
+    or `1:103380393` probes of a Global Screening Array. It is the ids of a native
+    version-2 annotation, and is None for a legacy one, which keeps r997's rule.
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -226,10 +225,8 @@ def parse_final_report(
             if kept:
                 accumulated.setdefault(sample, _Calls())
             snp = fields[snp_col]
-            if (
-                RS_ID.fullmatch(snp) is None
-                and (reference is None or snp not in reference)
-                and (pass_through is None or snp not in pass_through)
+            if RS_ID.fullmatch(snp) is None and (
+                pass_through is None or snp not in pass_through
             ):
                 parsed.skipped.add(snp)
                 continue

@@ -309,23 +309,24 @@ def select_markers(
         return kept
 
     # Some rows of the v2.0 manifest say `37.2`, a patch of the same build.
-    # The build is decided from the rows that have one. A row with a null or empty
-    # `GenomeBuild` is left out and counted, like an unplaced probe.
-    has_build = pl.col("GenomeBuild").fill_null("").str.strip_chars() != ""
-    built = keep(frame, "no_genome_build", has_build)
-    other_build = built.filter(
-        pl.col("GenomeBuild").str.strip_chars().str.split(".").list.first() != wanted
-    )
+    # Repeated names are found over every probe, as `union_markers` does.
+    unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
+    # The build is decided from the placed probes (`Chr` is not 0) that have one. A
+    # probe with a null or empty `GenomeBuild` is left out and counted.
+    build_text = pl.col("GenomeBuild").fill_null("").str.strip_chars()
+    placed_probes = unique.filter(bare_chroms(pl.col("Chr")) != "0")
+    with_build = placed_probes.filter(build_text != "")
+    other_build = with_build.filter(build_text.str.split(".").list.first() != wanted)
     if other_build.height:
         raise ManifestError(
             f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
         )
-    if built.is_empty() and frame.height:
+    if with_build.is_empty() and placed_probes.height:
         raise ManifestError(f"the manifest has no GenomeBuild, so not {build}")
-    unique = keep(built, "duplicate_name", ~pl.col("Name").is_duplicated())
+    built = keep(unique, "no_genome_build", build_text != "")
     # A SNV on a PLUS or MINUS strand (some v4 probes) has no Top alleles here.
     stranded = keep(
-        unique,
+        built,
         "unsupported_strand",
         pl.col("IlmnStrand").is_in(("TOP", "BOT"))
         | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$"),
@@ -599,6 +600,12 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         places.append(probe_places(probes))
     united, in_manifests, conflicting = union_markers(selected, places)
     combined, reduced = reduce_shared_positions(united)
+    if combined.is_empty():
+        raise ManifestError(
+            "no manifest probe is a usable marker (a SNV with Top alleles, on "
+            "chromosomes 1 to 22 or X, not strand-ambiguous, and not a name that "
+            "differs between manifests)"
+        )
     sites = at_stage("SITES", read_sites, config.sites)
     pops = population_columns(sites)
     if not pops:
@@ -649,7 +656,9 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         )
         if path is not None
     }
-    mapped = add_maps(
+    mapped = at_stage(
+        "--map",
+        add_maps,
         has_frequency.drop("has_site", "matched"),
         at_stage("--map", read_eagle_map, config.genetic_map),
         sex_maps,

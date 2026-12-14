@@ -39,7 +39,8 @@ With more than one `--manifest`, such as the versions of one chip, each manifest
 
 Each probe is counted once, for the first reason below that applies. The terminal shows the counts, and `--report` writes them as JSON.
 
-- A repeated `Name`, which a FinalReport could not tell apart. A probe whose `GenomeBuild` is empty is counted as `no_genome_build` and left out. The build is decided from the other probes, and a manifest whose probes are on another build is a stop. A manifest file name must not contain a comma, because the header joins the names with commas.
+- A repeated `Name`, which a FinalReport could not tell apart. This is checked over every probe, before any other reason.
+- A probe whose `GenomeBuild` is empty, counted as `no_genome_build`. The build is decided from the probes that are placed on a chromosome (`Chr` is not 0) and have a `GenomeBuild`. The command stops when any of them is on another build than `--build`, or when none has a `GenomeBuild`. Probes with `Chr` 0 are not checked for the build and are left out below as unplaced.
 - A SNV whose `IlmnStrand` is `PLUS` or `MINUS` (a few probes of the v4.0 manifest), counted as `unsupported_strand`, because only `TOP` and `BOT` give the Top alleles.
 - An insertion or deletion (`[I/D]` or `[D/I]`), or any other probe without two different bases.
 - A chromosome other than 1 to 22 and X, such as Y, MT, the pseudoautosomal `XY` and unplaced probes (`0`), or a position of 0. `linkdatagen run` ignores these chromosomes or drops them in any case.
@@ -57,6 +58,6 @@ The FinalReport reader matches rows by name, so a FinalReport that reports only 
 
 The `--panel`, `--map-name` and `--frequencies` header descriptions default to the GRCh38 inputs (the 1000 Genomes 30x panel, the deCODE 2019 map and the 1000 Genomes 30x frequencies). With `--build GRCh37` you must give all three, so that the header does not describe the wrong inputs.
 
-The command refuses an `--out` that does not end in `.gz`.
+The command refuses an `--out` that does not end in `.gz`, and a manifest file name that contains a comma, because the header joins the names with commas.
 
 ::: linkdatagen annot from-manifest

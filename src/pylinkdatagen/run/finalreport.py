@@ -159,7 +159,10 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "selected population."
         )
     check_frequency_range(frame, pop)
-    everything = frozenset(markers.frame["id"].to_list())
+    # A file from `annot convert-legacy` behaves as the legacy annotation it came from,
+    # so r997's rs-name rule stays; only a native version-2 file keeps other names.
+    native = "source_sha256" not in header.meta
+    everything = frozenset(markers.frame["id"].to_list()) if native else None
     markers = dedupe_last(allele_a_frequencies(markers.with_frame(frame), header))
     markers = dataclasses.replace(markers, unfiltered_ids=everything)
     warn_if_rsid_differs(markers.frame, path, header)

@@ -19,6 +19,7 @@ from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
     read_files,
+    reference_positions,
     warn_of_build,
 )
 
@@ -1531,3 +1532,45 @@ def test_an_original_annotation_skips_non_rs_names_without_a_warning(
     # Assert
     assert result.exit_code == 0, result.output
     assert run_json(inputs)["finalreport"]["skipped_names"] == 1
+
+
+def gsa_named_report(path: Path) -> Path:
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+        "S1\trs1\tA\tG\nS1\tGSA-rs2\tA\tA\nS1\tGSA-rs3\tA\tA\n"
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("converted", "read", "skipped"),
+    [
+        (True, {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # as r997 reads a legacy annotation
+        (False, {"rs1", "GSA-rs2"}, {"GSA-rs3"}),
+    ],
+)
+def test_non_rs_names_are_read_only_for_a_native_version_2_annotation(
+    tmp_path: Path, converted: bool, read: set[str], skipped: set[str]
+) -> None:
+    # Arrange: a legacy-style annotation (converted) and a native one both hold GSA-rs2.
+    rows = [
+        v2_row("rs1", 100, ("A", "G")),
+        v2_row("GSA-rs2", 200, ("A", "C")),
+    ]
+    annotation = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", rows, converted=converted
+    )
+    markers, _ = array_annotation(annotation, "CEU")
+    report = gsa_named_report(tmp_path / "S1.FinalReport.txt")
+
+    # Act
+    parsed = parse_final_report(
+        report,
+        None,
+        reference_positions(markers),
+        pass_through=markers.unfiltered_ids,
+    )
+
+    # Assert
+    assert set(parsed.samples["S1"].calls) == read
+    assert parsed.skipped == skipped

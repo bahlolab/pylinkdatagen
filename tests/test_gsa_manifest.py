@@ -1060,3 +1060,77 @@ def test_an_unsupported_build_is_refused_before_the_description_options(
     assert result.exit_code == 2
     assert "unknown build" in result.output
     assert "to describe" not in result.output
+
+
+def test_unplaced_probes_with_another_build_do_not_stop_the_manifest(
+    tmp_path: Path,
+) -> None:
+    # Arrange: `rs1000` is on chromosome 0 with GenomeBuild 0.
+    path = edited_manifest(tmp_path, "unplaced.csv", {"rs1000": {8: "0", 9: "0"}})
+    probes = read_manifest(path)
+
+    # Act
+    markers, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert
+    assert dropped["off_autosomes_and_x_or_unplaced"] == 5
+    assert dropped["no_genome_build"] == 0
+    assert "rs1000" not in markers["id"].to_list()
+
+
+def test_a_placed_probe_on_another_build_is_still_a_stop(tmp_path: Path) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "other.csv", {"rs1000": {8: "37"}})
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="build 37, not GRCh38"):
+        select_markers(read_manifest(path), "GRCh38")
+
+
+def test_a_repeated_name_is_counted_before_the_build_check(tmp_path: Path) -> None:
+    # Arrange: a second `rs1000` probe with an empty GenomeBuild.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    template = next(x for x in lines if x.startswith("rs1000-"))
+    fields = template.split(",")
+    fields[8] = ""
+    path = edited_manifest(tmp_path, "twice.csv", {}, extra=(",".join(fields),))
+
+    # Act
+    _, dropped, _ = select_markers(read_manifest(path), "GRCh38")
+
+    # Assert: both probes are repeats, so the build filter has nothing to count.
+    assert dropped["duplicate_name"] == 2
+    assert dropped["no_genome_build"] == 0
+
+
+def test_a_map_that_lacks_a_chromosome_is_blamed_on_the_map(tmp_path: Path) -> None:
+    # Arrange: the sites and the manifest are on chromosome 1.
+    short = tmp_path / "chr2.txt"
+    short.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n"
+        "2 500000 1.0 0.0\n2 2000000 1.0 1.5\n"
+    )
+    args = from_manifest_args(tmp_path, tmp_path / "gsa.tsv.gz")
+    args[args.index("--map") + 1] = str(short)
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--map" in result.output
+    assert "--manifest" not in result.output
+
+
+def test_a_manifest_without_usable_markers_is_blamed_on_the_manifest(
+    tmp_path: Path,
+) -> None:
+    # Arrange: every probe is on chromosome Y.
+    text = (DATA / "manifest.csv").read_text().replace(",38,1,", ",38,Y,")
+    path = tmp_path / "all_y.csv"
+    path.write_text(text)
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="no manifest probe is a usable") as raised:
+        build_with((path,))
+    assert raised.value.param_hint == "--manifest"

@@ -884,6 +884,7 @@ def test_a_version_2_frequency_out_of_range_is_a_stop(
     assert f"Allele frequency out of 0 to 1 range: {frequency}." in str(refused.value)
 
 
+@pytest.mark.divergence(55)
 @pytest.mark.parametrize("option", ["min_maf", "max_maf"])
 def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
     tmp_path: Path, option: str
@@ -1563,6 +1564,7 @@ def test_maf_option_keeps_the_boundary_markers_r997_keeps(
     assert kept.to_list() == expected
 
 
+@pytest.mark.divergence(55)
 @pytest.mark.parametrize("option", ["min_maf", "max_maf"])
 def test_a_legacy_frequency_out_of_range_is_a_stop_with_a_maf_option(
     tmp_path: Path, option: str

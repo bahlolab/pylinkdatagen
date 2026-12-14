@@ -54,8 +54,6 @@ MIN_POSITIONS_COMPARED = 100
 """Fewest SNPs whose positions must be comparable before the build check can warn."""
 MIN_POSITION_AGREEMENT = 0.5
 """Smallest share of compared SNPs at the annotation's position."""
-ROW_COLUMN = "_stored_row"
-"""Scratch column that ties a converted row back to the frequency as stored."""
 
 
 class FinalReportWarning(LinkdatagenWarning):
@@ -161,18 +159,17 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    stored = frame.with_row_index(ROW_COLUMN)
     # The range check reads the stored frequencies of every usable row, so its message
     # quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(stored, pop)
-    markers = allele_a_frequencies(markers.with_frame(stored), header)
+    check_frequency_range(frame, pop)
+    markers = allele_a_frequencies(markers.with_frame(frame), header)
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    markers = dedupe_last(markers.with_frame(frame.drop(ROW_COLUMN)))
+    markers = dedupe_last(markers.with_frame(frame))
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
 

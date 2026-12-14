@@ -13,6 +13,7 @@ from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation import filter_maf
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
 from pylinkdatagen.run.finalreport import (
@@ -1560,6 +1561,37 @@ def test_maf_option_keeps_the_boundary_markers_r997_keeps(
 
     # Assert
     assert kept.to_list() == expected
+
+
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
+def test_a_legacy_frequency_out_of_range_is_a_stop_with_a_maf_option(
+    tmp_path: Path, option: str
+) -> None:
+    # Arrange: the first row is out of range and the filter would drop it
+    path = tmp_path / "legacy.txt"
+    write_boundary_annotation(path)
+    first = f"A/G\t{BOUNDARY_FREQUENCIES[0]}\t"
+    path.write_text(path.read_text().replace(first, "A/G\t1.2\t", 1))
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **{option: 0.3})
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
+
+
+@pytest.mark.divergence(55)
+def test_max_maf_drops_a_stored_frequency_at_one_minus_the_threshold() -> None:
+    # Arrange: 1 - 0.43 is 0.5700000000000001, so r997 drops a stored 0.57
+    frame = pl.DataFrame({"CEU": [0.57]})
+
+    # Act
+    kept = filter_maf(frame, "CEU", None, 0.43)
+
+    # Assert
+    assert 1 - 0.43 > 0.57
+    assert kept.is_empty()
 
 
 def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(

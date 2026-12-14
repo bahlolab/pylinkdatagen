@@ -383,28 +383,28 @@ def check_population(header: AnnotationHeader, pop: str) -> None:
         )
 
 
-def filter_chromosomes(
-    markers: Markers,
-    pop: str,
-    regions: Regions | None,
-    min_maf: float | None = None,
-    max_maf: float | None = None,
-) -> Markers:
-    """Markers on autosomes and X with a `pop` frequency, inside `regions` if given.
-
-    `min_maf` and `max_maf` (r997's `-minMAF` and `-maxMAF`) are applied here before
-    any selection so that bins form from the kept markers only. They are compared
-    with the minor allele frequency, so a marker at a threshold is kept whichever
-    allele the annotation lists. A FinalReport run passes none, since its annotation
-    reader has applied them to the allele-A frequency, as r997 does, before it drops
-    duplicate rows.
-    """
+def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> Markers:
+    """Markers on autosomes and X with a `pop` frequency, inside `regions` if given."""
     frame = markers.frame.filter(
         pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()
     )
     if regions:
         frame = in_regions(frame, regions)
-    return markers.with_frame(filter_minor_allele(frame, pop, min_maf, max_maf))
+    return markers.with_frame(frame)
+
+
+def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Markers:
+    """Apply `--min-maf` and `--max-maf` to the minor allele frequency before selection.
+
+    Bins then form from the kept markers only. A marker at a threshold is kept
+    whichever allele the annotation lists. A FinalReport run is left alone, since its
+    annotation reader has applied the options to the allele-A frequency, as r997
+    does, before it drops duplicate rows.
+    """
+    if config.final_reports:
+        return markers
+    frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
+    return markers.with_frame(frame)
 
 
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
@@ -594,12 +594,10 @@ def run_pipeline(
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
-        usable = filter_chromosomes(
-            raw.markers,
+        usable = filter_maf_on_vcf_route(
+            filter_chromosomes(raw.markers, config.pop, config.regions),
             config.pop,
-            config.regions,
-            None if config.final_reports else config.min_maf,
-            None if config.final_reports else config.max_maf,
+            config,
         )
         require_markers(usable.frame)
         markers, dropped_par = drop_pseudoautosomal(

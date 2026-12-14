@@ -491,8 +491,8 @@ def run(
             help="Drop annotation SNPs whose --pop minor allele frequency is below "
             "this, before selection (r997 -minMAF). With --finalreport the stored "
             "allele-A frequency is compared as r997 does, so a SNP stored as 0.93 is "
-            "dropped at 0.07 (entry 55 of the differences page).The relatedness check, the sex "
-            "check and the population fit use only the kept markers. A narrow range "
+            "dropped at 0.07 (entry 55 of the differences page). The relatedness "
+            "check, the sex check and the population fit use only the kept markers. A narrow range "
             "can leave too few for the relatedness check. The fit favours --pop, "
             "because markers are chosen by their --pop frequency, so run without "
             "this option to check --pop.",
@@ -505,9 +505,9 @@ def run(
             max=0.5,
             help="Drop annotation SNPs whose --pop minor allele frequency is above "
             "this, before selection (r997 -maxMAF). With --finalreport the stored "
-            "allele-A frequency is compared as r997 does, so a SNP stored as 0.93 is "
-            "dropped at 0.07 (entry 55 of the differences page).The relatedness check, the sex "
-            "check and the population fit use only the kept markers. A narrow range "
+            "allele-A frequency is compared as r997 does, so a SNP stored as 0.57 is "
+            "dropped at 0.43, because 1 - 0.43 is 0.5700000000000001 (entry 55 of the "
+            "differences page). The relatedness check, the sex check and the population fit use only the kept markers. A narrow range "
             "can leave too few for the relatedness check. The fit favours --pop, "
             "because markers are chosen by their --pop frequency, so run without "
             "this option to check --pop.",

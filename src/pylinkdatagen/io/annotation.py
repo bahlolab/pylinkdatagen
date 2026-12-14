@@ -439,8 +439,8 @@ def filter_annotation(
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
     if pop_het_test:
         frame = pop_het_window(frame, pop)
-    frame = filter_maf(frame, pop, min_maf, max_maf)
     check_frequency_range(frame, pop)
+    frame = filter_maf(frame, pop, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

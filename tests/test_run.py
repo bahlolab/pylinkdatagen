@@ -432,6 +432,33 @@ def test_maf_options_are_recorded_in_run_json(inputs: dict[str, Path]) -> None:
 
 
 @pytest.mark.divergence(55)
+def test_min_maf_keeps_vcf_markers_stored_at_either_allele(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: one marker stored at 0.93 and one at 0.07, as in the FinalReport help
+    stored = site_table().with_columns(
+        pl.when(pl.int_range(pl.len()) == 0)
+        .then(0.93)
+        .when(pl.int_range(pl.len()) == 1)
+        .then(0.07)
+        .otherwise(pl.col("ALL"))
+        .alias("ALL")
+    )
+    write_annotation(
+        inputs["annot"],
+        build_annotation(stored, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+    total = called_with(inputs)
+
+    # Act
+    kept = called_with(inputs, "--min-maf", "0.07")
+
+    # Assert
+    assert kept == total
+
+
+@pytest.mark.divergence(55)
 @pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
 def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
     threshold: float,

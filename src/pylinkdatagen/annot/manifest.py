@@ -1,0 +1,535 @@
+"""Build a version-2 array annotation from an Illumina Infinium manifest.
+
+Illumina publishes each chip's manifest as a CSV with an `[Assay]` section (one row
+per probe) and a `[Controls]` section. A GenomeStudio FinalReport names a probe by the
+manifest's `Name` column, which is why `Name` becomes the annotation's `id`.
+
+The Top-strand alleles that a FinalReport reports come from `IlmnStrand` and `SNP`: a
+`TOP` probe's `SNP` alleles are the Top alleles, and a `BOT` probe's are their
+complement. `TopGenomicSeq` carries the Top alleles in its `[A/G]` bracket, which
+checks them. The reference build and the position are those the manifest holds in
+`GenomeBuild` and `MapInfo`. Frequencies are those of 1000 Genomes sites tables at the
+same chromosome and position, matched by allele (the site's alleles are forward-strand,
+so they equal the Top alleles or their complement), and genetic positions come from a
+genetic map for the same build.
+
+Nothing here writes files or prints.
+"""
+
+import hashlib
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import polars as pl
+
+from pylinkdatagen import tool_version
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
+from pylinkdatagen.io.compressed import open_text, read_tsv
+from pylinkdatagen.match import complement
+from pylinkdatagen.resources.build import (
+    BuildInfo,
+    add_genetic_positions,
+    chromosome_order,
+    drop_multiallelic,
+    metadata,
+    population_columns,
+    read_eagle_map,
+    read_sites,
+)
+
+REQUIRED_COLUMNS = (
+    "IlmnID",
+    "Name",
+    "IlmnStrand",
+    "SNP",
+    "GenomeBuild",
+    "Chr",
+    "MapInfo",
+    "TopGenomicSeq",
+)
+BUILD_NUMBERS = {"GRCh37": "37", "GRCh38": "38"}
+"""The `GenomeBuild` value of a manifest, by canonical build."""
+NAME_KINDS = (
+    "rs",
+    "prefixed_rs",
+    "rs_probe",
+    "rs_other",
+    "exm",
+    "kgp",
+    "kg_position",
+    "position",
+    "other",
+)
+"""Classes of marker name: `rs123`, `GSA-rs123`, `rs123.1`, `ilmnseq_rs123`, `exm123`, `kgp123`,
+`1kg_6_30053363`, a chromosome and position such as `1:103380393`, and everything else."""
+BRACKET = re.compile(r"\[([ACGT])/([ACGT])\]")
+BASES = ("A", "C", "G", "T")
+
+
+@dataclass(frozen=True)
+class ManifestCounts:
+    """What a manifest holds and what building an annotation left out, by reason.
+
+    The counts of names, indels and ambiguous SNPs are over every probe of the
+    manifest. The drop counts follow the order of the steps, so each marker is counted
+    once, at the first step that left it out.
+    """
+
+    probes: int
+    names: dict[str, int]
+    """Probes by kind of name, one of `NAME_KINDS`."""
+    with_rs: int
+    """Probes whose name holds an rs ID (`rs`, `prefixed_rs`, `rs_probe` and `rs_other`)."""
+    indels: int
+    ambiguous: int
+    """Strand-ambiguous A/T and C/G SNPs."""
+    duplicate_names: int
+    """Probes whose `Name` another probe has too."""
+    duplicate_positions: int
+    """Markers that share a chromosome and position with another marker, among those
+    on the autosomes and X with two different bases."""
+    dropped: dict[str, int]
+    """Probes left out of the annotation, by reason."""
+    top_mismatch: int
+    """SNPs whose Top alleles from `IlmnStrand` and `SNP` differ from the bracket of
+    `TopGenomicSeq`. They are left out (counted in `dropped`)."""
+
+
+@dataclass(frozen=True)
+class ManifestConfig:
+    """Inputs and header descriptions of one `annot from-manifest`."""
+
+    manifests: tuple[Path, ...]
+    sites: tuple[Path, ...]
+    genetic_map: Path
+    build: str
+    panel: str
+    map_name: str
+    frequencies: str
+    male_map: Path | None = None
+    female_map: Path | None = None
+
+
+@dataclass(frozen=True)
+class UnionCounts:
+    """What combining the manifests and joining the sites left out or kept."""
+
+    in_manifests: dict[int, int]
+    """Markers by the number of manifests that have them, over the union."""
+    conflicting_names: int
+    """Names whose position or alleles differ between manifests, left out."""
+    dropped: dict[str, int]
+    """Markers left out when frequencies were joined, by reason."""
+
+
+@dataclass(frozen=True)
+class ManifestResult:
+    """The built annotation, its header lines and the counts."""
+
+    annotation: pl.DataFrame
+    meta: dict[str, str]
+    counts: dict[str, ManifestCounts]
+    """Counts of each manifest, by file name."""
+    union: UnionCounts
+
+
+def file_sha256(path: Path) -> str:
+    """The SHA-256 of a file, as hex."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def assay_rows(path: Path) -> tuple[int, int]:
+    """The line of the `[Assay]` column header and the number of probe rows after it.
+
+    The rows end at the `[Controls]` heading, or at the end of the file.
+    """
+    start = None
+    count = 0
+    with open_text(path) as handle:
+        for number, line in enumerate(handle):
+            if start is None:
+                if line.startswith("IlmnID,"):
+                    start = number
+                continue
+            if line.startswith("["):
+                break
+            count += 1
+    if start is None:
+        raise InputError(f"{path}: no [Assay] section with an IlmnID column line")
+    return start, count
+
+
+def read_manifest(path: Path) -> pl.DataFrame:
+    """The probes of a manifest CSV as text columns, without the controls."""
+    try:
+        start, count = assay_rows(path)
+        frame = read_tsv(path, separator=",", skip_rows=start, n_rows=count)
+    except (pl.exceptions.PolarsError, UnicodeDecodeError, OSError) as error:
+        raise InputError(f"{path}: cannot read as a manifest: {error}") from error
+    missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
+    if missing:
+        raise InputError(f"{path}: missing columns {', '.join(missing)}")
+    return frame
+
+
+def name_kind() -> pl.Expr:
+    """The kind of each marker name, one of `NAME_KINDS`."""
+    name = pl.col("Name")
+    return (
+        pl.when(name.str.contains(r"^rs\d+$"))
+        .then(pl.lit("rs"))
+        .when(name.str.contains(r"^(?:[A-Za-z0-9]+[-:])+rs\d+(?:-[ACGT]{2})?$"))
+        .then(pl.lit("prefixed_rs"))
+        .when(name.str.contains(r"^rs\d+\.\d+$"))
+        .then(pl.lit("rs_probe"))
+        .when(name.str.contains(r"rs\d+"))
+        .then(pl.lit("rs_other"))
+        .when(name.str.starts_with("exm"))
+        .then(pl.lit("exm"))
+        .when(name.str.starts_with("kgp"))
+        .then(pl.lit("kgp"))
+        .when(name.str.starts_with("1kg_"))
+        .then(pl.lit("kg_position"))
+        .when(name.str.contains(r"^(?:chr)?[0-9XYM]+[:-]\d+"))
+        .then(pl.lit("position"))
+        .otherwise(pl.lit("other"))
+    )
+
+
+def rs_id() -> pl.Expr:
+    """The rs ID inside a marker name such as `GSA-rs123`, or null."""
+    name = pl.col("Name")
+    return (
+        pl.when(name.str.contains(r"^rs\d+$"))
+        .then(name)
+        .otherwise(
+            name.str.extract(r"^(?:[A-Za-z0-9]+[-:])+(rs\d+)(?:-[ACGT]{2})?$", 1)
+        )
+    )
+
+
+def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
+    """Add `first` and `second`, the Top-strand alleles in alphabetical order, from
+    `IlmnStrand` and `SNP`, and `bracket_first`, `bracket_second` from `TopGenomicSeq`.
+
+    A probe with no pair of bases in `SNP` (an insertion or deletion), or with a strand
+    other than `TOP` and `BOT`, has null alleles.
+    """
+    snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
+    bracket = pl.col("TopGenomicSeq").str.extract_groups(BRACKET.pattern)
+    one, two = snp.struct.field("1"), snp.struct.field("2")
+    top = pl.col("IlmnStrand")
+    same = top == "TOP"
+    flipped = top == "BOT"
+    first = pl.when(same).then(one).when(flipped).then(complement(one))
+    second = pl.when(same).then(two).when(flipped).then(complement(two))
+    return frame.with_columns(
+        pl.min_horizontal(first, second).alias("first"),
+        pl.max_horizontal(first, second).alias("second"),
+        pl.min_horizontal(bracket.struct.field("1"), bracket.struct.field("2")).alias(
+            "bracket_first"
+        ),
+        pl.max_horizontal(bracket.struct.field("1"), bracket.struct.field("2")).alias(
+            "bracket_second"
+        ),
+    )
+
+
+def ambiguous() -> pl.Expr:
+    """SNPs whose Top alleles are each other's complement (A/T and C/G)."""
+    return pl.col("second") == complement(pl.col("first"))
+
+
+def count_manifest(frame: pl.DataFrame) -> dict[str, int]:
+    """Counts over every probe that do not depend on the build or the sites."""
+    kinds = frame.select(name_kind().alias("kind"))["kind"].value_counts()
+    names = {k: 0 for k in NAME_KINDS} | dict(
+        zip(kinds["kind"], kinds["count"], strict=True)
+    )
+    is_indel = pl.col("SNP").str.contains(r"^\[[ID]/[ID]\]$")
+    alleles = top_alleles(frame)
+    return {
+        **{f"name_{k}": v for k, v in names.items()},
+        "indels": frame.select(is_indel.sum()).item(),
+        "ambiguous": alleles.select(ambiguous().sum()).item(),
+        "duplicate_names": frame.select(pl.col("Name").is_duplicated().sum()).item(),
+    }
+
+
+def select_markers(
+    frame: pl.DataFrame, build: str
+) -> tuple[pl.DataFrame, dict[str, int], int]:
+    """Markers that can be in a version-2 array annotation, with counts of the probes
+    left out by reason, and the SNPs whose Top alleles disagree with `TopGenomicSeq`.
+
+    Each probe is counted once, for the first step that drops it. The result has
+    `id`, `rsid`, `chrom`, `pos`, `allele_a` and `allele_b`.
+    """
+    wanted = BUILD_NUMBERS[build]
+    dropped: dict[str, int] = {}
+
+    def keep(current: pl.DataFrame, reason: str, rule: pl.Expr) -> pl.DataFrame:
+        kept = current.filter(rule)
+        dropped[reason] = current.height - kept.height
+        return kept
+
+    # Some rows of the v2.0 manifest say `37.2`, a patch of the same build.
+    other_build = frame.filter(
+        pl.col("GenomeBuild").str.split(".").list.first() != wanted
+    )
+    if other_build.height:
+        raise InputError(
+            f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
+        )
+    unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
+    typed = keep(
+        top_alleles(unique),
+        "no_snv_alleles",
+        pl.col("first").is_not_null() & (pl.col("first") != pl.col("second")),
+    )
+    placed = keep(
+        typed.with_columns(
+            bare_chroms(pl.col("Chr")).alias("chrom"),
+            pl.col("MapInfo").cast(pl.Int64, strict=False).alias("pos"),
+        ),
+        "off_autosomes_and_x_or_unplaced",
+        pl.col("chrom").is_in(AUTOSOMES_AND_X) & (pl.col("pos") > 0),
+    )
+    # r997 and the run both drop strand-ambiguous SNPs; their Top strand says nothing
+    # about the forward strand, so a frequency could not be given the right allele.
+    unambiguous = keep(placed, "ambiguous", ~ambiguous())
+    mismatch = unambiguous.filter(
+        pl.col("bracket_first").is_not_null()
+        & (
+            (pl.col("bracket_first") != pl.col("first"))
+            | (pl.col("bracket_second") != pl.col("second"))
+        )
+    ).height
+    agreeing = keep(
+        unambiguous,
+        "top_alleles_disagree_with_sequence",
+        pl.col("bracket_first").is_null()
+        | (
+            (pl.col("bracket_first") == pl.col("first"))
+            & (pl.col("bracket_second") == pl.col("second"))
+        ),
+    )
+    # The FinalReport reader and the run need allele A to be the first Top allele.
+    a_first = keep(agreeing, "top_allele_not_a_first", pl.col("first") == "A")
+    markers = a_first.select(
+        pl.col("Name").alias("id"),
+        rs_id().alias("rsid"),
+        "chrom",
+        "pos",
+        pl.col("first").alias("allele_a"),
+        pl.col("second").alias("allele_b"),
+    )
+    return markers, dropped, mismatch
+
+
+def forward_frequencies(markers: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFrame:
+    """Join the sites' frequencies to the markers by chromosome and position and
+    return them as frequencies of Top allele B.
+
+    A site's `ref` and `alt` are forward-strand bases. They equal the marker's Top
+    alleles, or their complement when the Top strand is the reverse strand. A marker
+    whose site has other alleles gets no frequency. The result has the boolean columns
+    `has_site` and `matched` besides the markers and their frequencies.
+    """
+    pops = population_columns(sites)
+    single = drop_multiallelic(sites.with_columns(bare_chroms(pl.col("chrom"))))
+    joined = markers.join(
+        single.select("chrom", "pos", "ref", "alt", *pops),
+        on=["chrom", "pos"],
+        how="left",
+        maintain_order="left",
+    )
+    a, b = pl.col("allele_a"), pl.col("allele_b")
+    ref, alt = pl.col("ref"), pl.col("alt")
+    forward = ((ref == a) & (alt == b)) | ((ref == b) & (alt == a))
+    reverse = ((ref == complement(a)) & (alt == complement(b))) | (
+        (ref == complement(b)) & (alt == complement(a))
+    )
+    allele_b_is_alt = (forward & (alt == b)) | (reverse & (alt == complement(b)))
+    matched = forward | reverse
+    oriented = joined.with_columns(
+        *(
+            pl.when(matched)
+            .then(pl.when(allele_b_is_alt).then(pl.col(p)).otherwise(1 - pl.col(p)))
+            .alias(p)
+            for p in pops
+        ),
+        matched.alias("matched"),
+        pl.col("ref").is_not_null().alias("has_site"),
+    )
+    return oriented.drop("ref", "alt")
+
+
+def duplicate_positions(markers: pl.DataFrame) -> int:
+    """Markers that share a chromosome and position with another marker."""
+    return markers.select((pl.len().over("chrom", "pos") > 1).sum()).item()
+
+
+def add_maps(
+    frame: pl.DataFrame,
+    genetic_map: pl.DataFrame,
+    sex_maps: dict[str, pl.DataFrame],
+) -> pl.DataFrame:
+    """Add `cm` and any sex-specific maps, ordering rows by chromosome and position."""
+    with_cm = add_genetic_positions(frame, genetic_map)
+    for column, sex_map in sex_maps.items():
+        with_cm = add_genetic_positions(with_cm, sex_map, column, required=False)
+    return with_cm
+
+
+def union_markers(
+    per_manifest: Sequence[pl.DataFrame],
+) -> tuple[pl.DataFrame, dict[int, int], int]:
+    """The markers of several manifests as one table, one row per marker name.
+
+    A name that every manifest holding it agrees on (the same chromosome, position and
+    Top alleles) is one marker. A name whose place or alleles differ between manifests
+    is left out. Returns the markers, the number of markers by how many manifests have
+    them, and the number of names left out.
+    """
+    stacked = pl.concat(per_manifest, how="vertical")
+    place = ("chrom", "pos", "allele_a", "allele_b")
+    summary = stacked.group_by("id").agg(
+        pl.len().alias("n"),
+        pl.struct(*place).n_unique().alias("places"),
+    )
+    consistent = summary.filter(pl.col("places") == 1)
+    markers = stacked.join(consistent.select("id"), on="id", how="semi").unique(
+        subset="id", keep="first", maintain_order=True
+    )
+    by_count = consistent["n"].value_counts()
+    in_manifests = dict(sorted(zip(by_count["n"], by_count["count"], strict=True)))
+    return markers, in_manifests, summary.height - consistent.height
+
+
+def manifest_counts(
+    probes: pl.DataFrame,
+    markers: pl.DataFrame,
+    dropped: dict[str, int],
+    mismatch: int,
+) -> ManifestCounts:
+    """The counts of one manifest, from its probes and the markers `select_markers`
+    kept."""
+    overall = count_manifest(probes)
+    return ManifestCounts(
+        probes=probes.height,
+        names={k: overall[f"name_{k}"] for k in NAME_KINDS},
+        with_rs=sum(
+            overall[f"name_{k}"] for k in ("rs", "prefixed_rs", "rs_probe", "rs_other")
+        ),
+        indels=overall["indels"],
+        ambiguous=overall["ambiguous"],
+        duplicate_names=overall["duplicate_names"],
+        duplicate_positions=duplicate_positions(markers),
+        dropped=dropped,
+        top_mismatch=mismatch,
+    )
+
+
+def build_from_manifest(config: ManifestConfig) -> ManifestResult:
+    """Read manifests, sites tables and maps and build the array annotation.
+
+    With several manifests, such as the versions of one chip, the annotation holds
+    the union of their markers, so one file serves FinalReports of any of them.
+    Only chromosomes that the sites tables cover are kept, so a build from one
+    chromosome's sites gives an annotation of that chromosome. Markers with no
+    frequency in any population are left out, since the run needs one.
+    """
+    build = canonical_build(config.build)
+    if build not in BUILD_NUMBERS:
+        raise InputError(f"unknown build {config.build!r}; use GRCh37 or GRCh38")
+    names = [path.name for path in config.manifests]
+    if len(set(names)) != len(names):
+        raise InputError("the manifests must have different file names")
+    counts: dict[str, ManifestCounts] = {}
+    selected = []
+    for path in config.manifests:
+        probes = read_manifest(path)
+        markers, dropped, mismatch = select_markers(probes, build)
+        counts[path.name] = manifest_counts(probes, markers, dropped, mismatch)
+        selected.append(markers)
+    combined, in_manifests, conflicting = union_markers(selected)
+    sites = read_sites(config.sites)
+    chroms = set(sites.select(bare_chroms(pl.col("chrom")).unique())["chrom"])
+    inside = combined.filter(pl.col("chrom").is_in(chroms))
+    left_out = {"chromosome_not_in_sites": combined.height - inside.height}
+    joined = forward_frequencies(inside, sites)
+    pops = population_columns(sites)
+    sited = joined.filter(pl.col("has_site"))
+    left_out["no_site_at_position"] = joined.height - sited.height
+    agreeing = sited.filter(pl.col("matched"))
+    left_out["site_alleles_differ"] = sited.height - agreeing.height
+    has_frequency = agreeing.filter(pl.any_horizontal(pl.col(*pops).is_not_null()))
+    left_out["site_without_frequency"] = agreeing.height - has_frequency.height
+    if has_frequency.is_empty():
+        raise InputError("no manifest marker has a frequency in the sites tables")
+    sex_maps = {
+        column: read_eagle_map(path)
+        for column, path in (
+            ("cm_male", config.male_map),
+            ("cm_female", config.female_map),
+        )
+        if path is not None
+    }
+    mapped = add_maps(
+        has_frequency.drop("has_site", "matched"),
+        read_eagle_map(config.genetic_map),
+        sex_maps,
+    )
+    sex_columns = [c for c in SEX_MAP_COLUMNS if c in sex_maps]
+    annotation = chromosome_order(
+        mapped.with_columns(
+            pl.lit(None, pl.String).alias("ref"), pl.lit(None, pl.String).alias("alt")
+        ).select(*COLUMNS, *sex_columns, *pops)
+    )
+    info = BuildInfo(
+        build=build,
+        panel=f"Illumina manifest {', '.join(names)} with {config.panel}",
+        genetic_map=config.map_name,
+        frequencies=config.frequencies,
+        tool=tool_version(),
+    )
+    meta = {
+        **metadata(info, pops),
+        "manifest": ",".join(names),
+        "manifest_sha256": ",".join(file_sha256(p) for p in config.manifests),
+    }
+    union = UnionCounts(in_manifests, conflicting, left_out)
+    return ManifestResult(annotation, meta, counts, union)
+
+
+def count_lines(result: ManifestResult) -> list[str]:
+    """The counts as lines of text for the terminal."""
+    lines: list[str] = []
+    for name, counts in result.counts.items():
+        lines += [
+            f"{name}: {counts.probes} probes, {counts.with_rs} with an rs ID in the name",
+            *(f"  name kind {kind}: {n}" for kind, n in counts.names.items()),
+            f"  insertions and deletions: {counts.indels}",
+            f"  strand-ambiguous SNPs (A/T, C/G): {counts.ambiguous}",
+            f"  probes with a repeated name: {counts.duplicate_names}",
+            f"  markers sharing a position with another: {counts.duplicate_positions}",
+            *(f"  left out, {why}: {n}" for why, n in counts.dropped.items() if n),
+        ]
+    union = result.union
+    total = len(result.counts)
+    lines += [
+        f"Markers in {n} of {total} manifests: {count}"
+        for n, count in union.in_manifests.items()
+    ]
+    if union.conflicting_names:
+        lines.append(
+            f"Names left out for a different place or alleles: {union.conflicting_names}"
+        )
+    lines += [f"Left out, {why}: {n}" for why, n in union.dropped.items() if n]
+    return lines

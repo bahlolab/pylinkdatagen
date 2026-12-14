@@ -1,0 +1,45 @@
+# linkdatagen annot from-manifest
+
+Builds a version-2 array annotation from an Illumina Infinium manifest CSV, so that `linkdatagen run --finalreport` can use a chip that the original LINKDATAGEN annotations do not cover, on GRCh37 or GRCh38. [Linkage from Illumina FinalReports](../../finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the whole route and the counts for the public Global Screening Array (GSA) manifest.
+
+```sh
+linkdatagen annot from-manifest sites/chr22.tsv.gz \
+  --manifest GSA-24v3-0_A2.csv --map decode2019_avg_hg38.txt.gz \
+  --out gsa.chr22.tsv.gz --report gsa.counts.json
+```
+
+## Inputs
+
+- One or more manifest CSVs of the chip, with `--manifest`, as Illumina publishes them (the CSV format files on the chip's product files page, one per build). Give the files for the build you want, because the positions in a file are those of its `GenomeBuild` column, and the command stops when that is not the `--build`. The command reads the `[Assay]` section and stops at `[Controls]`. Give the manifest of every chip version that your FinalReports may come from, and the annotation holds the union of their markers (see below).
+- Sites tables of the same build, as `linkdatagen annot build` takes them: `chrom`, `pos`, `id`, `ref`, `alt`, then the ALT allele frequency of each population. The annotation covers the chromosomes that these tables cover, so one table gives a one-chromosome annotation, which is how to test a build on a small chromosome. A table that holds only common variants (the public GRCh38 tables keep a minor allele frequency of at least 0.05 in some continental group) leaves out the chip's rarer markers, which carry no frequency.
+- An Eagle-format genetic map of the same build, with `--map`, and optionally sex-specific maps with `--male-map` and `--female-map`.
+
+## What is written
+
+- `id` is the manifest `Name`, because that is the name a GenomeStudio FinalReport reports in `SNP Name`. `rsid` is the rs ID inside the name when there is one (`rs123` and `GSA-rs123` give `rs123`), and `NA` otherwise. `linkdatagen run` prints `rsid` in `plink.map` and the marker `id` elsewhere, and falls back to the `id` where there is no `rsid`.
+- `allele_a` and `allele_b` are the Top-strand alleles, in alphabetical order. A probe whose `IlmnStrand` is `TOP` has the alleles of its `SNP` column, and a `BOT` probe has their complements. The bracket in `TopGenomicSeq` has the Top alleles too, and a SNP where it disagrees is left out and counted. The Top alleles of an A/C or A/G SNP always have A first, and the command leaves out any SNP that breaks this, since a FinalReport call could not match it.
+- `ref` and `alt` are `NA`, as for every array annotation.
+- Frequencies are those of Top allele B at the site with the same chromosome and position. A site's `ref` and `alt` are on the forward strand, so they equal the Top alleles or their complement. The command compares the allele sets, which does not need the manifest's `RefStrand`. A marker whose site has other alleles, or whose position holds no site, or several records (a multiallelic site), gets no frequency, and the command leaves it out. The run needs a frequency in the chosen population.
+- `cm` is interpolated from the map, as in `linkdatagen annot build`.
+- Markers are ordered by chromosome and position. The header adds `##manifest` (the file names, separated by commas) and `##manifest_sha256` (their checksums in the same order), and `linkdatagen run` copies both into `annotation` in `run.json`.
+
+## Several manifests
+
+With more than one `--manifest`, such as the versions of one chip, each manifest is read and filtered on its own, and the markers are then combined by name. A name that has the same chromosome, position and Top alleles in every manifest that holds it is one marker. A name that differs in any of these is left out and counted, since a FinalReport could not say which place it means. The terminal shows the number of markers that are in one manifest, in two and so on. A sample typed on one version then lacks the markers of the other versions, and `linkdatagen run --finalreport --common-snps` keeps the markers that every typed sample reports (see [Linkage from Illumina FinalReports](../../finalreport.md#one-annotation-for-every-version)). The `--report` file holds the counts of each manifest and of the union.
+
+## Markers that are left out
+
+Each probe is counted once, for the first reason below that applies. The terminal shows the counts, and `--report` writes them as JSON.
+
+- A repeated `Name`, which a FinalReport could not tell apart.
+- An insertion or deletion (`[I/D]` or `[D/I]`), or any other probe without two different bases.
+- A chromosome other than 1 to 22 and X, such as Y, MT, the pseudoautosomal `XY` and unplaced probes (`0`), or a position of 0. `linkdatagen run` ignores these chromosomes or drops them in any case.
+- A strand-ambiguous SNP, A/T or C/G. `run` drops these, and the Top strand does not say which strand a frequency belongs to.
+- Disagreement between the Top alleles and `TopGenomicSeq`, and a first Top allele that is not A.
+- A chromosome that the sites tables do not cover, no site at the position, a site with other alleles, or a site with no frequency.
+
+The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and markers that share a chromosome and position with another marker. Markers at the same position stay in the annotation.
+
+The command refuses an `--out` that does not end in `.gz`.
+
+::: linkdatagen annot from-manifest

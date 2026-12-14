@@ -1,0 +1,449 @@
+"""An array annotation from an Illumina manifest, and `run --finalreport` on a
+Global Screening Array style FinalReport.
+
+The fixtures in `tests/data/gsa/` are synthetic. The manifest has the layout of the
+public GSA-24 v3.0 CSV (`[Heading]`, `[Assay]`, `[Controls]`), with probe names of
+every kind that chip has: `rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123` and
+`1:103380393`. Marker `i` (0 to 23) lies on chromosome 1 at 1 Mb + 100 kb * i, with
+Top alleles A/G or A/C, from a TOP or BOT probe.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import polars as pl
+import pytest
+from typer.testing import CliRunner
+
+from pylinkdatagen.annot.manifest import (
+    ManifestConfig,
+    ManifestResult,
+    build_from_manifest,
+    read_manifest,
+    select_markers,
+    top_alleles,
+)
+from pylinkdatagen.cli import app
+from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
+
+DATA = Path(__file__).parent / "data" / "gsa"
+PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\n"
+OPTIONS = ("--sex-check", "off", "--relatedness-check", "off")
+USABLE = 24
+"""Markers on chromosome 1 with two Top alleles, a site and a frequency."""
+ERROR_MARKER = "kgp1035"
+"""The marker with a Mendel error in the FinalReport; its name is not an rs name."""
+
+
+@pytest.fixture(scope="module")
+def built() -> ManifestResult:
+    config = ManifestConfig(
+        manifests=(DATA / "manifest.csv",),
+        sites=(DATA / "sites.tsv",),
+        genetic_map=DATA / "map.txt",
+        build="GRCh38",
+        panel="synthetic",
+        map_name="synthetic",
+        frequencies="synthetic",
+    )
+    return build_from_manifest(config)
+
+
+def test_the_reader_stops_at_the_controls_section() -> None:
+    # Act
+    probes = read_manifest(DATA / "manifest.csv")
+
+    # Assert
+    assert probes.height == 34
+    assert "Non-Polymorphic" not in probes["Name"].to_list()
+
+
+@pytest.mark.parametrize(
+    ("name", "alleles"),
+    [
+        ("rs1000", ("A", "G")),  # TOP [A/G]
+        ("GSA-rs1007", ("A", "G")),  # BOT [T/C], complemented
+        ("rs1014.1", ("A", "C")),  # TOP [A/C]
+        ("exm1021", ("A", "C")),  # BOT [T/G], complemented
+    ],
+)
+def test_top_alleles_follow_the_probe_strand(
+    name: str, alleles: tuple[str, str]
+) -> None:
+    # Arrange
+    probes = read_manifest(DATA / "manifest.csv").filter(pl.col("Name") == name)
+
+    # Act
+    top = top_alleles(probes).row(0, named=True)
+
+    # Assert
+    assert (top["first"], top["second"]) == alleles
+    assert (top["bracket_first"], top["bracket_second"]) == alleles
+
+
+def test_probes_are_counted_by_the_kind_of_name(built: ManifestResult) -> None:
+    # Act
+    counts = built.counts["manifest.csv"]
+
+    # Assert
+    assert counts.probes == 34
+    assert counts.names == {
+        "rs": 11,
+        "prefixed_rs": 6,
+        "rs_probe": 4,
+        "rs_other": 0,
+        "exm": 5,
+        "kgp": 4,
+        "kg_position": 0,
+        "position": 4,
+        "other": 0,
+    }
+    assert counts.with_rs == 21
+    assert counts.indels == 1
+    assert counts.ambiguous == 2
+    assert counts.duplicate_names == 0
+    assert counts.duplicate_positions == 2
+    assert counts.top_mismatch == 0
+
+
+def test_every_probe_left_out_is_counted_once_with_its_reason(
+    built: ManifestResult,
+) -> None:
+    # Act
+    dropped = built.counts["manifest.csv"].dropped
+    joined = built.union.dropped
+
+    # Assert
+    assert dropped["no_snv_alleles"] == 1
+    assert dropped["off_autosomes_and_x_or_unplaced"] == 4  # Y, MT, XY and chr 0
+    assert dropped["ambiguous"] == 2
+    assert joined["no_site_at_position"] == 1
+    assert joined["site_alleles_differ"] == 1
+    left_out = sum(dropped.values()) + sum(joined.values())
+    assert left_out == 34 - built.annotation.height
+
+
+def test_markers_keep_the_manifest_name_and_the_rs_inside_it(
+    built: ManifestResult,
+) -> None:
+    # Act
+    frame = built.annotation.filter(pl.col("pos") > 1_000_000)
+
+    # Assert
+    names = dict(zip(frame["id"], frame["rsid"], strict=True))
+    assert names["GSA-rs1007"] == "rs1007"
+    assert names["rs1014.1"] is None
+    assert names["exm1021"] is None
+    assert names["1:1400000"] is None
+    assert names["rs1042"] == "rs1042"
+
+
+@pytest.mark.parametrize(
+    ("name", "freq_b"),
+    [
+        ("rs1000", 0.1),  # forward ref A, alt G: the alt is allele B
+        ("GSA-rs1007", 0.87),  # forward ref G, alt A: 1 minus the alt's
+        ("rs1014.1", 0.16),  # forward ref T, alt G: the reverse of A/C
+        ("exm1021", 0.81),  # forward ref G, alt T: the reverse of A/C, alt is A
+    ],
+)
+def test_frequencies_are_those_of_top_allele_b_on_either_strand(
+    built: ManifestResult, name: str, freq_b: float
+) -> None:
+    # Act
+    row = built.annotation.filter(pl.col("id") == name).row(0, named=True)
+
+    # Assert
+    assert row["CEU"] == pytest.approx(freq_b)
+
+
+def test_genetic_positions_are_interpolated_from_the_map(built: ManifestResult) -> None:
+    # Arrange: the map gives 1 cM per Mb from 0 cM at 0.5 Mb.
+
+    # Act
+    row = built.annotation.filter(pl.col("id") == "GSA-rs1007").row(0, named=True)
+
+    # Assert
+    assert row["cm"] == pytest.approx(0.6)
+
+
+def test_the_annotation_is_an_array_annotation_with_provenance(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+            "--out", str(out), "--report", str(tmp_path / "counts.json"),
+        ],
+    )  # fmt: skip
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    markers, header = read_annotation_v2(out)
+    assert markers.frame["ref"].null_count() == markers.frame.height
+    assert markers.frame["alt"].null_count() == markers.frame.height
+    assert header.meta["build"] == "GRCh38"
+    assert header.meta["manifest"] == "manifest.csv"
+    assert len(header.meta["manifest_sha256"]) == 64
+    assert header.populations == ("ALL", "EUR", "CEU")
+    counts = json.loads((tmp_path / "counts.json").read_text())
+    assert counts["manifests"]["manifest.csv"]["with_rs"] == 21
+    assert "Wrote 25 markers" in result.output
+
+
+def test_a_manifest_on_another_build_is_a_stop() -> None:
+    # Act and assert
+    with pytest.raises(InputError, match="manifest is on build 38, not GRCh37"):
+        select_markers(read_manifest(DATA / "manifest.csv"), "GRCh37")
+
+
+def test_the_output_name_must_end_in_gz(tmp_path: Path) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+            "--out", str(tmp_path / "gsa.tsv"),
+        ],
+    )  # fmt: skip
+
+    # Assert
+    assert result.exit_code != 0
+    assert "must end in .gz" in result.output
+
+
+@pytest.fixture
+def route(tmp_path: Path) -> dict[str, Path]:
+    annot = tmp_path / "gsa.tsv.gz"
+    built = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+            "--out", str(annot),
+        ],
+    )  # fmt: skip
+    assert built.exit_code == 0, built.output
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    shutil.copy(DATA / "FinalReport.txt", reports / "GSA_FinalReport.txt")
+    ped = tmp_path / "fam.ped"
+    ped.write_text(PEDIGREE)
+    return {"annot": annot, "reports": reports, "ped": ped, "out": tmp_path / "out"}
+
+
+def run_route(route: dict[str, Path]):
+    return CliRunner().invoke(
+        app,
+        [
+            "run", "--ped", str(route["ped"]), "--finalreport",
+            f"{route['reports']}/", "--annot", str(route["annot"]),
+            "--pop", "CEU", "--out", str(route["out"]), *OPTIONS,
+        ],
+    )  # fmt: skip
+
+
+def test_the_run_reads_gsa_probes_that_are_not_rs_names(
+    route: dict[str, Path],
+) -> None:
+    # Act
+    result = run_route(route)
+
+    # Assert: all 24 usable markers match, and 20 of their names are not `rs123`.
+    assert result.exit_code == 0, result.output
+    summary = json.loads((route["out"] / "run.json").read_text())
+    assert summary["input_type"] == "FinalReport"
+    assert summary["finalreport"]["matched"] == USABLE
+    assert summary["markers"]["called"] == USABLE
+    assert summary["annotation"]["build"] == "GRCh38"
+
+
+def test_a_mendel_error_at_a_non_rs_marker_is_found(route: dict[str, Path]) -> None:
+    # Act
+    result = run_route(route)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    errors = (route["out"] / "MendelErrors.txt").read_text()
+    assert ERROR_MARKER in errors
+    summary = json.loads((route["out"] / "run.json").read_text())
+    assert summary["mendel_errors"] == 1
+    assert summary["markers"]["after_mendel"] == USABLE - 1
+
+
+def test_reported_snps_the_annotation_lacks_are_counted_or_skipped(
+    route: dict[str, Path],
+) -> None:
+    # Act
+    result = run_route(route)
+
+    # Assert: the report names 29 SNPs that are rs-like or in the annotation. Five
+    # are not in the annotation: rs5002 (ambiguous), rs5004 and rs5005 (no usable
+    # site), and rs5007 and rs5008 (MT and XY). GSA-rs5003 (ambiguous), exm5006 (Y)
+    # and the indel rs5001 are not counted, and GSA-rs5010 is in the annotation but
+    # not in the report.
+    assert result.exit_code == 0, result.output
+    report = json.loads((route["out"] / "run.json").read_text())["finalreport"]
+    assert report["snps_in_reports"] == 29
+    assert report["absent_from_annotation"] == 5
+    assert report["absent_from_reports"] == 1
+
+
+def test_outputs_name_markers_by_the_manifest_name_and_print_rs_where_known(
+    route: dict[str, Path],
+) -> None:
+    # Act
+    result = run_route(route)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    rows = [
+        line.split("\t")
+        for line in (route["out"] / "orderedSNPs.txt").read_text().splitlines()
+    ]
+    by_name = {row[1]: row for row in rows if len(row) > 8}
+    assert by_name["GSA-rs1007"][7] == "rs1007"
+    assert by_name["exm1021"][7] == "NA"
+    plink = (route["out"] / "plink" / "plink.map").read_text()
+    assert "exm1021" in plink
+    assert "1:2600000" in plink
+
+
+def second_version(tmp_path: Path) -> Path:
+    """A second manifest, as a later chip version might be: it lacks `rs1000` and
+    `kgp1035`, has one new marker, and gives `exm1021` another position."""
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    kept = [x for x in lines if not x.startswith(("rs1000-", "kgp1035-"))]
+    kept = [
+        x.replace(",1300000,", ",1300001,") if x.startswith("exm1021-") else x
+        for x in kept
+    ]
+    template = next(x for x in lines if x.startswith("exm1063-"))
+    new = template.replace("exm1063", "GSA-rs6001")
+    kept.insert(kept.index("[Controls]"), new)
+    path = tmp_path / "manifest_v2.csv"
+    path.write_text("\n".join(kept) + "\n")
+    return path
+
+
+@pytest.fixture
+def union(tmp_path: Path) -> ManifestResult:
+    config = ManifestConfig(
+        manifests=(DATA / "manifest.csv", second_version(tmp_path)),
+        sites=(DATA / "sites.tsv",),
+        genetic_map=DATA / "map.txt",
+        build="GRCh38",
+        panel="synthetic",
+        map_name="synthetic",
+        frequencies="synthetic",
+    )
+    return build_from_manifest(config)
+
+
+def test_several_manifests_give_the_union_of_their_markers(
+    union: ManifestResult,
+) -> None:
+    # Act
+    ids = set(union.annotation["id"])
+
+    # Assert: markers of one manifest only stay, and so do those in both.
+    assert {"rs1000", "kgp1035", "GSA-rs6001", "GSA-rs1007"} <= ids
+    assert union.union.in_manifests == {1: 3, 2: 24}
+
+
+def test_a_name_that_changes_place_between_manifests_is_left_out(
+    union: ManifestResult,
+) -> None:
+    # Assert
+    assert union.union.conflicting_names == 1
+    assert "exm1021" not in set(union.annotation["id"])
+
+
+def test_the_header_lists_every_manifest_with_its_checksum(
+    union: ManifestResult,
+) -> None:
+    # Act
+    meta = union.meta
+
+    # Assert
+    assert meta["manifest"] == "manifest.csv,manifest_v2.csv"
+    assert len(meta["manifest_sha256"].split(",")) == 2
+
+
+def test_manifests_with_the_same_file_name_are_a_stop() -> None:
+    # Arrange
+    config = ManifestConfig(
+        manifests=(DATA / "manifest.csv", DATA / "manifest.csv"),
+        sites=(DATA / "sites.tsv",),
+        genetic_map=DATA / "map.txt",
+        build="GRCh38",
+        panel="synthetic",
+        map_name="synthetic",
+        frequencies="synthetic",
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match="different file names"):
+        build_from_manifest(config)
+
+
+def split_reports(route: dict[str, Path], without: str, sample: str) -> None:
+    """One FinalReport per sample, with the rows of SNP `without` left out of `sample`'s,
+    as if that sample was genotyped on a chip version that lacks the SNP."""
+    lines = (DATA / "FinalReport.txt").read_text().splitlines()
+    start = lines.index("[Data]") + 2
+    head, rows = lines[:start], lines[start:]
+    for who in ("P1", "P2", "C1"):
+        mine = [r for r in rows if r.split("\t")[1] == who]
+        if who == sample:
+            mine = [r for r in mine if r.split("\t")[0] != without]
+        (route["reports"] / f"{who}_FinalReport.txt").write_text(
+            "\n".join([*head, *mine]) + "\n"
+        )
+    (route["reports"] / "GSA_FinalReport.txt").unlink()
+
+
+def test_samples_from_different_chip_versions_need_common_snps(
+    route: dict[str, Path],
+) -> None:
+    # Arrange: C1 was typed on a version without `kgp1035`.
+    split_reports(route, "kgp1035", "C1")
+
+    # Act
+    stopped = run_route(route)
+
+    # Assert
+    assert isinstance(stopped.exception, InputError)
+    assert "Samples have different sets of SNPs" in str(stopped.exception)
+
+
+def test_common_snps_runs_on_the_markers_every_version_has(
+    route: dict[str, Path],
+) -> None:
+    # Arrange
+    split_reports(route, "kgp1035", "C1")
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "run", "--ped", str(route["ped"]), "--finalreport",
+            f"{route['reports']}/", "--annot", str(route["annot"]),
+            "--pop", "CEU", "--out", str(route["out"]), "--common-snps", *OPTIONS,
+        ],
+    )  # fmt: skip
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = json.loads((route["out"] / "run.json").read_text())
+    assert summary["markers"]["called"] == USABLE - 1
+    assert "left out" in result.stderr

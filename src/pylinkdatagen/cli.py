@@ -184,6 +184,112 @@ def annot_convert_legacy(
     typer.echo(f"Wrote {conversion.annotation.height} markers to {out}")
 
 
+@annot_app.command("from-manifest")
+def annot_from_manifest(
+    sites: Annotated[
+        list[Path],
+        typer.Argument(
+            help="Sites tables (chrom, pos, id, ref, alt, then ALT frequencies) of "
+            "the manifests' build. Only the chromosomes they cover are written.",
+            exists=True,
+        ),
+    ],
+    manifest: Annotated[
+        list[Path],
+        typer.Option(
+            help="Illumina manifest CSV of the chip, such as GSA-24v3-0_A2.csv. "
+            "Repeat it for the versions of one chip, to write the union of their "
+            "markers.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    genetic_map: Annotated[
+        Path,
+        typer.Option(
+            "--map", help="Eagle-format genetic map for the same build.", exists=True
+        ),
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
+    ],
+    build: Annotated[
+        str,
+        typer.Option(help="Genome build of the manifest, GRCh37 or GRCh38."),
+    ] = "GRCh38",
+    male_map: Annotated[
+        Path | None,
+        typer.Option(help="Eagle-format male map, for cm_male.", exists=True),
+    ] = None,
+    female_map: Annotated[
+        Path | None,
+        typer.Option(help="Eagle-format female map, for cm_female.", exists=True),
+    ] = None,
+    panel: Annotated[
+        str, typer.Option(help="Frequency panel description for the header.")
+    ] = "1000G_30x_biallelic_snv_maf0.05",
+    map_name: Annotated[str, typer.Option(help="Genetic map description.")] = (
+        "decode2019_avg_hg38 (interpolated; X is female)"
+    ),
+    frequencies: Annotated[
+        str, typer.Option(help="Frequency source description.")
+    ] = "1000G_30x",
+    report: Annotated[
+        Path | None,
+        typer.Option(help="Write the marker counts to this JSON file as well."),
+    ] = None,
+) -> None:
+    """Build a version-2 array annotation from an Illumina manifest CSV."""
+    import json
+    from dataclasses import asdict
+
+    from pylinkdatagen.annot.manifest import (
+        ManifestConfig,
+        build_from_manifest,
+        count_lines,
+    )
+    from pylinkdatagen.annot.output import require_gzip_name
+    from pylinkdatagen.chromosomes import canonical_build
+    from pylinkdatagen.errors import InputError
+    from pylinkdatagen.io.annotation_v2 import write_annotation_v2
+
+    canonical = canonical_build(build)
+    if canonical is None:
+        raise typer.BadParameter(
+            f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
+            param_hint="--build",
+        )
+    try:
+        require_gzip_name(out)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    config = ManifestConfig(
+        manifests=tuple(manifest),
+        sites=tuple(sites),
+        genetic_map=genetic_map,
+        build=canonical,
+        panel=panel,
+        map_name=map_name,
+        frequencies=frequencies,
+        male_map=male_map,
+        female_map=female_map,
+    )
+    try:
+        result = build_from_manifest(config)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="MANIFEST") from error
+    write_annotation_v2(out, result.annotation, result.meta)
+    if report is not None:
+        summary = {
+            "manifests": {k: asdict(v) for k, v in result.counts.items()},
+            "union": asdict(result.union),
+        }
+        report.write_text(json.dumps(summary, indent=2) + "\n")
+    for line in count_lines(result):
+        typer.echo(line)
+    typer.echo(f"Wrote {result.annotation.height} markers to {out}")
+
+
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:

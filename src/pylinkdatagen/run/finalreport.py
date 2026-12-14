@@ -21,7 +21,6 @@ from pylinkdatagen.io.annotation import (
     check_frequency_range,
     dedupe_last,
     filter_annotation,
-    has_rs_id,
     read_annotation,
     sniff_format,
 )
@@ -131,8 +130,9 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
     returned as those of allele A, as the original annotation gives them (see
     `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
     markers with a frequency for `pop`, with two different bases as alleles (no indels), not
-    strand-ambiguous (A/T or C/G), with an rs-like name, and duplicates reduced to
-    the last. The header is the file's own.
+    strand-ambiguous (A/T or C/G), and duplicates reduced to the last. Any marker
+    name is kept, so a chip annotation from `annot from-manifest` can hold names
+    such as `GSA-rs123`. The header is the file's own.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -145,7 +145,6 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
     check_array_population(pop, header.populations)
     frame = markers.frame.filter(
         pl.col(pop).is_not_null()
-        & has_rs_id()
         & pl.col("allele_a").is_in(BASES)
         & pl.col("allele_b").is_in(BASES)
         & (pl.col("allele_a") != pl.col("allele_b"))
@@ -421,7 +420,7 @@ def read_genotypes(
         if not report.calls and not report.indels:
             raise InputError(
                 f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
-                "(the reader keeps only rs names)"
+                "or names of annotation markers"
             )
     in_indels = indel_snps(reports, markers)
     if in_indels:

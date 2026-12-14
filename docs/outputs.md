@@ -86,6 +86,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.source` | text | The legacy file that `linkdatagen annot convert-legacy` converted. Present only when the annotation records it. |
 | `annotation.source_sha256` | text | SHA-256 of that legacy file. Present only when the annotation records it. |
 | `annotation.non_rs_dropped` | text | Number of rows `linkdatagen annot convert-legacy` left out because their ID is not an rs-like name. Present only when the annotation records it. |
+| `annotation.manifest` | text | The Illumina manifest file names (comma-separated) that `linkdatagen annot from-manifest` built the annotation from. Present only when the annotation records it. |
+| `annotation.manifest_sha256` | text | SHA-256 of each of those manifests, comma-separated in the same order. Present only when the annotation records it. |
 | `annotation.ambiguous` | text | `dropped` or `kept`: whether `linkdatagen annot convert-legacy` left out strand-ambiguous A/T and C/G SNPs. Present only when the annotation records it. |
 | `annotation.genetic_map` | text | Description of the genetic map. |
 | `annotation.frequencies` | text | Source of the allele frequencies, and which allele they are for (`allele=B`). |

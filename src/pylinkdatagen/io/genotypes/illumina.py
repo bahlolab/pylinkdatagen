@@ -154,14 +154,17 @@ def parse_final_report(
     reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
 ) -> ParsedFinalReport:
-    """Read a FinalReport once, keeping rs-named SNPs that are not insertions or
-    deletions, for each sample in `wanted` (every sample if None).
+    """Read a FinalReport once, keeping SNPs that are not insertions or deletions
+    and are named like `rs123` or are a marker of `reference`, for each sample in
+    `wanted` (every sample if None).
 
     A file holds one or several samples, told apart by the `Sample ID` column
     wherever it is. A file without that column is one sample, named from the file
     name (`name_from_file`). With `by_sample` false, every row is one sample, as in
-    r997. `reference` maps SNP names to chromosome and position; rows of the file's
-    first sample are compared with it, when the file has `Chr` and `Position`.
+    r997. `reference` maps SNP names to chromosome and position; it also lets a SNP
+    with another name through, such as the `GSA-rs123` or `1:103380393` probes of a
+    Global Screening Array. Rows of the file's first sample are compared with it,
+    when the file has `Chr` and `Position`.
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -217,7 +220,9 @@ def parse_final_report(
             if kept:
                 accumulated.setdefault(sample, _Calls())
             snp = fields[snp_col]
-            if RS_ID.fullmatch(snp) is None:
+            if RS_ID.fullmatch(snp) is None and (
+                reference is None or snp not in reference
+            ):
                 continue
             first = sample if first is None else first
             if compare and reference is not None and sample == first:

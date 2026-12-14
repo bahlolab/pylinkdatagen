@@ -291,3 +291,53 @@ def test_a_position_that_the_annotation_lacks_is_not_compared(tmp_path: Path) ->
 
     # Assert
     assert (parsed.compared, parsed.agreeing) == (1, 1)
+
+
+GENOME_STUDIO_COLUMNS = (
+    "Sample Index\tSample ID\tSample Name\tSNP Index\tSNP Name\tChr\tPosition\t"
+    "GT Score\tGC Score\tAllele1 - AB\tAllele2 - AB\tAllele1 - Top\tAllele2 - Top\t"
+    "Allele1 - Forward\tAllele2 - Forward\tAllele1 - Design\tAllele2 - Design\t"
+    "Theta\tR\tX Raw\tY Raw\tX\tY\tB Allele Freq\tLog R Ratio\tSNP Aux\tSNP\t"
+    "ILMN Strand\tTop Genomic Sequence\tCustomer Strand"
+)
+
+
+def genome_studio_row(name: str, chrom: str, pos: int, top: str, other: str) -> str:
+    """A row of the GSA FinalReport layout. The AB, Forward and Design alleles differ
+    from the Top ones, so a reader that takes the wrong column gives other calls."""
+    fields = [
+        "1", "S1", "", "1", name, chrom, str(pos), "0.9", "0.9",
+        "A", "B", top[0], top[1], other[0], other[1], "T", "G",
+        "0.5", "1.0", "1", "1", "1", "1", "0.5", "0.0", "0", "[A/G]",
+        "TOP", "ACGT", "TOP",
+    ]  # fmt: skip
+    return "\t".join(fields)
+
+
+def test_a_gsa_final_report_with_an_empty_sample_name_is_read_from_the_top_columns(
+    tmp_path: Path,
+) -> None:
+    # Arrange: one sample per file, an empty `Sample Name`, and a position-style name.
+    path = tmp_path / "S1_FinalReport.txt"
+    path.write_text(
+        "[Header]\nGSGT Version\t2.0.5\nContent\tGSA-24v3-0_A1.bpm\n"
+        "Num SNPs\t654027\nNum Samples\t96\nFile\t9 of 96\n"
+        f"[Data]\n{GENOME_STUDIO_COLUMNS}\n"
+        + genome_studio_row("rs1", "1", 100, "AG", "TC")
+        + "\n"
+        + genome_studio_row("1:103380393", "1", 103380393, "CC", "GG")
+        + "\n"
+        + genome_studio_row("GSA-rs7", "2", 700, "AA", "TT")
+        + "\n"
+    )
+    reference = {"rs1": ("1", 100), "1:103380393": ("1", 103380393)}
+
+    # Act
+    parsed = illumina.parse_final_report(path, None, reference)
+
+    # Assert: the sample is named by `Sample ID`, the calls are the Top alleles, the
+    # position-style name is matched through the reference, and the other is counted.
+    assert parsed.names == ("S1",)
+    assert parsed.samples["S1"].calls == {"rs1": "AG", "1:103380393": "CC"}
+    assert parsed.skipped == {"GSA-rs7"}
+    assert (parsed.compared, parsed.agreeing) == (2, 2)

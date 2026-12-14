@@ -25,11 +25,13 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen import tool_version
+from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
 from pylinkdatagen.io.compressed import open_text, read_tsv
 from pylinkdatagen.match import complement
+from pylinkdatagen.options import MIN_SPAN_AF
 from pylinkdatagen.resources.build import (
     BuildInfo,
     add_genetic_positions,
@@ -100,8 +102,8 @@ class ManifestCounts:
     duplicate_names: int
     """Probes whose `Name` another probe has too."""
     duplicate_positions: int
-    """Markers that share a chromosome and position with another marker, among those
-    on the autosomes and X with two different bases."""
+    """Kept markers (autosomes and X, two different bases) that share a chromosome and
+    position with another kept marker."""
     dropped: dict[str, int]
     """Probes left out of the annotation, by reason."""
     top_mismatch: int
@@ -122,6 +124,9 @@ class ManifestConfig:
     frequencies: str
     male_map: Path | None = None
     female_map: Path | None = None
+    panel_vcfs: tuple[Path, ...] = ()
+    """Full panel files; a site that conflicts with them gets no frequency."""
+    min_span_af: float = MIN_SPAN_AF
 
 
 @dataclass(frozen=True)
@@ -526,6 +531,20 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     chroms = set(sites.select(bare_chroms(pl.col("chrom")).unique())["chrom"])
     inside = combined.filter(pl.col("chrom").is_in(chroms))
     left_out = {"chromosome_not_in_sites": combined.height - inside.height}
+    panel_filter = None
+    if config.panel_vcfs:
+        exclusions = panel_conflicts(sites, config.panel_vcfs, config.min_span_af)
+        # A site that conflicts with the full panel may sit on an indel or inside a
+        # common deletion that the biallelic sites table lacks, so its marker gets
+        # no frequency.
+        excluded = inside.join(
+            exclusions.select("chrom", "pos").unique(), on=["chrom", "pos"], how="semi"
+        )
+        left_out["panel_conflict"] = excluded.height
+        inside = inside.join(
+            excluded.select("chrom", "pos"), on=["chrom", "pos"], how="anti"
+        )
+        panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
     joined = forward_frequencies(inside, sites)
     pops = population_columns(sites)
     sited = joined.filter(pl.col("has_site"))
@@ -563,6 +582,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         genetic_map=config.map_name,
         frequencies=config.frequencies,
         tool=tool_version(),
+        panel_filter=panel_filter,
     )
     meta = {
         **metadata(info, pops),
@@ -571,30 +591,3 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     }
     union = UnionCounts(in_manifests, conflicting, left_out)
     return ManifestResult(annotation, meta, counts, union)
-
-
-def count_lines(result: ManifestResult) -> list[str]:
-    """The counts as lines of text for the terminal."""
-    lines: list[str] = []
-    for name, counts in result.counts.items():
-        lines += [
-            f"{name}: {counts.probes} probes, {counts.with_rs} with an rs ID in the name",
-            *(f"  name kind {kind}: {n}" for kind, n in counts.names.items()),
-            f"  insertions and deletions: {counts.indels}",
-            f"  strand-ambiguous SNPs (A/T, C/G): {counts.ambiguous}",
-            f"  probes with a repeated name: {counts.duplicate_names}",
-            f"  markers sharing a position with another: {counts.duplicate_positions}",
-            *(f"  left out, {why}: {n}" for why, n in counts.dropped.items() if n),
-        ]
-    union = result.union
-    total = len(result.counts)
-    lines += [
-        f"Markers in {n} of {total} manifests: {count}"
-        for n, count in union.in_manifests.items()
-    ]
-    if union.conflicting_names:
-        lines.append(
-            f"Names left out for a different place or alleles: {union.conflicting_names}"
-        )
-    lines += [f"Left out, {why}: {n}" for why, n in union.dropped.items() if n]
-    return lines

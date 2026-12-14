@@ -434,17 +434,6 @@ def read_genotypes(
                 f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
                 "or names of annotation markers"
             )
-    # A version-2 annotation can hold any name, so a skipped name may be a probe the
-    # user expected. An original annotation holds rs names only, and r997 skips the
-    # others (`cnvi...`) silently, so the run only records them.
-    if found.skipped_names and markers.format is AnnotationFormat.LINKDATAGEN:
-        warnings.warn(
-            f"{found.skipped_names} SNP names in the FinalReports are neither rs "
-            "IDs nor markers of the annotation, and their rows were not read "
-            "(finalreport.skipped_names)",
-            FinalReportWarning,
-            stacklevel=2,
-        )
     in_indels = indel_snps(reports, markers)
     if in_indels:
         warnings.warn(

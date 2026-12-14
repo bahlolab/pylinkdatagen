@@ -1,7 +1,7 @@
 """linkdatagen command line interface."""
 
 import warnings
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, TextIO
@@ -126,6 +126,20 @@ def annot_build(
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
+def check_output_file(path: Path, option: str, inputs: Sequence[Path]) -> None:
+    """Stop before any work unless `path` can be written: its folder exists, it is not
+    a folder, and it is not one of `inputs`."""
+    folder = path.resolve().parent
+    if not folder.is_dir():
+        raise typer.BadParameter(
+            f"the folder {folder} does not exist", param_hint=option
+        )
+    if path.is_dir():
+        raise typer.BadParameter("it is a folder, not a file", param_hint=option)
+    if path.exists() and any(path.samefile(p) for p in inputs if p.exists()):
+        raise typer.BadParameter("it would overwrite an input file", param_hint=option)
+
+
 @annot_app.command("convert-legacy")
 def annot_convert_legacy(
     source: Annotated[
@@ -152,15 +166,7 @@ def annot_convert_legacy(
     from pylinkdatagen.annot.output import require_gzip_name, write_legacy_conversion
     from pylinkdatagen.errors import InputError
 
-    folder = out.resolve().parent
-    if not folder.is_dir():
-        raise typer.BadParameter(
-            f"the folder {folder} does not exist", param_hint="--out"
-        )
-    if out.is_dir():
-        raise typer.BadParameter("it is a folder, not a file", param_hint="--out")
-    if out.exists() and out.samefile(source):
-        raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
+    check_output_file(out, "--out", [source])
     try:
         require_gzip_name(out)
     except InputError as error:
@@ -246,24 +252,40 @@ def annot_from_manifest(
             "Required for other builds."
         ),
     ] = None,
+    panel_vcf: Annotated[
+        list[Path] | None,
+        typer.Option(
+            help="Sites-only VCF/BCF of the full panel (repeatable), as for "
+            "`annot build`. A marker whose site shares its position with, or lies "
+            "inside, another panel record gets no frequency and is left out. Without "
+            "it the sites tables alone decide, and the GRCh38 tables hold only "
+            "biallelic SNVs, so such sites look clean.",
+            exists=True,
+        ),
+    ] = None,
+    min_span_af: Annotated[
+        float,
+        typer.Option(
+            help="Lowest AF of a deletion that drops the sites it covers.",
+            min=0.0,
+            max=1.0,
+        ),
+    ] = MIN_SPAN_AF,
     report: Annotated[
         Path | None,
         typer.Option(help="Write the marker counts to this JSON file as well."),
     ] = None,
 ) -> None:
     """Build a version-2 array annotation from an Illumina manifest CSV."""
-    import json
-    from dataclasses import asdict
-
-    from pylinkdatagen.annot.manifest import (
-        ManifestConfig,
-        build_from_manifest,
+    from pylinkdatagen.annot.manifest import ManifestConfig, build_from_manifest
+    from pylinkdatagen.annot.output import (
         count_lines,
+        require_gzip_name,
+        write_manifest_annotation,
+        write_manifest_report,
     )
-    from pylinkdatagen.annot.output import require_gzip_name
     from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.errors import InputError
-    from pylinkdatagen.io.annotation_v2 import write_annotation_v2
 
     canonical = canonical_build(build)
     if canonical is None:
@@ -271,6 +293,16 @@ def annot_from_manifest(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
+    inputs = [
+        *sites,
+        *manifest,
+        genetic_map,
+        *(p for p in (male_map, female_map) if p is not None),
+        *(panel_vcf or ()),
+    ]
+    check_output_file(out, "--out", inputs)
+    if report is not None:
+        check_output_file(report, "--report", [*inputs, out])
     try:
         require_gzip_name(out)
     except InputError as error:
@@ -295,19 +327,20 @@ def annot_from_manifest(
         frequencies=frequencies or "1000G_30x",
         male_map=male_map,
         female_map=female_map,
+        panel_vcfs=tuple(panel_vcf or ()),
+        min_span_af=min_span_af,
     )
     try:
         result = build_from_manifest(config)
     except InputError as error:
         hint = getattr(error, "param_hint", "SITES or --map")
         raise typer.BadParameter(str(error), param_hint=hint) from error
-    write_annotation_v2(out, result.annotation, result.meta)
-    if report is not None:
-        summary = {
-            "manifests": {k: asdict(v) for k, v in result.counts.items()},
-            "union": asdict(result.union),
-        }
-        report.write_text(json.dumps(summary, indent=2) + "\n")
+    try:
+        write_manifest_annotation(out, result)
+        if report is not None:
+            write_manifest_report(report, result)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
     for line in count_lines(result):
         typer.echo(line)
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")

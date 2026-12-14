@@ -560,6 +560,7 @@ def test_rows_with_a_name_that_is_neither_rs_like_nor_a_marker_are_counted(
     assert result.exit_code == 0, result.output
     summary = json.loads((route["out"] / "run.json").read_text())
     assert summary["finalreport"]["skipped_names"] == 4  # 2 in the fixture, 2 added
+    assert "neither rs" not in result.output  # recorded, not warned
 
 
 def split_reports(route: dict[str, Path], without: str, sample: str) -> None:
@@ -703,3 +704,116 @@ def test_ambiguous_probes_are_counted_from_the_snp_bases_on_any_strand(
 
     # Assert
     assert counts["ambiguous"] == expected + 1
+
+
+PANEL_VCF = (
+    "##fileformat=VCFv4.2\n"
+    "##contig=<ID=chr1,length=3000000>\n"
+    '##INFO=<ID=AF,Number=A,Type=Float,Description="ALT allele frequency">\n'
+    '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Structural variant type">\n'
+    '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">\n'
+    '##ALT=<ID=DEL,Description="Deletion">\n'
+    "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+    "chr1\t1000000\t.\tA\tG\t.\t.\tAF=0.1\n"
+    "chr1\t1000000\t.\tA\tAT\t.\t.\tAF=0.02\n"
+    "chr1\t1150000\t.\tG\t<DEL>\t.\t.\tSVTYPE=DEL;END=1250000;AF=0.2\n"
+)
+"""An indel at marker rs1000's position, and a common deletion over the markers at
+1.2 Mb (1:1200000 is the third marker, `rs1014.1`)."""
+
+
+def panel_route(tmp_path: Path, *extra: str) -> tuple[Result, Path]:
+    panel = tmp_path / "panel.vcf"
+    panel.write_text(PANEL_VCF)
+    out = tmp_path / "gsa.tsv.gz"
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+            "--out", str(out), "--panel-vcf", str(panel), *extra,
+        ],
+    )  # fmt: skip
+    return result, out
+
+
+def annotation_ids(path: Path) -> set[str]:
+    return set(read_annotation_v2(path)[0].frame["id"])
+
+
+def test_a_marker_at_a_panel_conflict_gets_no_frequency(tmp_path: Path) -> None:
+    # Arrange: rs1000 and GSA-rs5010 share a position (1 Mb) with an indel, and
+    # rs1014.1 (1.2 Mb) sits inside a deletion with AF 0.2.
+
+    # Act
+    result, out = panel_route(tmp_path)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    ids = annotation_ids(out)
+    assert "rs1000" not in ids
+    assert "GSA-rs5010" not in ids
+    assert "rs1014.1" not in ids
+    assert "GSA-rs1007" in ids  # 1.1 Mb, before the deletion starts at 1.15 Mb
+    assert "Left out, panel_conflict: 3" in result.output
+
+
+def test_the_header_records_the_panel_filter(tmp_path: Path) -> None:
+    # Act
+    result, out = panel_route(tmp_path, "--min-span-af", "0.3")
+
+    # Assert: with the deletion's AF below the threshold only the same-position
+    # conflict applies, and the header names the threshold.
+    assert result.exit_code == 0, result.output
+    markers, header = read_annotation_v2(out)
+    assert header.meta["panel_filter"] == "conflicts_removed; min_span_af=0.3"
+    assert "rs1000" not in set(markers.frame["id"])
+    assert "rs1014.1" in set(markers.frame["id"])
+
+
+def test_without_a_panel_the_header_has_no_panel_filter(built: ManifestResult) -> None:
+    # Assert
+    assert "panel_filter" not in built.meta
+
+
+def from_manifest_args(tmp_path: Path, out: Path, *extra: str) -> list[str]:
+    return [
+        "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+        str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+        "--out", str(out), *extra,
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda t: t / "missing" / "gsa.tsv.gz", "does not exist"),
+        (lambda t: t, "it is a folder"),
+        (lambda t: DATA / "sites.tsv", "would overwrite an input"),
+    ],
+)
+def test_a_bad_out_path_is_refused_before_building(
+    tmp_path: Path, make, message: str
+) -> None:
+    # Act
+    result = CliRunner().invoke(app, from_manifest_args(tmp_path, make(tmp_path)))
+
+    # Assert
+    assert result.exit_code == 2
+    assert message in result.output
+
+
+def test_a_bad_report_path_is_refused_before_building(tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        from_manifest_args(tmp_path, out, "--report", str(tmp_path / "no" / "r.json")),
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "does not exist" in result.output
+    assert not out.exists()

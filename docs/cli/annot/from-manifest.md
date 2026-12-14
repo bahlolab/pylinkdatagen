@@ -5,6 +5,7 @@ Builds a version-2 array annotation from an Illumina Infinium manifest CSV, so t
 ```sh
 linkdatagen annot from-manifest sites/chr22.tsv.gz \
   --manifest GSA-24v3-0_A2.csv --map decode2019_avg_hg38.txt.gz \
+  --panel-vcf panel/chr22.sites.bcf \
   --out gsa.chr22.tsv.gz --report gsa.counts.json
 ```
 
@@ -13,6 +14,13 @@ linkdatagen annot from-manifest sites/chr22.tsv.gz \
 - One or more manifest CSVs of the chip, with `--manifest`, as Illumina publishes them (the CSV format files on the chip's product files page, one per build). Give the files for the build you want, because the positions in a file are those of its `GenomeBuild` column, and the command stops when that is not the `--build`. The command reads the `[Assay]` section and stops at `[Controls]`. Give the manifest of every chip version that your FinalReports may come from, and the annotation holds the union of their markers (see below).
 - Sites tables of the same build, as `linkdatagen annot build` takes them: `chrom`, `pos`, `id`, `ref`, `alt`, then the ALT allele frequency of each population. The annotation covers the chromosomes that these tables cover, so one table gives a one-chromosome annotation, which is how to test a build on a small chromosome. A table that holds only common variants (the public GRCh38 tables keep a minor allele frequency of at least 0.05 in some continental group) leaves out the chip's rarer markers, which carry no frequency.
 - An Eagle-format genetic map of the same build, with `--map`, and optionally sex-specific maps with `--male-map` and `--female-map`.
+- Optionally, the full panel as sites-only VCF or BCF files, with `--panel-vcf` (repeatable), and `--min-span-af` for the lowest allele frequency of a deletion that counts. See the next section.
+
+## The panel filter
+
+The public GRCh38 sites tables hold only biallelic SNVs, so a site that shares its position with a panel indel or structural variant, or that lies inside a common deletion, looks clean in them. A genotype call at such a site is unreliable for the same reason as in a sequencing run. `linkdatagen annot build` removes these sites when it is given the full panel with `--panel-vcf`, and `annot from-manifest` does the same with the same rules and the same option names (see [`annot build`](build.md) for the rules). A marker whose site is removed gets no frequency and is left out, and is counted as `panel_conflict` on the terminal and in the `--report` file. The header gains the same `##panel_filter` line that `annot build` writes.
+
+`--panel-vcf` is optional, as it is for `annot build`, because the panel files are large and not every user has them. Without it the annotation is built from the sites tables alone, and the header has no `##panel_filter` line. For the GRCh38 1000 Genomes 30x panel, give the genotype-free panel copies that the sites tables come with. The annotation then has fewer markers at sites that the panel marks as unreliable, which matters most for the chip's markers inside common deletions.
 
 ## What is written
 
@@ -37,7 +45,7 @@ Each probe is counted once, for the first reason below that applies. The termina
 - A chromosome other than 1 to 22 and X, such as Y, MT, the pseudoautosomal `XY` and unplaced probes (`0`), or a position of 0. `linkdatagen run` ignores these chromosomes or drops them in any case.
 - A strand-ambiguous SNP, A/T or C/G. `run` drops these, and the Top strand does not say which strand a frequency belongs to.
 - Disagreement between the Top alleles and `TopGenomicSeq`, and a first Top allele that is not A.
-- A chromosome that the sites tables do not cover, no site at the position, a site with other alleles, or a site with no frequency.
+- A chromosome that the sites tables do not cover, a site that conflicts with the full panel (only with `--panel-vcf`), no site at the position, a site with other alleles, or a site with no frequency.
 
 The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and markers that share a chromosome and position with another marker. Markers at the same position stay in the annotation.
 

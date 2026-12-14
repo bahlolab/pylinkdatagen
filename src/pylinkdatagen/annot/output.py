@@ -1,12 +1,15 @@
 """Output of the `annot` commands: messages for `annot build` (its annotation is
-written by `resources.build.write_annotation`) and the file `annot convert-legacy`
-writes."""
+written by `resources.build.write_annotation`), the files `annot convert-legacy` and
+`annot from-manifest` write, and the counts of the latter."""
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 import polars as pl
 
 from pylinkdatagen.annot.legacy import LegacyConversion
+from pylinkdatagen.annot.manifest import ManifestResult
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import write_annotation_v2
 from pylinkdatagen.resources.panel import exclusion_counts
@@ -36,3 +39,45 @@ def write_legacy_conversion(path: Path, conversion: LegacyConversion) -> None:
     write_annotation_v2(
         path, conversion.annotation, conversion.meta, round_frequencies=False
     )
+
+
+def count_lines(result: ManifestResult) -> list[str]:
+    """The manifest counts as lines of text for the terminal."""
+    lines: list[str] = []
+    for name, counts in result.counts.items():
+        lines += [
+            f"{name}: {counts.probes} probes, {counts.with_rs} with an rs ID in the name",
+            *(f"  name kind {kind}: {n}" for kind, n in counts.names.items()),
+            f"  insertions and deletions: {counts.indels}",
+            f"  strand-ambiguous SNPs (A/T, C/G): {counts.ambiguous}",
+            f"  probes with a repeated name: {counts.duplicate_names}",
+            f"  markers sharing a position with another: {counts.duplicate_positions}",
+            *(f"  left out, {why}: {n}" for why, n in counts.dropped.items() if n),
+        ]
+    union = result.union
+    total = len(result.counts)
+    lines += [
+        f"Markers in {n} of {total} manifests: {count}"
+        for n, count in union.in_manifests.items()
+    ]
+    if union.conflicting_names:
+        lines.append(
+            f"Names left out for a different place or alleles: {union.conflicting_names}"
+        )
+    lines += [f"Left out, {why}: {n}" for why, n in union.dropped.items() if n]
+    return lines
+
+
+def write_manifest_report(path: Path, result: ManifestResult) -> None:
+    """Write the manifest and union counts as JSON."""
+    summary = {
+        "manifests": {name: asdict(c) for name, c in result.counts.items()},
+        "union": asdict(result.union),
+    }
+    path.write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def write_manifest_annotation(path: Path, result: ManifestResult) -> None:
+    """Write the manifest annotation as deterministic gzip."""
+    require_gzip_name(path)
+    write_annotation_v2(path, result.annotation, result.meta)

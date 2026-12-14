@@ -403,7 +403,7 @@ def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
     assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
 
 
-@pytest.mark.divergence(53)
+@pytest.mark.divergence(55)
 @pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
 def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
     threshold: float,

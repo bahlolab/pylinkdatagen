@@ -27,6 +27,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 52 | The summary table of `-popHetTest` spells the sex of an individual with none recorded `Unkown`. | `Unknown`. | Done |
 | 53 | When no autosomal marker is in the test, the details table of `-popHetTest` runs the dashed rule above the genome row onto the end of the previous line. | The rule starts a new line. | Done |
 | 54 | `-bestPopTest` names the first population in the `BEST` column for an individual with no autosomal chi-square in any population. | The column shows `N/A`. | Done |
+| 56 | `-bestPopTest` tests each population on every marker that has that population's frequency. Its details table ends with a note that begins "For males," and a note that begins "Using ... will show", which the Perl words for its own option names. | `--best-pop-test` tests every population on the markers that also have a frequency for the `--pop` population, because the genotypes are read only for those markers. A population's marker count and chi-square can therefore differ from r997's when the `--pop` population lacks frequencies that another has. The details table has no "For males," note, and its "Using" note names the `--pop-het-test` modes. | Done |
 | 15 | fastPHASE output ignores `-regions`. | Respects `-regions`. | Planned |
 
 ## Quality checks

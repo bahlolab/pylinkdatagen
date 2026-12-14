@@ -35,7 +35,7 @@ class MendelAction(StrEnum):
 class PopHetMode(StrEnum):
     """How much `--pop-het-test` reports (r997 `-popHetTest`).
 
-    `summary` writes one chi-square per individual. The other modes also write
+    `summary` writes the genome and autosome chi-square of each individual. The other modes also write
     `popHetTestDetails.txt`: `verbose` adds the observed and expected genotype counts
     of the autosomes and of the genome, `per-chr` the observed counts of each
     chromosome, and `per-chr-verbose` both.

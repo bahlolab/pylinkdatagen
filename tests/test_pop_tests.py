@@ -547,3 +547,61 @@ def test_run_json_records_the_population_tests_asked_for(tmp_path: Path) -> None
     summary = json.loads((inputs["out"] / "run.json").read_text())
     assert summary["pop_het_test"] == "per-chr"
     assert summary["best_pop_test"] is True
+
+
+@pytest.mark.divergence(56)
+def test_best_pop_test_tests_each_population_on_the_markers_of_the_pop_population(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the --pop population has no frequency at the first ten sites, where
+    # `OTHER` is in the window, so a run on `OTHER` has ten more markers to test.
+    inputs = window_inputs(tmp_path)
+    sites = site_table().with_columns(
+        pl.when(pl.int_range(pl.len()) < 10).then(None).otherwise(0.5).alias("ALL"),
+        pl.lit(0.45).alias("OTHER"),
+    )
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+    other = inputs["out"].with_name("other")
+
+    # Act
+    first = CliRunner().invoke(app, run_args(inputs, "--best-pop-test"))
+    second = CliRunner().invoke(
+        app, run_args(inputs, "--best-pop-test", "--pop", "OTHER", "--out", str(other))
+    )
+
+    # Assert: "Number of SNPs", then the counts of ALL and OTHER.
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
+
+    def other_count(out: Path) -> int:
+        lines = (out / "bestPopTest.txt").read_text().splitlines()
+        row = next(line for line in lines if line.startswith("Number of SNPs"))
+        return int(row.split("\t")[-1])
+
+    assert other_count(inputs["out"]) < other_count(other)
+
+
+def test_run_removes_population_test_tables_left_by_an_earlier_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a first run that writes every population-test table.
+    inputs = window_inputs(tmp_path)
+    first = CliRunner().invoke(
+        app, run_args(inputs, "--pop-het-test", "verbose", "--best-pop-test")
+    )
+    assert first.exit_code == 0, first.output
+    out = inputs["out"]
+    assert (out / "popHetTestDetails.txt").exists()
+
+    # Act: a second run in the same folder, asking for the summary only.
+    second = CliRunner().invoke(app, run_args(inputs, "--pop-het-test", "summary"))
+
+    # Assert
+    assert second.exit_code == 0, second.output
+    assert (out / "popHetTest.txt").exists()
+    assert not (out / "popHetTestDetails.txt").exists()
+    assert not (out / "bestPopTest.txt").exists()

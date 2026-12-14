@@ -5,8 +5,8 @@ the observed counts of AA, AB and BB genotypes with the counts expected from the
 population's frequencies under Hardy-Weinberg proportions, at the markers whose
 frequency of allele A is from 0.4 to 0.6, and sums the chi-square terms. A better
 fitting population gives a smaller value. The test runs on the genotypes as called,
-before the sex check, the Mendel action and marker selection change anything, so it
-sees every marker in the window (divergences 2 and 14). It never changes the data a
+after the sex check and before the X masking, the Mendel action and marker selection
+change anything, so it sees every marker in the window (divergences 2 and 14). It never changes the data a
 run goes on to use.
 
 The expected counts of a male on the X chromosome follow r997: his hemizygous calls

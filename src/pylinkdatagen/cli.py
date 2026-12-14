@@ -489,8 +489,8 @@ def run(
         typer.Option(
             help="Test each individual's genotypes against the --pop frequencies "
             "at markers with a frequency from 0.4 to 0.6 and write popHetTest.txt "
-            "(r997's -popHetTest). summary writes one chi-square for each "
-            "individual; the other modes also write popHetTestDetails.txt. The "
+            "(r997's -popHetTest). summary writes the genome and autosome "
+            "chi-square of each individual; the other modes also write popHetTestDetails.txt. The "
             "test uses the genotypes as called, before any marker is removed."
         ),
     ] = None,

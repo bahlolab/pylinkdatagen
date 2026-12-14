@@ -23,9 +23,11 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation import (
     Regions,
+    check_frequency_range,
     filter_minor_allele,
     in_regions,
     region_mask,
+    stop_if_maf_emptied,
 )
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.brlmm import tally
@@ -403,7 +405,10 @@ def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Ma
     """
     if config.final_reports:
         return markers
+    check_frequency_range(markers.frame, pop)
+    before = markers.frame.height
     frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
+    stop_if_maf_emptied(before, frame, config.min_maf, config.max_maf)
     return markers.with_frame(frame)
 
 

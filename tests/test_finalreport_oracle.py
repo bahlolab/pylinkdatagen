@@ -874,6 +874,11 @@ def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
 
     # Assert
     assert len(names) > 100
+    assert {
+        "missingMarkers.txt",
+        "SNP_SelectedCountPerChromosome.txt",
+        "plink/plink.map",
+    } <= set(names)
     assert differing == []
 
 

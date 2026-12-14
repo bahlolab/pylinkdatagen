@@ -903,6 +903,45 @@ def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
     assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [({"min_maf": 0.5}, "--min-maf 0.5"), ({"max_maf": 0.01}, "--max-maf 0.01")],
+)
+def test_maf_options_that_remove_every_array_marker_are_named_in_the_error(
+    tmp_path: Path, extra: dict[str, float], named: str
+) -> None:
+    # Arrange: one marker at 0.3 that both options drop
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "G"), ceu=0.3)]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **extra)
+
+    # Assert
+    assert named in str(refused.value)
+    assert "removed every annotation marker" in str(refused.value)
+
+
+@pytest.mark.divergence(55)
+def test_a_version_2_nan_frequency_is_a_stop_with_a_maf_option(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=np.nan)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", min_maf=0.3)
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range" in str(refused.value)
+
+
 def test_a_version_2_annotation_without_populations_says_so(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "chip.tsv.gz"

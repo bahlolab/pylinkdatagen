@@ -405,18 +405,19 @@ def test_maf_options_keep_some_but_not_all_markers(
     assert 0 < kept < total
 
 
-def test_the_two_maf_options_overlap_at_the_threshold(
+def test_a_marker_at_the_threshold_is_kept_by_both_maf_options(
     inputs: dict[str, Path],
 ) -> None:
-    # Arrange
+    # Arrange: site 3 sits exactly at the threshold, and the rest differ from it
+    write_frequencies(inputs, {3: 0.351234})
     total = called_with(inputs)
 
     # Act
-    common = called_with(inputs, "--min-maf", "0.35")
-    rare = called_with(inputs, "--max-maf", "0.35")
+    common = called_with(inputs, "--min-maf", "0.351234")
+    rare = called_with(inputs, "--max-maf", "0.351234")
 
     # Assert
-    assert common + rare >= total
+    assert common + rare == total + 1
 
 
 def test_maf_options_are_recorded_in_run_json(inputs: dict[str, Path]) -> None:
@@ -431,31 +432,84 @@ def test_maf_options_are_recorded_in_run_json(inputs: dict[str, Path]) -> None:
     assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
 
 
+def write_frequencies(inputs: dict[str, Path], stored: dict[int, float]) -> None:
+    """Rewrite the test annotation with `ALL` set at the given site indexes."""
+    sites = site_table()
+    for index, value in stored.items():
+        sites = sites.with_columns(
+            pl.when(pl.int_range(pl.len()) == index)
+            .then(value)
+            .otherwise(pl.col("ALL"))
+            .alias("ALL")
+        )
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+
+
+def ordered_names(inputs: dict[str, Path]) -> set[str]:
+    """Names of the markers a run ordered."""
+    lines = (inputs["out"] / "orderedSNPs.txt").read_text().splitlines()
+    rows = [line.split("\t") for line in lines[1:]]
+    return {row[1] for row in rows if len(row) > 1}
+
+
 @pytest.mark.divergence(55)
 def test_min_maf_keeps_vcf_markers_stored_at_either_allele(
     inputs: dict[str, Path],
 ) -> None:
-    # Arrange: one marker stored at 0.93 and one at 0.07, as in the FinalReport help
-    stored = site_table().with_columns(
-        pl.when(pl.int_range(pl.len()) == 0)
-        .then(0.93)
-        .when(pl.int_range(pl.len()) == 1)
-        .then(0.07)
-        .otherwise(pl.col("ALL"))
-        .alias("ALL")
-    )
-    write_annotation(
-        inputs["annot"],
-        build_annotation(stored, genetic_map()),
-        BuildInfo("GRCh38", "test", "test", "test", "test"),
-    )
-    total = called_with(inputs)
+    # Arrange: sites at 1,000 and 2,000 are stored at 0.93 and 0.07 (MAF 0.07),
+    # and the site at 3,000 has MAF 0.03
+    write_frequencies(inputs, {0: 0.93, 1: 0.07, 2: 0.03})
 
     # Act
-    kept = called_with(inputs, "--min-maf", "0.07")
+    called_with(inputs, "--min-maf", "0.07")
+    kept = ordered_names(inputs)
 
     # Assert
-    assert kept == total
+    assert {"1:1000:A:G", "1:2000:A:G"} <= kept
+    assert "1:3000:A:G" not in kept
+
+
+@pytest.mark.divergence(55)
+@pytest.mark.parametrize("option", ["--min-maf", "--max-maf"])
+@pytest.mark.parametrize("bad", [1.2, float("nan")])
+def test_a_vcf_annotation_frequency_out_of_range_stops_before_the_maf_filter(
+    inputs: dict[str, Path], option: str, bad: float
+) -> None:
+    # Arrange: the filter would drop or pass the bad row, which must not hide it
+    write_frequencies(inputs, {0: bad})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, option, "0.3"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Allele frequency out of 0 to 1 range" in str(result.exception)
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        (("--min-maf", "0.5"), "--min-maf 0.5"),
+        (("--max-maf", "0.0"), "--max-maf 0.0"),
+    ],
+)
+def test_maf_options_that_remove_every_marker_are_named_in_the_error(
+    inputs: dict[str, Path], extra: tuple[str, ...], named: str
+) -> None:
+    # Arrange: every site has a frequency of 0.3, below 0.5 and above 0
+    write_frequencies(inputs, {i: 0.3 for i in range(AUTOSOMAL + X_SITES + 1)})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *extra))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert named in str(result.exception)
+    assert "removed every annotation marker" in str(result.exception)
 
 
 @pytest.mark.divergence(55)

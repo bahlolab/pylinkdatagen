@@ -25,6 +25,7 @@ from pylinkdatagen.io.annotation import (
     has_rs_id,
     read_annotation,
     sniff_format,
+    stop_if_maf_emptied,
 )
 from pylinkdatagen.io.annotation_v2 import (
     AnnotationHeader,
@@ -163,7 +164,9 @@ def v2_array_annotation(
     # quotes the file and does not depend on `min_maf` or `max_maf`.
     check_frequency_range(frame, pop)
     markers = allele_a_frequencies(markers.with_frame(frame), header)
+    before = markers.frame.height
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
+    stop_if_maf_emptied(before, frame, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

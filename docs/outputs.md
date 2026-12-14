@@ -26,6 +26,7 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
   selectedSNPs.txt
   SNP_SelectedCountPerChromosome.txt
   missingMarkers.txt
+  alleleFreqs.txt                                  (only with --freq)
   merlin/                                          (when --prog includes merlin)
     README.txt
     merlin_<chr>_<stem>.{ped,dat,map,freq,in}
@@ -37,6 +38,7 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
   plink/                                           (when --prog includes plink)
     plink.map
     plink.ped
+    plink.frq
 ```
 
 `--prog` takes a comma-separated list. The default is `merlin,plink`, which writes both directories. `--prog plink` writes only `plink/`, and `--prog merlin` writes only `merlin/`.
@@ -373,6 +375,24 @@ A log of the bin walk. It is not a regular table. The header line is `Chromosome
 
 With `--binsize 0` the file holds only the header. See [gaps in `missingMarkers.txt`](troubleshooting.md#gaps-in-missingmarkerstxt) for how to read it.
 
+### `alleleFreqs.txt`
+
+Written only with `--freq`, as r997 writes it with `-freq`. It lists every marker left after the Mendel and `--wfhbs` steps, before selection, in the order of `orderedSNPs.txt`, with allele frequencies estimated from the genotyped founders. A founder is a pedigree row with no parents. Each genotyped founder adds two allele observations at a marker. On X a male adds one, because he is hemizygous. A missing call adds to `cntMiss` instead. The Mendel check sets a heterozygous male X call missing before the count, whatever `--mendel` says, so it counts as missing. A pedigree with no genotyped founder gives `NA` and counts of zero, so the estimate is only useful for a family with typed founders. Founders in a family with a few members give a rough estimate, which is why the panel frequency is printed beside it. The frequencies of the panel are those of allele 1 (allele A), so the two frequencies and the counts all describe the same allele. For an annotation whose frequencies are of allele B, the panel frequency is therefore one minus the annotation's.
+
+| Column | Meaning |
+| --- | --- |
+| `Chr` | Chromosome number, 23 for X. |
+| `SNP` | Marker ID. |
+| `bp` | Physical position. |
+| `cM` | Genetic position as written in the annotation. |
+| `popAlleleFreq` | Frequency of allele 1 in `--pop`, with three decimals. |
+| `fndrsAlleleFreq` | Frequency of allele 1 among the founders' observed alleles, with four decimals, or `NA` when none was observed. |
+| `cntAllele1` | Observations of allele 1. A heterozygous call adds one here. |
+| `cntHets` | Heterozygous founder calls, not counting males on X. |
+| `cntAllele2` | Observations of allele 2. |
+| `cntMiss` | Missing observations. |
+| `popHetero` | Expected heterozygosity from the `--pop` frequency, 2*p*(1 − *p*), with six decimals. |
+
 ## MERLIN files
 
 When `--prog` includes `merlin`, as it does by default, the run writes a `merlin/` directory with one set of files per chromosome and a `genome/` directory with one set for the whole genome. Chromosome X is analysed with MINX, the X-chromosome version of MERLIN.
@@ -428,9 +448,22 @@ The analysis step passes `--smallswap --megabytes:9999 --founders --grid 0.3 --p
 
 ## PLINK files
 
-When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read the files as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
+When `--prog` includes `plink`, as it does by default, the run writes the PLINK 1 text format to `plink/`. Fields are separated by spaces and each line ends with a space. PLINK 1.9 and PLINK 2 read `plink.ped` and `plink.map` as written. Load them with `plink --file plink/plink` in PLINK 1.9 and with `plink2 --pedmap plink/plink` in PLINK 2, which rejects `--file`.
 
 | File | Contents |
 | --- | --- |
 | `plink.map` | One line per selected marker: chromosome number (23 for X), marker rsID or ID, genetic position in cM with two decimals, and physical position. |
 | `plink.ped` | One line per genotyped individual (ungenotyped individuals are left out): the six pedigree columns, then two alleles per marker, `1` for A and `2` for B. A missing call is `0 0`. |
+| `plink.frq` | The panel frequencies of the selected markers, in the layout of PLINK 1.9 `--freq`: the header `CHR SNP A1 A2 MAF NCHROBS`, then one line per marker of `plink.map`, in the same order. `A1` is `1` and `A2` is `2`, the allele codes of `plink.ped`. `MAF` is the `--pop` frequency of allele 1 (A), which can be above 0.5, so it is one minus the annotation's frequency for a version-2 annotation. `NCHROBS` is 0, because the panel's sample size is not recorded. |
+
+The frequency file is for programs that need allele frequencies and would otherwise estimate them from the few individuals in the family. PLINK 1.9 reads it as written, with `--read-freq plink/plink.frq`, as in `plink --file plink/plink --read-freq plink/plink.frq`. A command that uses frequencies, such as `--het` or the imputation of missing calls by `--score`, then takes the panel's.
+
+plink2 needs one more step. When it reads `plink.ped`, it gives a marker its two allele codes only if the family shows both alleles. At a marker where the family shows one allele or none, which is where the panel frequency matters most, the second code stays unset. `--read-freq` then finds that `A1` and `A2` do not match, skips the entry with a warning about mismatching allele codes, and treats the marker as monomorphic. To use every entry, first write a PLINK 2 file set in which every marker has both codes, taken from `plink.frq`, and then read the frequencies with that file set:
+
+```sh
+plink2 --pedmap plink/plink --make-pgen --out plink/alleles \
+  --ref-allele force plink/plink.frq 3 2 --alt1-allele force plink/plink.frq 4 2
+plink2 --pfile plink/alleles --read-freq plink/plink.frq
+```
+
+The first command sets the reference allele to `1` and the alternate allele to `2` at every marker. It warns twice that a variant ID is missing from the main dataset, because it reads the header line of `plink.frq` as a marker. These two warnings do not matter. The second command takes the frequency of every marker from the file with no skipped entries. Add your analysis options, such as `--score`, to the second command.

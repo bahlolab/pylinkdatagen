@@ -95,6 +95,17 @@ def output_directory(prefix: str | None, program: str) -> Path:
     return Path(f"{prefix}_{program}" if prefix is not None else program)
 
 
+def allele_one_frequency(freq: np.ndarray, freq_allele: str) -> np.ndarray:
+    """Frequency of allele 1 (A) from the annotation's frequency of `freq_allele`."""
+    match freq_allele:
+        case "A":
+            return freq
+        case "B":
+            return 1 - freq
+        case _:
+            raise ValueError(f"frequency allele must be A or B, not {freq_allele!r}")
+
+
 def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
     """The fields writers print, in r997's terms, for every annotated marker.
 

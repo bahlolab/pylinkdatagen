@@ -25,3 +25,5 @@ The 30x 1000 Genomes release (Byrska-Bishop et al. 2022) includes three families
 ## Affymetrix test family split into families
 
 `affy_fams.ped` and `affy_fams3.ped` regroup the people of the WEHI Affymetrix test pedigree (`ped1.ped`) for the WFHBS oracle scenarios. Family D keeps 23 and 26 with their ungenotyped parents and grandparents. Family E holds 9, her daughter 56 and 56's ungenotyped father 55. In this file 9 is a founder. `affy_fams3.ped` adds family F, one ungenotyped person. The `.ws` files map each row to the same call-file column as `ped1.ped` and `wsf`.
+
+`affy_founders.ped` is for the `-freq` scenarios. Family D holds 23 (a female) and 26 (a male), both made founders, and family E is as in `affy_fams.ped`, with 9 a founder. Three genotyped founders, one of them male, give `alleleFreqs.txt` counts to compare.

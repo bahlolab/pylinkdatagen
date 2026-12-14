@@ -196,6 +196,14 @@ The check does not catch an all-sites VCF without blocks, such as `bcftools call
 
 **What to do.** A variant-only VCF is the most common cause, and losing markers is the smaller problem. The markers left are those at which someone in the family carries the ALT allele, so the family's alleles look rarer than the population frequencies say, which can inflate LOD scores. Use per-sample gVCFs, or call at the panel sites, as [Linkage from WGS](wgs.md#getting-calls-at-every-panel-site) describes. If only a variant-only VCF called for the family alone is available, use `--absent-as-ref`, ideally with `--callable` BEDs. For low-coverage data, lower `--min-dp` rather than turning the filters off.
 
+## The population tests are not reliable
+
+The run prints `Warning: the population tests are not reliable: low call coverage (...)`, and `population_test_note` in `run.json` has the same text.
+
+**Cause.** `--pop-het-test` and `--best-pop-test` count only the markers where an individual has a call. On a variant-only VCF the calls are mostly at sites where someone carries the ALT allele, and almost none are homozygous for the reference, so the chi-squares are large and the `BEST` column can name any population. The check is the one behind `not reliable: low call coverage` in `populationFit.txt`: an individual called at fewer than 0.8 of the usable autosomal sites.
+
+**What to do.** Use per-sample gVCFs, an all-sites VCF or `--absent-as-ref`, as [Linkage from WGS](wgs.md#getting-calls-at-every-panel-site) describes, and read the tables again. Low coverage from a poor sample has the same effect, and then that individual's values are the ones to distrust.
+
 ## Many imputed reference calls
 
 **Symptom.** With `--absent-as-ref`, `vcf.imputed_ref` is a large share of all calls, or one sample in `vcf.imputed_ref_per_sample` has many more than its relatives.

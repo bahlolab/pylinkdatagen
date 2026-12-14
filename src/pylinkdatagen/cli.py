@@ -503,6 +503,14 @@ def run(
             "other outputs."
         ),
     ] = False,
+    freq: Annotated[
+        bool,
+        typer.Option(
+            help="Also write alleleFreqs.txt: for every marker left before selection, "
+            "the allele frequency estimated from the genotyped founders beside the "
+            "panel's, with the allele counts."
+        ),
+    ] = False,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -565,6 +573,7 @@ def run(
         relatedness_check=relatedness_check,
         pop_het_test=pop_het_test,
         best_pop_test=best_pop_test,
+        founder_frequencies=freq,
     )
     programs = parse_programs(prog)
 
@@ -594,6 +603,13 @@ def run(
     if fit_message := fit_warning(result.population_fit):
         typer.echo(f"Warning: {fit_message}", err=True)
     summary = summarise(result, config)
+    if summary.population_test_note:
+        typer.echo(
+            f"Warning: the population tests are not reliable: "
+            f"{summary.population_test_note}. They count only the markers that have "
+            "a call, which is few on a variant-only VCF; see the troubleshooting page.",
+            err=True,
+        )
     autosomes = any(slot != X_CHROMOSOME for slot in result.linkage.chromosomes)
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):

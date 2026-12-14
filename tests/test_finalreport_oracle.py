@@ -517,6 +517,7 @@ R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
 """Tables r997 writes and `run` does not (entry 49)."""
 PORT_ONLY = (
     "chrX_HetRatioPerSample.txt",
+    "plink/plink.frq",
     "populationFit.txt",
     "relatedness.txt",
     "run.json",

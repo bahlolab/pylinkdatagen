@@ -18,7 +18,11 @@ import numpy as np
 from pylinkdatagen.chromosomes import X_CHROMOSOME
 from pylinkdatagen.io.output import write_lines, write_text
 from pylinkdatagen.tables import tab_terminated
-from pylinkdatagen.writers.common import LinkageData, individual_calls
+from pylinkdatagen.writers.common import (
+    LinkageData,
+    allele_one_frequency,
+    individual_calls,
+)
 
 CALL_TEXT = np.array(["0/0\t", "1/1\t", "1/2\t", "2/2\t"])
 """Printed call by code + 1 (missing, AA, AB, BB)."""
@@ -229,13 +233,9 @@ def allele_frequencies(freq: np.ndarray, freq_allele: str) -> tuple[np.ndarray, 
 
     The 0.001 keeps alleles with frequency 0 usable; MERLIN rescales the pair.
     """
-    match freq_allele:
-        case "A":
-            return freq + 0.001, 1 - freq + 0.001
-        case "B":
-            return 1 - freq + 0.001, freq + 0.001
-        case _:
-            raise ValueError(f"frequency allele must be A or B, not {freq_allele!r}")
+    one = allele_one_frequency(freq, freq_allele)
+    two = allele_one_frequency(freq, "B" if freq_allele == "A" else "A")
+    return one + 0.001, two + 0.001
 
 
 def frequency_lines(data: LinkageData, chrom: int) -> list[str]:

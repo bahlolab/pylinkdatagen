@@ -87,6 +87,10 @@ The synthetic tests in `tests/test_finalreport_run.py` run without the oracle ca
 
 The synthetic tests in `tests/test_pop_tests.py` run without the oracle cache. They check hand-computed chi-squares, the window, a male's X chromosome, the best population and the tables. They also run `linkdatagen run` on a family whose every marker is in the window, with a Mendel error that `--mendel removeSNPs` removes and `--mendel removeGPF` wipes, to show that the tests are unaffected (divergences 2 and 14).
 
+## Founder allele frequencies
+
+`tests/test_freq_oracle.py` compares `alleleFreqs.txt` with the file that r997 writes for `-freq`, and requires every byte to match. The scenarios `affy_freq_keep` and `affy_freq_regions` run r997 on a pedigree whose genotyped individuals include founders (`tests/oracle/pedigrees/affy_founders.ped`, a male and two females), so the counts are not all zero. One keeps Mendel errors and the other removes them and keeps only chromosomes 1, 22 and X. `affy_freq_pophet` is the existing `-freq` scenario, in which no founder is genotyped, so it checks the `NA` rows. The port's counts come from `founder_counts` on the same markers and genotypes that the other oracle tests use. `tests/test_freq.py` tests the counts on small cases, including the hemizygous male X rule that the oracle data never reaches, because r997 sets a heterozygous male X call missing before it counts.
+
 ## Loading the PLINK files into PLINK
 
 A byte-for-byte match with r997 cannot catch a fault that r997 shares, so `scripts/plink_check.py` loads `plink.ped` and `plink.map` into PLINK 1.9 and plink2:

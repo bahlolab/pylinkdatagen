@@ -62,6 +62,7 @@ from pylinkdatagen.pop_tests import (
 from pylinkdatagen.population_fit import (
     PopulationFit,
     autosomal_rows,
+    low_coverage,
     population_fit,
 )
 from pylinkdatagen.qc import (
@@ -162,6 +163,8 @@ class RunConfig:
     """Test the genotypes against `pop`'s frequencies, and how much to report."""
     best_pop_test: bool = False
     """Test the genotypes against every annotation population."""
+    founder_frequencies: bool = False
+    """Write `alleleFreqs.txt`, the allele frequencies estimated from the founders."""
 
     @property
     def genotype_kind(self) -> str:
@@ -295,6 +298,8 @@ class RunSummary:
     pop_het_test: str | None = None
     """The `--pop-het-test` mode, or None when the test was not asked for."""
     best_pop_test: bool = False
+    population_test_note: str | None = None
+    """Why the population tests are not reliable (low call coverage), if so."""
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
@@ -482,6 +487,18 @@ def population_tests(
         done = {config.pop: het} if config.pop_het_test is not None else None
         best = best_pop_test(markers, genotypes, people, header.populations, done)
     return het, best
+
+
+def population_test_note(fit: PopulationFit, config: RunConfig) -> str | None:
+    """Why the population tests cannot be trusted, if one was asked for.
+
+    The tests count only the markers that have a call, so a variant-only VCF, with
+    no calls where everyone matches the reference, gives them chi-squares that mean
+    little. The check is the one that marks the population fit unreliable.
+    """
+    if config.pop_het_test is None and not config.best_pop_test:
+        return None
+    return low_coverage(fit.coverage)
 
 
 RelatednessReport = Callable[[RelatednessCheck], None]
@@ -734,5 +751,6 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
         pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
         best_pop_test=config.best_pop_test,
+        population_test_note=population_test_note(result.population_fit, config),
         merlin_bits=family_bits(result.linkage.pedigree),
     )

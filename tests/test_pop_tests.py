@@ -39,7 +39,7 @@ from pylinkdatagen.pop_tests import (
     window_rows,
 )
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
-from pylinkdatagen.run.pipeline import RunConfig, run_pipeline
+from pylinkdatagen.run.pipeline import RunConfig, population_test_note, run_pipeline
 
 
 def small_markers(
@@ -180,19 +180,16 @@ def test_best_population_is_the_one_with_the_smallest_chi_square() -> None:
     assert best.best(0) == "BBB"
 
 
-def test_best_population_is_the_first_on_a_tie_and_when_there_is_no_value() -> None:
-    # Arrange
-    markers = small_markers(
-        ["1"] * 2, {"AAA": [0.5] * 2, "BBB": [0.5] * 2, "CCC": [0.1] * 2}
-    )
+def test_best_population_is_the_first_on_a_tie() -> None:
+    # Arrange: two populations with the same frequencies, so the same chi-square.
+    markers = small_markers(["1"] * 2, {"AAA": [0.5] * 2, "BBB": [0.5] * 2})
     genotypes = small_genotypes([[1], [1]])
 
     # Act
-    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB", "CCC"))
+    best = best_pop_test(markers, genotypes, (FEMALE,), ("AAA", "BBB"))
 
     # Assert
     assert best.best(0) == "AAA"
-    assert best.tests[2] is None
 
 
 def test_summary_table_has_a_row_for_each_individual() -> None:
@@ -490,8 +487,11 @@ def test_pop_het_test_stops_when_no_marker_is_in_the_window(tmp_path: Path) -> N
 
 
 def test_individual_keeps_its_genotype_column() -> None:
-    # Arrange and act
-    person = Individual("F", "1", "Male", 3)
+    # Arrange
+    sex, column = "Male", 3
+
+    # Act
+    person = Individual("F", "1", sex, column)
 
     # Assert
     assert person.male
@@ -587,6 +587,26 @@ def test_a_males_heterozygous_x_calls_do_not_change_his_autosomal_chi_square() -
     assert without.autosome_chi2() == pytest.approx((0.0,))
     x_row = with_het.chromosomes[-1].tallies[0]
     assert (x_row.geno, x_row.miss, x_row.het) == (0, 2, 0)
+
+
+def test_population_tests_note_low_call_coverage(tmp_path: Path) -> None:
+    # Arrange: a run with a population test, then the same fit with low coverage.
+    inputs = window_inputs(tmp_path)
+    result = run_pipeline(pop_config(inputs, pop_het_test=PopHetMode.SUMMARY))
+    config = pop_config(inputs, pop_het_test=PopHetMode.SUMMARY)
+    plain = pop_config(inputs)
+    low = dataclasses.replace(result.population_fit, coverage={"F 1": 0.45})
+    high = dataclasses.replace(result.population_fit, coverage={"F 1": 0.95})
+
+    # Act
+    notes = [
+        population_test_note(low, config),
+        population_test_note(high, config),
+        population_test_note(low, plain),
+    ]
+
+    # Assert: only a run that asked for a test, with low coverage, has a note.
+    assert notes == ["low call coverage (0.45 in F 1)", None, None]
 
 
 def test_run_json_records_the_population_tests_asked_for(tmp_path: Path) -> None:

@@ -88,6 +88,9 @@ class ParsedFinalReport:
     """Rows of the file's first sample at a SNP of the reference, on its chromosome."""
     agreeing: int = 0
     """Of those, rows at the reference position."""
+    skipped: set[str] = field(default_factory=set)
+    """Names of rows left out because the name is neither `rs` and digits nor a marker
+    of the reference."""
 
 
 @dataclass
@@ -215,7 +218,7 @@ def parse_final_report(
                 else sample_default
             )
             names.setdefault(sample)
-            # A wanted sample is kept even when none of its rows are rs-named.
+            # A wanted sample is kept even when none of its rows are rs-like or annotation markers.
             kept = wanted is None or sample in wanted
             if kept:
                 accumulated.setdefault(sample, _Calls())
@@ -223,6 +226,7 @@ def parse_final_report(
             if RS_ID.fullmatch(snp) is None and (
                 reference is None or snp not in reference
             ):
+                parsed.skipped.add(snp)
                 continue
             first = sample if first is None else first
             if compare and reference is not None and sample == first:

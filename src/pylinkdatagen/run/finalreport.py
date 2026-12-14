@@ -75,6 +75,9 @@ class FinalReportReport:
     """Lowest share, over the files, of compared SNPs at the annotation's position."""
     indel_snps: int = 0
     """SNPs left out because a sample has an insertion or deletion call at them."""
+    skipped_names: int = 0
+    """SNP names in the files that are neither `rs` and digits nor an annotation
+    marker; their rows are not read."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
     duplicate_files: list[str] = field(default_factory=list)
@@ -257,6 +260,9 @@ class FinalReportFiles:
     """Calls of each wanted sample in each file that holds it."""
     positions_compared: int = 0
     position_agreement: float | None = None
+    skipped_names: int = 0
+    """Distinct SNP names, over the files, that are neither `rs` and digits nor an
+    annotation marker, so their rows were not read."""
 
     def left_out(self) -> set[str]:
         """Samples that several files hold, which the run reports itself."""
@@ -324,6 +330,7 @@ def read_files(
     unreadable: dict[Path, str] = {}
     lowest: tuple[int, float | None] = (0, None)
     off_build: dict[Path, tuple[int, float]] = {}
+    skipped: set[str] = set()
     for path in paths:
         try:
             parsed = parse_final_report(path, wanted, reference)
@@ -341,6 +348,7 @@ def read_files(
         for name in parsed.names:
             files.setdefault(name, []).append(path)
         reports |= {(name, path): calls for name, calls in parsed.samples.items()}
+        skipped |= parsed.skipped
         share = position_share(parsed.compared, parsed.agreeing)
         if share is not None and share < MIN_POSITION_AGREEMENT:
             off_build[path] = (parsed.compared, share)
@@ -348,7 +356,7 @@ def read_files(
             lowest = (parsed.compared, share)
     stop_on_unreadable(unreadable)
     warn_of_build(off_build, build)
-    return FinalReportFiles(files, reports, lowest[0], lowest[1])
+    return FinalReportFiles(files, reports, lowest[0], lowest[1], len(skipped))
 
 
 def stop_on_unreadable(unreadable: dict[Path, str]) -> None:
@@ -422,6 +430,14 @@ def read_genotypes(
                 f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
                 "or names of annotation markers"
             )
+    if found.skipped_names:
+        warnings.warn(
+            f"{found.skipped_names} SNP names in the FinalReports are neither rs "
+            "IDs nor markers of the annotation, and their rows were not read "
+            "(finalreport.skipped_names)",
+            FinalReportWarning,
+            stacklevel=2,
+        )
     in_indels = indel_snps(reports, markers)
     if in_indels:
         warnings.warn(
@@ -475,6 +491,7 @@ def read_genotypes(
         positions_compared=found.positions_compared,
         position_agreement=found.position_agreement,
         indel_snps=in_indels,
+        skipped_names=found.skipped_names,
         repeated_samples=repeated,
     )
     return recoded, genotypes, report

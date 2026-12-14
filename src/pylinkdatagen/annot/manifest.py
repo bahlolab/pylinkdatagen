@@ -41,6 +41,16 @@ from pylinkdatagen.resources.build import (
     read_sites,
 )
 
+
+class ManifestError(InputError):
+    """A problem with the manifests or the build; `param_hint` names the command line
+    parameter that the message is about."""
+
+    def __init__(self, message: str, param_hint: str = "--manifest") -> None:
+        super().__init__(message)
+        self.param_hint = param_hint
+
+
 REQUIRED_COLUMNS = (
     "IlmnID",
     "Name",
@@ -158,9 +168,11 @@ def assay_rows(path: Path) -> tuple[int, int]:
                 continue
             if line.startswith("["):
                 break
-            count += 1
+            # Blank lines (or lines of commas) are not rows, and the reader skips them.
+            if line.strip(" ,\r\n"):
+                count += 1
     if start is None:
-        raise InputError(f"{path}: no [Assay] section with an IlmnID column line")
+        raise ManifestError(f"{path}: no [Assay] section with an IlmnID column line")
     return start, count
 
 
@@ -170,10 +182,10 @@ def read_manifest(path: Path) -> pl.DataFrame:
         start, count = assay_rows(path)
         frame = read_tsv(path, separator=",", skip_rows=start, n_rows=count)
     except (pl.exceptions.PolarsError, UnicodeDecodeError, OSError) as error:
-        raise InputError(f"{path}: cannot read as a manifest: {error}") from error
+        raise ManifestError(f"{path}: cannot read as a manifest: {error}") from error
     missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
     if missing:
-        raise InputError(f"{path}: missing columns {', '.join(missing)}")
+        raise ManifestError(f"{path}: missing columns {', '.join(missing)}")
     return frame
 
 
@@ -202,14 +214,21 @@ def name_kind() -> pl.Expr:
 
 
 def rs_id() -> pl.Expr:
-    """The rs ID inside a marker name such as `GSA-rs123`, or null."""
+    """The `rsid` of a marker: its manifest `Name` when that is `rs123` or holds an rs
+    ID behind a prefix (`GSA-rs123`), and null otherwise.
+
+    The `rsid` is the whole name, not the rs ID inside it. A chip can hold both `rs123`
+    and `GSA-rs123`, and `plink.map` prints `rsid`, so the inner ID would repeat and
+    would name the marker differently from the MERLIN files.
+    """
     name = pl.col("Name")
     return (
-        pl.when(name.str.contains(r"^rs\d+$"))
-        .then(name)
-        .otherwise(
-            name.str.extract(r"^(?:[A-Za-z0-9]+[-:])+(rs\d+)(?:-[ACGT]{2})?$", 1)
+        pl.when(
+            name.str.contains(r"^rs\d+$")
+            | name.str.contains(r"^(?:[A-Za-z0-9]+[-:])+rs\d+(?:-[ACGT]{2})?$")
         )
+        .then(name)
+        .otherwise(None)
     )
 
 
@@ -283,12 +302,19 @@ def select_markers(
         pl.col("GenomeBuild").str.split(".").list.first() != wanted
     )
     if other_build.height:
-        raise InputError(
+        raise ManifestError(
             f"the manifest is on build {other_build['GenomeBuild'][0]}, not {build}"
         )
     unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
+    # A SNV on a PLUS or MINUS strand (some v4 probes) has no Top alleles here.
+    stranded = keep(
+        unique,
+        "unsupported_strand",
+        pl.col("IlmnStrand").is_in(("TOP", "BOT"))
+        | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$"),
+    )
     typed = keep(
-        top_alleles(unique),
+        top_alleles(stranded),
         "no_snv_alleles",
         pl.col("first").is_not_null() & (pl.col("first") != pl.col("second")),
     )
@@ -387,23 +413,45 @@ def add_maps(
     return with_cm
 
 
+def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
+    """The place of every probe with a unique name, before any filtering: `id`,
+    `chrom` and `pos` as the manifest gives them, and the Top alleles (null for a
+    probe that has none).
+
+    Names repeated within the manifest are left out, as `select_markers` does.
+    """
+    unique = probes.filter(~pl.col("Name").is_duplicated())
+    return top_alleles(unique).select(
+        pl.col("Name").alias("id"),
+        bare_chroms(pl.col("Chr")).alias("chrom"),
+        pl.col("MapInfo").cast(pl.Int64, strict=False).alias("pos"),
+        pl.col("first").alias("allele_a"),
+        pl.col("second").alias("allele_b"),
+    )
+
+
 def union_markers(
-    per_manifest: Sequence[pl.DataFrame],
+    per_manifest: Sequence[pl.DataFrame], places: Sequence[pl.DataFrame]
 ) -> tuple[pl.DataFrame, dict[int, int], int]:
     """The markers of several manifests as one table, one row per marker name.
 
-    A name that every manifest holding it agrees on (the same chromosome, position and
-    Top alleles) is one marker. A name whose place or alleles differ between manifests
-    is left out. Returns the markers, the number of markers by how many manifests have
-    them, and the number of names left out.
+    `places` holds `probe_places` of every manifest. A name that every manifest
+    holding it agrees on (the same chromosome, position and Top alleles, whether or
+    not that manifest kept it) is one marker. A name whose place or alleles differ
+    between manifests is left out, even when only one manifest kept it, since another
+    placed it elsewhere (on Y, XY or 0, say). Returns the markers, the number of
+    markers by how many manifests kept them, and the number of kept names left out.
     """
-    stacked = pl.concat(per_manifest, how="vertical")
-    place = ("chrom", "pos", "allele_a", "allele_b")
-    summary = stacked.group_by("id").agg(
-        pl.len().alias("n"),
-        pl.struct(*place).n_unique().alias("places"),
+    conflicting = (
+        pl.concat(places, how="vertical")
+        .group_by("id")
+        .agg(pl.struct("chrom", "pos", "allele_a", "allele_b").n_unique().alias("n"))
+        .filter(pl.col("n") > 1)
+        .select("id")
     )
-    consistent = summary.filter(pl.col("places") == 1)
+    stacked = pl.concat(per_manifest, how="vertical")
+    summary = stacked.group_by("id").agg(pl.len().alias("n"))
+    consistent = summary.join(conflicting, on="id", how="anti")
     markers = stacked.join(consistent.select("id"), on="id", how="semi").unique(
         subset="id", keep="first", maintain_order=True
     )
@@ -447,18 +495,25 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     """
     build = canonical_build(config.build)
     if build not in BUILD_NUMBERS:
-        raise InputError(f"unknown build {config.build!r}; use GRCh37 or GRCh38")
+        raise ManifestError(
+            f"unknown build {config.build!r}; use GRCh37 or GRCh38", "--build"
+        )
     names = [path.name for path in config.manifests]
     if len(set(names)) != len(names):
-        raise InputError("the manifests must have different file names")
+        raise ManifestError("the manifests must have different file names")
     counts: dict[str, ManifestCounts] = {}
     selected = []
+    places = []
     for path in config.manifests:
         probes = read_manifest(path)
-        markers, dropped, mismatch = select_markers(probes, build)
+        try:
+            markers, dropped, mismatch = select_markers(probes, build)
+        except ManifestError as error:
+            raise ManifestError(f"{path}: {error}") from error
         counts[path.name] = manifest_counts(probes, markers, dropped, mismatch)
         selected.append(markers)
-    combined, in_manifests, conflicting = union_markers(selected)
+        places.append(probe_places(probes))
+    combined, in_manifests, conflicting = union_markers(selected, places)
     sites = read_sites(config.sites)
     chroms = set(sites.select(bare_chroms(pl.col("chrom")).unique())["chrom"])
     inside = combined.filter(pl.col("chrom").is_in(chroms))
@@ -472,7 +527,9 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     has_frequency = agreeing.filter(pl.any_horizontal(pl.col(*pops).is_not_null()))
     left_out["site_without_frequency"] = agreeing.height - has_frequency.height
     if has_frequency.is_empty():
-        raise InputError("no manifest marker has a frequency in the sites tables")
+        raise ManifestError(
+            "no manifest marker has a frequency in the sites tables", "SITES"
+        )
     sex_maps = {
         column: read_eagle_map(path)
         for column, path in (

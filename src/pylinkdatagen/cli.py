@@ -226,11 +226,19 @@ def annot_from_manifest(
         typer.Option(help="Eagle-format female map, for cm_female.", exists=True),
     ] = None,
     panel: Annotated[
-        str, typer.Option(help="Frequency panel description for the header.")
-    ] = "1000G_30x_biallelic_snv_maf0.05",
-    map_name: Annotated[str, typer.Option(help="Genetic map description.")] = (
-        "decode2019_avg_hg38 (interpolated; X is female)"
-    ),
+        str | None,
+        typer.Option(
+            help="Frequency panel description for the header. Default for GRCh38: "
+            "1000G_30x_biallelic_snv_maf0.05. Required for other builds."
+        ),
+    ] = None,
+    map_name: Annotated[
+        str | None,
+        typer.Option(
+            help="Genetic map description. Default for GRCh38: decode2019_avg_hg38 "
+            "(interpolated; X is female). Required for other builds."
+        ),
+    ] = None,
     frequencies: Annotated[
         str, typer.Option(help="Frequency source description.")
     ] = "1000G_30x",
@@ -263,13 +271,19 @@ def annot_from_manifest(
         require_gzip_name(out)
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
+    # The header text describes the GRCh38 inputs, so it is not guessed for GRCh37.
+    for value, option in ((panel, "--panel"), (map_name, "--map-name")):
+        if value is None and canonical != "GRCh38":
+            raise typer.BadParameter(
+                f"give {option} to describe the {canonical} inputs", param_hint=option
+            )
     config = ManifestConfig(
         manifests=tuple(manifest),
         sites=tuple(sites),
         genetic_map=genetic_map,
         build=canonical,
-        panel=panel,
-        map_name=map_name,
+        panel=panel or "1000G_30x_biallelic_snv_maf0.05",
+        map_name=map_name or "decode2019_avg_hg38 (interpolated; X is female)",
         frequencies=frequencies,
         male_map=male_map,
         female_map=female_map,
@@ -277,7 +291,8 @@ def annot_from_manifest(
     try:
         result = build_from_manifest(config)
     except InputError as error:
-        raise typer.BadParameter(str(error), param_hint="MANIFEST") from error
+        hint = getattr(error, "param_hint", "SITES or --map")
+        raise typer.BadParameter(str(error), param_hint=hint) from error
     write_annotation_v2(out, result.annotation, result.meta)
     if report is not None:
         summary = {

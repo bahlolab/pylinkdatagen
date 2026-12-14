@@ -14,7 +14,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from typer.testing import CliRunner
+from typer.testing import CliRunner, Result
 
 from pylinkdatagen.annot.manifest import (
     ManifestConfig,
@@ -133,7 +133,7 @@ def test_markers_keep_the_manifest_name_and_the_rs_inside_it(
 
     # Assert
     names = dict(zip(frame["id"], frame["rsid"], strict=True))
-    assert names["GSA-rs1007"] == "rs1007"
+    assert names["GSA-rs1007"] == "GSA-rs1007"
     assert names["rs1014.1"] is None
     assert names["exm1021"] is None
     assert names["1:1400000"] is None
@@ -241,7 +241,7 @@ def route(tmp_path: Path) -> dict[str, Path]:
     return {"annot": annot, "reports": reports, "ped": ped, "out": tmp_path / "out"}
 
 
-def run_route(route: dict[str, Path]):
+def run_route(route: dict[str, Path]) -> Result:
     return CliRunner().invoke(
         app,
         [
@@ -311,7 +311,7 @@ def test_outputs_name_markers_by_the_manifest_name_and_print_rs_where_known(
         for line in (route["out"] / "orderedSNPs.txt").read_text().splitlines()
     ]
     by_name = {row[1]: row for row in rows if len(row) > 8}
-    assert by_name["GSA-rs1007"][7] == "rs1007"
+    assert by_name["GSA-rs1007"][7] == "GSA-rs1007"
     assert by_name["exm1021"][7] == "NA"
     plink = (route["out"] / "plink" / "plink.map").read_text()
     assert "exm1021" in plink
@@ -394,6 +394,170 @@ def test_manifests_with_the_same_file_name_are_a_stop() -> None:
     # Act and assert
     with pytest.raises(InputError, match="different file names"):
         build_from_manifest(config)
+
+
+def edited_manifest(
+    tmp_path: Path,
+    name: str,
+    edits: dict[str, dict[int, str]],
+    extra: tuple[str, ...] = (),
+) -> Path:
+    """A copy of the fixture manifest with fields replaced by probe `Name` and column
+    index, and `extra` lines added to the end of the assay rows."""
+    out = []
+    for line in (DATA / "manifest.csv").read_text().splitlines():
+        fields = line.split(",")
+        if len(fields) > 10 and fields[1] in edits:
+            for index, value in edits[fields[1]].items():
+                fields[index] = value
+            line = ",".join(fields)
+        if line == "[Controls]":
+            out.extend(extra)
+        out.append(line)
+    path = tmp_path / name
+    path.write_text("\n".join(out) + "\n")
+    return path
+
+
+def build_with(manifests: tuple[Path, ...]) -> ManifestResult:
+    return build_from_manifest(
+        ManifestConfig(
+            manifests=manifests,
+            sites=(DATA / "sites.tsv",),
+            genetic_map=DATA / "map.txt",
+            build="GRCh38",
+            panel="synthetic",
+            map_name="synthetic",
+            frequencies="synthetic",
+        )
+    )
+
+
+def test_a_name_placed_off_the_autosomes_by_another_manifest_is_left_out(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the second manifest puts three names on Y, XY and chromosome 0, where
+    # `select_markers` drops them, while the first keeps them on chromosome 1.
+    moved = {"rs1000": "Y", "GSA-rs1007": "XY", "rs1014.1": "0"}
+    other = edited_manifest(tmp_path, "m2.csv", {n: {9: c} for n, c in moved.items()})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", other))
+
+    # Assert
+    assert not set(moved) & set(result.annotation["id"])
+    assert result.union.conflicting_names == len(moved)
+    assert result.union.in_manifests == {2: 24}  # 27 kept by the first, less 3
+
+
+def test_a_prefixed_name_and_its_rs_name_keep_distinct_rsids(tmp_path: Path) -> None:
+    # Arrange: `GSA-rs1000` as well as `rs1000`, at the same position.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    template = next(x for x in lines if x.startswith("rs1000-"))
+    twin = template.replace("rs1000", "GSA-rs1000")
+    path = edited_manifest(tmp_path, "twin.csv", {}, extra=(twin,))
+
+    # Act
+    result = build_with((path,))
+    frame = result.annotation.filter(pl.col("id").is_in(["rs1000", "GSA-rs1000"]))
+
+    # Assert: both are kept, each with its manifest name as `rsid`.
+    assert dict(zip(frame["id"], frame["rsid"], strict=True)) == {
+        "rs1000": "rs1000",
+        "GSA-rs1000": "GSA-rs1000",
+    }
+    rsids = result.annotation["rsid"].drop_nulls()
+    assert rsids.n_unique() == rsids.len()
+
+
+def test_blank_lines_before_the_controls_are_not_probe_rows(tmp_path: Path) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "blank.csv", {}, extra=("", ""))
+
+    # Act
+    probes = read_manifest(path)
+
+    # Assert
+    assert probes.height == 34
+    assert probes["Name"].null_count() == 0
+
+
+def test_a_snv_on_a_plus_strand_probe_is_counted_under_its_own_reason(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "plus.csv", {"rs1000": {2: "PLUS"}})
+    probes = read_manifest(path)
+
+    # Act
+    _, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert
+    assert dropped["unsupported_strand"] == 1
+    assert dropped["no_snv_alleles"] == 1  # the insertion or deletion only
+
+
+def test_a_build_mismatch_names_the_manifest_file(tmp_path: Path) -> None:
+    # Arrange
+    manifest = DATA / "manifest.csv"
+    args = [
+        "annot", "from-manifest", str(DATA / "sites.tsv"), "--manifest", str(manifest),
+        "--map", str(DATA / "map.txt"), "--out", str(tmp_path / "a.tsv.gz"),
+        "--build", "GRCh37", "--panel", "p", "--map-name", "m",
+    ]  # fmt: skip
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert "manifest.csv" in result.output
+    assert "not GRCh37" in result.output
+
+
+@pytest.mark.parametrize("missing", ["--panel", "--map-name"])
+def test_a_grch37_build_needs_its_own_header_descriptions(
+    tmp_path: Path, missing: str
+) -> None:
+    # Arrange
+    given = {"--panel": "p", "--map-name": "m"}
+    del given[missing]
+    args = [
+        "annot", "from-manifest", str(DATA / "sites.tsv"),
+        "--manifest", str(DATA / "manifest.csv"), "--map", str(DATA / "map.txt"),
+        "--out", str(tmp_path / "a.tsv.gz"), "--build", "GRCh37",
+        *(x for pair in given.items() for x in pair),
+    ]  # fmt: skip
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 2
+    assert f"give {missing}" in result.output
+
+
+def test_rows_with_a_name_that_is_neither_rs_like_nor_a_marker_are_counted(
+    route: dict[str, Path],
+) -> None:
+    # Arrange: two names that the annotation does not have and that are not rs IDs.
+    report = route["reports"] / "GSA_FinalReport.txt"
+    lines = report.read_text().splitlines()
+    extra = [
+        line.replace("rs1000\t", f"{name}\t", 1)
+        for name in ("Unknown-1", "Unknown-2")
+        for line in lines
+        if line.startswith("rs1000\t")
+    ]
+    report.write_text("\n".join([*lines, *extra]) + "\n")
+
+    # Act
+    result = run_route(route)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = json.loads((route["out"] / "run.json").read_text())
+    assert summary["finalreport"]["skipped_names"] == 4  # 2 in the fixture, 2 added
 
 
 def split_reports(route: dict[str, Path], without: str, sample: str) -> None:

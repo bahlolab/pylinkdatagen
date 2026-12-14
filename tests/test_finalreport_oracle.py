@@ -539,7 +539,7 @@ MAF_FAMILIES = [
         args=("--min-maf", "0.07", "--max-maf", "0.33"),
     ),
 ]
-"""Runs with `-minMAF` and `-maxMAF`, on the annotation of `illumina_famT_610_exact`."""
+"""Runs with `-minMAF` and `-maxMAF`, each on the annotation its own scenario wrote."""
 READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
 """The `_exact` run that reads annotation names equal to rs names."""
 R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")

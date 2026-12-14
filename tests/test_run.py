@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation import parse_regions
+from pylinkdatagen.io.annotation import filter_minor_allele, parse_regions
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.qc import SexCheckWarning
 from pylinkdatagen.relatedness import RelatednessWarning
@@ -403,6 +403,23 @@ def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
     assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
 
 
+@pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
+def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
+    threshold: float,
+) -> None:
+    # Arrange: one marker stores the threshold, the other its complement
+    frame = pl.DataFrame({"CEU": [threshold, 1 - float(f"{threshold:.2f}")]})
+    frame = frame.with_columns(pl.col("CEU").round(2))
+
+    # Act
+    above = filter_minor_allele(frame, "CEU", threshold, None)
+    below = filter_minor_allele(frame, "CEU", None, threshold)
+
+    # Assert
+    assert above.height == 2
+    assert below.height == 2
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -413,6 +430,8 @@ def test_min_and_max_maf_split_the_markers_by_minor_allele_frequency(
         ("--regions", "chr1:a-b"),
         ("--min-maf", "0.6"),
         ("--max-maf", "-0.1"),
+        ("--min-maf", "nan"),
+        ("--max-maf", "nan"),
         ("--min-maf", "0.3", "--max-maf", "0.2"),
         ("--absent-window", "500"),
         ("--absent-as-ref", "--absent-window", "-1"),

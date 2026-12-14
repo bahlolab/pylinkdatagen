@@ -398,6 +398,24 @@ def filter_maf(
     return frame
 
 
+# Annotation frequencies have a few decimals, so rounding the computed minor allele
+# frequency to this many digits removes float error such as 1 - 0.93 = 0.0699...95.
+MAF_DIGITS = 12
+
+
+def filter_minor_allele(
+    frame: pl.DataFrame, pop: str, min_maf: float | None, max_maf: float | None
+) -> pl.DataFrame:
+    """Keep min_maf <= MAF <= max_maf, whichever allele the `pop` frequency is for."""
+    p = pl.col(pop)
+    maf = pl.min_horizontal(p, 1 - p).round(MAF_DIGITS)
+    if min_maf is not None:
+        frame = frame.filter(maf >= min_maf)
+    if max_maf is not None:
+        frame = frame.filter(maf <= max_maf)
+    return frame
+
+
 def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     """Keep 0.4 <= p <= 0.6, the window r997's `-popHetTest` uses."""
     return frame.filter(pl.col(pop).is_between(0.4, 0.6))

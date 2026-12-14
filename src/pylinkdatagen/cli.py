@@ -1,5 +1,6 @@
 """linkdatagen command line interface."""
 
+import math
 import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -518,6 +519,9 @@ def run(
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     require_one_genotype_input(vcf, finalreport)
+    for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf)):
+        if value is not None and not math.isfinite(value):
+            raise typer.BadParameter(f"must be a number; got {value}", param_hint=name)
     if min_maf is not None and max_maf is not None and min_maf > max_maf:
         raise typer.BadParameter(
             f"--min-maf must be at most --max-maf; got {min_maf} and {max_maf}",

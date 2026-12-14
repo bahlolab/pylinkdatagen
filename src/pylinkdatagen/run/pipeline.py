@@ -22,7 +22,12 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.io.annotation import Regions, filter_maf, in_regions, region_mask
+from pylinkdatagen.io.annotation import (
+    Regions,
+    filter_minor_allele,
+    in_regions,
+    region_mask,
+)
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.brlmm import tally
 from pylinkdatagen.io.genotypes.vcf import (
@@ -383,17 +388,19 @@ def filter_chromosomes(
 ) -> Markers:
     """Markers on autosomes and X with a `pop` frequency, inside `regions` if given.
 
-    `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied here before
-    any selection so that bins form from the kept markers only. A FinalReport run
-    passes none, since its annotation reader has applied them to the allele-A
-    frequency, as r997 does, before it drops duplicate rows.
+    `min_maf` and `max_maf` (r997's `-minMAF` and `-maxMAF`) are applied here before
+    any selection so that bins form from the kept markers only. They are compared
+    with the minor allele frequency, so a marker at a threshold is kept whichever
+    allele the annotation lists. A FinalReport run passes none, since its annotation
+    reader has applied them to the allele-A frequency, as r997 does, before it drops
+    duplicate rows.
     """
     frame = markers.frame.filter(
         pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()
     )
     if regions:
         frame = in_regions(frame, regions)
-    return markers.with_frame(filter_maf(frame, pop, min_maf, max_maf))
+    return markers.with_frame(filter_minor_allele(frame, pop, min_maf, max_maf))
 
 
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:

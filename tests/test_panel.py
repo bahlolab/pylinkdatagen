@@ -72,6 +72,7 @@ def test_read_panel_records_gives_one_row_per_record(records: pl.DataFrame) -> N
         "svtype": "DEL",
         "end": 700,
         "af": pytest.approx(0.05),
+        "svlen": None,
     }
 
 
@@ -88,6 +89,188 @@ def test_read_panel_records_rejects_a_fractional_end(tmp_path: Path) -> None:
     # Act and assert
     with pytest.raises(TypeError):
         read_panel_records([vcf])
+
+
+PHASE3_STYLE = """\
+##fileformat=VCFv4.2
+##contig=<ID=22>
+##INFO=<ID=AF,Number=A,Type=Float,Description="ALT allele frequency">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Structural variant type">
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position of the variant">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO
+22\t100\t.\tA\t<CN0>\t.\tPASS\tSVTYPE=DEL;END=200;AF=0.05
+22\t300\t.\tC\t<CN0>,<CN2>\t.\tPASS\tSVTYPE=CNV;END=400;AF=0.02,0.3
+22\t500\t.\tG\t<CN2>\t.\tPASS\tSVTYPE=DUP;END=600;AF=0.3
+22\t700\t.\tT\t<DEL>\t.\tPASS\tSVLEN=-100;AF=0.05
+22\t900\t.\tA\t<INS:ME:ALU>\t.\tPASS\tSVTYPE=ALU;SVLEN=280;AF=0.3
+22\t1100\t.\tG\t<CN2>,<CN0>\t.\tPASS\tSVTYPE=CNV;SVLEN=100;AF=0.3,0.3
+"""
+"""Structural variants as 1000 Genomes phase 3 writes them: deletions as `<CN0>`,
+copy-number records with several alleles, an END-less deletion with SVLEN, and a
+copy-number record whose one SVLEN cannot say which ALT it belongs to."""
+
+
+def phase3_records(tmp_path: Path, read_svlen: bool) -> pl.DataFrame:
+    vcf = tmp_path / "phase3.vcf"
+    vcf.write_text(PHASE3_STYLE)
+    return read_panel_records([vcf], read_svlen=read_svlen)
+
+
+def test_read_panel_records_keeps_end_as_written(tmp_path: Path) -> None:
+    # Act
+    records = phase3_records(tmp_path, read_svlen=True)
+
+    # Assert
+    ends = dict(zip(records["pos"], records["end"], strict=True))
+    assert ends[100] == 200
+    assert ends[700] is None
+    assert ends[900] is None  # an insertion gets no end from its SVLEN
+
+
+def test_read_panel_records_gives_each_alt_its_svlen(tmp_path: Path) -> None:
+    # Act
+    records = phase3_records(tmp_path, read_svlen=True)
+
+    # Assert
+    lengths = records.select("pos", "alt", "svlen").rows()
+    assert (700, "<DEL>", 100) in lengths
+    assert (900, "<INS:ME:ALU>", 280) in lengths
+
+
+def test_read_panel_records_ignores_a_scalar_svlen_on_several_alts(
+    tmp_path: Path,
+) -> None:
+    # Act
+    records = phase3_records(tmp_path, read_svlen=True)
+
+    # Assert
+    assert records.filter(pl.col("pos") == 1100)["svlen"].to_list() == [None, None]
+
+
+def test_read_panel_records_skips_svlen_by_default(tmp_path: Path) -> None:
+    # Act
+    records = phase3_records(tmp_path, read_svlen=False)
+
+    # Assert
+    assert records["svlen"].null_count() == records.height
+
+
+def test_read_panel_records_by_default_accepts_an_unparseable_svlen(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    vcf = tmp_path / "string_svlen.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n##contig=<ID=1>\n"
+        '##INFO=<ID=AF,Number=A,Type=Float,Description="AF">\n'
+        '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type">\n'
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">\n'
+        '##INFO=<ID=SVLEN,Number=1,Type=String,Description="Length">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t5\t.\tA\t<DEL>\t.\t.\tSVTYPE=DEL;END=50;SVLEN=NA;AF=0.2\n"
+    )
+
+    # Act
+    default = read_panel_records([vcf])
+    phase3 = read_panel_records([vcf], read_svlen=True)
+
+    # Assert
+    assert default["end"].to_list() == [50]
+    assert phase3["svlen"].to_list() == [None]
+
+
+# <CN0> DEL, the <CN0> allele of a CNV, and a <DEL> with only SVLEN; then a gap,
+# a site inside a <CN2>, one inside an insertion's SVLEN, and one after a CNV whose
+# single SVLEN is not used.
+PHASE3_COVERED = [150, 350, 750]
+PHASE3_OUTSIDE = [250, 550, 950, 1150]
+
+
+def phase3_sites() -> pl.DataFrame:
+    positions = PHASE3_COVERED + PHASE3_OUTSIDE
+    return pl.DataFrame({"chrom": ["22"] * len(positions), "pos": positions})
+
+
+def test_spanning_conflicts_with_phase3_deletions_follow_cn0_alleles(
+    tmp_path: Path,
+) -> None:
+    # Arrange: without the SVLEN-only deletion at 700.
+    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("pos") != 700)
+
+    # Act
+    conflicts = spanning_conflicts(
+        phase3_sites(), records, min_af=0.01, phase3_deletions=True
+    )
+
+    # Assert
+    assert set(conflicts["pos"]) == {150, 350}
+
+
+def test_spanning_conflicts_with_phase3_deletions_end_at_svlen_without_end(
+    tmp_path: Path,
+) -> None:
+    # Arrange: only the records without END (and 1100's scalar SVLEN is unused).
+    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("end").is_null())
+
+    # Act
+    conflicts = spanning_conflicts(
+        phase3_sites(), records, min_af=0.01, phase3_deletions=True
+    )
+
+    # Assert
+    assert set(conflicts["pos"]) == {750}
+
+
+def test_spanning_conflicts_with_phase3_deletions_cover_only_deletions(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    records = phase3_records(tmp_path, read_svlen=True)
+
+    # Act
+    conflicts = spanning_conflicts(
+        phase3_sites(), records, min_af=0.01, phase3_deletions=True
+    )
+
+    # Assert
+    assert set(conflicts["pos"]) == set(PHASE3_COVERED)
+
+
+def test_spanning_conflicts_by_default_follow_only_svtype_del_with_end(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    records = phase3_records(tmp_path, read_svlen=False)
+
+    # Act
+    conflicts = spanning_conflicts(phase3_sites(), records, min_af=0.01)
+
+    # Assert
+    assert conflicts["pos"].to_list() == [150]
+
+
+def test_annot_build_rejects_phase3_deletions_without_a_panel(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n1 0 1 0\n1 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    result = CliRunner().invoke(app, [*args, "--phase3-deletions"])
+
+    # Assert
+    assert result.exit_code != 0
+    assert "--panel-vcf" in result.output
+    assert "--phase3-deletions" in result.output
+    assert not out.exists()
 
 
 def test_allele_frequency_picks_the_alt_from_a_tuple() -> None:
@@ -137,9 +320,9 @@ def test_spanning_conflicts_stay_on_their_own_chromosome() -> None:
     # Arrange
     records = pl.DataFrame(
         [
-            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5),
-            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5),
-            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5),
+            ("1", 100, "A", "<DEL>", "DEL", 10_000, 0.5, None),
+            ("3", 1000, "C", "<DEL>", "DEL", 5000, 0.5, None),
+            ("3", 1200, "G", "<DEL>", "DEL", 1300, 0.5, None),
         ],
         schema=RECORD_SCHEMA,
         orient="row",
@@ -246,3 +429,30 @@ def test_annot_build_reports_panel_conflicts_before_a_map_failure(
     assert result.exit_code != 0
     assert "Panel conflicts, total:" in result.output
     assert not out.exists()
+
+
+def test_annot_build_with_phase3_deletions_records_it_in_the_header(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sites = tmp_path / "sites.tsv"
+    sites_frame().write_csv(sites, separator="\t")
+    gmap = tmp_path / "map.txt"
+    gmap.write_text(
+        "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n1 0 1 0\n1 1000 1 1\n"
+    )
+    out = tmp_path / "annot.tsv.gz"
+    args = ["annot", "build", str(sites), "--map", str(gmap), "--out", str(out)]
+
+    # Act
+    result = CliRunner().invoke(
+        app, [*args, "--panel-vcf", str(PANEL), "--phase3-deletions"]
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    with gzip.open(out, "rt") as handle:
+        header = [line for line in handle if line.startswith("##panel_filter")]
+    assert header == [
+        "##panel_filter=conflicts_removed; min_span_af=0.01; phase3_deletions\n"
+    ]

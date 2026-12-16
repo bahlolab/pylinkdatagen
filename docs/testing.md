@@ -57,7 +57,7 @@ Run the port side with `--sex-check off`. Under the default `warn` the port sets
 
 On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on the 1000 Genomes CEU trio from `validate_1kg_trio.sbatch`, using the oracle image converted to an apptainer image. Build that image for `linux/amd64`, since Milton cannot run an arm64 image built on a Mac.
 
-`scripts/annotation/release_annotation.sbatch` builds the genome-wide GRCh38 annotation for a release from the same inputs, at the release tag. It takes the header date from the commit time, and the gzip writer stores no time or file name, so two builds at one commit with the same zlib give the same file. If you give it an earlier build, it reports the header diff and whether the data rows are identical. The release asset is that file and its SHA-256.
+`scripts/annotation/release_annotation.sbatch` builds the genome-wide GRCh38 annotation for a release from the same inputs, at the release tag. With `BUILD=GRCh37` it builds the GRCh37 annotation instead (see [Building the annotations](annotations.md)). It takes the header date from the commit time, and the gzip writer stores no time or file name, so two builds at one commit with the same zlib give the same file. If you give it an earlier build, it reports the header diff and whether the data rows are identical. The release asset is that file and its SHA-256.
 
 ## Illumina FinalReports
 

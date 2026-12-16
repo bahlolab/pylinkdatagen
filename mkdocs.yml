@@ -21,6 +21,7 @@ nav:
       - linkdatagen annot: cli/annot.md
       - linkdatagen annot build: cli/annot/build.md
       - linkdatagen annot convert-legacy: cli/annot/convert-legacy.md
+  - Building the annotations: annotations.md
       - linkdatagen annot from-manifest: cli/annot/from-manifest.md
   - Linkage from WGS: wgs.md
   - Linkage from Illumina FinalReports: finalreport.md

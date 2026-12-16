@@ -68,9 +68,7 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     assert run["vcf"]["ref_mismatch"] == 0
 
 
-def test_swapped_ref_and_alt_stop_the_run_and_point_to_the_plink_page(
-    tmp_path: Path,
-) -> None:
+def test_swapped_ref_and_alt_stop_the_run(tmp_path: Path) -> None:
     # Arrange: PLINK wrote the other allele as REF at every site
     inputs = plink_inputs(tmp_path, swap_alleles=True)
 
@@ -79,9 +77,20 @@ def test_swapped_ref_and_alt_stop_the_run_and_point_to_the_plink_page(
 
     # Assert
     assert isinstance(result.exception, InputError)
-    message = str(result.exception)
-    assert "differing from the annotation" in message
-    assert "PLINK data" in message
+    assert "differing from the annotation" in str(result.exception)
+    assert not (inputs["out"] / "run.json").exists()
+
+
+def test_the_ref_stop_message_points_to_the_plink_page(tmp_path: Path) -> None:
+    # Arrange
+    inputs = plink_inputs(tmp_path, swap_alleles=True)
+
+    # Act
+    result = CliRunner().invoke(app, plink_args(inputs))
+
+    # Assert
+    assert "PLINK data" in str(result.exception)
+
     assert not (inputs["out"] / "run.json").exists()
 
 

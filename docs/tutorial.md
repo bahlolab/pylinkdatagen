@@ -90,8 +90,8 @@ Download the annotation in a browser, then check it.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
 3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
 
-
 On macOS, Safari may unpack the `.gz` file after the download. If the check cannot find the `.gz` file, turn off "Open safe files after downloading" in Safari or use another browser. Then download the file again.
+
 Do the next check in the folder that holds both files. Move the files there, or use `cd` to go to your download folder. If the run happens on a cluster, copy the annotation to the cluster first, for example with `scp`, and check it again there.
 
 On Linux, use `sha256sum`:

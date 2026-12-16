@@ -10,7 +10,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
 1. Choose the annotation. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation is in release v0.1.0. The GRCh37 annotation is planned for release v0.2.0. Until then, build it as [Building the annotations](annotations.md) describes. Whatever build you choose, call the FASTA of that build `reference.fa` below.
 
-2. Export a VCF with the reference as REF.
+2. Export a VCF with the reference as REF. First decide how the samples are named. When individual IDs are unique across all families, export with `id-paste=iid`, as below, so that each sample is named by its individual ID. When IDs repeat across families, as linkage `.fam` files often do with 1, 2 and 3, leave `id-paste=iid` out. plink2 then names samples `FID_IID`, and you give `--sample-names` a file at the run (step 5).
 
     ```sh
     plink2 --bfile data \
@@ -26,11 +26,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     plink2 writes unplaced markers (chromosome 0 in the `.bim` file) on contig `0` and the pseudoautosomal markers on `chrXY` or `XY`. The run ignores both, so no step is needed. Flags can differ between plink2 versions, so check the plink2 manual for yours.
 
-    If you have only a VCF that PLINK wrote, load it into plink2 and make PLINK files first, then export as above. Keep the family and sample IDs by reading the plink2 manual on how `--vcf` splits sample names (for example `--double-id` or `--id-delim`):
-
-    ```sh
-    plink2 --vcf data.vcf.gz --double-id --make-bed --out data
-    ```
+    If you have only a VCF that PLINK wrote, go back to the PLINK files when they exist. When only the VCF exists, load it into PLINK, set the family ID, individual ID and sex of each sample in the `.fam` file (an import with chrX needs the sex), and then export as above. The project has no tested command for that import.
 
     Do not repair the REF of an exported VCF with `bcftools +fixref`. With bcftools 1.25, `+fixref -m flip` writes wrong genotypes on records where every sample is haploid, such as chrX in a male-only file, and it exits with status 0.
 
@@ -47,7 +43,8 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     bcftools index -f data.vcf.gz
     ```
 
-5. Match the sample names. With `id-paste=iid`, plink2 names each sample by its individual ID, which is what the second column of the pedigree holds, so no further step is needed, provided that individual IDs are unique across all families. Linkage `.fam` files often reuse IDs such as 1, 2 and 3 in every family. In that case remove `id-paste=iid` from the step 2 command and export again. plink2 then names samples `FID_IID`. Keep those names and give `--sample-names` a file with a `FID IID name` line for each individual (see [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples)). List the names with `bcftools query -l data.vcf.gz`. Write missing affection as 0 in the pedigree, because PLINK writes -9.
+5. Match the sample names. With `id-paste=iid`, the VCF samples carry the individual IDs that the second column of the pedigree holds, so no further step is needed. With `FID_IID` names, give `--sample-names` a file with a `FID IID name` line for each individual (see [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples)). List the names with `bcftools query -l data.vcf.gz`. Write missing affection as 0 in the pedigree, because PLINK writes -9.
+
 
 6. Run the analysis with the annotation that you chose in step 1, and `--pop` set to a population in its `##populations` header line.
 

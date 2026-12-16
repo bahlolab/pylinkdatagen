@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from oracle_support import SCENARIOS, ReaderRun, run_readers
 
+from pylinkdatagen.io.genotypes import vcf as vcf_io
+
 
 @pytest.fixture(scope="session")
 def oracle_readers(tmp_path_factory) -> Callable[[str, Path], ReaderRun]:
@@ -19,3 +21,9 @@ def oracle_readers(tmp_path_factory) -> Callable[[str, Path], ReaderRun]:
         return cache[inputs]
 
     return read
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on a test's few records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)

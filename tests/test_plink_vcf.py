@@ -9,7 +9,6 @@ from test_run import app, make_inputs, run_args, vcf_lines, write_lines
 from typer.testing import CliRunner
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.io.genotypes.vcf import (
     RefMismatchWarning,
     VcfReport,
@@ -25,21 +24,18 @@ def strip_contig_lengths(path: Path, only: str = "") -> None:
     plink2 2.00a5 writes no lengths without `--fa`. With `--ref-from-fa --fa` it
     gives a length only to the contigs it read from the FASTA (such as chr22), and
     none to others (such as chrX and chrXY), so a real header can mix both forms.
+    A contig is matched by its exact name, and a line with no length is unchanged.
     """
-    lines = [
-        line.split(",length=")[0] + ">"
-        if line.startswith(f"##contig=<ID={only}")
-        or (not only and line.startswith("##contig"))
-        else line
-        for line in vcf_lines(path)
-    ]
-    write_lines(path, lines)
 
+    def strip(line: str) -> str:
+        if not line.startswith("##contig=<ID="):
+            return line
+        name = line.removeprefix("##contig=<ID=").split(",")[0].rstrip(">")
+        if only and name != only:
+            return line
+        return f"##contig=<ID={name}>"
 
-@pytest.fixture
-def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Enforce the REF mismatch limit on this test's 1,051 records."""
-    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
+    write_lines(path, [strip(line) for line in vcf_lines(path)])
 
 
 def keep_gt_only(path: Path) -> None:
@@ -149,11 +145,28 @@ def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> N
     assert message.index("not enforced") < message.index("PLINK data")
 
 
-def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:
+def test_header_with_some_contig_lengths_missing_passes_the_build_check(
+    tmp_path: Path,
+) -> None:
+    # Arrange: chrX has no length, as in a plink2 export made with --fa
+    inputs = make_inputs(tmp_path)
+    keep_gt_only(inputs["vcf"])
+    strip_contig_lengths(inputs["vcf"], only="chrX")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["vcf"]["unknown_build_files"] == []
+    assert run["markers"]["called"] == test_run.AUTOSOMAL + test_run.X_SITES
+
+
+def test_sample_names_equal_to_iids_need_no_sample_names_file(tmp_path: Path) -> None:
     # Arrange: plink2 --export vcf id-paste=iid names samples by IID
     inputs = make_inputs(tmp_path)
     keep_gt_only(inputs["vcf"])
-    strip_contig_lengths(inputs["vcf"], only="chrX")  # chr1 keeps its length
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))

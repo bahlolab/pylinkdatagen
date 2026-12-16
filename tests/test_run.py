@@ -689,12 +689,6 @@ def with_ref_mismatches(path: Path, count: int) -> None:
     write_lines(path, lines)
 
 
-@pytest.fixture
-def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Enforce the REF mismatch limit on this test's 1,051 records."""
-    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
-
-
 def test_vcf_with_grch37_contig_lengths_stops_a_grch38_run(
     inputs: dict[str, Path],
 ) -> None:

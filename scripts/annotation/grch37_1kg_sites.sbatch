@@ -44,22 +44,12 @@ vcf_name="ALL.chr${chrom}.phase3_shapeit2_mvncall_integrated_v5b.20130502.genoty
 mkdir -p "$OUT/vcf" "$OUT/sites" "$OUT/panel" "$OUT/meta"
 cd "$OUT"
 
-# Sample groups: "sample<TAB>superpop,pop", shared by all tasks. The panel file has
-# columns sample, pop, super_pop, gender (and trailing tabs).
-groups=meta/groups.txt
-if [ ! -s "$groups" ]; then
-    curl -sSfL --retry 5 -o "meta/samples.$SLURM_ARRAY_TASK_ID.txt" "$SAMPLES_URL"
-    awk -F'\t' 'NR > 1 { print $1 "\t" $3 "," $2 }' "meta/samples.$SLURM_ARRAY_TASK_ID.txt" \
-        > "$groups.$SLURM_ARRAY_TASK_ID"
-    mv -f "meta/samples.$SLURM_ARRAY_TASK_ID.txt" meta/samples.txt
-    mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
-fi
-
 # A file counts as good when its size matches the server's Content-Length and it
-# decompresses cleanly (VCFs and .tbi indexes are both BGZF). Bad files are deleted
-# and fetched again from scratch, as in grch38_1kg_sites.sbatch.
+# decompresses cleanly (VCFs and .tbi indexes are both BGZF; the sample list is text).
+# Bad files are deleted and fetched again from scratch, as in grch38_1kg_sites.sbatch.
 valid() { # file expected_bytes
-    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq "$2" ] && gzip -t "$1" 2>/dev/null
+    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq "$2" ] || return 1
+    case "$1" in *.gz | *.tbi) gzip -t "$1" 2>/dev/null ;; esac
 }
 fetch() { # url dest
     local expected attempt
@@ -77,6 +67,20 @@ checksum() { # file: write file.sha256 once
     (cd "$(dirname "$1")" && { sha256sum "$(basename "$1")" 2>/dev/null \
         || shasum -a 256 "$(basename "$1")"; } > "$(basename "$1").sha256")
 }
+# Sample groups: "sample<TAB>superpop,pop", shared by all tasks. The panel file has
+# columns sample, pop, super_pop, gender (and trailing tabs). Each task fetches its own
+# copy, so that tasks starting together do not delete each other's download.
+groups=meta/groups.txt
+if [ ! -s "$groups" ]; then
+    mine="meta/samples.$SLURM_ARRAY_TASK_ID.txt"
+    fetch "$SAMPLES_URL" "$mine"
+    checksum "$mine"
+    awk -F'\t' 'NR > 1 { print $1 "\t" $3 "," $2 }' "$mine" > "$groups.$SLURM_ARRAY_TASK_ID"
+    mv -f "$mine.sha256" meta/samples.txt.sha256
+    mv -f "$mine" meta/samples.txt
+    mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
+fi
+
 for f in "$vcf_name" "$vcf_name.tbi"; do
     fetch "$BASE/$f" "vcf/$f"
     checksum "vcf/$f"

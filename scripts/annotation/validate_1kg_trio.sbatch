@@ -7,7 +7,9 @@
 #     the sites tables (each chromosome also needs panel/chr<N>.sites.bcf from
 #     grch38_1kg_panel.sbatch); with ANNOT that file is used and no sites tables are needed.
 #   BUILD=grch37: the trio comes from the phase 3 release VCFs that grch37_1kg_sites.sbatch
-#     downloaded into vcf/. Trio members that are not in the main release file (the child) are taken from
+#     downloaded into vcf/. Only TRIO=yri can be built (the default on grch37; ceu is
+#     rejected, because NA12891 and NA12892 are in neither phase 3 panel). Trio members
+#     that are not in the main release file (for yri, the child NA19240) are taken from
 #     the supporting/related_samples_vcf file, which this script downloads into
 #     vcf/related/, and the parts are merged per chromosome. ANNOT is required (the
 #     GRCh37 release annotation). Phase 3 holds only GT, with no DP or GQ, and its
@@ -32,13 +34,13 @@
 #SBATCH --job-name=1kg-trio
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=48G
-#SBATCH --time=2:00:00
+#SBATCH --time=4:00:00
 #SBATCH --output=%x_%j.log
 
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 BUILD="${BUILD:-grch38}"
-TRIO="${TRIO:-ceu}"
+TRIO="${TRIO:-$([ "$BUILD" = grch37 ] && echo yri || echo ceu)}"
 case "$TRIO" in
     ceu) SAMPLES=(NA12878 NA12891 NA12892)
          PED='1463 NA12891 0 0 1 1\n1463 NA12892 0 0 2 1\n1463 NA12878 NA12891 NA12892 2 2\n' ;;
@@ -48,7 +50,8 @@ case "$TRIO" in
 esac
 POP="${POP:-$(echo "$TRIO" | tr a-z A-Z)}"
 case "$BUILD" in
-    grch37) : "${ANNOT:?BUILD=grch37 needs ANNOT, the GRCh37 release annotation}" ;;
+    grch37) [ "$TRIO" = yri ] || { echo "BUILD=grch37 supports TRIO=yri only" >&2; exit 1; }
+            : "${ANNOT:?BUILD=grch37 needs ANNOT, the GRCh37 release annotation}" ;;
     grch38) ;;
     *) echo "BUILD must be grch37 or grch38" >&2; exit 1 ;;
 esac
@@ -107,7 +110,9 @@ fetch_related() { # file name
 }
 # One chromosome of the trio on GRCh37: the main release file, plus the related-samples
 # file when it holds a trio member, merged. -m none keeps records at one position apart,
-# so SNVs are never merged with other alleles; a site absent from one file is missing there.
+# so SNVs are never merged with other alleles. The related files are release v5 and the main
+# files v5b (v1c on X), so their site lists differ; only sites in both are kept, and the
+# number in one file only is printed.
 trio_chr37() { # chrom out
     local c=$1 main rel src srcs=() n=0
     main="vcf/ALL.chr${c}.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz"
@@ -125,7 +130,10 @@ trio_chr37() { # chrom out
     if [ "${#srcs[@]}" -eq 1 ]; then
         cp "${srcs[0]}" "$2"
     else
-        bcftools merge -m none --threads 3 -Ob -o "$2" "${srcs[@]}"
+        bcftools merge -m none --threads 3 -Ob -o "$2.all.bcf" "${srcs[@]}"
+        bcftools view --threads 3 -e 'F_MISSING>0' -Ob -o "$2" "$2.all.bcf"
+        echo "chr$c: $(( $(bcftools view -H "$2.all.bcf" | wc -l) - $(bcftools view -H "$2" | wc -l) )) sites in only one file dropped"
+        rm -f "$2.all.bcf"
     fi
     local have
     have=$(bcftools query -l "$2" | wc -l | tr -d ' ')
@@ -174,7 +182,7 @@ if command -v merlin >/dev/null; then
             --prefix "$f.check" > "$f.check.out" 2>&1
         n=$(($(wc -l < "$f.check.err") - 1))
         echo "$f: $n unlikely genotypes"
-        printf '%s\t%s\t%s\t%s\n' "$chr" "$ps" "$(grep -ci error "$f.pedstats.out" || true)" "$n" \
+        printf '%s\t%s\t%s\t%s\n' "$chr" "$ps" "$(grep -cE '^FATAL ERROR|ERROR:' "$f.pedstats.out" || true)" "$n" \
             >> ../unlikely.tsv
     done
     cd "$OUT"
@@ -196,9 +204,9 @@ summary="trio/summary_${TRIO}_${BUILD}_chr${tag}.tsv"
                 m = (c in me) ? me[c] : 0
                 print c, after[c] + m, m, after[c], sel[c] + 0, (c in het) ? het[c] : "na", \
                     (c in ps) ? ps[c] : "NA", (c in pe) ? pe[c] : "NA", (c in ul) ? ul[c] : "NA"
-                ta += after[c]; tm += m; ts += sel[c]; tu += ul[c]
+                ta += after[c]; tm += m; ts += sel[c]; if (c in ul) { tu += ul[c]; nu++ }
             }
-            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", (length(ul) ? tu : "NA")
+            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", (nu ? tu : "NA")
         }' "$run/SNP_TotalCountPerChromosome.txt" "$run/MendelErrorsPerChromosome.txt" \
         "$run/SNP_SelectedCountPerChromosome.txt" "$run/unlikely.tsv" \
         | sort -t$'\t' -k1,1n | awk '$1 == "all" { total = $0; next } { print } END { print total }'

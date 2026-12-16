@@ -88,6 +88,9 @@ class ParsedFinalReport:
     """Rows of the file's first sample at a SNP of the reference, on its chromosome."""
     agreeing: int = 0
     """Of those, rows at the reference position."""
+    skipped: set[str] = field(default_factory=set)
+    """Names of rows left out because the name is neither `rs` and digits nor a marker
+    of the reference."""
 
 
 @dataclass
@@ -153,15 +156,20 @@ def parse_final_report(
     wanted: Collection[str] | None = None,
     reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
+    pass_through: Collection[str] | None = None,
 ) -> ParsedFinalReport:
-    """Read a FinalReport once, keeping rs-named SNPs that are not insertions or
-    deletions, for each sample in `wanted` (every sample if None).
+    """Read a FinalReport once, keeping SNPs that are not insertions or deletions
+    and are named like `rs123` or are in `pass_through`, for each sample in
+    `wanted` (every sample if None).
 
     A file holds one or several samples, told apart by the `Sample ID` column
     wherever it is. A file without that column is one sample, named from the file
     name (`name_from_file`). With `by_sample` false, every row is one sample, as in
     r997. `reference` maps SNP names to chromosome and position; rows of the file's
     first sample are compared with it, when the file has `Chr` and `Position`.
+    `pass_through` names the SNPs with other names to keep, such as the `GSA-rs123`
+    or `1:103380393` probes of a Global Screening Array. It is the ids of a native
+    version-2 annotation, and is None for a legacy one, which keeps r997's rule.
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -202,6 +210,7 @@ def parse_final_report(
         if by_sample and sample_col is not None:
             needed = max(needed, sample_col)
         first = None
+        first_seen: str | None = None
         for line in handle:
             fields = line.rstrip("\n").split("\t")
             if len(fields) <= needed:
@@ -212,12 +221,17 @@ def parse_final_report(
                 else sample_default
             )
             names.setdefault(sample)
-            # A wanted sample is kept even when none of its rows are rs-named.
+            first_seen = sample if first_seen is None else first_seen
+            # A wanted sample is kept even when none of its rows are rs-like or annotation markers.
             kept = wanted is None or sample in wanted
             if kept:
                 accumulated.setdefault(sample, _Calls())
             snp = fields[snp_col]
-            if RS_ID.fullmatch(snp) is None:
+            if RS_ID.fullmatch(snp) is None and (
+                pass_through is None or snp not in pass_through
+            ):
+                if sample == first_seen:
+                    parsed.skipped.add(snp)
                 continue
             first = sample if first is None else first
             if compare and reference is not None and sample == first:

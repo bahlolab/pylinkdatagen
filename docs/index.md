@@ -9,6 +9,7 @@ It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdat
 - `linkdatagen run` reads a pedigree and VCF, BCF or gVCF files on GRCh38 or hg19, and a version-2 annotation. It writes the QC tables, the selected markers, and MERLIN and PLINK files, with `.in` scripts that run MERLIN's error check and analysis.
 - `linkdatagen annot build` builds a version-2 annotation from a panel and a genetic map. [Building the annotations](annotations.md) describes the GRCh38 and GRCh37 annotations built from 1000 Genomes and the deCODE map.
 - `linkdatagen annot convert-legacy` converts an original LINKDATAGEN Illumina annotation (GRCh37) to version 2.
+- `linkdatagen annot from-manifest` builds a version-2 array annotation from an Illumina manifest CSV, such as the public Global Screening Array files, on GRCh37 or GRCh38.
 - The pedigree, annotation and call readers, the selection and the checks match the Perl `r997-tiebreak` exactly on public test data, apart from the documented [differences](divergences.md). The GRCh38 route has been checked by comparing LOD scores with hg19 results and on multi-generation families. [Testing against the Perl](testing.md) describes the checks and their results.
 - The tool is not yet released. You install it from the private GitHub repository at a release tag.
 

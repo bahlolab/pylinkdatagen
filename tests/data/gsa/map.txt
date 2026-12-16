@@ -1,0 +1,4 @@
+chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)
+1 500000 1.0 0.0
+1 2000000 1.0 1.5
+1 4000000 1.0 3.5

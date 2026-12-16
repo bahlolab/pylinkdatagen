@@ -78,6 +78,9 @@ class FinalReportReport:
     """Lowest share, over the files, of compared SNPs at the annotation's position."""
     indel_snps: int = 0
     """SNPs left out because a sample has an insertion or deletion call at them."""
+    skipped_names: int = 0
+    """SNP names in the first sample of each file that are neither `rs` and digits nor
+    an annotation marker; their rows are not read."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
     duplicate_files: list[str] = field(default_factory=list)
@@ -128,6 +131,12 @@ def is_array_annotation(markers: Markers) -> bool:
     return frame["ref"].null_count() == frame.height == frame["alt"].null_count()
 
 
+def is_native_array(header: AnnotationHeader) -> bool:
+    """Whether a version-2 array annotation was written by `annot from-manifest`, which
+    records the manifests in `##manifest`."""
+    return "manifest" in header.meta
+
+
 def v2_array_annotation(
     path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
 ) -> tuple[Markers, AnnotationHeader]:
@@ -137,11 +146,12 @@ def v2_array_annotation(
     returned as those of allele A, as the original annotation gives them (see
     `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
     markers with a frequency for `pop`, with two different bases as alleles (no indels), not
-    strand-ambiguous (A/T or C/G), with an rs-like name, and duplicates reduced to
-    the last. `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to
-    the allele-A frequency after `allele_a_frequencies` and before the duplicates are
-    reduced, so a marker is kept or dropped exactly as r997 does for the same text.
-    The header is the file's own.
+    strand-ambiguous (A/T or C/G), and duplicates reduced to the last. `min_maf` and
+    `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A frequency
+    after `allele_a_frequencies` and before the duplicates are reduced, so a marker is
+    kept or dropped exactly as r997 does for the same text. Names other than `rs123`
+    are kept only in a file that `annot from-manifest` wrote (see `is_native_array`),
+    such as `GSA-rs123`. The header is the file's own.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -152,9 +162,14 @@ def v2_array_annotation(
             "`linkdatagen annot convert-legacy`, or use --vcf"
         )
     check_array_population(pop, header.populations)
+    # Only a file that `annot from-manifest` wrote (it has `##manifest`) keeps names
+    # other than `rs123`; every other file, `annot convert-legacy` output included,
+    # follows r997's rs-only rule.
+    native = is_native_array(header)
+    everything = frozenset(markers.frame["id"].to_list()) if native else None
     frame = markers.frame.filter(
-        pl.col(pop).is_not_null()
-        & has_rs_id()
+        (pl.lit(native) | has_rs_id())
+        & pl.col(pop).is_not_null()
         & pl.col("allele_a").is_in(BASES)
         & pl.col("allele_b").is_in(BASES)
         & (pl.col("allele_a") != pl.col("allele_b"))
@@ -173,6 +188,7 @@ def v2_array_annotation(
             "selected population."
         )
     markers = dedupe_last(markers.with_frame(frame))
+    markers = dataclasses.replace(markers, unfiltered_ids=everything)
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
 
@@ -279,6 +295,10 @@ class FinalReportFiles:
     """Calls of each wanted sample in each file that holds it."""
     positions_compared: int = 0
     position_agreement: float | None = None
+    skipped_names: int = 0
+    """Distinct SNP names in the first sample of each file, over the files, that are
+    neither `rs` and digits nor an
+    annotation marker, so their rows were not read."""
 
     def left_out(self) -> set[str]:
         """Samples that several files hold, which the run reports itself."""
@@ -346,9 +366,12 @@ def read_files(
     unreadable: dict[Path, str] = {}
     lowest: tuple[int, float | None] = (0, None)
     off_build: dict[Path, tuple[int, float]] = {}
+    skipped: set[str] = set()
     for path in paths:
         try:
-            parsed = parse_final_report(path, wanted, reference)
+            parsed = parse_final_report(
+                path, wanted, reference, pass_through=markers.unfiltered_ids
+            )
             if not parsed.names:
                 raise InputError(f"{path}: no data rows after the [Data] header")
         except (
@@ -363,6 +386,7 @@ def read_files(
         for name in parsed.names:
             files.setdefault(name, []).append(path)
         reports |= {(name, path): calls for name, calls in parsed.samples.items()}
+        skipped |= parsed.skipped
         share = position_share(parsed.compared, parsed.agreeing)
         if share is not None and share < MIN_POSITION_AGREEMENT:
             off_build[path] = (parsed.compared, share)
@@ -370,7 +394,7 @@ def read_files(
             lowest = (parsed.compared, share)
     stop_on_unreadable(unreadable)
     warn_of_build(off_build, build)
-    return FinalReportFiles(files, reports, lowest[0], lowest[1])
+    return FinalReportFiles(files, reports, lowest[0], lowest[1], len(skipped))
 
 
 def stop_on_unreadable(unreadable: dict[Path, str]) -> None:
@@ -440,9 +464,14 @@ def read_genotypes(
     reports = [found.reports[(name, found.files[name][0])] for name in names]
     for name, report in zip(names, reports, strict=True):
         if not report.calls and not report.indels:
+            extra = (
+                " or names of annotation markers"
+                if markers.unfiltered_ids is not None
+                else ""
+            )
             raise InputError(
-                f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
-                "(the reader keeps only rs names)"
+                f"sample {name} in {found.files[name][0]} has no SNP names like "
+                f"rs123{extra}"
             )
     in_indels = indel_snps(reports, markers)
     if in_indels:
@@ -497,6 +526,7 @@ def read_genotypes(
         positions_compared=found.positions_compared,
         position_agreement=found.position_agreement,
         indel_snps=in_indels,
+        skipped_names=found.skipped_names,
         repeated_samples=repeated,
     )
     return recoded, genotypes, report

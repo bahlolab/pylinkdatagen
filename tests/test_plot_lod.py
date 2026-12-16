@@ -522,3 +522,102 @@ def test_23_chromosomes_label_in_two_rows(tmp_path: Path) -> None:
     # Assert
     assert offsets.height == 23
     assert str(spec).count("'dy': 16") >= 1
+
+
+def test_numeric_marker_name_is_not_taken_as_a_position(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.0027\t12345\tA\t1.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert table["cm"].to_list() == [0.27]
+
+
+def test_two_traits_in_one_analysis_must_be_chosen(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-nonparametric.tbl"
+    path.write_text(
+        NONPARAMETRIC
+        + "1\t1.0\t1.0\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t1.5\t0.1\n"
+        + "1\t1.0\t1.0\tother [Pairs]\t1\t1\t1\t0.1\t1\t2.5\t0.1\n"
+    )
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.load_exlod([path], "Pairs")
+    chosen = plot_lod.load_exlod([path], "Pairs", "other")
+
+    # Assert
+    assert "disease, other" in str(error.value)
+    assert chosen["exlod"].to_list() == [2.5]
+
+
+def test_different_lods_at_one_position_are_an_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.1\t10\tA\t1.0\t1\t0\n1\t0.1\t10\tA\t2.0\t1\t0\n")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.load_parametric([path])
+
+    # Assert
+    assert "--label" in str(error.value)
+
+
+def test_stem_with_glob_characters_is_found(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_fam[1]-parametric.tbl").write_text(PARAMETRIC)
+
+    # Act
+    found = plot_lod.find_tables(tmp_path, "fam[1]", "parametric")
+
+    # Assert
+    assert len(found) == 1
+
+
+def test_unwritable_out_is_one_line_and_exit_one(
+    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+
+    # Act
+    status = plot_lod.main(
+        ["--folder", str(folder), "--out", str(blocker / "sub" / "p")]
+    )
+
+    # Assert
+    assert status == 1
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+def test_missing_out_folder_is_created(folder: Path, tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "new" / "plots" / "p"
+
+    # Act
+    status = plot_lod.main(["--folder", str(folder), "--out", str(out)])
+
+    # Assert
+    assert status == 0
+    assert out.with_suffix(".png").exists()
+
+
+def test_flat_peak_reports_the_first_position(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.3\t30\tA\t2.0\t1\t0\n1\t0.1\t10\tA\t2.0\t1\t0\n"
+    )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+    merged, _ = plot_lod.merge_tables(table, None)
+
+    # Act
+    best = plot_lod.best_lod(merged.reverse())
+
+    # Assert
+    assert best is not None and best["cm"] == 10.0

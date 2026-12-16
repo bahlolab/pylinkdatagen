@@ -20,6 +20,7 @@ rounded to 3 decimals, and each curve is drawn from its own rows.
 from __future__ import annotations
 
 import argparse
+import glob
 import re
 import sys
 from pathlib import Path
@@ -109,8 +110,10 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
     cm = pl.col("pos") * 100 if morgans else pl.col("pos")
     if morgans and "label" in table.columns:
         # POS has four decimals in Morgans; LABEL holds the map position in cM.
+        # Marker names can be numbers too, so LABEL counts only when it agrees with
+        # POS * 100 to within the rounding of POS (0.01 cM).
         label_cm = pl.col("label").str.strip_chars().cast(pl.Float64, strict=False)
-        cm = pl.coalesce(label_cm, cm)
+        cm = pl.when((label_cm - cm).abs() <= 0.01).then(label_cm).otherwise(cm)
     return table.with_columns(cm.round(3).alias("cm"))
 
 
@@ -145,7 +148,9 @@ def find_tables(folder: Path, stem: str, kind: str) -> list[Path]:
     """
     exact = re.compile(rf"merlin_[^_]+_{re.escape(stem)}-{kind}\.tbl")
     return sorted(
-        p for p in folder.glob(f"merlin_*_{stem}-{kind}.tbl") if exact.fullmatch(p.name)
+        p
+        for p in folder.glob(f"merlin_*_{glob.escape(stem)}-{kind}.tbl")
+        if exact.fullmatch(p.name)
     )
 
 
@@ -184,9 +189,21 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
         raise PlotError(
             "No LOD values to plot; MODEL labels present: " + ", ".join(present)
         )
+    clashes = (
+        table.group_by("chr", "cm")
+        .agg(pl.col("lod").n_unique().alias("n"))
+        .filter(pl.col("n") > 1)
+    )
+    if not clashes.is_empty():
+        first = clashes.sort("chr", "cm").row(0, named=True)
+        raise PlotError(
+            f"{clashes.height} positions have several different LOD values after "
+            f"the label filter (first: chromosome {first['chr']} at {first['cm']} cM)"
+            "; choose one MODEL with --label"
+        )
     return (
         table.group_by("chr", "cm")
-        .agg(pl.col("lod").max(), pl.col("model").first())
+        .agg(pl.col("lod").first(), pl.col("model").first())
         .sort("chr", "cm")
     )
 
@@ -197,12 +214,17 @@ def analysis_name(column: pl.Expr) -> pl.Expr:
     return inside.fill_null(column.str.strip_chars())
 
 
-def load_exlod(paths: list[Path], analysis: str) -> pl.DataFrame:
+def load_exlod(
+    paths: list[Path], analysis: str, trait: str | None = None
+) -> pl.DataFrame:
     """The Kong and Cox LOD (exLOD) of one nonparametric analysis (`Pairs`, `ALL`)."""
     table = pl.concat(
         [read_table(p, False, ("analysis", "exlod")) for p in paths],
         how="diagonal_relaxed",
-    ).with_columns(analysis_name(pl.col("analysis")).alias("analysis"))
+    ).with_columns(
+        pl.col("analysis").str.extract(r"^(.*?)\s*\[[^\]]+\]\s*$", 1).alias("trait"),
+        analysis_name(pl.col("analysis")).alias("analysis"),
+    )
     present = sorted(table["analysis"].drop_nulls().unique().to_list())
     if not present:
         raise PlotError("The nonparametric tables hold no analyses")
@@ -211,6 +233,19 @@ def load_exlod(paths: list[Path], analysis: str) -> pl.DataFrame:
         raise PlotError(
             f"No analysis {analysis!r} in the nonparametric tables; present: "
             + ", ".join(present)
+        )
+    traits = sorted(table["trait"].drop_nulls().unique().to_list())
+    if trait is not None:
+        table = table.filter(pl.col("trait").str.to_lowercase() == trait.lower())
+        if table.is_empty():
+            raise PlotError(
+                f"No trait {trait!r} in analysis {analysis!r}; traits: "
+                + ", ".join(traits)
+            )
+    elif len(traits) > 1:
+        raise PlotError(
+            f"Analysis {analysis!r} covers several traits, choose one with "
+            "--trait: " + ", ".join(traits)
         )
     table = table.drop_nulls("exlod")
     if table.is_empty():
@@ -302,7 +337,9 @@ def best_lod(merged: pl.DataFrame) -> dict | None:
     finite = merged.filter(pl.col("lod").is_finite())
     if finite.is_empty():
         return None
-    best = finite.sort("lod", descending=True).row(0, named=True)
+    best = finite.sort(["lod", "chr", "cm"], descending=[True, False, False]).row(
+        0, named=True
+    )
     return best if best["lod"] > 0 else None
 
 
@@ -620,9 +657,7 @@ def write_outputs(
     hover_chart: alt.TopLevelMixin | None = None,
 ) -> list[Path]:
     """Write HTML, PNG, SVG and the merged TSV; return the paths."""
-    import vl_convert as vlc
-
-    spec = chart.to_dict()
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
     paths = [
         Path(f"{out}.html"),
         Path(f"{out}.png"),
@@ -630,8 +665,8 @@ def write_outputs(
         Path(f"{out}.tsv"),
     ]
     (hover_chart or chart).save(paths[0])
-    paths[1].write_bytes(vlc.vegalite_to_png(spec, scale=2))
-    paths[2].write_text(vlc.vegalite_to_svg(spec))
+    chart.save(paths[1], scale_factor=2)
+    chart.save(paths[2])
     columns = ["chr", "cm", "cum_cm", "lod"] + (
         ["exlod"] if "exlod" in merged.columns else []
     )
@@ -661,6 +696,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="overlay the exLOD of this analysis (the generated scripts run Pairs)",
     )
     p.add_argument(
+        "--trait",
+        help="trait name in the nonparametric ANALYSIS column, when it has several",
+    )
+    p.add_argument(
         "--title",
         help="plot title (default: Genome-wide LOD scores, <MODEL label> model)",
     )
@@ -676,7 +715,7 @@ def load_nonparametric(args: argparse.Namespace) -> pl.DataFrame | None:
         raise PlotError(
             f"No merlin_*_{args.stem}-nonparametric.tbl files in {args.folder}"
         )
-    return load_exlod(paths, args.nonparametric)
+    return load_exlod(paths, args.nonparametric, args.trait)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -705,7 +744,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         chart = build_chart(*shared)
         hover_chart = build_chart(*shared, hover=True)
-        for path in write_outputs(chart, merged, args.out, hover_chart):
+        try:
+            written = write_outputs(chart, merged, args.out, hover_chart)
+        except OSError as error:
+            print(f"Cannot write {args.out}.*: {error}", file=sys.stderr)
+            return 1
+        for path in written:
             print(path)
     return 0
 

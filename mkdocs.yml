@@ -10,6 +10,7 @@ plugins:
   - search
 markdown_extensions:
   - admonition
+  - pymdownx.superfences
 hooks:
   - hooks/cli_docs.py
 nav:

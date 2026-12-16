@@ -4,7 +4,7 @@ Array data often reach you as PLINK files (`.bed`, `.bim` and `.fam`). `linkdata
 
 ## Why the REF allele matters
 
-A PLINK file stores two alleles per variant but not which one is the reference. PLINK 1.9 `--recode vcf` writes allele A2, usually the major allele, as REF. plink2 `--export vcf` does the same unless you give it a reference. The run compares REF with the annotation at each site, and it stops when more than 1% of the compared records differ. A plain PLINK export usually differs at a fraction of sites far above that limit, so it stops.
+A PLINK file stores two alleles per variant but not which one is the reference. PLINK 1.9 `--recode vcf` writes allele A2, usually the major allele, as REF. plink2 `--export vcf` does the same unless you give it a reference. The run compares REF with the annotation at each site, and it stops when more than 1% of the compared records differ. Below 1,000 compared records it only warns. A plain PLINK export usually differs at a fraction of sites far above that limit, so it stops. Do not raise `--max-ref-mismatch` for a PLINK export: that lets the wrong REF through and gives wrong calls with no message.
 
 ## Steps
 
@@ -37,7 +37,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     mv data.polymorphic.vcf.gz data.vcf.gz
     ```
 
-4. Index the file, with `-f` so that it replaces any index left from an earlier step.
+4. Index the file, with `-f` so that it replaces any index left from an earlier step. If the file keeps an unplaced marker at position 0, `bcftools index` prints "Coordinate <= 0 detected". The warning is harmless, because the run ignores those records.
 
     ```sh
     bcftools index -f data.vcf.gz

@@ -77,12 +77,32 @@ def swap_ref_and_alt(path: Path) -> None:
     write_lines(path, lines)
 
 
+def add_plink_extras(path: Path) -> None:
+    """Add what a plink2 export of array data carries besides the usable SNPs.
+
+    These are an unplaced marker on contig 0 at position 0, a pseudoautosomal
+    record on chrXY, and a variant with one known allele, whose ALT is `.` (here
+    the first site, with every sample homozygous for REF).
+    """
+    lines = vcf_lines(path)
+    first = next(i for i, x in enumerate(lines) if not x.startswith("#"))
+    n = len(lines[first].split("\t")) - 9
+    calls = "\t".join(["0/0"] * n)
+    fields = lines[first].split("\t")
+    fields[4] = "."
+    lines[first] = "\t".join([*fields[:9], calls])
+    unplaced = f"0\t0\t.\tA\tG\t.\t.\t.\tGT\t{calls}"
+    pseudoautosomal = f"chrXY\t50000\t.\tA\tG\t.\t.\t.\tGT\t{calls}"
+    write_lines(path, [*lines[:first], unplaced, *lines[first:], pseudoautosomal])
+
+
 def plink_inputs(tmp_path: Path) -> dict[str, Path]:
     """Inputs with a GT-only VCF whose samples are named FID_IID."""
     inputs = make_inputs(tmp_path)
     keep_gt_only(inputs["vcf"])
     strip_contig_lengths(inputs["vcf"])
     rename_samples(inputs["vcf"], FID_IID)
+    add_plink_extras(inputs["vcf"])
     names = tmp_path / "names.txt"
     names.write_text("".join(f"F {iid} {name}\n" for iid, name in FID_IID.items()))
     inputs["names"] = names
@@ -111,6 +131,8 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     assert run["markers"]["called"] == test_run.AUTOSOMAL + test_run.X_SITES
     assert run["markers"]["selected"] > 0
     assert run["vcf"]["ref_mismatch"] == 0
+    # Contig 0 and chrXY are ignored; the ALT-less record is a reference block site
+    assert run["vcf"]["block_sites"] == 1
 
 
 @pytest.mark.usefixtures("few_records_enforced")
@@ -141,8 +163,9 @@ def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> N
 
     # Assert
     message = str(caught[0].message)
-    assert "more than 1.0% (not enforced below 1000 records);" in message
+    assert "more than 1.0% (not enforced below 1000 records). If the VCF" in message
     assert message.index("not enforced") < message.index("PLINK data")
+    assert "raising --max-ref-mismatch would give wrong calls" in message
 
 
 def test_header_with_some_contig_lengths_missing_passes_the_build_check(
@@ -175,3 +198,14 @@ def test_sample_names_equal_to_iids_need_no_sample_names_file(tmp_path: Path) ->
     assert result.exit_code == 0, result.output
     run = json.loads((inputs["out"] / "run.json").read_text())
     assert run["markers"]["called"] == test_run.AUTOSOMAL + test_run.X_SITES
+
+
+def test_mkdocs_enables_fences_inside_list_items() -> None:
+    # Arrange: the PLINK page indents its code fences inside numbered steps
+    config = (Path(__file__).parents[1] / "mkdocs.yml").read_text()
+
+    # Act
+    enabled = "pymdownx.superfences" in config
+
+    # Assert
+    assert enabled

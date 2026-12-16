@@ -2,7 +2,7 @@
 
 import math
 import warnings
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, TextIO
@@ -127,6 +127,25 @@ def annot_build(
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
+def check_output_file(path: Path, option: str, inputs: Sequence[Path]) -> None:
+    """Stop before any work unless `path` can be written: its folder exists, it is not
+    a folder, and it is not one of `inputs`."""
+    folder = path.resolve().parent
+    if not folder.is_dir():
+        raise typer.BadParameter(
+            f"the folder {folder} does not exist", param_hint=option
+        )
+    if path.is_dir():
+        raise typer.BadParameter("it is a folder, not a file", param_hint=option)
+    # `samefile` sees hard links of files that exist. The resolved path also catches
+    # a file that does not exist yet, such as a `--report` that names the `--out` file.
+    resolved = path.resolve()
+    same_path = any(resolved == p.resolve() for p in inputs)
+    same_file = path.exists() and any(path.samefile(p) for p in inputs if p.exists())
+    if same_path or same_file:
+        raise typer.BadParameter("it would overwrite an input file", param_hint=option)
+
+
 @annot_app.command("convert-legacy")
 def annot_convert_legacy(
     source: Annotated[
@@ -153,15 +172,7 @@ def annot_convert_legacy(
     from pylinkdatagen.annot.output import require_gzip_name, write_legacy_conversion
     from pylinkdatagen.errors import InputError
 
-    folder = out.resolve().parent
-    if not folder.is_dir():
-        raise typer.BadParameter(
-            f"the folder {folder} does not exist", param_hint="--out"
-        )
-    if out.is_dir():
-        raise typer.BadParameter("it is a folder, not a file", param_hint="--out")
-    if out.exists() and out.samefile(source):
-        raise typer.BadParameter("it would overwrite SOURCE", param_hint="--out")
+    check_output_file(out, "--out", [source])
     try:
         require_gzip_name(out)
     except InputError as error:
@@ -183,6 +194,175 @@ def annot_convert_legacy(
         if count:
             typer.echo(f"Left out {count} markers {reason}.")
     typer.echo(f"Wrote {conversion.annotation.height} markers to {out}")
+
+
+@annot_app.command("from-manifest")
+def annot_from_manifest(
+    sites: Annotated[
+        list[Path],
+        typer.Argument(
+            help="Sites tables (chrom, pos, id, ref, alt, then ALT frequencies) of "
+            "the manifests' build. Only the chromosomes they cover are written.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    manifest: Annotated[
+        list[Path],
+        typer.Option(
+            help="Illumina manifest CSV of the chip, such as GSA-24v3-0_A2.csv. "
+            "Repeat it for the versions of one chip, to write the union of their "
+            "markers.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    genetic_map: Annotated[
+        Path,
+        typer.Option(
+            "--map",
+            help="Eagle-format genetic map for the same build.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    out: Annotated[
+        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
+    ],
+    build: Annotated[
+        str,
+        typer.Option(help="Genome build of the manifest, GRCh37 or GRCh38."),
+    ] = "GRCh38",
+    male_map: Annotated[
+        Path | None,
+        typer.Option(
+            help="Eagle-format male map, for cm_male.", exists=True, dir_okay=False
+        ),
+    ] = None,
+    female_map: Annotated[
+        Path | None,
+        typer.Option(
+            help="Eagle-format female map, for cm_female.", exists=True, dir_okay=False
+        ),
+    ] = None,
+    panel: Annotated[
+        str | None,
+        typer.Option(
+            help="Frequency panel description for the header. Default for GRCh38: "
+            "1000G_30x_biallelic_snv_maf0.05. Required for other builds."
+        ),
+    ] = None,
+    map_name: Annotated[
+        str | None,
+        typer.Option(
+            help="Genetic map description. Default for GRCh38: decode2019_avg_hg38 "
+            "(interpolated; X is female). Required for other builds."
+        ),
+    ] = None,
+    frequencies: Annotated[
+        str | None,
+        typer.Option(
+            help="Frequency source description. Default for GRCh38: 1000G_30x. "
+            "Required for other builds."
+        ),
+    ] = None,
+    panel_vcf: Annotated[
+        list[Path] | None,
+        typer.Option(
+            help="Sites-only VCF/BCF of the full panel (repeatable), as for "
+            "`annot build`. A marker whose site shares its position with, or lies "
+            "inside, another panel record gets no frequency and is left out. Without "
+            "it the sites tables alone decide, and the GRCh38 tables hold only "
+            "biallelic SNVs, so such sites look clean.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ] = None,
+    min_span_af: Annotated[
+        float,
+        typer.Option(
+            help="Lowest AF of a deletion that drops the sites it covers.",
+            min=0.0,
+            max=1.0,
+        ),
+    ] = MIN_SPAN_AF,
+    report: Annotated[
+        Path | None,
+        typer.Option(help="Write the marker counts to this JSON file as well."),
+    ] = None,
+) -> None:
+    """Build a version-2 array annotation from an Illumina manifest CSV."""
+    from pylinkdatagen.annot.manifest import ManifestConfig, build_from_manifest
+    from pylinkdatagen.annot.output import (
+        count_lines,
+        require_gzip_name,
+        write_manifest_annotation,
+        write_manifest_report,
+    )
+    from pylinkdatagen.chromosomes import canonical_build
+    from pylinkdatagen.errors import InputError
+
+    canonical = canonical_build(build)
+    if canonical not in ("GRCh37", "GRCh38"):
+        raise typer.BadParameter(
+            f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
+            param_hint="--build",
+        )
+    inputs = [
+        *sites,
+        *manifest,
+        genetic_map,
+        *(p for p in (male_map, female_map) if p is not None),
+        *(panel_vcf or ()),
+    ]
+    check_output_file(out, "--out", inputs)
+    if report is not None:
+        check_output_file(report, "--report", [*inputs, out])
+    try:
+        require_gzip_name(out)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    # The header text describes the GRCh38 inputs, so it is not guessed for GRCh37.
+    for value, option in (
+        (panel, "--panel"),
+        (map_name, "--map-name"),
+        (frequencies, "--frequencies"),
+    ):
+        if value is None and canonical != "GRCh38":
+            raise typer.BadParameter(
+                f"give {option} to describe the {canonical} inputs", param_hint=option
+            )
+    config = ManifestConfig(
+        manifests=tuple(manifest),
+        sites=tuple(sites),
+        genetic_map=genetic_map,
+        build=canonical,
+        panel=panel or "1000G_30x_biallelic_snv_maf0.05",
+        map_name=map_name or "decode2019_avg_hg38 (interpolated; X is female)",
+        frequencies=frequencies or "1000G_30x",
+        male_map=male_map,
+        female_map=female_map,
+        panel_vcfs=tuple(panel_vcf or ()),
+        min_span_af=min_span_af,
+    )
+    try:
+        result = build_from_manifest(config)
+    except InputError as error:
+        hint = getattr(error, "param_hint", "--manifest")
+        raise typer.BadParameter(str(error), param_hint=hint) from error
+    # The report goes first, so that a failed report leaves no finished annotation.
+    if report is not None:
+        try:
+            write_manifest_report(report, result)
+        except OSError as error:
+            raise typer.BadParameter(str(error), param_hint="--report") from error
+    try:
+        write_manifest_annotation(out, result)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    for line in count_lines(result):
+        typer.echo(line)
+    typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
 def show_version(value: bool) -> None:

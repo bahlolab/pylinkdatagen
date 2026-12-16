@@ -19,6 +19,8 @@ from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_repo
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
+    read_files,
+    reference_positions,
     warn_of_build,
 )
 
@@ -604,7 +606,11 @@ V2_POPULATIONS = ("CEU", "YRI")
 
 
 def write_v2_annotation(
-    path: Path, rows: list[dict], panel: bool = False, converted: bool = False
+    path: Path,
+    rows: list[dict],
+    panel: bool = False,
+    converted: bool = False,
+    native: bool = False,
 ) -> Path:
     """A version-2 annotation of `rows` (chrom, pos, id, alleles, CEU, YRI).
 
@@ -622,6 +628,8 @@ def write_v2_annotation(
     meta = {"build": "GRCh37", "populations": ",".join(V2_POPULATIONS)}
     if converted:
         meta["source_sha256"] = "0" * 64
+    if native:
+        meta["manifest"] = "chip.csv"
     write_annotation_v2(path, frame.select(*COLUMNS, *V2_POPULATIONS), meta)
     return path
 
@@ -672,7 +680,8 @@ def test_a_converted_annotation_gives_the_same_run_as_the_legacy_one(
     assert run_json(inputs)["annotation"]["linkdatagen_annotation"] == "2"
 
 
-def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
+@pytest.mark.divergence(58)
+def test_a_version_2_array_annotation_keeps_non_rs_names_but_drops_unusable_rows(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -683,22 +692,23 @@ def test_a_version_2_array_annotation_is_filtered_as_r997_filters_legacy_ones(
             v2_row("rs2", 200, ("A", "T")),  # strand-ambiguous
             v2_row("rs3", 300, ("C", "G")),  # strand-ambiguous
             v2_row("rs4", 400, ("A", "C"), ceu=None),  # no frequency for CEU
-            v2_row("cnv5", 500, ("A", "C")),  # not an rs name
+            v2_row("cnv5", 500, ("A", "C")),  # not an rs name, and kept
             v2_row("rs6", 600, (None, None)),  # an indel in the legacy file
             v2_row("rs7", 700, ("A", "C")),
             v2_row("rs7", 710, ("A", "G"), ceu=0.3),  # a duplicate: the last stays
         ],
+        native=True,
     )
 
     # Act
     markers, header = array_annotation(path, "CEU")
 
     # Assert
-    assert markers.frame["id"].to_list() == ["rs1", "rs7"]
-    assert markers.frame["pos"].to_list() == [100, 710]
+    assert markers.frame["id"].to_list() == ["rs1", "cnv5", "rs7"]
+    assert markers.frame["pos"].to_list() == [100, 500, 710]
     assert markers.freq_allele == "A"
     # 1 - 0.958 is 0.04200000000000004 in floats; the text gives the exact 0.042.
-    assert markers.frame["CEU"].to_list() == [0.042, 0.7]
+    assert markers.frame["CEU"].to_list() == [0.042, 0.6, 0.7]
     assert header.populations == V2_POPULATIONS
 
 
@@ -1267,6 +1277,7 @@ def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
     assert "P1.FinalReport.txt" in str(result.exception)
     assert "sample P1 in " in str(result.exception)
     assert "has no SNP names like rs123" in str(result.exception)
+    assert "annotation markers" not in str(result.exception)
 
 
 def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_a_stop(
@@ -1542,6 +1553,100 @@ def test_a_spec_ending_in_a_slash_that_is_not_a_folder_stops(
     assert f"folder {spec} does not exist" in str(result.exception)
 
 
+def skipped_names_of(annotation: Path, tmp_path: Path) -> int:
+    """Distinct names `read_files` skips in a report that has a name the annotation
+    filters out (`cnv5`, no CEU frequency) and a name it never had (`cnvi9`)."""
+    report = tmp_path / "P1.FinalReport.txt"
+    write_final_report(
+        report, "P1", ["AG"], extra=(("cnv5", "AC"), ("cnvi9", "AC"), ("rs99", "AC"))
+    )
+    markers, _ = array_annotation(annotation, "CEU")
+
+    found = read_files([report], {"P1"}, markers)
+
+    return found.skipped_names
+
+
+def test_a_marker_the_array_annotation_filters_out_is_not_a_skipped_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    rows = [
+        v2_row("rs1", 100, ("A", "G")),
+        v2_row("cnv5", 500, ("A", "C"), ceu=None),  # filtered: no CEU frequency
+    ]
+    annotation = write_v2_annotation(tmp_path / "chip.tsv.gz", rows, native=True)
+
+    # Act
+    skipped = skipped_names_of(annotation, tmp_path)
+
+    # Assert: only `cnvi9` is in neither the annotation nor rs-like.
+    assert skipped == 1
+
+
+def test_an_original_annotation_skips_non_rs_names_without_a_warning(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    path = inputs["reports"] / "P1.FinalReport.txt"
+    path.write_text(path.read_text() + "P1\tcnvi0001\tA\tG\n")
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FinalReportWarning)
+        result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert run_json(inputs)["finalreport"]["skipped_names"] == 1
+
+
+def gsa_named_report(path: Path) -> Path:
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+        "S1\trs1\tA\tG\nS1\tGSA-rs2\tA\tA\nS1\tGSA-rs3\tA\tA\n"
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    ("kind", "read", "skipped"),
+    [
+        ("converted", {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # as r997 reads legacy ones
+        ("neither", {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # no `##manifest`, no source
+        ("native", {"rs1", "GSA-rs2"}, {"GSA-rs3"}),
+    ],
+)
+def test_non_rs_names_are_read_only_for_a_from_manifest_annotation(
+    tmp_path: Path, kind: str, read: set[str], skipped: set[str]
+) -> None:
+    # Arrange: three kinds of annotation, each holding GSA-rs2.
+    rows = [
+        v2_row("rs1", 100, ("A", "G")),
+        v2_row("GSA-rs2", 200, ("A", "C")),
+    ]
+    annotation = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        rows,
+        converted=kind == "converted",
+        native=kind == "native",
+    )
+    markers, _ = array_annotation(annotation, "CEU")
+    report = gsa_named_report(tmp_path / "S1.FinalReport.txt")
+
+    # Act
+    parsed = parse_final_report(
+        report,
+        None,
+        reference_positions(markers),
+        pass_through=markers.unfiltered_ids,
+    )
+
+    # Assert
+    assert set(parsed.samples["S1"].calls) == read
+    assert parsed.skipped == skipped
+
+
 BOUNDARY_FREQUENCIES = (0.01, 0.07, 0.93, 0.33, 0.67, 0.43, 0.57, 0.5, 0.96)
 """Allele-A frequencies whose `1 - m` differs from the decimal in floats."""
 
@@ -1653,3 +1758,34 @@ def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
 
     # Assert
     assert markers.frame["pos"].to_list() == [700, 800]
+
+
+def test_the_no_usable_names_message_names_markers_only_for_a_from_manifest_file(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: reports whose names are in no annotation, and a native annotation.
+    for path in inputs["reports"].glob("*.txt"):
+        path.write_text(path.read_text().replace("\trs", "\tGSA-rs"))
+    rows = [v2_row("GSA-x", 100, ("A", "G"))]
+    inputs["annot"] = write_v2_annotation(tmp_path / "chip.tsv.gz", rows, native=True)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "rs123 or names of annotation markers" in str(result.exception)
+
+
+def test_a_version_2_array_file_without_manifest_keeps_only_rs_names(
+    tmp_path: Path,
+) -> None:
+    # Arrange: neither `##manifest` nor `##source_sha256`.
+    rows = [v2_row("rs1", 100, ("A", "G")), v2_row("cnv5", 500, ("A", "C"))]
+    path = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1"]

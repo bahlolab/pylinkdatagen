@@ -7,6 +7,9 @@ from pathlib import Path
 from pylinkdatagen.io.output import write_text
 from pylinkdatagen.options import PopHetMode
 from pylinkdatagen.pop_tests import (
+    AUTOSOME,
+    GENOME,
+    R997_MISSING,
     X_CODE,
     BestPopTest,
     Block,
@@ -30,9 +33,16 @@ DETAIL_MODES = frozenset(
 """The modes that also write `popHetTestDetails.txt`."""
 
 
-def chi_text(chi: float | None, width: int, places: int) -> str:
-    """A chi-square, or `NA` where it cannot be computed."""
-    return f"{'NA':>{width}}" if chi is None else f"{chi:{width}.{places}f}"
+def chi_text(
+    chi: float | None, width: int, places: int, *, chromosome: bool = False
+) -> str:
+    """A chi-square, or where it cannot be computed `NA`, or -9 for a chromosome."""
+    if chi is None:
+        if chromosome:
+            chi = R997_MISSING
+        else:
+            return f"{'NA':>{width}}"
+    return f"{chi:{width}.{places}f}"
 
 
 def pop_het_summary(test: PopHetTest) -> str:
@@ -64,7 +74,7 @@ def column_headings(test: PopHetTest, mode: PopHetMode) -> str:
     return "\n" + first + each * len(test.individuals)
 
 
-def observed_cells(tally: Tally, mode: PopHetMode) -> str:
+def observed_cells(tally: Tally, mode: PopHetMode, *, chromosome: bool) -> str:
     """One individual's observed counts in a row of the details table."""
     if mode in (PopHetMode.VERBOSE, PopHetMode.PER_CHR_VERBOSE):
         return (
@@ -73,16 +83,16 @@ def observed_cells(tally: Tally, mode: PopHetMode) -> str:
         )
     return (
         f"\t{tally.geno:7d}\t{tally.miss:7d}\t{tally.hom_aa:7d}\t{tally.het:7d}"
-        f"\t{tally.hom_bb:7d}\t{chi_text(tally.chi2, 7, 2)}"
+        f"\t{tally.hom_bb:7d}\t{chi_text(tally.chi2, 7, 2, chromosome=chromosome)}"
     )
 
 
-def expected_cells(tally: Tally) -> str:
+def expected_cells(tally: Tally, *, chromosome: bool) -> str:
     """One individual's expected counts and chi-square, on an `Expect` row."""
     het = f"{'0':>7}" if tally.hemizygous else f"{tally.exp_het:7.1f}"
     return (
         f"\t\tExpect\t{tally.exp_aa:7.1f}\t{het}\t{tally.exp_bb:7.1f}"
-        f"\t{chi_text(tally.chi2, 7, 2)}"
+        f"\t{chi_text(tally.chi2, 7, 2, chromosome=chromosome)}"
     )
 
 
@@ -93,9 +103,14 @@ def block_row(block: Block, mode: PopHetMode, *, name: str | None = None) -> str
         f"{label}\t{block.snps:7d}\t{block.mean_het:7.4f}\t{block.exp_aa:7.1f}"
         f"\t{block.exp_het:7.1f}\t{block.exp_bb:7.1f}"
     )
-    row = lead + "".join(observed_cells(t, mode) for t in block.tallies)
+    chromosome = block.label not in (AUTOSOME, GENOME)
+    row = lead + "".join(
+        observed_cells(t, mode, chromosome=chromosome) for t in block.tallies
+    )
     if mode in (PopHetMode.VERBOSE, PopHetMode.PER_CHR_VERBOSE):
-        row += SPACER + "".join(expected_cells(t) for t in block.tallies)
+        row += SPACER + "".join(
+            expected_cells(t, chromosome=chromosome) for t in block.tallies
+        )
     return row
 
 

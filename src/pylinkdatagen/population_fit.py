@@ -271,10 +271,12 @@ def low_coverage(coverage: dict[str, float], *, every: bool = False) -> str | No
     """`low call coverage (0.45 in F1 I1)` when an individual is below `MIN_COVERAGE`.
 
     The message names the lowest individual, or with `every` each one below
-    `MIN_COVERAGE`, lowest first, as `low call coverage (0.30 in A; 0.45 in B)`.
+    `MIN_COVERAGE`, lowest first, as `low call coverage (0.30 in A; 0.45 in B)`. Ties keep the order of
+    `coverage`, which is the pedigree's.
     """
     below = sorted(
-        (value, name) for name, value in coverage.items() if value < MIN_COVERAGE
+        ((value, name) for name, value in coverage.items() if value < MIN_COVERAGE),
+        key=lambda pair: pair[0],
     )
     if not below:
         return None

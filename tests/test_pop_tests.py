@@ -187,7 +187,7 @@ def test_chromosome_without_markers_has_no_chi_square() -> None:
     assert test is not None
     empty = test.chromosomes[1]
     assert (empty.label, empty.snps, empty.mean_het) == ("2", 0, -9.0)
-    assert empty.tallies[0].chi2 == -9.0
+    assert empty.tallies[0].chi2 is None
 
 
 def test_best_population_is_the_one_with_the_smallest_chi_square() -> None:

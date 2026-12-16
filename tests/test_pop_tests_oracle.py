@@ -155,3 +155,5 @@ def test_best_pop_table_matches_r997(case: Case, tmp_path: Path) -> None:
     assert ours[1:] == theirs[1:]
     assert ours[0].replace("--best-pop-test", "-bestPopTest") == theirs[0]
     assert len(theirs) == 10
+    assert not (tmp_path / POP_HET_TABLE).exists()
+    assert (run / "out_tables" / POP_HET_TABLE).exists()

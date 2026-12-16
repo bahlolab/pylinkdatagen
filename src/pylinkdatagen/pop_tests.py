@@ -34,8 +34,8 @@ GENOME = "genome"
 X_CODE = X_CHROMOSOME
 """The chromosome number r997 gives X."""
 
-NO_CHI_SQUARE = -9.0
-"""The value of a chromosome's chi-square that cannot be computed, as in r997."""
+R997_MISSING = -9.0
+"""What r997 prints for a chromosome's chi-square that cannot be computed, and for the mean heterozygosity of a chromosome with no marker."""
 
 SEXES = {"1": "Male", "2": "Female"}
 UNKNOWN_SEX = "Unknown"
@@ -77,7 +77,7 @@ class Tally:
     exp_het: float
     exp_bb: float
     chi2: float | None
-    """None when an expected count is 0."""
+    """None when an expected count is 0. r997 prints -9 for a chromosome."""
     hemizygous: bool = False
     """Whether this is a male's X chromosome, which has no heterozygous genotype."""
 
@@ -263,12 +263,12 @@ def chromosome_counts(
 
 
 def tallies(
-    counts: Counts, males: np.ndarray, *, per_chromosome: bool, hemizygous: bool = False
+    counts: Counts, males: np.ndarray, *, hemizygous: bool = False
 ) -> tuple[Tally, ...]:
     """Each individual's `Tally`, with its chi-square.
 
-    A chromosome's chi-square that cannot be computed is -9, as in r997; a male's on
-    X uses the AA and BB counts alone. The autosomes' and the genome's is `None`.
+    A chi-square that cannot be computed is `None`; a male's on X uses the AA and BB
+    counts alone.
     """
     result = []
     for k in range(counts.geno.size):
@@ -282,8 +282,6 @@ def tallies(
             chi = chi_square(observed[::2], expected[::2])
         else:
             chi = chi_square(observed, expected)
-        if chi is None and per_chromosome:
-            chi = NO_CHI_SQUARE
         result.append(
             Tally(
                 int(counts.geno[k]),
@@ -310,11 +308,10 @@ def block(
     expected: Frequencies,
     males: np.ndarray,
     *,
-    per_chromosome: bool,
     hemizygous: bool = False,
 ) -> Block:
     """A `Block` from its counts and the population's expectation."""
-    mean = expected.het / expected.snps if expected.snps else NO_CHI_SQUARE
+    mean = expected.het / expected.snps if expected.snps else R997_MISSING
     return Block(
         label,
         expected.snps,
@@ -322,7 +319,7 @@ def block(
         expected.hom_aa,
         expected.het,
         expected.hom_bb,
-        tallies(counts, males, per_chromosome=per_chromosome, hemizygous=hemizygous),
+        tallies(counts, males, hemizygous=hemizygous),
     )
 
 
@@ -364,7 +361,6 @@ def pop_het_test(
             counts[c],
             expected[c],
             males,
-            per_chromosome=True,
             hemizygous=c == X_CODE,
         )
         for c in counts
@@ -379,14 +375,13 @@ def pop_het_test(
             genome_counts - counts[X_CODE],
             autosome_expected,
             males,
-            per_chromosome=False,
         )
     return PopHetTest(
         population,
         individuals,
         chromosomes,
         autosome,
-        block(GENOME, genome_counts, genome_expected, males, per_chromosome=False),
+        block(GENOME, genome_counts, genome_expected, males),
     )
 
 

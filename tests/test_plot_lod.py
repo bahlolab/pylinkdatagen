@@ -480,7 +480,7 @@ def test_caption_notes_clipping_when_it_occurs(folder: Path) -> None:
 def test_caption_is_silent_without_clipping(tmp_path: Path) -> None:
     # Arrange
     (tmp_path / "merlin_1_s-parametric.tbl").write_text(
-        PARAMETRIC + "1\t0.0\t0\tA\t0.5\t1\t0\n"
+        PARAMETRIC + "1\t0.0\t0\tA\t0.5\t1\t0\n1\t0.1\t10\tA\t0.6\t1\t0\n"
     )
     table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
     merged, _ = plot_lod.merge_tables(table, None)
@@ -567,17 +567,99 @@ def test_one_model_keeps_the_highest_lod_at_a_shared_position(tmp_path: Path) ->
     assert table["lod"].to_list() == [2.0]
 
 
-def test_several_models_at_one_position_are_an_error(tmp_path: Path) -> None:
+def test_label_matches_exactly_before_ignoring_case(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "merlin_1_s-parametric.tbl"
-    path.write_text(PARAMETRIC + "1\t0.1\t10\tA\t1.0\t1\t0\n1\t0.1\t10\ta\t2.0\t1\t0\n")
+    path.write_text(PARAMETRIC + "1\t0.1\t10\tA\t1.0\t1\t0\n1\t0.2\t20\ta\t2.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.load_parametric([path], "a")
+
+    # Assert
+    assert table["lod"].to_list() == [2.0]
+
+
+def test_ambiguous_case_insensitive_label_lists_the_labels(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(
+        PARAMETRIC + "1\t0.1\t10\tAb\t1.0\t1\t0\n1\t0.2\t20\taB\t2.0\t1\t0\n"
+    )
 
     # Act
     with pytest.raises(plot_lod.PlotError) as error:
-        plot_lod.load_parametric([path], "a")
+        plot_lod.load_parametric([path], "AB")
 
     # Assert
-    assert "--label" in str(error.value)
+    assert "Ab, aB" in str(error.value)
+
+
+def test_marker_named_rows_join_the_exlod_by_label(tmp_path: Path) -> None:
+    # Arrange: without --grid, LABEL is a marker name and POS * 100 has two decimals.
+    par = tmp_path / "merlin_1_s-parametric.tbl"
+    par.write_text(
+        PARAMETRIC + "1\t0.0027\trs1\tA\t2.0\t1\t0\n1\t0.01\trs2\tA\t0.5\t1\t0\n"
+    )
+    npl = tmp_path / "merlin_1_s-nonparametric.tbl"
+    npl.write_text(
+        NONPARAMETRIC
+        + "1\t0.274\trs1\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t1.5\t0.1\n"
+        + "1\t1.002\trs2\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t0.7\t0.1\n"
+    )
+    parametric_table = plot_lod.load_parametric([par])
+    exlod = plot_lod.load_exlod([npl], "Pairs")
+
+    # Act
+    merged, _ = plot_lod.merge_tables(parametric_table, exlod)
+
+    # Assert
+    assert merged.height == 2
+    assert merged["cm"].to_list() == [0.274, 1.002]
+    assert merged["lod"].to_list() == [2.0, 0.5]
+    assert merged["exlod"].to_list() == [1.5, 0.7]
+
+
+def test_zero_length_map_is_a_plot_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.0\t0\tA\t1.0\t1\t0\n")
+    table = plot_lod.load_parametric([path])
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.merge_tables(table, None)
+
+    # Assert
+    assert "0 cM" in str(error.value)
+
+
+def test_unreadable_table_names_the_file(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_bytes(b"\xff\xfe\x00bad\x00")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert str(path) in str(error.value)
+
+
+def test_positive_infinity_is_dropped_with_a_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.0\t0\tA\tINF\t1\t0\n1\t0.1\t10\tA\t1.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert table["lod"].to_list() == [None, 1.0]
+    err = capsys.readouterr().err
+    assert str(path) in err and "1 +INF" in err
 
 
 def test_stem_with_glob_characters_is_found(tmp_path: Path) -> None:

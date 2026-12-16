@@ -75,13 +75,18 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
     a number, else POS times 100 (that POS is in Morgans); in the nonparametric
     table POS is already in cM. Raises PlotError for a chromosome label that is not
     1 to 22, X, 23 or 999. Numeric
-    columns keep `-INF` as -inf and turn `na` and NaN into null. Raises PlotError,
+    columns keep `-INF` as -inf and turn `na` and NaN into null; `+INF` is also
+    turned into null, with a warning on stderr that gives the count. Raises PlotError,
     naming the file, when it is empty or lacks a required column.
     """
     try:
         raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
     except pl.exceptions.NoDataError as error:
         raise PlotError(f"{path} is empty") from error
+    except pl.exceptions.PolarsError as error:
+        raise PlotError(
+            f"{path} cannot be read as a tab-separated table: {error}"
+        ) from error
     raw = raw.rename({name: name.strip().lower() for name in raw.columns})
     missing = [c for c in ("chr", "pos", *required) if c not in raw.columns]
     if missing:
@@ -99,21 +104,33 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
     table = raw.with_columns(
         pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
         *[
-            pl.col(c)
-            .str.strip_chars()
-            .cast(pl.Float64, strict=False)
-            .fill_nan(None)
-            .replace(float("inf"), None)
+            pl.col(c).str.strip_chars().cast(pl.Float64, strict=False).fill_nan(None)
             for c in numeric
         ],
     )
+    positive = sum(
+        table.filter(pl.col(c) == float("inf")).height
+        for c in ("lod", "hlod", "exlod")
+        if c in table.columns
+    )
+    if positive:
+        print(f"Warning: {path} has {positive} +INF values, left out", file=sys.stderr)
+    table = table.with_columns(pl.col(c).replace(float("inf"), None) for c in numeric)
     cm = pl.col("pos") * 100 if morgans else pl.col("pos")
+    table = table.with_columns(
+        pl.col("label").str.strip_chars().alias("marker")
+        if "label" in table.columns
+        else pl.lit(None, dtype=pl.String).alias("marker"),
+        pl.lit(False).alias("named"),
+    )
     if morgans and "label" in table.columns:
         # POS has four decimals in Morgans; LABEL holds the map position in cM.
         # Marker names can be numbers too, so LABEL counts only when it agrees with
         # POS * 100 to within the rounding of POS (0.01 cM).
         label_cm = pl.col("label").str.strip_chars().cast(pl.Float64, strict=False)
-        cm = pl.when((label_cm - cm).abs() <= 0.01).then(label_cm).otherwise(cm)
+        agrees = (label_cm - cm).abs() <= 0.01
+        table = table.with_columns((~agrees.fill_null(False)).alias("named"))
+        cm = pl.when(agrees).then(label_cm).otherwise(cm)
     return table.with_columns(cm.round(3).alias("cm"))
 
 
@@ -166,13 +183,24 @@ def require_tables(folder: Path, stem: str) -> list[Path]:
     return paths
 
 
+def matching_label(present: list[str], label: str) -> str:
+    """The MODEL label to use: an exact match, else a case-insensitive unique one."""
+    if label in present:
+        return label
+    loose = [m for m in present if m.lower() == label.lower()]
+    if len(loose) == 1:
+        return loose[0]
+    raise PlotError(f"No MODEL label {label!r}; labels present: " + ", ".join(present))
+
+
 def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame:
     """Parametric LOD per chromosome and position for one MODEL label.
 
     The result has `chr`, `cm`, `lod` and the `model` label. Raises PlotError when
     several labels are present and none is chosen, when the chosen label is absent,
-    or when no LOD value is left. With one model, a position that has several rows
-    (markers that share a rounded position) keeps the highest LOD.
+    or when no LOD value is left. `--label` matches exactly, or ignoring case when that
+    selects one label. A position that has several rows (markers that share a
+    rounded position) keeps the highest LOD.
     """
     table = pl.concat(
         [read_table(p, True, ("model", "lod")) for p in paths], how="diagonal_relaxed"
@@ -184,27 +212,21 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
             "--label: " + ", ".join(present)
         )
     if label is not None:
-        table = table.filter(pl.col("model").str.to_lowercase() == label.lower())
+        label = matching_label(present, label)
+        table = table.filter(pl.col("model") == label)
     table = table.drop_nulls("lod")
     if table.is_empty():
         raise PlotError(
             "No LOD values to plot; MODEL labels present: " + ", ".join(present)
         )
-    clashes = (
-        table.group_by("chr", "cm")
-        .agg(pl.col("lod").n_unique().alias("n"))
-        .filter(pl.col("n") > 1)
-    )
-    if not clashes.is_empty() and table["model"].n_unique() > 1:
-        first = clashes.sort("chr", "cm").row(0, named=True)
-        raise PlotError(
-            f"{clashes.height} positions have several different LOD values after "
-            f"the label filter (first: chromosome {first['chr']} at {first['cm']} cM)"
-            "; choose one MODEL with --label"
-        )
     return (
         table.group_by("chr", "cm")
-        .agg(pl.col("lod").max(), pl.col("model").first())
+        .agg(
+            pl.col("lod").max(),
+            pl.col("model").first(),
+            pl.col("marker").first(),
+            pl.col("named").first(),
+        )
         .sort("chr", "cm")
     )
 
@@ -251,7 +273,11 @@ def load_exlod(
     table = table.drop_nulls("exlod")
     if table.is_empty():
         raise PlotError(f"Analysis {analysis!r} has no usable ExLOD values")
-    return table.group_by("chr", "cm").agg(pl.col("exlod").max()).sort("chr", "cm")
+    return (
+        table.group_by("chr", "cm")
+        .agg(pl.col("exlod").max(), pl.col("marker").first())
+        .sort("chr", "cm")
+    )
 
 
 def chromosome_offsets(table: pl.DataFrame) -> pl.DataFrame:
@@ -268,16 +294,44 @@ def chromosome_offsets(table: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def align_markers(parametric: pl.DataFrame, exlod: pl.DataFrame) -> pl.DataFrame:
+    """Give parametric rows named by marker the cM of the same marker in the exLOD table.
+
+    Without --grid, LABEL is a marker name and POS * 100 has two decimals, while the
+    nonparametric POS has three, so the tables are matched on (chr, LABEL) instead.
+    """
+    own = exlod.select("chr", "marker", pl.col("cm").alias("cm_np")).unique(
+        ["chr", "marker"], keep="first"
+    )
+    return (
+        parametric.join(own, on=["chr", "marker"], how="left")
+        .with_columns(
+            pl.when(pl.col("named") & pl.col("cm_np").is_not_null())
+            .then(pl.col("cm_np"))
+            .otherwise(pl.col("cm"))
+            .alias("cm")
+        )
+        .drop("cm_np")
+    )
+
+
 def merge_tables(
     parametric: pl.DataFrame, exlod: pl.DataFrame | None
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The merged table (with `cum_cm`) and the chromosome offsets."""
+    if exlod is not None and "marker" in exlod.columns:
+        parametric = align_markers(parametric, exlod)
     span = (
         parametric
         if exlod is None
         else pl.concat([parametric.select("chr", "cm"), exlod.select("chr", "cm")])
     )
     offsets = chromosome_offsets(span)
+    if not float(offsets["end"].max()) > 0:
+        raise PlotError("Every position is at 0 cM, so there is no map to plot")
+    parametric = parametric.drop("marker", "named")
+    if exlod is not None:
+        exlod = exlod.drop("marker", strict=False)
     merged = parametric
     if exlod is not None:
         merged = merged.join(
@@ -735,7 +789,11 @@ def main(argv: list[str] | None = None) -> int:
     except PlotError as error:
         print(error, file=sys.stderr)
         return 1
-    merged, offsets = merge_tables(parametric, exlod)
+    try:
+        merged, offsets = merge_tables(parametric, exlod)
+    except PlotError as error:
+        print(error, file=sys.stderr)
+        return 1
     label = merged["model"][0]
     alt.theme.register("healy", enable=False)(healy_theme)
     caption = caption_for(args.folder, args.stem, len(paths), is_clipped(merged))

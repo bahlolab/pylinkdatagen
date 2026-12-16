@@ -41,7 +41,7 @@
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
 BUILD=$(echo "${BUILD:-grch38}" | tr A-Z a-z)
-TRIO="${TRIO:-$([ "$BUILD" = grch37 ] && echo yri || echo ceu)}"
+TRIO=$(echo "${TRIO:-$([ "$BUILD" = grch37 ] && echo yri || echo ceu)}" | tr A-Z a-z)
 case "$TRIO" in
     ceu) SAMPLES=(NA12878 NA12891 NA12892)
          PED='1463 NA12891 0 0 1 1\n1463 NA12892 0 0 2 1\n1463 NA12878 NA12891 NA12892 2 2\n' ;;
@@ -173,9 +173,11 @@ for c in $CHROMS; do
     if [ "$BUILD" = grch37 ]; then
         trio_chr37 "$c" "$p"
     else
-        v=$(ls vcf/*.chr${c}.filtered.*.vcf.gz)
+        vs=(vcf/*.chr${c}.filtered.*.vcf.gz)
+        [ "${#vs[@]}" -eq 1 ] && [ -e "${vs[0]}" ] \
+            || { echo "need exactly one vcf/*.chr${c}.filtered.*.vcf.gz, found: ${vs[*]}" >&2; exit 1; }
         bcftools view --threads 3 -s "$(IFS=,; echo "${SAMPLES[*]}")" -v snps -m2 -M2 \
-            -Ob -o "$p" "$v"
+            -Ob -o "$p" "${vs[0]}"
     fi
     parts+=("$p")
 done
@@ -202,7 +204,9 @@ if command -v merlin >/dev/null && command -v minx >/dev/null && command -v peds
         prog=merlin
         [ "$chr" = 23 ] && prog=minx
         ps=0
-        pedstats -d "$f.dat" -p "$f.ped" > "$f.pedstats.out" 2>&1 || ps=$?
+        xflag=()
+        [ "$chr" = 23 ] && xflag=(--chromosomeX)
+        pedstats -d "$f.dat" -p "$f.ped" "${xflag[@]}" > "$f.pedstats.out" 2>&1 || ps=$?
         n=NA
         if $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
             --prefix "$f.check" > "$f.check.out" 2>&1 && [ -s "$f.check.err" ]; then
@@ -241,8 +245,9 @@ summary="trio/summary_${TRIO}_${BUILD}_chr${tag}.tsv"
         | sort -t$'\t' -k1,1n | awk '$1 == "all" { total = $0; next } { print } END { print total }'
 } > "$summary"
 cat "$summary"
-# A failed MERLIN or MINX check must not end the job as COMPLETED.
-if [ -s "$run/unlikely.tsv" ] && awk -F'\t' '$4 == "NA" { f = 1 } END { exit !f }' "$run/unlikely.tsv"; then
-    echo "a MERLIN or MINX check failed; see $run/merlin/*.check.out" >&2
+# A failed pedstats, MERLIN or MINX check must not end the job as COMPLETED.
+if [ -s "$run/unlikely.tsv" ] \
+    && awk -F'\t' '$4 == "NA" || $2 != 0 || $3 > 0 { f = 1 } END { exit !f }' "$run/unlikely.tsv"; then
+    echo "a pedstats, MERLIN or MINX check failed; see $run/merlin/*.out" >&2
     exit 1
 fi

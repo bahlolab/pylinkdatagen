@@ -302,6 +302,14 @@ def annot_from_manifest(
             max=1.0,
         ),
     ] = MIN_SPAN_AF,
+    phase3_deletions: Annotated[
+        bool,
+        typer.Option(
+            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
+            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
+            "deletion without END ends at POS + |SVLEN|.",
+        ),
+    ] = False,
     report: Annotated[
         Path | None,
         typer.Option(help="Write the marker counts to this JSON file as well."),
@@ -331,6 +339,12 @@ def annot_from_manifest(
         *(p for p in (male_map, female_map) if p is not None),
         *(panel_vcf or ()),
     ]
+    if phase3_deletions and not panel_vcf:
+        raise typer.BadParameter(
+            "--phase3-deletions changes how --panel-vcf records are read, so it "
+            "needs at least one --panel-vcf",
+            param_hint="--phase3-deletions",
+        )
     check_output_file(out, "--out", inputs)
     if report is not None:
         check_output_file(report, "--report", [*inputs, out])
@@ -360,6 +374,7 @@ def annot_from_manifest(
         female_map=female_map,
         panel_vcfs=tuple(panel_vcf or ()),
         min_span_af=min_span_af,
+        phase3_deletions=phase3_deletions,
     )
     try:
         result = build_from_manifest(config)

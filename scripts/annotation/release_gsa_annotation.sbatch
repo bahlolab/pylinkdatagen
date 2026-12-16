@@ -17,9 +17,11 @@
 #
 # The header date comes from the commit time of SRC (SOURCE_DATE_EPOCH), so two builds
 # at one commit give the same bytes. The job writes
-# OUT/annot/grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz, its .sha256 file, report.json
-# (the counts of `annot from-manifest`), and compare.txt with the size, the SHA-256,
-# the number of markers, and whether the data rows equal those of PREVIOUS.
+# OUT/annot/grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz and its .sha256 file. Beside them
+# it writes <stem>.report.json (the counts of `annot from-manifest`) and
+# <stem>.compare.txt with the size, the SHA-256, the number of markers, and whether the
+# data rows equal those of PREVIOUS. The names carry the stem, so that OUT can be the
+# folder of release_annotation.sbatch without a clash on compare.txt.
 #SBATCH --job-name=release-gsa-annot
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
@@ -58,7 +60,8 @@ for c in $(seq 1 22) X; do
     sites+=("$INPUTS/sites/chr$c.tsv.gz")
     panel+=(--panel-vcf "$INPUTS/panel/chr$c.sites.bcf")
 done
-name=grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz
+stem=grch37_gsa_v1-v4_1kg_p3_decode2019
+name="$stem.tsv.gz"
 annot="annot/$name"
 if [ -n "${PREVIOUS:-}" ]; then
     PREVIOUS=$(realpath "$PREVIOUS")
@@ -78,7 +81,7 @@ uv run --locked --project "$SRC" linkdatagen annot from-manifest "${sites[@]}" \
     --panel 1000G_phase3_biallelic_snv_maf0.05 \
     --frequencies 1000G_phase3 \
     --map-name "decode2019_avg_hg38 lifted to hg19 (hg38ToHg19 chain; interpolated; X is female)" \
-    --out "$annot" --report annot/report.json
+    --out "$annot" --report "annot/$stem.report.json"
 (cd annot && sha256sum "$name" > "$name.sha256")
 
 rows() { zcat "$1" | grep -v '^##'; }
@@ -97,5 +100,5 @@ rows() { zcat "$1" | grep -v '^##'; }
                 "$(cmp <(rows "$PREVIOUS") <(rows "$annot") 2>&1 | head -n 1 || true)"
         fi
     fi
-} > annot/compare.txt
-cat annot/compare.txt
+} > "annot/$stem.compare.txt"
+cat "annot/$stem.compare.txt"

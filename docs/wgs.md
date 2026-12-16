@@ -75,7 +75,7 @@ bcftools mpileup -f GRCh38.fa -T panel_sites.tsv.gz -a FORMAT/AD,FORMAT/DP -Ou \
 bcftools index family_sites.vcf.gz
 ```
 
-`sexes.txt` has one line per sample, the sample name and `M` or `F`, so that males are called haploid on X outside the pseudoautosomal regions. Do not pass `-v` to `bcftools call`: it would drop the homozygous reference sites this approach exists to keep. GATK users can get the same result by running GenotypeGVCFs with `--include-non-variant-sites` on a combined gVCF.
+`sexes.txt` has one line per sample, the sample name and `M` or `F`, so that males are called haploid on X outside the pseudoautosomal regions. For GRCh37 data, change `--ploidy GRCh38` to `--ploidy GRCh37` together with the FASTA and the sites file, because the pseudoautosomal boundaries differ between the builds. Do not pass `-v` to `bcftools call`: it would drop the homozygous reference sites this approach exists to keep. GATK users can get the same result by running GenotypeGVCFs with `--include-non-variant-sites` on a combined gVCF.
 
 ### Joint-called VCFs
 

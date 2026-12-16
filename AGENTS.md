@@ -36,7 +36,7 @@ Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commit
 
 Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997`, `r997-tiebreak`, `main`, `devel`), the public datasets it uses, the scenarios run through it, and `golden.json` with output checksums from `r997-tiebreak`. Python outputs must match `r997-tiebreak` exactly except for documented, intentional divergences.
 
-`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, `docs/tasks.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them, and never copy their private details (collaborators, cluster paths, job IDs) into issues or PRs.
+`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, `docs/tasks.md`, `docs/readiness*.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them, and never copy their private details (collaborators, cluster paths, job IDs) into issues or PRs.
 
 ## Workflow
 

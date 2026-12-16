@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | File | `grch38_1kg30x_decode2019.tsv.gz` | `grch37_1kg_p3_decode2019.tsv.gz` |
 | `##build` | GRCh38 | GRCh37 |
-| Panel | 1000 Genomes 30x (NYGC), 3,202 samples, of which the 2,504 unrelated give the frequencies | 1000 Genomes phase 3 (release 20130502), 2,504 samples |
+| Panel | 1000 Genomes 30x (NYGC), 3,202 samples including relatives, all of which give the frequencies | 1000 Genomes phase 3 (release 20130502), 2,504 samples |
 | Genetic map | deCODE 2019, native GRCh38 | deCODE 2019, lifted from GRCh38 to GRCh37 |
 | Sites script | `scripts/annotation/grch38_1kg_sites.sbatch` | `scripts/annotation/grch37_1kg_sites.sbatch` |
 | Map script | `scripts/annotation/decode_map.py` | `decode_map.py`, then `lift_map.py` |

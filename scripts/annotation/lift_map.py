@@ -118,13 +118,19 @@ def lift_points(
 def monotone_subset(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
     """Mask of the largest subset whose cM never decreases as position rises.
 
-    Positions in the subset are distinct. Points are taken in order of position, and
-    of cM from high to low within a position, so that two points at one position
-    cannot both be chosen unless they share a cM; such ties keep the first.
+    Positions in the subset are distinct. Repeated (position, cM) pairs are dropped
+    first, keeping the first of each. The rest are taken in order of position, and
+    of cM from high to low within a position, so a run whose cM never decreases can
+    hold at most one point per position.
     """
+    candidates = np.zeros(len(pos), dtype=bool)
     if len(pos) == 0:
-        return np.zeros(0, dtype=bool)
-    order = np.lexsort((-cm, pos))
+        return candidates
+    pairs = np.stack([pos.astype(np.float64), cm.astype(np.float64)], axis=1)
+    _, first = np.unique(pairs, axis=0, return_index=True)
+    candidates[first] = True
+    index = np.flatnonzero(candidates)
+    order = index[np.lexsort((-cm[index], pos[index]))]
     tails: list[float] = []  # smallest last cM of a kept run of each length
     tail_index: list[int] = []
     parent = np.full(len(order), -1, dtype=np.int64)
@@ -138,16 +144,11 @@ def monotone_subset(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
         else:
             tails[length] = cm[i]
             tail_index[length] = rank
-    keep = np.zeros(len(order), dtype=bool)
+    keep = np.zeros(len(pos), dtype=bool)
     rank = tail_index[-1] if tail_index else -1
     while rank >= 0:
         keep[order[rank]] = True
         rank = parent[rank]
-    # Equal position and equal cM can both enter the run; keep only the first.
-    kept = np.flatnonzero(keep)
-    kept = kept[np.argsort(pos[kept], kind="stable")]
-    repeat = np.concatenate([[False], np.diff(pos[kept]) == 0])
-    keep[kept[repeat]] = False
     return keep
 
 

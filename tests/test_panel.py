@@ -195,8 +195,8 @@ def phase3_sites() -> pl.DataFrame:
 def test_spanning_conflicts_with_phase3_deletions_follow_cn0_alleles(
     tmp_path: Path,
 ) -> None:
-    # Arrange
-    records = phase3_records(tmp_path, read_svlen=True)
+    # Arrange: without the SVLEN-only deletion at 700.
+    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("pos") != 700)
 
     # Act
     conflicts = spanning_conflicts(
@@ -204,10 +204,25 @@ def test_spanning_conflicts_with_phase3_deletions_follow_cn0_alleles(
     )
 
     # Assert
-    assert {150, 350} <= set(conflicts["pos"])
+    assert set(conflicts["pos"]) == {150, 350}
 
 
 def test_spanning_conflicts_with_phase3_deletions_end_at_svlen_without_end(
+    tmp_path: Path,
+) -> None:
+    # Arrange: only the records without END (and 1100's scalar SVLEN is unused).
+    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("end").is_null())
+
+    # Act
+    conflicts = spanning_conflicts(
+        phase3_sites(), records, min_af=0.01, phase3_deletions=True
+    )
+
+    # Assert
+    assert set(conflicts["pos"]) == {750}
+
+
+def test_spanning_conflicts_with_phase3_deletions_cover_only_deletions(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -219,8 +234,7 @@ def test_spanning_conflicts_with_phase3_deletions_end_at_svlen_without_end(
     )
 
     # Assert
-    assert 750 in set(conflicts["pos"])
-    assert 1150 not in set(conflicts["pos"])  # a scalar SVLEN on two ALTs is unused
+    assert set(conflicts["pos"]) == set(PHASE3_COVERED)
 
 
 def test_spanning_conflicts_by_default_follow_only_svtype_del_with_end(

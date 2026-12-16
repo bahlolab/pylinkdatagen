@@ -82,6 +82,32 @@ def test_monotone_subset_keeps_one_point_per_position(lift_map: ModuleType) -> N
     assert sorted(pos[keep].tolist()) == [10, 20, 30]
 
 
+def test_monotone_subset_is_not_padded_by_repeated_pairs(lift_map: ModuleType) -> None:
+    # Arrange: four copies of one (position, cM) pair after a run of three.
+    pos = np.array([1, 2, 3, 10, 10, 10, 10])
+    cm = np.array([5.0, 6.0, 7.0, 1.0, 1.0, 1.0, 1.0])
+
+    # Act
+    keep = lift_map.monotone_subset(pos, cm)
+
+    # Assert
+    assert keep.tolist() == [True, True, True, False, False, False, False]
+
+
+def test_monotone_subset_keeps_the_first_of_repeated_pairs(
+    lift_map: ModuleType,
+) -> None:
+    # Arrange
+    pos = np.array([10, 20, 20, 30])
+    cm = np.array([1.0, 2.0, 2.0, 3.0])
+
+    # Act
+    keep = lift_map.monotone_subset(pos, cm)
+
+    # Assert
+    assert keep.tolist() == [True, True, False, True]
+
+
 def test_lift_map_counts_each_kind_of_drop(lift_map: ModuleType) -> None:
     # Act
     lifted, counts = lift_map.lift_map(synthetic_map(), fake_lift)

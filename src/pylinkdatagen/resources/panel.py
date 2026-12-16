@@ -170,7 +170,8 @@ def spanning_conflicts(
 ) -> pl.DataFrame:
     """Sites inside a deletion, MNP or `<DEL>` with AF >= `min_af` (rule 3).
 
-    Each site joins the last span starting at or before it on its chromosome. It is
+    `phase3_deletions` adds the 1000 Genomes phase 3 deletion rules (`<CN0>` alleles,
+    and SVLEN when END is missing); see the module notes. Each site joins the last span starting at or before it on its chromosome. It is
     covered when the furthest stop of the spans so far reaches it.
     """
     reach = (

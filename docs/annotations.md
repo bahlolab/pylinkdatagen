@@ -34,17 +34,17 @@ Phase 3 writes deletions as `<CN0>` alleles with `SVTYPE=DEL`, and also as the `
 
 ### Lifting the genetic map
 
-deCODE published its 2019 maps on GRCh38 only. `scripts/annotation/lift_map.py` moves each map point to GRCh37 with the UCSC chain and keeps its genetic position. It drops a point that does not map, maps to more than one place, maps to another chromosome (including the alternative haplotypes of hg19), or breaks the order of position and genetic position on GRCh37. For the last rule it keeps the largest set of points in which the genetic position never decreases as the GRCh37 position rises, so a segment that is inverted or moved between the builds loses its points and the interpolation runs straight across it. The rate column is recomputed from the kept points. The script writes the counts per map and chromosome to `decode2019_hg19_liftover_counts.tsv`.
+deCODE published its 2019 maps on GRCh38 only. `scripts/annotation/lift_map.py` moves each map point to GRCh37 with the UCSC chain and keeps its genetic position. It drops a point that does not map, maps to more than one place, maps to another chromosome (including the alternative haplotypes of hg19), repeats the GRCh37 position and genetic position of an earlier point (the first is kept), or breaks the order of position and genetic position on GRCh37. For the last rule it keeps the largest set of points in which the genetic position never decreases as the GRCh37 position rises, so a segment that is inverted or moved between the builds loses its points and the interpolation runs straight across it. The rate column is recomputed from the kept points. The script writes the counts per map and chromosome to `decode2019_hg19_liftover_counts.tsv`. It also checks the chain file against the SHA-256 it was written for (`14a712e8e147d9fc8e9d87d51977b46f6f8ddb93efbe5d0843d86b6205f587b1`) and stops when they differ; `--chain-sha256` accepts a newer chain on purpose.
 
 Lifting the December 2026 copies of the maps gave these counts:
 
-| Map | Points | Unmapped | Another chromosome | Out of order | Kept |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Sex-averaged | 2,292,394 | 3,123 | 184 | 1,767 | 2,287,320 |
-| Paternal | 2,244,446 | 3,031 | 184 | 1,737 | 2,239,494 |
-| Maternal | 2,292,394 | 3,123 | 184 | 1,769 | 2,287,318 |
+| Map | Points | Unmapped | Another chromosome | Repeated | Out of order | Kept |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sex-averaged | 2,292,394 | 3,123 | 184 | 0 | 1,767 | 2,287,320 |
+| Paternal | 2,244,446 | 3,031 | 184 | 0 | 1,737 | 2,239,494 |
+| Maternal | 2,292,394 | 3,123 | 184 | 0 | 1,769 | 2,287,318 |
 
-No point mapped to more than one place. The drops are 0.2% of the points, and the total length of every chromosome in cM is unchanged, since the end points of each chromosome map. Chromosomes 1, 10 and 9 lose the most points (1,038, 918 and 764 on the sex-averaged map). The paternal map has no X, as on GRCh38.
+No point mapped to more than one place, and no two points landed on the same GRCh37 position with the same genetic position. The drops are 0.2% of the points, and the total length of every chromosome in cM is unchanged, since the end points of each chromosome map. Chromosomes 1, 10 and 9 lose the most points (1,038, 918 and 764 on the sex-averaged map). The paternal map has no X, as on GRCh38.
 
 ### Building it
 

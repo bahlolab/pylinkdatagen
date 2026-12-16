@@ -1,6 +1,7 @@
 """`scripts/annotation/lift_map.py` on tiny synthetic maps and chain files."""
 
 import gzip
+import hashlib
 import importlib.util
 from collections.abc import Sequence
 from pathlib import Path
@@ -119,6 +120,7 @@ def test_lift_map_counts_each_kind_of_drop(lift_map: ModuleType) -> None:
         "unmapped": 1,
         "multiple": 1,
         "other_chrom": 1,
+        "duplicate": 0,
         "non_monotone": 2,
         "kept": 5,
     }
@@ -194,6 +196,7 @@ def test_lift_map_keeps_going_when_no_point_of_a_chromosome_lifts(
         "unmapped": 2,
         "multiple": 0,
         "other_chrom": 0,
+        "duplicate": 0,
         "non_monotone": 0,
         "kept": 0,
     }
@@ -205,3 +208,50 @@ def test_monotone_subset_of_no_points_is_empty(lift_map: ModuleType) -> None:
 
     # Assert
     assert keep.shape == (0,)
+
+
+def test_lift_map_counts_repeated_pairs_as_duplicates(lift_map: ModuleType) -> None:
+    # Arrange: hg38 points 10 and 20 land on one hg19 position with the same cM.
+    hits = {
+        10: [("chr1", 100, "+")],
+        20: [("chr1", 100, "+")],
+        30: [("chr1", 300, "+")],
+    }
+    genetic_map = pl.DataFrame(
+        {"chrom": ["1"] * 3, "pos": [10, 20, 30], "cm": [0.0, 0.0, 1.0]}
+    )
+
+    # Act
+    lifted, counts = lift_map.lift_map(genetic_map, lambda chrom, pos: hits[pos])
+
+    # Assert
+    row = counts.row(0, named=True)
+    assert (row["duplicate"], row["non_monotone"], row["kept"]) == (1, 0, 2)
+    assert lifted["pos"].to_list() == [100, 300]
+
+
+def test_verify_chain_stops_on_an_unexpected_checksum(
+    lift_map: ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    chain = tmp_path / "hg38ToHg19.over.chain.gz"
+    chain.write_bytes(b"not the UCSC chain")
+
+    # Act and assert
+    with pytest.raises(SystemExit, match="--chain-sha256"):
+        lift_map.verify_chain(chain, lift_map.CHAIN_SHA256)
+
+
+def test_verify_chain_accepts_a_deliberate_checksum(
+    lift_map: ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    chain = tmp_path / "hg38ToHg19.over.chain.gz"
+    chain.write_bytes(b"a newer chain")
+    expected = hashlib.sha256(b"a newer chain").hexdigest()
+
+    # Act
+    result = lift_map.verify_chain(chain, expected)
+
+    # Assert
+    assert result is None

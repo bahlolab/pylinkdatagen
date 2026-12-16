@@ -3,7 +3,7 @@
 # compare it with an earlier build of the same inputs. The build command is the one in
 # validate_1kg_trio.sbatch, without the trio run. The script writes only under OUT, never into the shared inputs.
 #
-#   sbatch --export=ALL,OUT=<out>,SRC=<checkout at the release tag>,\
+#   sbatch --export=ALL,BUILD=<GRCh38|GRCh37>,OUT=<out>,SRC=<checkout at the release tag>,\
 #   INPUTS=<folder with sites/ panel/ meta/>,PREVIOUS=<earlier annotation> \
 #     scripts/annotation/release_annotation.sbatch
 #

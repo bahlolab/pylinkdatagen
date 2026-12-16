@@ -11,7 +11,9 @@ is dropped when it
 - does not map (`unmapped`),
 - maps to more than one place (`multiple`; the UCSC chain gives at most one, so this
   count should be 0),
-- maps to another chromosome, including alternative haplotypes (`other_chrom`), or
+- maps to another chromosome, including alternative haplotypes (`other_chrom`),
+- repeats the GRCh37 position and cM of an earlier point (`duplicate`; the first is
+  kept), or
 - breaks the order of position and cM on GRCh37 (`non_monotone`). The points kept
   are the largest set in which the cM never decreases as the GRCh37 position rises,
   and no two share a position. Segments that are inverted between the builds, or
@@ -20,18 +22,20 @@ is dropped when it
 The rate column is recomputed from the kept points: the rate at a point is the cM
 gained up to the next point, per Mb, and 0 at the last point of a chromosome.
 
-    uv run scripts/annotation/lift_map.py MAP_DIR OUT_DIR
+    uv run scripts/annotation/lift_map.py MAP_DIR OUT_DIR [--chain-sha256 HEX]
 
 reads MAP_DIR/decode2019_{avg,pat,mat}_hg38.txt.gz (from decode_map.py), downloads
-the chain into OUT_DIR, and writes OUT_DIR/decode2019_{avg,pat,mat}_hg19.txt.gz in
+the chain into OUT_DIR unless it is there, and stops unless its SHA-256 is
+`CHAIN_SHA256` (the chain used for the GRCh37 annotation). Give `--chain-sha256` to
+use a newer chain on purpose. It writes OUT_DIR/decode2019_{avg,pat,mat}_hg19.txt.gz in
 the same Eagle format and OUT_DIR/decode2019_hg19_liftover_counts.tsv with the drop
 counts per map and chromosome. It prints the counts and the SHA-256 of the chain.
 """
 
+import argparse
 import bisect
 import gzip
 import hashlib
-import sys
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -42,11 +46,13 @@ import polars as pl
 CHAIN_URL = (
     "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19.over.chain.gz"
 )
+CHAIN_SHA256 = "14a712e8e147d9fc8e9d87d51977b46f6f8ddb93efbe5d0843d86b6205f587b1"
+"""SHA-256 of the hg38ToHg19 chain downloaded in December 2026."""
 MAPS = ("avg", "pat", "mat")
 HEADER = "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n"
 MAP_SCHEMA = {"chrom": pl.String, "pos": pl.Int64, "rate": pl.Float64, "cm": pl.Float64}
 """Columns of a lifted map, so that a chromosome with no point left still stacks."""
-DROPS = ("unmapped", "multiple", "other_chrom", "non_monotone")
+DROPS = ("unmapped", "multiple", "other_chrom", "duplicate", "non_monotone")
 """Reasons a map point is dropped, in the order they are tested and reported."""
 
 Lifter = Callable[[str, int], Sequence[tuple[str, int, str]]]
@@ -70,6 +76,16 @@ def sha256(path: Path) -> str:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def verify_chain(chain: Path, expected: str) -> None:
+    """Stop unless the chain file's SHA-256 is `expected`."""
+    found = sha256(chain)
+    if found != expected.lower():
+        raise SystemExit(
+            f"{chain}: SHA-256 {found} is not the expected {expected}. Delete the file "
+            "to download it again, or give --chain-sha256 to use this chain on purpose."
+        )
 
 
 def chain_lifter(chain: Path) -> Lifter:
@@ -115,6 +131,15 @@ def lift_points(
     return lifted, reasons
 
 
+def first_pairs(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
+    """Mask of the first point of each distinct (position, cM) pair."""
+    first = np.zeros(len(pos), dtype=bool)
+    if len(pos):
+        pairs = np.stack([pos.astype(np.float64), cm.astype(np.float64)], axis=1)
+        first[np.unique(pairs, axis=0, return_index=True)[1]] = True
+    return first
+
+
 def monotone_subset(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
     """Mask of the largest subset whose cM never decreases as position rises.
 
@@ -123,13 +148,7 @@ def monotone_subset(pos: np.ndarray, cm: np.ndarray) -> np.ndarray:
     of cM from high to low within a position, so a run whose cM never decreases can
     hold at most one point per position.
     """
-    candidates = np.zeros(len(pos), dtype=bool)
-    if len(pos) == 0:
-        return candidates
-    pairs = np.stack([pos.astype(np.float64), cm.astype(np.float64)], axis=1)
-    _, first = np.unique(pairs, axis=0, return_index=True)
-    candidates[first] = True
-    index = np.flatnonzero(candidates)
+    index = np.flatnonzero(first_pairs(pos, cm))
     order = index[np.lexsort((-cm[index], pos[index]))]
     tails: list[float] = []  # smallest last cM of a kept run of each length
     tail_index: list[int] = []
@@ -166,9 +185,12 @@ def lift_chromosome(
     """One chromosome's lifted map (chrom, pos, rate, cm) and its drop counts."""
     lifted, reasons = lift_points(chrom, pos, lift)
     mapped = reasons == ""
+    unique = np.zeros(len(pos), dtype=bool)
+    unique[mapped] = first_pairs(lifted[mapped], cm[mapped])
+    reasons[mapped & ~unique] = "duplicate"
     keep = np.zeros(len(pos), dtype=bool)
-    keep[mapped] = monotone_subset(lifted[mapped], cm[mapped])
-    reasons[mapped & ~keep] = "non_monotone"
+    keep[unique] = monotone_subset(lifted[unique], cm[unique])
+    reasons[unique & ~keep] = "non_monotone"
     counts = {"input": len(pos)}
     counts |= {reason: int(np.sum(reasons == reason)) for reason in DROPS}
     counts["kept"] = int(keep.sum())
@@ -209,9 +231,10 @@ def write_map(path: Path, lifted: pl.DataFrame) -> None:
         )
 
 
-def main(map_dir: Path, out_dir: Path) -> None:
+def main(map_dir: Path, out_dir: Path, chain_sha256: str = CHAIN_SHA256) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     chain = download(CHAIN_URL, out_dir / Path(CHAIN_URL).name)
+    verify_chain(chain, chain_sha256)
     print(f"chain {chain.name} sha256 {sha256(chain)}")
     lift = chain_lifter(chain)
     tables = []
@@ -230,4 +253,9 @@ def main(map_dir: Path, out_dir: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("map_dir", type=Path)
+    parser.add_argument("out_dir", type=Path)
+    parser.add_argument("--chain-sha256", default=CHAIN_SHA256)
+    args = parser.parse_args()
+    main(args.map_dir, args.out_dir, args.chain_sha256)

@@ -18,8 +18,9 @@ is dropped when it
   kept), or
 - breaks the order of position and cM on GRCh37 (`non_monotone`). The points kept
   are the largest set in which the cM never decreases as the GRCh37 position rises,
-  and no two share a position. Segments that are moved lose their points;
-  interpolation then runs straight across them.
+  and no two share a position. When a segment is moved, the larger side keeps its
+  points and the others, which can be the stretch the segment jumps over, are dropped;
+  interpolation then runs straight across the gap.
 
 An inverted segment is dropped by strand, not by order, because its points fall in
 reverse cM order and the largest ordered subset would keep one of them, flattening the
@@ -119,8 +120,8 @@ def lift_points(
 ) -> tuple[np.ndarray, np.ndarray]:
     """GRCh37 positions of one chromosome's points, and why each unusable one fails.
 
-    The reason is "" for a point that maps once to the same chromosome, otherwise one
-    of the first four `DROPS`; its position is then 0.
+    The reason is "" for a point that maps once to the same chromosome on the plus
+    strand, otherwise one of the first four `DROPS`; its position is then 0.
     """
     lifted = np.zeros(len(positions), dtype=np.int64)
     reasons = np.full(len(positions), "", dtype=object)

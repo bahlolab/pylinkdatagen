@@ -57,7 +57,7 @@ Run the port side with `--sex-check off`. Under the default `warn` the port sets
 
 On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on the 1000 Genomes CEU trio from `validate_1kg_trio.sbatch`, using the oracle image converted to an apptainer image. Build that image for `linux/amd64`, since Milton cannot run an arm64 image built on a Mac.
 
-`scripts/annotation/release_annotation.sbatch` builds the genome-wide GRCh38 annotation for a release from the same inputs, at the release tag. It takes the header date from the commit time, and the gzip writer stores no time or file name, so two builds at one commit with the same zlib give the same file. If you give it an earlier build, it reports the header diff and whether the data rows are identical. The release asset is that file and its SHA-256.
+`scripts/annotation/release_annotation.sbatch` builds the genome-wide GRCh38 annotation for a release from the same inputs, at the release tag. With `BUILD=GRCh37` it builds the GRCh37 annotation instead (see [Building the annotations](annotations.md)). It takes the header date from the commit time, and the gzip writer stores no time or file name, so two builds at one commit with the same zlib give the same file. If you give it an earlier build, it reports the header diff and whether the data rows are identical. The release asset is that file and its SHA-256.
 
 ## Illumina FinalReports
 
@@ -78,6 +78,14 @@ The port also writes `chrX_HetRatioPerSample.txt`, `populationFit.txt`, `related
 The same file also converts `annot610.txt` with `linkdatagen annot convert-legacy` and runs both families again with the converted annotation. It requires every output except `orderedSNPs.txt` and `run.json` to be byte for byte the same as the run with the original annotation, which includes the selected markers and the MERLIN and PLINK files. In `orderedSNPs.txt` only the allele column and the printed text of the cM and frequency (not their values) may differ, and in `run.json` only the `annotation` key. The run takes the original frequencies back exactly from the converted file's decimal text, so ties in marker selection break the same way; [Linkage from Illumina FinalReports](finalreport.md#original-and-converted-annotations) explains this.
 
 The synthetic tests in `tests/test_finalreport_run.py` run without the oracle cache. They cover sample matching, a missing sample, a SNP absent from the annotation, a mislabelled file, version-2 array annotations and each stop.
+
+## Population tests
+
+`--pop-het-test` and `--best-pop-test` are compared with the scenarios `illumina_famT_610_pophet_exact`, `illumina_famA_610_pophet_exact`, `illumina_famT_610_bestpop_exact` and `illumina_famA_610_bestpop_exact`. Each reads the Smith et al. FinalReport of the one typed individual (T-1, a male, and A-7, a female) with the annotation that `exact_annot.pl` derives, so r997 and the port test the same markers. r997 runs with `-binsize 0` and `-MendelErrors keep`, so it has removed no marker and wiped no genotype before its test, which is what the port's test sees in every run (divergences 2 and 14). The first scenario runs the four `-popHetTest` modes in separate output folders. The `bestpop` scenarios first drop the markers that lack a frequency for any population, because the port tests only markers that have a frequency for `--pop`.
+
+`tests/test_pop_tests_oracle.py` runs the pipeline on the same inputs and requires `popHetTest.txt`, `popHetTestDetails.txt` and `bestPopTest.txt` to match r997 line by line. Three differences are allowed. The port's files end with a newline and r997's do not. The first line of `bestPopTest.txt` names the port's option. The details table ends with notes, and the port words two of them differently or leaves them out. The tests carry the `oracle` marker.
+
+The synthetic tests in `tests/test_pop_tests.py` run without the oracle cache. They check hand-computed chi-squares, the window, a male's X chromosome, the best population and the tables. They also run `linkdatagen run` on a family whose every marker is in the window, with a Mendel error that `--mendel removeSNPs` removes and `--mendel removeGPF` wipes, to show that the tests are unaffected (divergences 2 and 14).
 
 ## Founder allele frequencies
 

@@ -32,6 +32,21 @@ class MendelAction(StrEnum):
     REMOVE_GPF = "removeGPF"
 
 
+class PopHetMode(StrEnum):
+    """How much `--pop-het-test` reports (r997 `-popHetTest`).
+
+    `summary` writes the genome and autosome chi-square of each individual. The other modes also write
+    `popHetTestDetails.txt`: `verbose` adds the observed and expected genotype counts
+    of the autosomes and of the genome, `per-chr` the observed counts of each
+    chromosome, and `per-chr-verbose` both.
+    """
+
+    SUMMARY = "summary"
+    VERBOSE = "verbose"
+    PER_CHR = "per-chr"
+    PER_CHR_VERBOSE = "per-chr-verbose"
+
+
 class Program(StrEnum):
     """Linkage programs `run` writes inputs for."""
 

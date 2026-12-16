@@ -469,6 +469,41 @@ wheels = [
 ]
 
 [[package]]
+name = "liftover"
+version = "1.6.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/91/61/1da6e12c35e30db4113481b368cccb8cd4ea076b354a6569f3e8d7be0fa4/liftover-1.6.0.tar.gz", hash = "sha256:5055a96dc85f2c459b838710fd04eb727291eca5f6df6f551f31d224bd434ba7", size = 329882, upload-time = "2026-11-13T04:36:51.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/81/d7e9202612586f4d72dafe16f3b42cb6b226fdc790f1e46fd2b1b27fbd6f/liftover-1.6.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:07ec8d5088fe8480f7c7c6ff79240987051e11db1655ea8a840624d5432c6c52", size = 73121, upload-time = "2026-11-13T04:36:17.856Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/ea/4b5cf3f4d1d9939860a0d5a2412c71101413ed0ee4310f6bcaaef4bdded1/liftover-1.6.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:891c2c8d85e805b9cdb19af895fffd708d4b83c648ea2c28536c33347ac320f6", size = 626340, upload-time = "2026-11-13T04:36:18.785Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/85/23e1384087a162f29cde13bbb11860bfcf41b940d419a875adcf0532e7fb/liftover-1.6.0-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:379463291583168cacdea9602c37ae68f1ef05e05b028fff5f78078fcb2ce7fe", size = 619281, upload-time = "2026-11-13T04:36:19.906Z" },
+    { url = "https://files.pythonhosted.org/packages/87/92/88927cbd2f581dffc57f956d2e6dc62133d183c9c761ac1ebb7a4c013b35/liftover-1.6.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:0a481b7f60003e2a105b4fc6dd08edc9b6fa61e5a835e66b5c396b64133c0884", size = 1584846, upload-time = "2026-11-13T04:36:20.923Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/f9/cd0cf618f581f09b147ffdfaa170719ba504e01c66422e3f2ede82e3786d/liftover-1.6.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:53cce5c70b91cd216a6531bf0ac9a3e2fdaf89f3bc3e1b3f92786b1fe31380ba", size = 1648923, upload-time = "2026-11-13T04:36:22.284Z" },
+    { url = "https://files.pythonhosted.org/packages/30/63/168f371c55c3c73369bd9b0d9ca535c7f4931ebd8013f6c7fb42298d99ec/liftover-1.6.0-cp312-cp312-win_amd64.whl", hash = "sha256:2abb1f2e2c74ae5c9351a712058f267fd52a1d345dd93142653a8488e6846380", size = 277932, upload-time = "2026-11-13T04:36:23.695Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/61/6445e56f174942c548eda0cfc8ae9bdcf6800c0ea1b70c6352dad4ed4398/liftover-1.6.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:35e9011e2cd2e6f9ef5d0b4c6cbeabed64a9dc39b9296a86fff5a3a09ea2f940", size = 72573, upload-time = "2026-11-13T04:36:24.692Z" },
+    { url = "https://files.pythonhosted.org/packages/c7/40/3dad525e376ca216466271aacbb8520c47365431fe97f7ec2582efc685f6/liftover-1.6.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1ad289ac732eb572dad60d5151064e4ab7e88fef692ecc44789f0c3a12ab2313", size = 623325, upload-time = "2026-11-13T04:36:25.541Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/6e/46df85c5c45780aed0e6f5209a1d4327df1b271b685a734e3f0ffebef962/liftover-1.6.0-cp313-cp313-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3464f61679d870d5553f08aad99cc0cde265c06b6adf3f5faa54518362af72d0", size = 616485, upload-time = "2026-11-13T04:36:26.691Z" },
+    { url = "https://files.pythonhosted.org/packages/48/b1/bfb97c98f73ebf3a5eff60102a857ca146efdc7520a93aaf06850e87d912/liftover-1.6.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:235d5253af30129410552ea2e1934f5bfc290c8e9b4d8bb6c8e0f6d9d67b7c00", size = 1582791, upload-time = "2026-11-13T04:36:27.87Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/66/4d1ddcc50e44c2230058b6cd22038d66c3a63c4a8b81f40592dad1a69e9d/liftover-1.6.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:0579a577d46b5bed1aedd31d6b1d3f30d439b8e568cbf7a4cd64a4dc1454cb10", size = 1647167, upload-time = "2026-11-13T04:36:29.021Z" },
+    { url = "https://files.pythonhosted.org/packages/95/f8/318d41f543d557ce319099e60b82c525514de1b44db72eb28651b4f7b03c/liftover-1.6.0-cp313-cp313-win_amd64.whl", hash = "sha256:81ee19ec059bae0f37036af92c76b59b826a7f9cbad98a23a7ce20d8a3feb3cb", size = 277848, upload-time = "2026-11-13T04:36:30.039Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/98/72cbaaf9a882fac91ba10c822d8df8dce6f5330531a5997bbea9b3026e18/liftover-1.6.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:218d95bbb896fe21ca0bc9650b5f3a165dc92456a0437778744aa5e938d70b5d", size = 72801, upload-time = "2026-11-13T04:36:31.22Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/c3/ac953184a041bb7ed7d2696f89b8df7658c1845871135b5e0d0599654fd1/liftover-1.6.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:922f1ec67facef4c450f3e7838a1214683f53b55d9d0ac693a4d35f7ca588849", size = 619584, upload-time = "2026-11-13T04:36:32.292Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/04/dbb3a9f981964e759b0998a00215a4749256e737501b7f36815e31427f51/liftover-1.6.0-cp314-cp314-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c61d7ad32973e062219c2f28ac73863bd28f0d85314d5aa0370ca6ea3f9bc577", size = 616275, upload-time = "2026-11-13T04:36:33.495Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/dd/cf51f1d356a605f97f6a47eed0cf6a5dd98b7fbaf5130359a39c7fe361ff/liftover-1.6.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:a21af5483319452211b8870b13a6d3de9d30f315e530bbb28777709fff46745b", size = 1583470, upload-time = "2026-11-13T04:36:34.813Z" },
+    { url = "https://files.pythonhosted.org/packages/af/1d/54ee8c3e5b6e6070d531bd51df6fda96adc282704aaeddfc76242e6941e1/liftover-1.6.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:e85124932dbfb6585b7dccb302696b3999ad7a0f052d8aea85ba537a52a756a1", size = 1645438, upload-time = "2026-11-13T04:36:36.223Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/25/7e6f8a013d2c5adbdb10d38c2a9acfe0d97c79a9c33f4d1f7b57e5036c80/liftover-1.6.0-cp314-cp314-win_amd64.whl", hash = "sha256:6f2518ff5e116d96ebbf6dc9a623155460392a06e777a6952602f56d161fb3b4", size = 286731, upload-time = "2026-11-13T04:36:37.468Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/c1/8a1564ca9d02ba17899f7663faab4666a24e2e31eac587581ece060d596e/liftover-1.6.0-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:322f5179eb69ad3fb1308552dd9f581c918d631725707c00525f509060fb57cb", size = 72681, upload-time = "2026-11-13T04:36:38.52Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/47/990b107d0e209d619ca9682500d7cb43ff48e880e062168e235df9a5cccd/liftover-1.6.0-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:47c8c73f9d4dbbc8ca1c81333e237bb8a13ef398f66773ed1de4b254236ffc0a", size = 622563, upload-time = "2026-11-13T04:36:39.596Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/8e/07979ef310719b476f2019aabf183525512141385f381a62ae35d1e283ee/liftover-1.6.0-cp315-cp315-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:88cc51061883f5322d83421384a94f5fc3e054aa17757806a2eb2d6d5506d95a", size = 616059, upload-time = "2026-11-13T04:36:40.925Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/e0/7a457ae670d5b2b2b51d7dbc4ff3fb8c634b799521115314675aae64009a/liftover-1.6.0-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:5bc089d9176daf66c128cfb49363dd1b143447bca68add03500a8d3994329402", size = 1583651, upload-time = "2026-11-13T04:36:42.009Z" },
+    { url = "https://files.pythonhosted.org/packages/77/29/1eef1b597dc99ec15464cecf0d6f4f9c6787992215ded4a2e10184218a47/liftover-1.6.0-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:39e75c896414b350565a8cbb37e467181e63714c489de6e426d338ca87119726", size = 1647899, upload-time = "2026-11-13T04:36:43.153Z" },
+    { url = "https://files.pythonhosted.org/packages/79/02/0c902ecb10eabf332d5ddbf767cb46d3329bc9daff691ad86fe9fb0d304a/liftover-1.6.0-cp315-cp315-win_amd64.whl", hash = "sha256:a28a8a6d99dc23754605373dde0b9de27873be3e9a0ff1ac54b6db4a6419b4b3", size = 286625, upload-time = "2026-11-13T04:36:44.247Z" },
+]
+
+[[package]]
 name = "markdown"
 version = "3.11.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1020,6 +1055,7 @@ dependencies = [
 dev = [
     { name = "commitizen" },
     { name = "hypothesis" },
+    { name = "liftover" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "ruff" },
@@ -1042,6 +1078,7 @@ requires-dist = [
 dev = [
     { name = "commitizen", specifier = ">=4.19.0" },
     { name = "hypothesis", specifier = ">=6.170.14" },
+    { name = "liftover", specifier = ">=1.3" },
     { name = "pre-commit", specifier = ">=4.6.2" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "ruff", specifier = ">=0.16.9" },

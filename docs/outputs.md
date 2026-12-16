@@ -16,6 +16,9 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
   chrY_CallRatePerSample.txt
   relatedness.txt                                  (not with --relatedness-check off)
   populationFit.txt
+  popHetTest.txt                                   (only with --pop-het-test)
+  popHetTestDetails.txt                            (only with --pop-het-test other than summary)
+  bestPopTest.txt                                  (only with --best-pop-test)
   MendelErrors.txt
   MendelErrorsPerSample.txt
   MendelErrorsPerSNP.txt
@@ -88,6 +91,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.source` | text | The legacy file that `linkdatagen annot convert-legacy` converted. Present only when the annotation records it. |
 | `annotation.source_sha256` | text | SHA-256 of that legacy file. Present only when the annotation records it. |
 | `annotation.non_rs_dropped` | text | Number of rows `linkdatagen annot convert-legacy` left out because their ID is not an rs-like name. Present only when the annotation records it. |
+| `annotation.manifest` | text | The Illumina manifest file names (comma-separated) that `linkdatagen annot from-manifest` built the annotation from. Present only when the annotation records it. |
+| `annotation.manifest_sha256` | text | SHA-256 of each of those manifests, comma-separated in the same order. Present only when the annotation records it. |
 | `annotation.ambiguous` | text | `dropped` or `kept`: whether `linkdatagen annot convert-legacy` left out strand-ambiguous A/T and C/G SNPs. Present only when the annotation records it. |
 | `annotation.genetic_map` | text | Description of the genetic map. |
 | `annotation.frequencies` | text | Source of the allele frequencies, and which allele they are for (`allele=B`). |
@@ -134,6 +139,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.unrecoded_calls` | integer | Calls set missing because their alleles are not the two alleles of the annotation SNP (a `--` call is not counted). A run warns when this is not 0. |
 | `finalreport.positions_compared` | integer | SNPs compared in the file with the lowest `finalreport.position_agreement`: their position in the FinalReport against the annotation's. 0 when no file has `Chr` and `Position` columns with at least 100 comparable SNPs. |
 | `finalreport.indel_snps` | integer | Annotation markers left out for every sample because one sample has an insertion or deletion call at them. SNPs that are not annotation markers are not counted. A run warns when this is not 0. |
+| `finalreport.skipped_names` | integer | Distinct SNP names in the first sample of each FinalReport, over all files (every file reports the same SNPs, so the other samples add none), that are neither `rs` and digits nor, for an annotation with `##manifest` (from `annot from-manifest`), the ID of one of its markers, so their rows were not read. With any other annotation (original, `convert-legacy` or another version-2 file) only `rs` names are read, so its own non-rs markers are counted here as skipped. They are in none of the other counts. The run only records it and never warns, with any annotation, because every chip has probes that an annotation leaves out on purpose, such as the `cnvi...` copy-number probes or the indels and strand-ambiguous SNPs that `annot from-manifest` excludes. A marker that the annotation file holds but the run filters out is not counted here. |
 | `finalreport.repeated_samples` | object | Samples that several files hold and no pedigree individual uses, each with its files. The run does not use those files. |
 | `finalreport.duplicate_files` | list of text | `--finalreport` paths that name a file already found, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
@@ -146,6 +152,9 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `mendel_action` | text | The `--mendel` action: `keep`, `removeSNPs` or `removeGPF`. |
 | `mendel_errors` | integer | Genotype calls flagged as Mendel errors over all markers and individuals, before the action. Heterozygous calls of males on X count as errors. |
 | `wfhbs` | text | The `--wfhbs` mode: `off`, `union` or `intersection`. |
+| `pop_het_test` | text | The `--pop-het-test` mode: `summary`, `verbose`, `per-chr` or `per-chr-verbose`. `null` when the test was not asked for. |
+| `best_pop_test` | boolean | Whether `--best-pop-test` was used. |
+| `population_test_note` | text | `low call coverage (...)`, naming each genotyped individual whose call coverage is below 0.8 with its value, lowest first, when a population test was asked for. Coverage is the share of usable autosomal annotation sites with a call, measured on the calls the tests use, for every genotyped individual and not only the founders. It is the threshold that marks `population_fit.status` unreliable. The chi-squares and the `BEST` column then mean little for those individuals, and the run prints a warning. `null` otherwise. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
@@ -276,6 +285,42 @@ How well the allele frequencies of each annotation population fit the family, be
 | `status` | `ok`, or the reason that the fit cannot be trusted. For a population with frequencies at fewer than 95% of the markers, the reason that it is left out. |
 
 Numbers have six decimals, and `NA` means that the value cannot be computed. When the status is `ok`, the run warns if the chosen population's `gap` is more than 0.02 and more than twice its `gap_se`.
+
+### `popHetTest.txt`
+
+Written with `--pop-het-test`. It is r997's `-popHetTest`: a chi-square test of each genotyped individual's genotypes against the `--pop` population's allele frequencies. The test uses the markers whose frequency of allele A is from 0.4 to 0.6, and counts the individual's observed AA, AB and BB genotypes against the counts that Hardy-Weinberg proportions expect from the frequencies. A larger value is a worse fit. Linked markers and the choice of markers make the value a score to compare populations by, not a test to read a p-value from.
+
+The test runs on the genotypes as called, after the sex check (which can stop the run) and before the X masking, the Mendel action, the removal of markers and the selection change anything. It sees every marker in the window, including those that a later step removes, and it never changes the markers or genotypes that the run goes on to use ([Differences from the Perl](divergences.md), entries 2 and 14). On X a male is expected AA with probability p and BB with probability 1 - p, and a heterozygous male call counts as missing. An individual with no recorded sex is tested as diploid on X, like a female.
+
+| Column | Meaning |
+| --- | --- |
+| `Family`, `Member` | The individual's `FID` and `IID`. |
+| `Sex` | `Male`, `Female` or `Unknown`. |
+| `GenomeChi^2` | The chi-square over the autosomes and X. |
+| `AutosomeChi^2` | The chi-square over the autosomes. |
+
+Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count (divergence 59). A female with no autosomal marker in the window, and an individual with no call at the window markers, also have `NA` (divergence 60). The run stops when no marker with a call has a frequency in the window.
+
+### `popHetTestDetails.txt`
+
+Written with `--pop-het-test verbose`, `per-chr` or `per-chr-verbose`, and laid out as r997 does, except for a male's X row (divergence 57). A pair of header lines names each individual. Then there is one row for the autosomes and one for the genome, and with `per-chr` and `per-chr-verbose` one for each chromosome. Chromosomes of the `--regions` list are the only ones listed. Each row gives the number of markers, the population's mean heterozygosity and its expected counts of AA, AB and BB, then for each individual the observed counts and the chi-square. `verbose` and `per-chr-verbose` give the number of missing calls and, on a second line, the counts that this individual is expected to have, which differ between individuals because each is missing different markers. `per-chr` gives the number of called genotypes instead and no expected counts.
+
+### `bestPopTest.txt`
+
+Written with `--best-pop-test`. It is r997's `-bestPopTest`: the autosomal chi-square of `popHetTest.txt` for every population in the annotation, in annotation order, and the population with the smallest value for each individual in the `BEST` column. A population with no marker in the window shows `N/A`. An individual with no autosomal value in any population has `N/A` in `BEST`, and r997 names the first population when the first has none (divergence 54). Under the table, `Number of SNPs` gives the autosomal markers used for each population and `Mean heterozyg` their mean expected heterozygosity.
+
+Only markers that have a frequency for the `--pop` population are tested, for every population. With the original LINKDATAGEN Illumina annotations, which have `NA` for some populations, r997 tests every population on the markers that have a frequency for it, so the counts differ slightly from r997's. `--min-maf` and `--max-maf` also narrow the markers of every population, because they apply to the `--pop` frequency, where r997 filters each population by its own column (divergence 56).
+
+Unlike r997, `--best-pop-test` does not have to be used alone, and the run goes on to write its other outputs (entry 51).
+
+#### How the tests differ from `populationFit.txt`
+
+Both ask whether a population's frequencies describe the family's genotypes, but they do not answer the same question and do not give the same numbers.
+
+- `populationFit.txt` scores a population by the likelihood of the typed founders' genotypes under Hardy-Weinberg proportions, over up to 100,000 evenly spaced autosomal markers of any frequency, after the Mendel checks. It gives a gap with a standard error, so a run can warn when the chosen population is clearly worse than another.
+- `popHetTest.txt` and `bestPopTest.txt` compare the counts of AA, AB and BB genotypes of every genotyped individual, not only the founders, at the markers with a frequency from 0.4 to 0.6, before any marker is removed. The test is sensitive to heterozygosity, because common markers give the largest expected counts of AB. It has no standard error and no warning.
+
+A population can rank differently in the two, so neither replaces the other. Use `populationFit.txt` to check the population of a run. Use the r997 tests when you need r997's tables, or a check of each individual's genotypes, such as a sample whose ancestry differs from the rest of the family.
 
 ### `chrY_CallRatePerSample.txt`
 

@@ -29,6 +29,7 @@ X_CHROMOSOME = 23
 X_LABELS = {"X", "23", "999"}
 """MERLIN writes X as 23, and MINX may label it 999 or X."""
 
+PLOT_WIDTH = 900
 LOD_FLOOR = -2.0
 SIGNIFICANT = 3.0
 INK = "#3c3c3c"
@@ -245,21 +246,37 @@ def healy_theme() -> alt.theme.ThemeConfig:
                 "titleFontWeight": "normal",
             },
             "axisY": {"grid": True, "gridColor": GRID, "tickCount": 5},
-            "padding": {"left": 20, "right": 30, "top": 20, "bottom": 15},
+            "padding": {"left": 20, "right": 130, "top": 20, "bottom": 15},
         }
     }
 
 
 def subtitle_for(merged: pl.DataFrame, exlod: bool) -> str:
     """Model label, number of positions, and the highest finite LOD with its place."""
-    label = merged["model"][0]
     finite = merged.filter(pl.col("lod").is_finite())
     best = finite.sort("lod", descending=True).row(0, named=True)
     place = f"chromosome {chromosome_name(best['chr'])} at {best['cm']:.1f} cM"
     extra = " Kong and Cox exLOD overlaid." if exlod else ""
+    return f"{merged.height:,} positions, max LOD {best['lod']:.2f} on {place}.{extra}"
+
+
+def peak_label(
+    merged: pl.DataFrame, column: str, text: str, color: str, x: alt.Scale, y: alt.Scale
+) -> alt.Chart:
+    """A direct label above the highest finite point of a curve."""
+    best = merged.filter(pl.col(column).is_finite()).sort(column, descending=True)
+    row = best.row(0, named=True)
+    point = {"x": row["cum_cm"], "y": min(float(row[column]), y.domain[1]), "t": text}
     return (
-        f"{label} model, {merged.height:,} positions, "
-        f"max LOD {best['lod']:.2f} on {place}.{extra}"
+        alt.Chart(alt.Data(values=[point]))
+        .mark_text(
+            baseline="bottom", dy=-6, color=color, fontSize=11, fontWeight="bold"
+        )
+        .encode(
+            x=alt.X("x:Q", scale=x, axis=None),
+            y=alt.Y("y:Q", scale=y, title="LOD"),
+            text="t:N",
+        )
     )
 
 
@@ -269,6 +286,7 @@ def build_chart(
     title: str,
     subtitle: str,
     caption: str,
+    exlod_label: str = "exLOD",
 ) -> alt.TopLevelMixin:
     """The layered genome-wide LOD chart."""
     peaks = [
@@ -303,7 +321,7 @@ def build_chart(
         values=[
             {"y": 0.0, "label": "LOD 0"},
             {"y": LOD_FLOOR, "label": "LOD -2 (exclusion)"},
-            {"y": SIGNIFICANT, "label": "LOD 3 (genome-wide significance)"},
+            {"y": SIGNIFICANT, "label": "LOD 3 (significant)"},
         ]
     )
     lines = (
@@ -314,9 +332,9 @@ def build_chart(
     rule_text = (
         alt.Chart(rules)
         .mark_text(
-            align="left", baseline="bottom", dx=4, dy=-2, color="#6b6b6b", fontSize=10
+            align="left", baseline="middle", color="#6b6b6b", fontSize=10, clip=False
         )
-        .encode(x=alt.value(2), y=alt.Y("y:Q", scale=y), text="label:N")
+        .encode(x=alt.value(PLOT_WIDTH + 8), y=alt.Y("y:Q", scale=y), text="label:N")
     )
     shown = ("chr", "cum_cm", "lod_plot", "exlod_plot")
     data = alt.Data(
@@ -329,8 +347,15 @@ def build_chart(
     lod = base.mark_line(color="#2b4a6f", strokeWidth=1.5, clip=True).encode(
         y=alt.Y("lod_plot:Q", scale=y, title="LOD")
     )
-    layers = [bands, lines, rule_text, lod]
+    layers = [
+        bands,
+        lines,
+        rule_text,
+        lod,
+        peak_label(merged, "lod", "parametric LOD", "#2b4a6f", x, y),
+    ]
     if "exlod" in merged.columns:
+        layers.append(peak_label(merged, "exlod", exlod_label, "#b5651d", x, y))
         layers.append(
             base.mark_line(color="#b5651d", strokeWidth=1.2, clip=True).encode(
                 y=alt.Y("exlod_plot:Q", scale=y)
@@ -338,7 +363,7 @@ def build_chart(
         )
     layers.append(labels)
     chart = alt.layer(*layers).properties(
-        width=900,
+        width=PLOT_WIDTH,
         height=320,
         title=alt.TitleParams(title, subtitle=subtitle, anchor="start"),
     )
@@ -436,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
             subtitle_for(merged, exlod is not None),
             f"Source: MERLIN tables in {args.folder.resolve().name}/ ({args.stem}), "
             f"{len(paths)} chromosome files.",
+            f"exLOD ({args.nonparametric})",
         )
         for path in write_outputs(chart, merged, args.out):
             print(path)

@@ -17,8 +17,8 @@ NONPARAMETRIC = (
     "CHR\tPOS\tLABEL\tANALYSIS\tZSCORE\tDELTA\tLOD\tPVALUE\tExDELTA\tExLOD\tPVALUE\n"
 )
 NA_ROWS = (
-    "na\tna\tna\tDisease [Pairs]\t-1\t-1\t0\t1\t-1\t0\t1\n"
-    "na\tna\tna\tDisease [Pairs]\t3\t3\t2\t0.01\t3\t2\t0.01\n"
+    "na\tna\tmin\tdisease [Pairs]\t-1\t-1\t0\t1\t-1\t0\t1\n"
+    "na\tna\tmax\tdisease [Pairs]\t3\t3\t2\t0.01\t3\t2\t0.01\n"
 )
 LABEL = "Rare_dominant"
 
@@ -41,8 +41,8 @@ def folder(tmp_path: Path) -> Path:
     (tmp_path / "merlin_1_dominant-nonparametric.tbl").write_text(
         NONPARAMETRIC
         + NA_ROWS
-        + "1\t0.3\tm2\tDisease [Pairs]\t1\t1\t1\t0.1\t1\t1.1\t0.1\n"
-        + "1\t0.3\tm2\tDisease [ALL]\t1\t1\t1\t0.1\t1\t0.9\t0.1\n"
+        + "1\t0.3\tm2\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t1.1\t0.1\n"
+        + "1\t0.3\tm2\tdisease [ALL]\t1\t1\t1\t0.1\t1\t0.9\t0.1\n"
     )
     return tmp_path
 
@@ -240,3 +240,14 @@ def test_stem_is_found_or_listed(tmp_path: Path) -> None:
     # Assert
     assert found == "one"
     assert "one, two" in str(error.value)
+
+
+def test_title_has_model_and_subtitle_does_not(folder: Path) -> None:
+    # Arrange
+    merged, _ = plot_lod.merge_tables(parametric(folder), None)
+
+    # Act
+    subtitle = plot_lod.subtitle_for(merged, False)
+
+    # Assert
+    assert LABEL not in subtitle

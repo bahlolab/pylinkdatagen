@@ -166,7 +166,7 @@ Files listed in `vcf.unknown_build_files` have no contig lengths, or lengths tha
 
 A wrong build is more serious for gVCFs than the mismatch count suggests. A reference block gives homozygous reference calls at every site it covers without a REF base to compare, so a gVCF on the wrong build gives many plausible but wrong calls. This is why the run stops instead of warning.
 
-**What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
+**What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift gVCFs or sequencing calls over to another build, because gVCF reference blocks do not convert reliably. Array genotypes are different; see [PLINK data](plink.md) for lifting those. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
 **VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, or fix the file with `bcftools +fixref`. See [PLINK data](plink.md).
 

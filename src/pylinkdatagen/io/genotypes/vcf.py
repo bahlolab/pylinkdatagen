@@ -891,12 +891,17 @@ def ref_counts(report: VcfReport) -> RefCounts:
     return RefCounts(compared, report.ref_mismatch)
 
 
-def ref_mismatch_message(counts: RefCounts, max_fraction: float, source: str) -> str:
-    """What to tell the user when too many REF bases differ in `source`."""
+def ref_mismatch_message(
+    counts: RefCounts, max_fraction: float, source: str, limit_note: str = ""
+) -> str:
+    """What to tell the user when too many REF bases differ in `source`.
+
+    `limit_note` goes right after the limit, before the advice.
+    """
     return (
         f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
         f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
-        f"the annotation, more than {max_fraction:.1%}; check that the VCFs and the "
+        f"the annotation, more than {max_fraction:.1%}{limit_note}; check that the VCFs and the "
         "annotation are on the same build, or raise --max-ref-mismatch. If the VCF "
         "was exported from PLINK, its REF base is usually wrong; see the PLINK data "
         "page in the documentation"
@@ -923,9 +928,9 @@ def check_ref_mismatch(report: VcfReport, max_fraction: float) -> None:
     counts = ref_counts(report)
     require_ref_match(counts, max_fraction, "the VCFs")
     if counts.fraction > max_fraction:
-        message = ref_mismatch_message(counts, max_fraction, "the VCFs")
+        note = f" (not enforced below {MIN_REF_COMPARED} records)"
         warnings.warn(
-            f"{message} (not enforced below {MIN_REF_COMPARED} records)",
+            ref_mismatch_message(counts, max_fraction, "the VCFs", note),
             RefMismatchWarning,
             stacklevel=2,
         )

@@ -12,14 +12,16 @@ from pylinkdatagen.errors import InputError
 FID_IID = {"P1": "F_P1", "P2": "F_P2", "C1": "F_C1", "C2": "F_C2"}
 
 
-def as_plink2_export(path: Path, swap_alleles: bool = False) -> None:
+def as_plink2_export(
+    path: Path, swap_alleles: bool = False, id_paste_iid: bool = False
+) -> None:
     """Rewrite a test VCF as plink2 writes one: GT only and FID_IID sample names."""
     lines = []
     for line in vcf_lines(path):
         if line.startswith(("##FORMAT=<ID=DP", "##FORMAT=<ID=GQ")):
             continue
         if line.startswith("#CHROM"):
-            for iid, name in FID_IID.items():
+            for iid, name in ({} if id_paste_iid else FID_IID).items():
                 line = line.replace(iid, name)
         elif not line.startswith("#"):
             fields = line.split("\t")
@@ -81,3 +83,17 @@ def test_swapped_ref_and_alt_stop_the_run_and_point_to_the_plink_page(
     assert "differing from the annotation" in message
     assert "PLINK data" in message
     assert not (inputs["out"] / "run.json").exists()
+
+
+def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:
+    # Arrange: plink2 --export vcf id-paste=iid names samples by IID
+    inputs = make_inputs(tmp_path)
+    as_plink2_export(inputs["vcf"], id_paste_iid=True)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["markers"]["called"] == test_run.AUTOSOMAL + test_run.X_SITES

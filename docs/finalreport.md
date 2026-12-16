@@ -96,7 +96,18 @@ A marker whose name is not `rs` and digits and has no rs ID behind a prefix (`ex
 
 ### What was and was not tested
 
-The synthetic fixtures in `tests/data/gsa/` (a manifest in the public layout, sites, a map and a FinalReport of a trio with GenomeStudio's columns) check the route, including a Mendel error at a marker with a `kgp` name, a union of two manifests, and a family whose members lack different markers. The eight public manifests were read in full for the counts above. No frequencies were joined for the full chip. A GRCh38 annotation needs the 1000 Genomes sites tables from `grch38_1kg_sites.sbatch` and the deCODE 2019 map, and the sites tables are not in the repository. For GRCh37 the repository has no sites tables and no genetic map, and `annot from-manifest --build GRCh37` needs both from you, for example 1000 Genomes phase 3 sites on GRCh37 and a GRCh37 Eagle map. Nothing was guessed for those. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
+The synthetic fixtures in `tests/data/gsa/` (a manifest in the public layout, sites, a map and a FinalReport of a trio with GenomeStudio's columns) check the route, including a Mendel error at a marker with a `kgp` name, a union of two manifests, and a family whose members lack different markers. The eight public manifests were read in full for the counts above.
+
+The GRCh37 annotation of the release joins the four GRCh37 manifests with the 1000 Genomes phase 3 frequencies and the lifted deCODE map. `scripts/annotation/release_gsa_annotation.sbatch` builds it. Of the 681,007 names in the union, 390,453 markers are kept. The others are left out for these reasons:
+
+- 249,649 have no site at their position in the sites tables, which hold the panel SNVs with a frequency of 0.05 or more.
+- 36,669 are further names for a site that is already kept.
+- 4,091 are at a site that fails the panel's conflict filter.
+- 145 have alleles that differ from the site's alleles.
+
+No public family has GSA FinalReports, so the released annotation has no run on real FinalReports of the full chip. The synthetic fixtures check the route, and the genome-wide GRCh37 annotation, which has the same frequencies and map, was checked on a 1000 Genomes trio.
+
+An annotation for GRCh38, or for another chip, needs the sites tables and the maps of that build. They are not in the repository. [Building the annotations](annotations.md) describes how to make them with `grch38_1kg_sites.sbatch` or `grch37_1kg_sites.sbatch`. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
 
 ## Everything after the genotypes
 

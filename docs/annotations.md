@@ -65,6 +65,17 @@ sbatch --export=ALL,BUILD=GRCh37,OUT=$OUT/release,SRC=$SRC,INPUTS=$OUT \
 
 The annotation is written to `$OUT/release/annot/grch37_1kg_p3_decode2019.tsv.gz` with its SHA-256 and a `compare.txt` summary. Its header names the build as GRCh37, the panel as `1000G_phase3_biallelic_snv_maf0.05`, the frequencies as `1000G_phase3`, and the map as the deCODE sex-averaged map lifted from hg38 to hg19.
 
+### The Global Screening Array annotation
+
+The release also holds an array annotation for Global Screening Array FinalReports on GRCh37, `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. It reads the same GRCh37 inputs and the four public GRCh37 manifests of the chip (v1.0 to v4.0). Download the manifests into one folder, `$MANIFESTS`, under the names that Illumina publishes. The job checks their SHA-256 before it reads them.
+
+```sh
+sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFESTS \
+  $SRC/scripts/annotation/release_gsa_annotation.sbatch
+```
+
+The annotation is written to `$OUT/release-gsa/annot/` with its SHA-256, the `report.json` of `linkdatagen annot from-manifest`, and a `compare.txt` summary. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that it keeps.
+
 ### Known differences from GRCh38
 
 - Phase 3 comes from low-coverage sequencing (about 7x) imputed and phased with SHAPEIT2 and MVNcall, while the 30x panel was called from high-coverage genomes. Phase 3 genotypes, and so its allele frequencies, are less accurate, most of all for rarer alleles and in regions that are hard to map. The 0.05 frequency floor keeps most of the affected sites out.

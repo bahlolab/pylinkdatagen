@@ -76,13 +76,13 @@ A run needs a pedigree, genotype calls and an annotation.
 - Affection status is `1` for unaffected, `2` for affected and `0` for unknown.
 - List every family member, also those with no data. Those without a VCF sample stay in the pedigree as untyped individuals.
 
-**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
+**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38 or GRCh37, the same build as the annotation. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
 
 **The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. The next step downloads it.
 
 ## Step 4. Download the annotation
 
-The annotations are assets of the same GitHub release as the tool, and each release holds all of them. They are private, like the repository. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+The annotations are assets of the same GitHub release as the tool. Each release from v0.2.0 on holds all of them. They are private, like the repository. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
 
 Download the annotation in a browser, then check it.
 
@@ -318,7 +318,7 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 
-These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF.
+These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF. A small VCF still needs more than 32 GB with a release annotation, as [PLINK data](plink.md) reports for chip data.
 
 A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.
 

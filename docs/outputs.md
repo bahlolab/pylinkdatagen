@@ -58,7 +58,7 @@ Read the outputs in this order after every run. Each step tells you whether the 
 4. `chrX_HetRatioPerSample.txt`. The last column is `ok` for an individual whose X heterozygosity agrees with the recorded sex.
 5. `relatedness.txt`. A `Yes` in the `Flagged` column marks a pair whose genotypes disagree with the pedigree.
 6. `MendelErrorsPerSample.txt`. Look for one individual with many more errors than the others.
-7. `populationFit.txt`. The `--pop` population is marked `yes` in the `chosen` column. If another population is far above it, its frequencies fit the family better.
+7. `populationFit.txt`. The `--pop` population is marked `yes` in the `chosen` column. If another population is far above it, its frequencies fit the family better. With `--min-maf` or `--max-maf`, the fit uses only the markers that passed the filter. The filter chooses markers by their `--pop` frequency, so it favours the `--pop` population and the fit can hide a wrong `--pop`. To check the population, run once without the MAF options.
 8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
 9. The MERLIN or PLINK files. Run the linkage analysis.
 
@@ -97,6 +97,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `annotation.populations` | text | Comma-separated populations with frequencies in the annotation. |
 | `annotation.created` | text | Build date and the tool that built the annotation. |
 | `population` | text | The `--pop` population used for allele frequencies and marker selection. |
+| `min_maf` | number or null | `--min-maf`, or `null` when not given. |
+| `max_maf` | number or null | `--max-maf`, or `null` when not given. |
 | `input_type` | text | The kind of genotype file read: `VCF` or `FinalReport`. |
 | `vcfs` | list of text | The `--vcf` files, in the order given. A file given twice is listed once. Empty in a `--finalreport` run. |
 | `final_reports` | list of text | The FinalReport files that `--finalreport` found, sorted by name. Empty in a `--vcf` run. |
@@ -229,7 +231,7 @@ An individual whose z-score is beyond ±5 fails this sex check. What happens the
 
 ### `chrX_HetRatioPerSample.txt`
 
-The absolute sex check, one row per pedigree individual. The Perl does not write this table. The check divides each individual's X heterozygosity by their autosomal heterozygosity, which removes most of the effect of the calling route. [Absolute sex check](wgs.md#absolute-sex-check) explains the limits.
+The absolute sex check, one row per pedigree individual. The Perl does not write this table. The check divides each individual's X heterozygosity by their autosomal heterozygosity, which removes most of the effect of the calling route. With `--min-maf` or `--max-maf`, it uses only the markers that pass the MAF filter. [Absolute sex check](wgs.md#absolute-sex-check) explains the limits.
 
 | Column | Meaning |
 | --- | --- |
@@ -247,7 +249,7 @@ A genotyped individual fails when the inferred sex differs from the recorded sex
 
 ### `relatedness.txt`
 
-The relatedness check, one row for every pair of genotyped individuals, in the same family or in different families. The check compares the KING-robust kinship of each pair with the kinship that the pedigree gives. It uses at most 100,000 autosomal markers with a minor allele frequency of at least 0.05 in `--pop`, and it reads the calls before the Mendel action. [Relatedness check](wgs.md#relatedness-check) explains the method and the limits.
+The relatedness check, one row for every pair of genotyped individuals, in the same family or in different families. The check compares the KING-robust kinship of each pair with the kinship that the pedigree gives. It uses at most 100,000 autosomal markers with a minor allele frequency of at least 0.05 in `--pop`, and it reads the calls before the Mendel action. With `--min-maf` or `--max-maf`, it uses only the markers that pass the MAF filter, so a narrow range can leave too few markers, and the check then reports that it did not run. [Relatedness check](wgs.md#relatedness-check) explains the method and the limits.
 
 | Column | Meaning |
 | --- | --- |
@@ -266,7 +268,7 @@ Values that cannot be estimated are `NA`. `--relatedness-check` decides what a f
 
 ### `populationFit.txt`
 
-How well the allele frequencies of each annotation population fit the family, best first. The fit uses the typed founders. A family without a typed founder contributes its first typed individual. The fit uses at most 100,000 autosomal markers left after the Mendel checks. It never changes the frequencies that the run uses. [Population fit](wgs.md#population-fit) explains how to read the fit.
+How well the allele frequencies of each annotation population fit the family, best first. The fit uses the typed founders. A family without a typed founder contributes its first typed individual. The fit uses at most 100,000 autosomal markers left after the Mendel checks. It never changes the frequencies that the run uses. With `--min-maf` or `--max-maf`, it uses only the markers that pass the MAF filter, and the fit can then favour `--pop`; run without the MAF options to check the population. [Population fit](wgs.md#population-fit) explains how to read the fit.
 
 | Column | Meaning |
 | --- | --- |

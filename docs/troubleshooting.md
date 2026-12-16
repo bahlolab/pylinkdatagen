@@ -27,12 +27,15 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `sample <name> has records at <chr>:<pos> in both <file 1> and <file 2>; give each sample's calls at a site in one VCF`
 - `<N> of <M> annotation markers have no REF allele, so VCF genotypes cannot be matched to them`: the annotation was made for array data (for example by `annot convert-legacy`), or by hand, and some markers have no REF allele. Use an annotation with a REF allele at every marker for VCF input.
 - `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
+- `--min-maf <x> and --max-maf <y> removed every annotation marker for the selected population; widen the range.` (with one option, only that option is named), or `Allele frequency out of 0 to 1 range: <value>` when `--min-maf` or `--max-maf` is given
 
 **Likely causes.**
 
 - The pedigree uses PLINK's `-9` for a missing affection status, or another code.
 - The same sample is in two VCFs that cover the same sites. This happens, for example, when a family VCF and a single-sample gVCF of one member are both given. A file given twice with `--vcf` does not cause this error: the run reads it once, prints a warning, and lists the repeat in `duplicate_vcfs`.
 - A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
+- The minor allele frequency range given by `--min-maf` and `--max-maf` is too narrow for the `--pop` frequencies in the annotation, so no marker is left. Widen the range or check `--pop`.
+- With `--min-maf` or `--max-maf`, a `--pop` frequency in the annotation is outside 0 to 1 or is not a number. Fix the annotation row.
 
 **What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
 
@@ -51,6 +54,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `Samples have different sets of SNPs. Check before proceeding, or give --common-snps to keep the SNPs that every sample reports.`
 - `no SNP in the FinalReports is in the annotation; check that the annotation is for the same chip`
 - `no annotation site has a genotype call in the FinalReports`
+- `--min-maf <x> and --max-maf <y> removed every annotation marker for the selected population; widen the range.` (with one option, only that option is named)
 - The warning `<file> is probably not on the annotation's build (GRCh37): <p>% of <n> SNPs agree with the annotation's positions`, or `<k> FinalReports are probably not on the annotation's build`, which names the file with the lowest share. The run goes on.
 - `<annotation> is a version-2 annotation of a sequenced panel (its markers have reference and alternate alleles), which --finalreport cannot use`, `<annotation> is not an array annotation for --finalreport`, `SNP <name> (<a>/<b>) does not have A as its first Top-strand allele`, `Allele frequency out of 0 to 1 range`, or `the annotation has no population frequencies`
 - The warning `<annotation>: <n> markers have an rsid that differs from their id (for example id <id>, rsid <rsid>), and plink.map prints the rsid. If this file came from annot convert-legacy in v0.1.0, convert it again with this version.`
@@ -58,6 +62,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 
 **Likely causes.**
 
+- The minor allele frequency range given by `--min-maf` and `--max-maf` is too narrow for the `--pop` frequencies in the annotation, so no marker is left. Widen the range or check `--pop`.
 - Both or neither of `--vcf` and `--finalreport` were given, or an option that only reads VCFs came with `--finalreport`.
 - The path is not a folder, a FinalReport file or a prefix of file names that contain `FinalReport`, or the files have another extension than `.txt`, `.tsv`, `.gz` and `.bz2`.
 - The `Sample ID` values are not the pedigree IIDs. GenomeStudio often writes a plate and well, or a laboratory number. If a file has no `Sample ID` column, the run uses its file name instead.

@@ -48,7 +48,7 @@ Each probe is counted once, for the first reason below that applies. The termina
 - Disagreement between the Top alleles and `TopGenomicSeq`, and a first Top allele that is not A.
 - A chromosome that the sites tables do not cover, a site that conflicts with the full panel (only with `--panel-vcf`), no site at the position, several site records at the position (counted as `multiallelic_site`, and none is used), a site with other alleles, or a site with no frequency.
 
-The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and markers that share a chromosome and position with another marker.
+The terminal also shows the counts over every probe: names by kind (`rs123`, `GSA-rs123`, `rs123.1`, `exm123`, `kgp123`, `1:103380393` and others), insertions and deletions, strand-ambiguous SNPs, repeated names, and, over the kept markers (SNVs on chromosomes 1 to 22 and X with two different bases, as counted before the frequency join), the markers that share a chromosome and position with another kept marker.
 
 ## Markers at one position
 

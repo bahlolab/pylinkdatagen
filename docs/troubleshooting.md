@@ -168,6 +168,8 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
+**VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at about a third of the sites, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, or fix the file with `bcftools +fixref`. See [PLINK data](plink.md).
+
 ## `--absent-as-ref` is used with a gVCF
 
 **Symptom.** The run stops with `<file>: this is a gVCF (a record has a <NON_REF> or <*> ALT, or is a reference block with INFO/END), so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference. Run without --absent-as-ref, which reads the reference blocks.`

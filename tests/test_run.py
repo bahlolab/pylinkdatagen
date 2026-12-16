@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation import parse_regions
+from pylinkdatagen.io.annotation import filter_minor_allele, parse_regions
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.qc import SexCheckWarning
 from pylinkdatagen.relatedness import RelatednessWarning
@@ -376,6 +376,185 @@ def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
     assert not (inputs["out"] / "merlin" / "merlin_23_fam.ped").exists()
 
 
+def called_with(inputs: dict[str, Path], *extra: str) -> int:
+    """Markers called in a `run` of the fixture inputs with the extra options."""
+    result = CliRunner().invoke(app, run_args(inputs, *extra))
+    assert result.exit_code == 0, result.output
+    return run_markers(inputs)["called"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("--min-maf", "0.35"),
+        ("--max-maf", "0.35"),
+        ("--min-maf", "0.3", "--max-maf", "0.4"),
+    ],
+    ids=["min", "max", "range"],
+)
+def test_maf_options_keep_some_but_not_all_markers(
+    inputs: dict[str, Path], extra: tuple[str, ...]
+) -> None:
+    # Arrange
+    total = called_with(inputs)
+
+    # Act
+    kept = called_with(inputs, *extra)
+
+    # Assert
+    assert 0 < kept < total
+
+
+def test_a_marker_at_the_threshold_is_kept_by_both_maf_options(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: site 3 sits exactly at the threshold, and the rest differ from it
+    write_frequencies(inputs, {3: 0.351234})
+    total = called_with(inputs)
+
+    # Act
+    common = called_with(inputs, "--min-maf", "0.351234")
+    rare = called_with(inputs, "--max-maf", "0.351234")
+
+    # Assert
+    assert common + rare == total + 1
+
+
+def test_maf_options_are_recorded_in_run_json(inputs: dict[str, Path]) -> None:
+    # Arrange
+    extra = ("--min-maf", "0.3", "--max-maf", "0.4")
+
+    # Act
+    called_with(inputs, *extra)
+    recorded = json.loads((inputs["out"] / "run.json").read_text())
+
+    # Assert
+    assert (recorded["min_maf"], recorded["max_maf"]) == (0.3, 0.4)
+
+
+def write_frequencies(inputs: dict[str, Path], stored: dict[int, float]) -> None:
+    """Rewrite the test annotation with `ALL` set at the given site indexes."""
+    sites = site_table()
+    for index, value in stored.items():
+        sites = sites.with_columns(
+            pl.when(pl.int_range(pl.len()) == index)
+            .then(value)
+            .otherwise(pl.col("ALL"))
+            .alias("ALL")
+        )
+    write_annotation(
+        inputs["annot"],
+        build_annotation(sites, genetic_map()),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+
+
+def ordered_names(inputs: dict[str, Path]) -> set[str]:
+    """Names of the markers a run ordered."""
+    lines = (inputs["out"] / "orderedSNPs.txt").read_text().splitlines()
+    rows = [line.split("\t") for line in lines[1:]]
+    return {row[1] for row in rows if len(row) > 1}
+
+
+@pytest.mark.divergence(55)
+def test_min_maf_keeps_vcf_markers_stored_at_either_allele(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: sites at 1,000 and 2,000 are stored at 0.93 and 0.07 (MAF 0.07),
+    # and the site at 3,000 has MAF 0.03
+    write_frequencies(inputs, {0: 0.93, 1: 0.07, 2: 0.03})
+
+    # Act
+    called_with(inputs, "--min-maf", "0.07")
+    kept = ordered_names(inputs)
+
+    # Assert
+    assert {"1:1000:A:G", "1:2000:A:G"} <= kept
+    assert "1:3000:A:G" not in kept
+
+
+@pytest.mark.divergence(55)
+@pytest.mark.parametrize("option", ["--min-maf", "--max-maf"])
+@pytest.mark.parametrize("bad", [1.2, float("nan")])
+def test_a_vcf_annotation_frequency_out_of_range_stops_before_the_maf_filter(
+    inputs: dict[str, Path], option: str, bad: float
+) -> None:
+    # Arrange: the filter would drop or pass the bad row, which must not hide it
+    write_frequencies(inputs, {0: bad})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, option, "0.3"))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Allele frequency out of 0 to 1 range" in str(result.exception)
+
+
+@pytest.mark.divergence(55)
+def test_a_vcf_run_without_maf_options_does_not_check_the_frequency_range(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: a NaN frequency at one site, as an ordinary run has always accepted
+    write_frequencies(inputs, {0: float("nan")})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        (("--min-maf", "0.5"), "--min-maf 0.5"),
+        (("--max-maf", "0.0"), "--max-maf 0.0"),
+    ],
+)
+def test_maf_options_that_remove_every_marker_are_named_in_the_error(
+    inputs: dict[str, Path], extra: tuple[str, ...], named: str
+) -> None:
+    # Arrange: every site has a frequency of 0.3, below 0.5 and above 0
+    write_frequencies(inputs, {i: 0.3 for i in range(AUTOSOMAL + X_SITES + 1)})
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *extra))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert named in str(result.exception)
+    assert "removed every annotation marker" in str(result.exception)
+
+
+@pytest.mark.divergence(55)
+@pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
+def test_minor_allele_filter_keeps_a_threshold_marker_on_either_allele(
+    threshold: float,
+) -> None:
+    # Arrange: one marker stores the threshold, the other its complement
+    frame = pl.DataFrame({"CEU": [threshold, 1 - float(f"{threshold:.2f}")]})
+    frame = frame.with_columns(pl.col("CEU").round(2))
+
+    # Act
+    above = filter_minor_allele(frame, "CEU", threshold, None)
+    below = filter_minor_allele(frame, "CEU", None, threshold)
+
+    # Assert
+    assert above.height == 2
+    assert below.height == 2
+
+
+def test_minor_allele_filter_drops_a_marker_just_below_the_threshold() -> None:
+    # Arrange: 1e-9 below 0.07 is a real miss, not float error
+    frame = pl.DataFrame({"CEU": [0.07 - 1e-9, 1 - (0.07 - 1e-9), 0.07]})
+
+    # Act
+    kept = filter_minor_allele(frame, "CEU", 0.07, None)
+
+    # Assert
+    assert kept["CEU"].to_list() == [0.07]
+
+
 @pytest.mark.parametrize(
     "extra",
     [
@@ -384,6 +563,11 @@ def test_regions_take_chromosome_ranges(inputs: dict[str, Path]) -> None:
         ("--binsize", "-0.3"),
         ("--prog", "merlin,lod"),
         ("--regions", "chr1:a-b"),
+        ("--min-maf", "0.6"),
+        ("--max-maf", "-0.1"),
+        ("--min-maf", "nan"),
+        ("--max-maf", "nan"),
+        ("--min-maf", "0.3", "--max-maf", "0.2"),
         ("--absent-window", "500"),
         ("--absent-as-ref", "--absent-window", "-1"),
         ("--absent-as-ref", "--callable", "P1=missing.bed"),

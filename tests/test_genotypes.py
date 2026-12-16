@@ -356,3 +356,20 @@ def test_skipped_names_are_collected_from_the_first_sample_only(tmp_path: Path) 
 
     # Assert
     assert parsed.skipped == {"cnv1"}
+
+
+def test_an_empty_first_sample_id_does_not_let_later_samples_skipped_names_in(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the first sample has an empty `Sample ID`.
+    path = tmp_path / "two.FinalReport.txt"
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+        "\trs1\tA\tA\n\tcnv1\tA\tA\nS2\trs1\tA\tA\nS2\tcnv2\tA\tA\n"
+    )
+
+    # Act
+    parsed = illumina.parse_final_report(path)
+
+    # Assert
+    assert parsed.skipped == {"cnv1"}

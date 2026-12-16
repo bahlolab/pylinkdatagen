@@ -530,8 +530,9 @@ def union_markers(
     by_count = consistent["n"].value_counts()
     in_manifests = dict(sorted(zip(by_count["n"], by_count["count"], strict=True)))
     flagged = summary.join(conflicting, on="id", how="inner")
-    repeated = flagged.filter(pl.col("repeated")).height
-    return markers, in_manifests, flagged.height - repeated, repeated
+    repeated = conflicting.filter(pl.col("repeated")).height
+    other = flagged.filter(~pl.col("repeated")).height
+    return markers, in_manifests, other, repeated
 
 
 def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:

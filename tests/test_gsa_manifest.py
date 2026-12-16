@@ -133,7 +133,7 @@ def test_every_probe_left_out_is_counted_once_with_its_reason(
     assert left_out == 34 - built.annotation.height
 
 
-def test_markers_keep_the_manifest_name_and_the_rs_inside_it(
+def test_a_marker_keeps_the_manifest_name_as_id_and_rs_as_rsid(
     built: ManifestResult,
 ) -> None:
     # Act
@@ -306,7 +306,7 @@ def test_reported_snps_the_annotation_lacks_are_counted_or_skipped(
     assert report["absent_from_reports"] == 0
 
 
-def test_outputs_name_markers_by_the_manifest_name_and_print_rs_where_known(
+def test_outputs_name_markers_by_the_manifest_name(
     route: dict[str, Path],
 ) -> None:
     # Act
@@ -689,7 +689,7 @@ def test_common_snps_runs_on_the_markers_every_version_has(
     assert "left out" in result.stderr
 
 
-def test_blank_and_comma_lines_inside_the_assay_rows_keep_the_last_probes(
+def test_blank_lines_inside_the_assay_rows_do_not_cut_off_the_last_probes(
     tmp_path: Path,
 ) -> None:
     # Arrange: a blank line and a `,,` line before the last probes of the section.
@@ -757,7 +757,7 @@ def test_a_plus_strand_probe_at_another_position_still_conflicts(
     assert result.union.conflicting_names == 1
 
 
-def test_a_probe_without_a_build_is_left_out_and_counted(tmp_path: Path) -> None:
+def test_a_probe_without_a_build_is_counted_as_dropped(tmp_path: Path) -> None:
     # Arrange
     path = edited_manifest(tmp_path, "nobuild.csv", {"rs1000": {8: ""}})
     probes = read_manifest(path)
@@ -1272,3 +1272,17 @@ def test_a_truncated_gzip_manifest_is_a_manifest_error(tmp_path: Path) -> None:
     # Act and assert
     with pytest.raises(ManifestError, match="cannot read as a manifest"):
         read_manifest(path)
+
+
+def test_a_single_manifest_counts_its_repeated_names(tmp_path: Path) -> None:
+    # Arrange: `rs1000` appears twice in the one manifest, so no other manifest keeps it.
+    lines = (DATA / "manifest.csv").read_text().splitlines()
+    twin = next(x for x in lines if x.startswith("rs1000-"))
+    path = edited_manifest(tmp_path, "twice.csv", {}, extra=(twin,))
+
+    # Act
+    result = build_with((path,))
+
+    # Assert
+    assert result.union.repeated_names == 1
+    assert result.union.conflicting_names == 0

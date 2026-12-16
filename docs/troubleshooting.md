@@ -161,7 +161,7 @@ Masking can leave nothing to analyse. If every call in the run was an X call of 
 - The VCFs use a different reference sequence on the same build. This gives only a few mismatches, well below the 1% limit.
 - The VCF was exported from PLINK, which does not store the reference allele. This gives a large fraction of mismatches on the correct build.
 
-**How to tell them apart.** A header line `##source=PLINKv2.00` shows only that the file came through PLINK. The `INFO/PR` flag on records marks a REF that is still provisional, which is the PLINK case (see [PLINK data](plink.md)). A PLINK export can also be on the wrong build, so check the build as well. The contig-length error is certain: the VCF header gives the lengths of another build. For the REF error, the message gives the fraction. A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal. The run compares bases without regard to case, so the lowercase bases of a soft-masked reference do not count as mismatches.
+**How to tell them apart.** A header line `##source=PLINK...` (the version text differs between PLINK versions) shows only that the file came through PLINK. The `INFO/PR` flag on records marks a REF that is still provisional, which is the PLINK case (see [PLINK data](plink.md)). A PLINK export can also be on the wrong build, so check the build as well. The contig-length error is certain: the VCF header gives the lengths of another build. For the REF error, the message gives the fraction. A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal. The run compares bases without regard to case, so the lowercase bases of a soft-masked reference do not count as mismatches.
 
 Files listed in `vcf.unknown_build_files` have no contig lengths, or lengths that match neither GRCh37 nor GRCh38, so the run cannot test their build from the header. Read their contig lines with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 is 248,956,422 bp in GRCh38 and 249,250,621 bp in GRCh37.
 
@@ -169,7 +169,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift gVCFs or sequencing calls over to another build, because gVCF reference blocks do not convert reliably. Array genotypes are different; see [PLINK data](plink.md) for lifting those. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
-**VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, or fix the file with `bcftools +fixref`. See [PLINK data](plink.md).
+**VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, from the PLINK files. See [PLINK data](plink.md).
 
 ## `--absent-as-ref` is used with a gVCF
 
@@ -210,7 +210,7 @@ The run prints `Warning: the population tests are not reliable: low call coverag
 
 **Cause.** `--pop-het-test` and `--best-pop-test` count only the markers where an individual has a call. On a variant-only VCF the calls are mostly at sites where someone carries the ALT allele, and almost none are homozygous for the reference, so the chi-squares are large and the `BEST` column can name any population. The warning names each genotyped individual called at fewer than 0.8 of the usable autosomal sites, measured on the calls the tests use. It uses the threshold behind `not reliable: low call coverage` in `populationFit.txt`, but covers every genotyped individual, not only the founders that the fit uses.
 
-**What to do.** Use per-sample gVCFs, an all-sites VCF or `--absent-as-ref`, as [Linkage from WGS](wgs.md#getting-calls-at-every-panel-site) describes, and read the tables again. When only one or two individuals are named, a poor sample is the likely cause, and those individuals' values are the ones to distrust.
+**What to do.** Use per-sample gVCFs, an all-sites VCF or `--absent-as-ref`, as [Linkage from WGS](wgs.md#getting-calls-at-every-panel-site) describes, and read the tables again. On array data this status is expected, because a chip covers a few percent of the panel sites, and `--absent-as-ref` is not a fix there, because it fills sites that the chip never typed (see [PLINK data](plink.md#what-to-expect-on-array-data)). When only one or two individuals are named, a poor sample is the likely cause, and those individuals' values are the ones to distrust.
 
 ## Many imputed reference calls
 

@@ -19,15 +19,18 @@ from pylinkdatagen.io.genotypes.vcf import (
 FID_IID = {"P1": "F_P1", "P2": "F_P2", "C1": "F_C1", "C2": "F_C2"}
 
 
-def strip_contig_lengths(path: Path) -> None:
-    """Remove the length from every ##contig line.
+def strip_contig_lengths(path: Path, only: str = "") -> None:
+    """Remove the length from every ##contig line, or only from contig `only`.
 
     plink2 2.00a5 writes no lengths without `--fa`. With `--ref-from-fa --fa` it
     gives a length only to the contigs it read from the FASTA (such as chr22), and
     none to others (such as chrX and chrXY), so a real header can mix both forms.
     """
     lines = [
-        line.split(",length=")[0] + ">" if line.startswith("##contig") else line
+        line.split(",length=")[0] + ">"
+        if line.startswith(f"##contig=<ID={only}")
+        or (not only and line.startswith("##contig"))
+        else line
         for line in vcf_lines(path)
     ]
     write_lines(path, lines)
@@ -150,7 +153,7 @@ def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:
     # Arrange: plink2 --export vcf id-paste=iid names samples by IID
     inputs = make_inputs(tmp_path)
     keep_gt_only(inputs["vcf"])
-    strip_contig_lengths(inputs["vcf"])
+    strip_contig_lengths(inputs["vcf"], only="chrX")  # chr1 keeps its length
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))

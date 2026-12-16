@@ -16,7 +16,7 @@ def as_plink2_export(path: Path, swap_alleles: bool = False) -> None:
     """Rewrite a test VCF as plink2 writes one: GT only and FID_IID sample names."""
     lines = []
     for line in vcf_lines(path):
-        if line.startswith("##FORMAT"):
+        if line.startswith(("##FORMAT=<ID=DP", "##FORMAT=<ID=GQ")):
             continue
         if line.startswith("#CHROM"):
             for iid, name in FID_IID.items():
@@ -50,7 +50,9 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     # Arrange
     inputs = plink_inputs(tmp_path)
     records = [x for x in vcf_lines(inputs["vcf"]) if x.startswith("chrX")]
-    assert not any("ID=DP" in x or "ID=GQ" in x for x in vcf_lines(inputs["vcf"]))
+    header = vcf_lines(inputs["vcf"])
+    assert any("ID=GT" in x for x in header)
+    assert not any("ID=DP" in x or "ID=GQ" in x for x in header)
     assert records[0].split("\t")[9] in {"0", "1"}  # haploid male call
 
     # Act

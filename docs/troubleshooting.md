@@ -153,7 +153,7 @@ Masking can leave nothing to analyse. If every call in the run was an X call of 
 
 ## The VCFs and the annotation are on different builds
 
-**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%; check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
+**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%; check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch. If the VCF was exported from PLINK, its REF base is usually wrong; see the PLINK data page in the documentation`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
 
 **Likely causes.**
 
@@ -168,7 +168,7 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift VCF calls over to another build, because gVCF reference blocks do not convert reliably. Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
-**VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at about a third of the sites, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, or fix the file with `bcftools +fixref`. See [PLINK data](plink.md).
+**VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, or fix the file with `bcftools +fixref`. See [PLINK data](plink.md).
 
 ## `--absent-as-ref` is used with a gVCF
 

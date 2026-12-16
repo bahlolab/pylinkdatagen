@@ -4,7 +4,7 @@ Array data often reach you as PLINK files (`.bed`, `.bim` and `.fam`). `linkdata
 
 ## Why the REF allele matters
 
-A PLINK file stores two alleles per variant but not which one is the reference. PLINK 1.9 `--recode vcf` writes allele A2, usually the major allele, as REF. plink2 `--export vcf` does the same unless you give it a reference. The run compares REF with the annotation at each site, and it stops when more than 1% of the compared records differ. A plain PLINK export differs at roughly a third of sites, so it stops.
+A PLINK file stores two alleles per variant but not which one is the reference. PLINK 1.9 `--recode vcf` writes allele A2, usually the major allele, as REF. plink2 `--export vcf` does the same unless you give it a reference. The run compares REF with the annotation at each site, and it stops when more than 1% of the compared records differ. A plain PLINK export usually differs at a fraction of sites far above that limit, so it stops.
 
 ## Steps
 
@@ -15,14 +15,28 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     ```sh
     plink2 --bfile data \
         --ref-from-fa force --fa reference.fa \
-        --output-chr chr26 \
+        --output-chr chrM \
         --export vcf bgz id-paste=iid \
         --out data
     ```
 
-    `--ref-from-fa force` sets REF from the FASTA and changes the other allele to match. `--output-chr chr26` writes contig names such as `chr1` and `chrX`; use `--output-chr 26` for names without the prefix. Choose the style that your reference FASTA uses, so that the contig names in the VCF header match the reference and the annotation build. The run accepts names with or without the `chr` prefix. Flags can differ between plink2 versions, so check the plink2 manual for yours.
+    `--ref-from-fa force` sets REF from the FASTA and changes the other allele to match. `--output-chr chrM` writes prefixed contig names such as `chr1` and `chrX`; use `--output-chr M` for bare names such as `1` and `X` (`chrMT` and `MT` write the mitochondrial contig as `MT`). Do not use `chr26`, which writes X as `chr23`. The contig names in the VCF must match the FASTA, because `--ref-from-fa` and `bcftools +fixref` look up each variant by contig name. The run accepts names with or without the `chr` prefix.
 
-3. If you already have an export with the wrong REF, fix it with bcftools instead.
+    PLINK keeps the pseudoautosomal regions of X as a separate `XY` contig. They come out as `chrXY` or `XY` unless you merge them into X with `--merge-x` (see the plink2 manual for `--merge-x` and `--split-par`). The run drops pseudoautosomal markers anyway, so this affects only the markers that remain on X. Flags can differ between plink2 versions, so check the plink2 manual for yours.
+
+3. If you already have an export with the wrong REF, fix it with bcftools instead. First make the contig names match the FASTA. For an export with numeric or unprefixed names, rename them with `bcftools annotate --rename-chrs`, using a map file of old name and new name per line, for example:
+
+    ```text
+    1 chr1
+    22 chr22
+    23 chrX
+    ```
+
+    ```sh
+    bcftools annotate --rename-chrs chr_map.txt data.vcf.gz -Oz -o data.renamed.vcf.gz
+    ```
+
+    Then run `+fixref`.
 
     ```sh
     bcftools +fixref data.vcf.gz -Oz -o data.fixed.vcf.gz -- -f reference.fa -m flip

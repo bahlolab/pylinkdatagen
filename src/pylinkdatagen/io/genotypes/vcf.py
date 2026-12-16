@@ -897,8 +897,8 @@ def ref_mismatch_message(counts: RefCounts, max_fraction: float, source: str) ->
         f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
         f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
         f"the annotation, more than {max_fraction:.1%}; check that the VCFs and the "
-        "annotation are on the same build, or raise --max-ref-mismatch. A VCF "
-        "exported from PLINK usually has the wrong REF base; see the PLINK data "
+        "annotation are on the same build, or raise --max-ref-mismatch. If the VCF "
+        "was exported from PLINK, its REF base is usually wrong; see the PLINK data "
         "page in the documentation"
     )
 

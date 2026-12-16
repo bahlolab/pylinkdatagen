@@ -314,7 +314,7 @@ uv run ../../../pylinkdatagen/examples/plot_lod.py --out dominant
 
 It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `dominant.tsv` with the chromosome, position in cM, cumulative position and LOD. The repository does not include a plot image, because it depends on your data.
 
-## Running on a Slurm cluster
+## Step 7. Run on a Slurm cluster (optional)
 
 A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 

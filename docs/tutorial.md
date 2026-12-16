@@ -229,6 +229,17 @@ merlin_23_dominant-parametric.tbl -2.2077 37.2
 
 Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM and the LOD is highest from 23.3 to 32.8 cM, so the peak lies inside the planted segment. Chromosomes 2 and X have no positive LOD. The curve is flat at the top, within the planted segment, because there the trait segregates exactly with the disease haplotype and this small family has few meioses to tell positions apart. The `-parametric.tbl` files from the genome scripts in `genome/` are read in the same way. For real data, a peak is a place to look closer, not a result. Look at how many families and meioses support it, whether the markers in the region are called in the whole family, and whether another model fits as well. [Troubleshooting](troubleshooting.md) covers what to do if all LODs are near 0 or MERLIN reports many unlikely genotypes.
 
+### Plot the LOD across the genome
+
+To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the repository from release v0.2.0 on, so the v0.1.0 clone above does not have it; clone a later release or download the file from the `main` branch. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The script finds the file stem (here `dominant`) on its own when the folder has only one, and otherwise `--stem` names it. The `--label` option picks one MODEL label when a table has several, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
+
+<!-- tutorial: run -->
+```sh
+uv run ../../../pylinkdatagen/examples/plot_lod.py --out dominant
+```
+
+It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `dominant.tsv` with the chromosome, position in cM, cumulative position and LOD. The repository does not include a plot image, because it depends on your data.
+
 ## Running on a Slurm cluster
 
 A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs. These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF. A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.

@@ -23,10 +23,11 @@
 #   sbatch --export=ALL,OUT=<grch38 folder>,SRC=<checkout> \
 #     scripts/annotation/validate_1kg_trio.sbatch
 #   sbatch --export=ALL,BUILD=grch37,TRIO=yri,OUT=<grch37 folder>,SRC=<checkout>,\
-#     ANNOT=<GRCh37 release annotation>.tsv.gz scripts/annotation/validate_1kg_trio.sbatch
+# ANNOT=<GRCh37 release annotation>.tsv.gz scripts/annotation/validate_1kg_trio.sbatch
 #
-# CHROMS (default: every finished sites table on grch38, 1 to 22 and X on grch37)
-# limits the chromosomes used. Outputs are in $OUT/trio/: run_<trio>_<build>_chr<CHROMS>/
+# A relative ANNOT is resolved against OUT.
+# CHROMS (default: 1 to 22 and X on grch37 or when ANNOT is set, otherwise every finished
+# sites table on grch38) limits the chromosomes used. Outputs are in $OUT/trio/: run_<trio>_<build>_chr<CHROMS>/
 # (the run) and summary_<trio>_<build>_chr<CHROMS>.tsv, one row per chromosome (23 is X)
 # plus a total row, with the called markers, Mendel-error SNPs, selected markers, mean
 # heterozygosity of the selected markers, pedstats errors and MERLIN or MINX unlikely
@@ -45,7 +46,7 @@ case "$TRIO" in
     ceu) SAMPLES=(NA12878 NA12891 NA12892)
          PED='1463 NA12891 0 0 1 1\n1463 NA12892 0 0 2 1\n1463 NA12878 NA12891 NA12892 2 2\n' ;;
     yri) SAMPLES=(NA19240 NA19239 NA19238)
-         PED='1463 NA19239 0 0 1 1\n1463 NA19238 0 0 2 1\n1463 NA19240 NA19239 NA19238 2 2\n' ;;
+         PED='Y117 NA19239 0 0 1 1\nY117 NA19238 0 0 2 1\nY117 NA19240 NA19239 NA19238 2 2\n' ;;
     *) echo "TRIO must be ceu or yri" >&2; exit 1 ;;
 esac
 POP="${POP:-$(echo "$TRIO" | tr a-z A-Z)}"
@@ -98,9 +99,13 @@ subset() { # vcf out
 related_url=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/related_samples_vcf
 fetch_related() { # file name
     local f="vcf/related/$1" expected attempt want
-    want=$(curl -sSf --retry 5 https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree \
-        | awk -F'\t' -v p="ftp/release/20130502/supporting/related_samples_vcf/$1" \
-            '$1 == p { print $5 }')
+    if [ ! -s trio/tree.txt ]; then # the release lines of current.tree (115 MB whole), once
+        curl -sSf --retry 5 https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree \
+            | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > trio/tree.txt.part
+        mv trio/tree.txt.part trio/tree.txt
+    fi
+    want=$(awk -F'\t' -v p="ftp/release/20130502/supporting/related_samples_vcf/$1" \
+        '$1 == p { print $2 }' trio/tree.txt)
     [ -n "$want" ] || { echo "no MD5 listed for $1" >&2; return 1; }
     expected=$(curl -sSfIL --retry 5 "$related_url/$1" \
         | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
@@ -177,7 +182,7 @@ uv run --project "$SRC" linkdatagen run --ped "trio/${TRIO}.ped" --vcf "$trio" \
 # number of unlikely genotypes.
 export PATH="$HOME/bin:$PATH"
 : > "$run/unlikely.tsv"
-if command -v merlin >/dev/null; then
+if command -v merlin >/dev/null && command -v minx >/dev/null && command -v pedstats >/dev/null; then
     cd "$run/merlin"
     for dat in merlin_*_${TRIO}.dat; do
         f=${dat%.dat}
@@ -186,9 +191,11 @@ if command -v merlin >/dev/null; then
         [ "$chr" = 23 ] && prog=minx
         ps=0
         pedstats -d "$f.dat" -p "$f.ped" > "$f.pedstats.out" 2>&1 || ps=$?
-        $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
-            --prefix "$f.check" > "$f.check.out" 2>&1
-        n=$(($(wc -l < "$f.check.err") - 1))
+        n=NA
+        if $prog -d "$f.dat" -p "$f.ped" -f "$f.freq" -m "$f.map" --error \
+            --prefix "$f.check" > "$f.check.out" 2>&1 && [ -s "$f.check.err" ]; then
+            n=$(($(wc -l < "$f.check.err") - 1))
+        fi
         echo "$f: $n unlikely genotypes"
         printf '%s\t%s\t%s\t%s\n' "$chr" "$ps" "$(grep -cE '^FATAL ERROR|ERROR:' "$f.pedstats.out" || true)" "$n" \
             >> ../unlikely.tsv

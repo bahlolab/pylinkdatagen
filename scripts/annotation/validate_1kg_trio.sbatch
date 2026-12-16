@@ -39,7 +39,7 @@
 
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
-BUILD="${BUILD:-grch38}"
+BUILD=$(echo "${BUILD:-grch38}" | tr A-Z a-z)
 TRIO="${TRIO:-$([ "$BUILD" = grch37 ] && echo yri || echo ceu)}"
 case "$TRIO" in
     ceu) SAMPLES=(NA12878 NA12891 NA12892)
@@ -57,7 +57,8 @@ case "$BUILD" in
 esac
 module load bcftools/1.23 uv
 OUT=$(realpath "$OUT"); SRC=$(realpath "$SRC")
-[ -z "${ANNOT:-}" ] || ANNOT=$(realpath "$ANNOT")
+# A relative ANNOT is taken from OUT, as in compare_r997_trio.sbatch.
+case "${ANNOT:-}" in "" | /*) ;; *) ANNOT="$OUT/$ANNOT" ;; esac
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 cd "$OUT"
 
@@ -84,7 +85,9 @@ fi
 
 # The trio samples that a file holds, one per line (none when it has none).
 present() { # vcf
-    bcftools query -l "$1" | grep -Fx -f <(printf '%s\n' "${SAMPLES[@]}") || true
+    local names
+    names=$(bcftools query -l "$1")
+    printf '%s\n' "$names" | grep -Fx -f <(printf '%s\n' "${SAMPLES[@]}") || true
 }
 # Biallelic SNVs of the trio samples held in one file, indexed.
 subset() { # vcf out
@@ -92,21 +95,26 @@ subset() { # vcf out
     bcftools index -f "$2"
 }
 # Phase 3 child files are fetched once, with the size and gzip checks of the sites job.
-related_url=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/related_samples_vcf
+related_url=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/related_samples_vcf
 fetch_related() { # file name
-    local f="vcf/related/$1" expected attempt
+    local f="vcf/related/$1" expected attempt want
+    want=$(curl -sSf --retry 5 https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree \
+        | awk -F'\t' -v p="ftp/release/20130502/supporting/related_samples_vcf/$1" \
+            '$1 == p { print $5 }')
+    [ -n "$want" ] || { echo "no MD5 listed for $1" >&2; return 1; }
     expected=$(curl -sSfIL --retry 5 "$related_url/$1" \
         | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+    good() {
+        [ -s "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" -eq "$expected" ] \
+            && gzip -t "$f" 2>/dev/null \
+            && [ "$( (md5sum "$f" 2>/dev/null || md5 -r "$f") | cut -d' ' -f1)" = "$want" ]
+    }
     for attempt in 1 2 3; do
-        if [ -s "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" -eq "$expected" ] \
-            && gzip -t "$f" 2>/dev/null; then
-            return 0
-        fi
+        good && return 0
         rm -f "$f" "$f.part"
         curl -sSfL --retry 5 --retry-all-errors -o "$f.part" "$related_url/$1" && mv "$f.part" "$f"
     done
-    echo "no valid download of $related_url/$1" >&2
-    return 1
+    good || { echo "no valid download of $related_url/$1" >&2; return 1; }
 }
 # One chromosome of the trio on GRCh37: the main release file, plus the related-samples
 # file when it holds a trio member, merged. -m none keeps records at one position apart,
@@ -194,13 +202,15 @@ summary="trio/summary_${TRIO}_${BUILD}_chr${tag}.tsv"
 {
     printf 'chr\tcalled\tmendel_error_snps\tafter_mendel\tselected\tmean_het_selected\t'
     printf 'pedstats_exit\tpedstats_error_lines\tunlikely_genotypes\n'
-    awk -v OFS='\t' '
+    awk -v OFS='\t' -v want="$(echo "$CHROMS" | sed 's/X/23/')" '
+        BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) keep[w[i]] = 1 }
         FILENAME ~ /SNP_TotalCountPerChromosome/ { if (FNR > 1) after[$1] = $2; next }
         FILENAME ~ /MendelErrorsPerChromosome/ { if (FNR > 1) me[$1] = $2; next }
         FILENAME ~ /SNP_SelectedCountPerChromosome/ { if (FNR > 1) { sel[$1] = $2; het[$1] = $3 } next }
         { ps[$1] = $2; pe[$1] = $3; ul[$1] = $4 }
         END {
             for (c in after) {
+                if (!(c in keep)) continue
                 m = (c in me) ? me[c] : 0
                 print c, after[c] + m, m, after[c], sel[c] + 0, (c in het) ? het[c] : "na", \
                     (c in ps) ? ps[c] : "NA", (c in pe) ? pe[c] : "NA", (c in ul) ? ul[c] : "NA"

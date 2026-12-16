@@ -21,7 +21,7 @@ The sites come from the phased 1000 Genomes 30x panel. `grch38_1kg_sites.sbatch`
 
 ### Sources
 
-- Panel: 1000 Genomes phase 3, `http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/`. Autosomes are `ALL.chr<N>.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz`, X is `ALL.chrX.phase3_shapeit2_mvncall_integrated_v1c.20130502.genotypes.vcf.gz`, and the sample groups come from `integrated_call_samples_v3.20130502.ALL.panel`. EBI publishes no checksums for this release, so the sites script checks each download against the server's size and gzip integrity and writes a `.sha256` file beside it as the record.
+- Panel: 1000 Genomes phase 3, `https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/`. Autosomes are `ALL.chr<N>.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz`, X is `ALL.chrX.phase3_shapeit2_mvncall_integrated_v1c.20130502.genotypes.vcf.gz`, and the sample groups come from `integrated_call_samples_v3.20130502.ALL.panel`. The sites script compares each download with the MD5 that EBI lists for it in `vol1/ftp/current.tree`, checks its size and gzip integrity, and writes a `.sha256` file beside it as the record.
 - Genetic map: the deCODE 2019 GRCh38 maps from `decode_map.py`, lifted with the UCSC chain `https://hgdownload.soe.ucsc.edu/goldenPath/hg38/liftOver/hg38ToHg19.over.chain.gz`.
 
 ### Frequencies on X
@@ -48,19 +48,19 @@ No point mapped to more than one place, and no two points landed on the same GRC
 
 ### Building it
 
-The person running the build sets `OUT` to a new folder for the GRCh37 inputs and `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`). From a checkout of the release tag:
+The person running the build sets `OUT` to a new folder for the GRCh37 inputs, `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`), and `SRC` to a checkout of the release tag. Submit from a folder outside the checkout, so that the Slurm logs do not make the checkout unclean (`release_annotation.sbatch` stops on an unclean checkout):
 
 ```sh
 # 1. Sites tables, panel copies and checksums, one task per chromosome.
-sbatch --export=ALL,OUT=$OUT scripts/annotation/grch37_1kg_sites.sbatch
+sbatch --export=ALL,OUT=$OUT $SRC/scripts/annotation/grch37_1kg_sites.sbatch
 
 # 2. The lifted maps (about a minute; the chain is downloaded into $OUT/meta).
 sbatch --mem=4G --time=0:30:00 --output=lift_map_%j.log \
-  --wrap "module load uv && uv run scripts/annotation/lift_map.py $G38/meta $OUT/meta"
+  --wrap "module load uv && uv run $SRC/scripts/annotation/lift_map.py $G38/meta $OUT/meta"
 
 # 3. The annotation, after both jobs finish.
-sbatch --export=ALL,BUILD=GRCh37,OUT=$OUT/release,SRC=$PWD,INPUTS=$OUT \
-  scripts/annotation/release_annotation.sbatch
+sbatch --export=ALL,BUILD=GRCh37,OUT=$OUT/release,SRC=$SRC,INPUTS=$OUT \
+  $SRC/scripts/annotation/release_annotation.sbatch
 ```
 
 The annotation is written to `$OUT/release/annot/grch37_1kg_p3_decode2019.tsv.gz` with its SHA-256 and a `compare.txt` summary. Its header names the build as GRCh37, the panel as `1000G_phase3_biallelic_snv_maf0.05`, the frequencies as `1000G_phase3`, and the map as the deCODE sex-averaged map lifted from hg38 to hg19.

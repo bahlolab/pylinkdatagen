@@ -128,6 +128,8 @@ class ManifestConfig:
     panel_vcfs: tuple[Path, ...] = ()
     """Full panel files; a site that conflicts with them gets no frequency."""
     min_span_af: float = MIN_SPAN_AF
+    phase3_deletions: bool = False
+    """Read panel deletions as 1000 Genomes phase 3 writes them."""
 
 
 @dataclass(frozen=True)
@@ -671,6 +673,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             sites,
             config.panel_vcfs,
             config.min_span_af,
+            config.phase3_deletions,
         )
         # A site that conflicts with the full panel may sit on an indel or inside a
         # common deletion that the biallelic sites table lacks, so its marker gets
@@ -683,6 +686,8 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             excluded.select("chrom", "pos"), on=["chrom", "pos"], how="anti"
         )
         panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
+        if config.phase3_deletions:
+            panel_filter += "; phase3_deletions"
     joined = forward_frequencies(inside, sites)
     several = joined.filter(pl.col("multiallelic_site"))
     left_out["multiallelic_site"] = several.height

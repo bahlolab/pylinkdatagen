@@ -896,9 +896,20 @@ PANEL_VCF = (
 1.2 Mb (1:1200000 is the third marker, `rs1014.1`)."""
 
 
-def panel_route(tmp_path: Path, *extra: str) -> tuple[Result, Path]:
+CN0_PANEL_VCF = PANEL_VCF.replace(
+    "G\t<DEL>\t.\t.\tSVTYPE=DEL;END=1250000;AF=0.2",
+    "G\t<CN2>,<CN0>\t.\t.\tSVTYPE=CNV;END=1250000;AF=0.1,0.2",
+)
+"""PANEL_VCF with the common deletion written as a phase 3 `<CN0>` allele of a
+copy-number record."""
+
+
+def panel_route(
+    tmp_path: Path, *extra: str, panel_text: str = PANEL_VCF
+) -> tuple[Result, Path]:
+    tmp_path.mkdir(exist_ok=True)
     panel = tmp_path / "panel.vcf"
-    panel.write_text(PANEL_VCF)
+    panel.write_text(panel_text)
     out = tmp_path / "gsa.tsv.gz"
     result = CliRunner().invoke(
         app,
@@ -1286,3 +1297,46 @@ def test_a_single_manifest_counts_its_repeated_names(tmp_path: Path) -> None:
     # Assert
     assert result.union.repeated_names == 1
     assert result.union.conflicting_names == 0
+
+
+def test_a_cn0_allele_is_a_conflict_only_with_phase3_deletions(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1014.1 (1.2 Mb) sits inside a <CN0> allele of a copy-number record.
+
+    # Act
+    default, default_out = panel_route(tmp_path / "a", panel_text=CN0_PANEL_VCF)
+    phase3, phase3_out = panel_route(
+        tmp_path / "b", "--phase3-deletions", panel_text=CN0_PANEL_VCF
+    )
+
+    # Assert
+    assert default.exit_code == 0, default.output
+    assert phase3.exit_code == 0, phase3.output
+    assert "rs1014.1" in annotation_ids(default_out)
+    assert "rs1014.1" not in annotation_ids(phase3_out)
+    assert "Left out, panel_conflict: 1" in default.output
+    assert "Left out, panel_conflict: 2" in phase3.output
+    default_meta = read_annotation_v2(default_out)[1].meta
+    phase3_meta = read_annotation_v2(phase3_out)[1].meta
+    assert default_meta["panel_filter"].endswith("min_span_af=0.01")
+    assert phase3_meta["panel_filter"].endswith("min_span_af=0.01; phase3_deletions")
+
+
+def test_phase3_deletions_without_a_panel_stops(tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+    args = [
+        "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+        str(DATA / "sites.tsv"), "--map", str(DATA / "map.txt"),
+        "--out", str(out), "--phase3-deletions",
+    ]  # fmt: skip
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code != 0
+    assert "--panel-vcf" in result.output
+    assert "--phase3-deletions" in result.output
+    assert not out.exists()

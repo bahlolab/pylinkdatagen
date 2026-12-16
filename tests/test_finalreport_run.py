@@ -697,6 +697,7 @@ def test_a_version_2_array_annotation_keeps_non_rs_names_but_drops_unusable_rows
             v2_row("rs7", 700, ("A", "C")),
             v2_row("rs7", 710, ("A", "G"), ceu=0.3),  # a duplicate: the last stays
         ],
+        native=True,
     )
 
     # Act
@@ -1774,3 +1775,17 @@ def test_the_no_usable_names_message_names_markers_only_for_a_from_manifest_file
     # Assert
     assert isinstance(result.exception, InputError)
     assert "rs123 or names of annotation markers" in str(result.exception)
+
+
+def test_a_version_2_array_file_without_manifest_keeps_only_rs_names(
+    tmp_path: Path,
+) -> None:
+    # Arrange: neither `##manifest` nor `##source_sha256`.
+    rows = [v2_row("rs1", 100, ("A", "G")), v2_row("cnv5", 500, ("A", "C"))]
+    path = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1"]

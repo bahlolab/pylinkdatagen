@@ -1245,3 +1245,30 @@ def test_an_unplaced_probe_without_a_build_is_counted_as_unplaced(
     # Assert
     assert dropped["no_genome_build"] == 0
     assert dropped["off_autosomes_and_x_or_unplaced"] == 5
+
+
+def test_a_name_that_is_an_indel_in_one_manifest_and_a_snv_in_another_is_left_out(
+    tmp_path: Path,
+) -> None:
+    # Arrange: `rs1000` is an insertion or deletion in the second manifest.
+    other = edited_manifest(tmp_path, "m2.csv", {"rs1000": {3: "[I/D]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", other))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_truncated_gzip_manifest_is_a_manifest_error(tmp_path: Path) -> None:
+    # Arrange
+    import gzip
+
+    whole = gzip.compress((DATA / "manifest.csv").read_bytes())
+    path = tmp_path / "manifest.csv.gz"
+    path.write_bytes(whole[: len(whole) // 2])
+
+    # Act and assert
+    with pytest.raises(ManifestError, match="cannot read as a manifest"):
+        read_manifest(path)

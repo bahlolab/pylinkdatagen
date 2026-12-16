@@ -18,6 +18,7 @@ Nothing here writes files or prints.
 
 import hashlib
 import re
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -193,7 +194,13 @@ def read_manifest(path: Path) -> pl.DataFrame:
     try:
         start, count = assay_rows(path)
         frame = read_tsv(path, separator=",", skip_rows=start, n_rows=count)
-    except (pl.exceptions.PolarsError, UnicodeDecodeError, OSError) as error:
+    except (
+        pl.exceptions.PolarsError,
+        UnicodeDecodeError,
+        OSError,
+        EOFError,
+        zlib.error,
+    ) as error:
         raise ManifestError(f"{path}: cannot read as a manifest: {error}") from error
     missing = [c for c in REQUIRED_COLUMNS if c not in frame.columns]
     if missing:
@@ -448,7 +455,8 @@ def duplicate_positions(markers: pl.DataFrame) -> int:
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
     """The place of every probe, before any filtering: `id`, `chrom` and `pos` as the
     manifest gives them, the Top alleles (null for a probe that has none), and
-    `repeated`, whether the manifest holds the name more than once."""
+    `repeated`, whether the manifest holds the name more than once, and `snv`, whether
+    the probe is a SNV (`[A/G]` and the like) rather than an insertion or deletion."""
     return top_alleles(probes).select(
         pl.col("Name").alias("id"),
         bare_chroms(pl.col("Chr")).alias("chrom"),
@@ -456,6 +464,10 @@ def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
         pl.col("first").alias("allele_a"),
         pl.col("second").alias("allele_b"),
         pl.col("Name").is_duplicated().alias("repeated"),
+        pl.col("SNP")
+        .str.contains(r"^\[[ACGT]/[ACGT]\]$")
+        .fill_null(False)
+        .alias("snv"),
     )
 
 
@@ -467,7 +479,8 @@ def union_markers(
     `places` holds `probe_places` of every manifest. A name that every manifest
     holding it agrees on (the same chromosome, position and Top alleles, whether or
     not that manifest kept it) is one marker. Top alleles are compared only where
-    both probes have them, since a PLUS or MINUS strand probe has none. A name whose
+    both probes have them, since a PLUS or MINUS strand probe has none. A name that is
+    an insertion or deletion in one manifest and a SNV in another is left out too. A name whose
     place or alleles differ between manifests is left out, even when only one manifest
     kept it, since another placed it elsewhere (on Y, XY or 0, say). So is a name
     that any manifest repeats. The markers have the extra column `manifests`, the
@@ -481,13 +494,19 @@ def union_markers(
         .group_by("id")
         .agg(
             pl.col("repeated").any().alias("repeated"),
+            pl.col("snv").n_unique().alias("kinds"),
             pl.struct("chrom", "pos").n_unique().alias("places"),
             pl.struct("allele_a", "allele_b")
             .filter(pl.col("allele_a").is_not_null())
             .n_unique()
             .alias("alleles"),
         )
-        .filter(pl.col("repeated") | (pl.col("places") > 1) | (pl.col("alleles") > 1))
+        .filter(
+            pl.col("repeated")
+            | (pl.col("places") > 1)
+            | (pl.col("alleles") > 1)
+            | (pl.col("kinds") > 1)
+        )
         .select("id", "repeated")
     )
     stacked = pl.concat(per_manifest, how="vertical")
@@ -578,7 +597,14 @@ def at_stage[**P, T](
         return step(*args, **kwargs)
     except ManifestError:
         raise
-    except (InputError, pl.exceptions.PolarsError, OSError, ValueError) as error:
+    except (
+        InputError,
+        pl.exceptions.PolarsError,
+        OSError,
+        ValueError,
+        EOFError,
+        zlib.error,
+    ) as error:
         raise ManifestError(str(error), param_hint) from error
 
 

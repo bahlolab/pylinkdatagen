@@ -57,12 +57,13 @@ def count_lines(result: ManifestResult) -> list[str]:
     union = result.union
     total = len(result.counts)
     lines += [
-        f"Markers kept by {n} of {total} manifests: {count}"
+        f"Before the position reduction and the frequency join, markers kept by {n} of "
+        f"{total} manifests: {count}"
         for n, count in union.in_manifests.items()
     ]
     if union.conflicting_names:
         lines.append(
-            f"Names left out for a different place or alleles: {union.conflicting_names}"
+            f"Names left out for a different place, alleles or kind (SNV or indel): {union.conflicting_names}"
         )
     if union.repeated_names:
         lines.append(

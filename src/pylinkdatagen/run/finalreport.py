@@ -22,6 +22,7 @@ from pylinkdatagen.io.annotation import (
     dedupe_last,
     filter_annotation,
     filter_maf,
+    has_rs_id,
     read_annotation,
     sniff_format,
     stop_if_maf_emptied,
@@ -167,7 +168,8 @@ def v2_array_annotation(
     native = is_native_array(header)
     everything = frozenset(markers.frame["id"].to_list()) if native else None
     frame = markers.frame.filter(
-        pl.col(pop).is_not_null()
+        (pl.lit(native) | has_rs_id())
+        & pl.col(pop).is_not_null()
         & pl.col("allele_a").is_in(BASES)
         & pl.col("allele_b").is_in(BASES)
         & (pl.col("allele_a") != pl.col("allele_b"))

@@ -317,8 +317,29 @@ def usable(markers: Markers, pop: str) -> Markers:
     return markers.with_frame(frame.filter(keep))
 
 
+def stop_if_maf_emptied(
+    before: int, frame: pl.DataFrame, min_maf: float | None, max_maf: float | None
+) -> None:
+    """Raise, naming the MAF options, when they removed every marker."""
+    given = [
+        f"{name} {value}"
+        for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf))
+        if value is not None
+    ]
+    if before and frame.is_empty() and given:
+        raise InputError(
+            f"{' and '.join(given)} removed every annotation marker for the "
+            "selected population; widen the range."
+        )
+
+
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
-    """Raise on a frequency outside [0, 1], checking only rows that passed the filters."""
+    """Raise on a frequency outside [0, 1] or not a number.
+
+    Callers pass the usable rows (those with a `pop` frequency, inside the regions)
+    before the MAF filter, so a bad annotation stops even when `--min-maf` or
+    `--max-maf` would drop the row (divergence 55).
+    """
     out_of_range = frame.filter(~pl.col(pop).is_between(0, 1))
     if out_of_range.height:
         raise InputError(
@@ -398,6 +419,24 @@ def filter_maf(
     return frame
 
 
+# Annotation frequencies have a few decimals, so a tolerance this small absorbs float
+# error such as 1 - 0.93 = 0.0699...95 without moving a threshold by a real amount.
+MAF_TOLERANCE = 1e-12
+
+
+def filter_minor_allele(
+    frame: pl.DataFrame, pop: str, min_maf: float | None, max_maf: float | None
+) -> pl.DataFrame:
+    """Keep min_maf <= MAF <= max_maf, whichever allele the `pop` frequency is for."""
+    p = pl.col(pop)
+    maf = pl.min_horizontal(p, 1 - p)
+    if min_maf is not None:
+        frame = frame.filter(maf >= min_maf - MAF_TOLERANCE)
+    if max_maf is not None:
+        frame = frame.filter(maf <= max_maf + MAF_TOLERANCE)
+    return frame
+
+
 def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     """Keep 0.4 <= p <= 0.6, the window r997's `-popHetTest` uses."""
     return frame.filter(pl.col(pop).is_between(0.4, 0.6))
@@ -421,8 +460,10 @@ def filter_annotation(
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
     if pop_het_test:
         frame = pop_het_window(frame, pop)
-    frame = filter_maf(frame, pop, min_maf, max_maf)
     check_frequency_range(frame, pop)
+    before = frame.height
+    frame = filter_maf(frame, pop, min_maf, max_maf)
+    stop_if_maf_emptied(before, frame, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

@@ -21,8 +21,10 @@ from pylinkdatagen.io.annotation import (
     check_frequency_range,
     dedupe_last,
     filter_annotation,
+    filter_maf,
     read_annotation,
     sniff_format,
+    stop_if_maf_emptied,
 )
 from pylinkdatagen.io.annotation_v2 import (
     AnnotationHeader,
@@ -84,7 +86,9 @@ class FinalReportReport:
     """Paths that named a file already given, for example through a link; not read."""
 
 
-def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """An array annotation as the markers of a run, in either form.
 
     The original LINKDATAGEN Illumina annotation (`annotIllumina/annot610.txt`) is
@@ -94,7 +98,7 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
     """
     fmt = sniff_format(path)
     if fmt is AnnotationFormat.LINKDATAGEN:
-        return v2_array_annotation(path, pop)
+        return v2_array_annotation(path, pop, min_maf, max_maf)
     if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
         raise InputError(
             f"{path} is not an array annotation for --finalreport "
@@ -102,7 +106,7 @@ def array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
             "original LINKDATAGEN, such as annotIllumina/annot610.txt, or a "
             "version-2 one made by `linkdatagen annot convert-legacy`"
         )
-    return legacy_array_annotation(path, pop)
+    return legacy_array_annotation(path, pop, min_maf, max_maf)
 
 
 def check_array_population(pop: str, populations: Collection[str]) -> None:
@@ -126,15 +130,26 @@ def is_array_annotation(markers: Markers) -> bool:
     return frame["ref"].null_count() == frame.height == frame["alt"].null_count()
 
 
-def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def is_native_array(header: AnnotationHeader) -> bool:
+    """Whether a version-2 array annotation was written by `annot from-manifest`, which
+    records the manifests in `##manifest`."""
+    return "manifest" in header.meta
+
+
+def v2_array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """A version-2 array annotation as the markers of a run.
 
     The alleles are the Top-strand pair, alphabetical, and the frequencies are
     returned as those of allele A, as the original annotation gives them (see
     `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
     markers with a frequency for `pop`, with two different bases as alleles (no indels), not
-    strand-ambiguous (A/T or C/G), and duplicates reduced to the last. Any marker
-    name is kept, so a chip annotation from `annot from-manifest` can hold names
+    strand-ambiguous (A/T or C/G), and duplicates reduced to the last. `min_maf` and
+    `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A frequency
+    after `allele_a_frequencies` and before the duplicates are reduced, so a marker is
+    kept or dropped exactly as r997 does for the same text. Names other than `rs123`
+    are kept only in a file that `annot from-manifest` wrote (see `is_native_array`),
     such as `GSA-rs123`. The header is the file's own.
     """
     markers, header = read_annotation_v2(path)
@@ -146,6 +161,11 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
             "`linkdatagen annot convert-legacy`, or use --vcf"
         )
     check_array_population(pop, header.populations)
+    # Only a file that `annot from-manifest` wrote (it has `##manifest`) keeps names
+    # other than `rs123`; every other file, `annot convert-legacy` output included,
+    # follows r997's rs-only rule.
+    native = is_native_array(header)
+    everything = frozenset(markers.frame["id"].to_list()) if native else None
     frame = markers.frame.filter(
         pl.col(pop).is_not_null()
         & pl.col("allele_a").is_in(BASES)
@@ -153,17 +173,19 @@ def v2_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
+    # The range check reads the stored frequencies of every usable row, so its message
+    # quotes the file and does not depend on `min_maf` or `max_maf`.
+    check_frequency_range(frame, pop)
+    markers = allele_a_frequencies(markers.with_frame(frame), header)
+    before = markers.frame.height
+    frame = filter_maf(markers.frame, pop, min_maf, max_maf)
+    stop_if_maf_emptied(before, frame, min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    check_frequency_range(frame, pop)
-    # A file from `annot convert-legacy` behaves as the legacy annotation it came from,
-    # so r997's rs-name rule stays; only a native version-2 file keeps other names.
-    native = "source_sha256" not in header.meta
-    everything = frozenset(markers.frame["id"].to_list()) if native else None
-    markers = dedupe_last(allele_a_frequencies(markers.with_frame(frame), header))
+    markers = dedupe_last(markers.with_frame(frame))
     markers = dataclasses.replace(markers, unfiltered_ids=everything)
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
@@ -235,17 +257,23 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
     return dataclasses.replace(markers.with_frame(frame), freq_allele="A")
 
 
-def legacy_array_annotation(path: Path, pop: str) -> tuple[Markers, AnnotationHeader]:
+def legacy_array_annotation(
+    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+) -> tuple[Markers, AnnotationHeader]:
     """The original LINKDATAGEN Illumina annotation as the markers of a run.
 
     Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
     only markers with a frequency for `pop`), with duplicate rows reduced to the last.
+    `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A
+    frequency before the duplicates are reduced (see `filter_annotation`).
     The header lists every HapMap population and names the build, which the
     annotation files do not state (see `ARRAY_BUILD`).
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
-    markers = dedupe_last(filter_annotation(markers, pop))
+    markers = dedupe_last(
+        filter_annotation(markers, pop, min_maf=min_maf, max_maf=max_maf)
+    )
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},
         columns=tuple(markers.frame.columns),

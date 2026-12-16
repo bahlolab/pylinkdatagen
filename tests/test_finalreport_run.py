@@ -13,6 +13,7 @@ from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.annotation import filter_maf
 from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
 from pylinkdatagen.run.finalreport import (
@@ -883,6 +884,64 @@ def test_a_version_2_frequency_out_of_range_is_a_stop(
         array_annotation(path, "CEU")
 
     # Assert
+    assert f"Allele frequency out of 0 to 1 range: {frequency}." in str(refused.value)
+
+
+@pytest.mark.divergence(55)
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
+def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
+    tmp_path: Path, option: str
+) -> None:
+    # Arrange: rs2 is out of range and is dropped by the filter, which must not hide it
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=1.2)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **{option: 0.3})
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [({"min_maf": 0.5}, "--min-maf 0.5"), ({"max_maf": 0.01}, "--max-maf 0.01")],
+)
+def test_maf_options_that_remove_every_array_marker_are_named_in_the_error(
+    tmp_path: Path, extra: dict[str, float], named: str
+) -> None:
+    # Arrange: one marker at 0.3 that both options drop
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "G"), ceu=0.3)]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **extra)
+
+    # Assert
+    assert named in str(refused.value)
+    assert "removed every annotation marker" in str(refused.value)
+
+
+@pytest.mark.divergence(55)
+def test_a_version_2_nan_frequency_is_a_stop_with_a_maf_option(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs1", 100, ("A", "G")), v2_row("rs2", 200, ("A", "C"), ceu=np.nan)],
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", min_maf=0.3)
+
+    # Assert
     assert "Allele frequency out of 0 to 1 range" in str(refused.value)
 
 
@@ -1574,3 +1633,116 @@ def test_non_rs_names_are_read_only_for_a_native_version_2_annotation(
     # Assert
     assert set(parsed.samples["S1"].calls) == read
     assert parsed.skipped == skipped
+
+
+BOUNDARY_FREQUENCIES = (0.01, 0.07, 0.93, 0.33, 0.67, 0.43, 0.57, 0.5, 0.96)
+"""Allele-A frequencies whose `1 - m` differs from the decimal in floats."""
+
+
+def write_boundary_annotation(path: Path) -> None:
+    """A legacy annotation of one A/G SNP per boundary frequency (rs1, rs2, ...)."""
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [columns] + [
+        f"rs{i + 1}\trs{i + 1}\t1\t*\t{0.1 * (i + 1):.1f}\t{1000 * (i + 1)}"
+        f"\tA/G\t{freq}\t{na}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+    ]
+    path.write_text("\n".join(rows) + "\n")
+
+
+def r997_min_maf_keeps(min_maf: float) -> list[str]:
+    """Names r997 keeps for `-minMAF`, from the allele-A text and float arithmetic."""
+    return [
+        f"rs{i + 1}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+        if not (freq < min_maf or freq > (1 - min_maf))
+    ]
+
+
+def r997_max_maf_keeps(max_maf: float) -> list[str]:
+    """Names r997 keeps for `-maxMAF`."""
+    return [
+        f"rs{i + 1}"
+        for i, freq in enumerate(BOUNDARY_FREQUENCIES)
+        if not (freq > max_maf and freq < (1 - max_maf))
+    ]
+
+
+@pytest.mark.parametrize("form", ["legacy", "converted"])
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
+@pytest.mark.parametrize("threshold", [0.07, 0.33, 0.43])
+def test_maf_option_keeps_the_boundary_markers_r997_keeps(
+    tmp_path: Path, threshold: float, option: str, form: str
+) -> None:
+    # Arrange
+    legacy = tmp_path / "legacy.txt"
+    write_boundary_annotation(legacy)
+    converted = tmp_path / "converted.tsv.gz"
+    write_legacy_conversion(converted, convert_legacy(legacy))
+    path = {"legacy": legacy, "converted": converted}[form]
+    expected = (r997_min_maf_keeps if option == "min_maf" else r997_max_maf_keeps)(
+        threshold
+    )
+
+    # Act
+    kept = array_annotation(path, "CEU", **{option: threshold})[0].frame["id"]
+
+    # Assert
+    assert kept.to_list() == expected
+
+
+@pytest.mark.divergence(55)
+@pytest.mark.parametrize("option", ["min_maf", "max_maf"])
+def test_a_legacy_frequency_out_of_range_is_a_stop_with_a_maf_option(
+    tmp_path: Path, option: str
+) -> None:
+    # Arrange: the first row is out of range and the filter would drop it
+    path = tmp_path / "legacy.txt"
+    write_boundary_annotation(path)
+    first = f"A/G\t{BOUNDARY_FREQUENCIES[0]}\t"
+    path.write_text(path.read_text().replace(first, "A/G\t1.2\t", 1))
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", **{option: 0.3})
+
+    # Assert
+    assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
+
+
+@pytest.mark.divergence(55)
+def test_max_maf_drops_a_stored_frequency_at_one_minus_the_threshold() -> None:
+    # Arrange: 1 - 0.43 is 0.5700000000000001, so r997 drops a stored 0.57
+    frame = pl.DataFrame({"CEU": [0.57]})
+
+    # Act
+    kept = filter_maf(frame, "CEU", None, 0.43)
+
+    # Assert
+    assert 1 - 0.43 > 0.57
+    assert kept.is_empty()
+
+
+def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 is outside the range, so the earlier one stays, as in r997
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C"), ceu=0.4),
+            v2_row("rs7", 710, ("A", "C"), ceu=0.01),
+            v2_row("rs8", 800, ("A", "C"), ceu=0.4),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", min_maf=0.1)
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700, 800]

@@ -21,7 +21,14 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.io.annotation import Regions, in_regions, region_mask
+from pylinkdatagen.io.annotation import (
+    Regions,
+    check_frequency_range,
+    filter_minor_allele,
+    in_regions,
+    region_mask,
+    stop_if_maf_emptied,
+)
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes.brlmm import tally
 from pylinkdatagen.io.genotypes.vcf import (
@@ -140,6 +147,18 @@ class RunConfig:
     callable_beds: CallableBeds = field(default_factory=CallableBeds)
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
+    min_maf: float | None = None
+    """Lower bound on the minor allele frequency in `pop`, from 0 to 0.5.
+
+    The VCF route compares the minor allele frequency. The FinalReport route compares
+    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
+    """
+    max_maf: float | None = None
+    """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5.
+
+    The VCF route compares the minor allele frequency. The FinalReport route compares
+    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
+    """
     duplicate_vcfs: tuple[Path, ...] = ()
     """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
@@ -250,6 +269,8 @@ class RunSummary:
     tool: str
     annotation: dict[str, str]
     population: str
+    min_maf: float | None
+    max_maf: float | None
     vcfs: list[str]
     duplicate_vcfs: list[str]
     samples: list[str]
@@ -289,7 +310,9 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
     file, as r997 `-data i` does, or a version-2 one), as `array_annotation` reads it.
     """
     if config.final_reports:
-        return array_annotation(config.annotation, config.pop)
+        return array_annotation(
+            config.annotation, config.pop, config.min_maf, config.max_maf
+        )
     return read_annotation_v2(config.annotation)
 
 
@@ -372,6 +395,34 @@ def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> M
     if regions:
         frame = in_regions(frame, regions)
     return markers.with_frame(frame)
+
+
+def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Markers:
+    """Keep the markers whose minor allele frequency is within the MAF options.
+
+    A marker at a threshold is kept whichever allele the annotation lists.
+    """
+    frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
+    return markers.with_frame(frame)
+
+
+def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
+    """The VCF route's `--min-maf` and `--max-maf`, with the checks that go with them.
+
+    A FinalReport run is left alone, since its annotation reader has applied the
+    options to the allele-A frequency, as r997 does, before it drops duplicate rows.
+    Without either option the markers pass unchanged and the frequencies are not
+    checked. With either, every usable `pop` frequency must first be a number from 0
+    to 1 (divergence 55), and the options must leave some marker.
+    """
+    if config.final_reports or (config.min_maf is None and config.max_maf is None):
+        return markers
+    check_frequency_range(markers.frame, pop)
+    kept = filter_maf_on_vcf_route(markers, pop, config)
+    stop_if_maf_emptied(
+        markers.frame.height, kept.frame, config.min_maf, config.max_maf
+    )
+    return kept
 
 
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
@@ -561,7 +612,11 @@ def run_pipeline(
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
-        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
+        usable = apply_maf_options(
+            filter_chromosomes(raw.markers, config.pop, config.regions),
+            config.pop,
+            config,
+        )
         require_markers(usable.frame)
         markers, dropped_par = drop_pseudoautosomal(
             usable, raw.header.meta.get("build", "")
@@ -589,7 +644,11 @@ def run_pipeline(
         tallies = tally(called_genotypes.calls)
         qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     relatedness = check_relatedness(
-        called, called_genotypes, inputs, config, relatedness_report
+        called,
+        called_genotypes,
+        inputs,
+        config,
+        relatedness_report,
     )
     mendel = mendel_errors(qc)
     action_calls = mendel_action_calls(mendel, config.mendel)
@@ -640,6 +699,8 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         tool=tool_version(),
         annotation={"path": str(config.annotation), **result.header.meta},
         population=config.pop,
+        min_maf=config.min_maf,
+        max_maf=config.max_maf,
         vcfs=[str(p) for p in config.vcfs],
         duplicate_vcfs=[str(p) for p in config.duplicate_vcfs],
         samples=list(result.inputs.vcf_names),

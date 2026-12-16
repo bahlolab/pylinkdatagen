@@ -18,7 +18,7 @@ from test_run import (
 )
 from typer.testing import CliRunner
 
-from pylinkdatagen.cli import app
+from pylinkdatagen.cli import app, population_test_warning
 from pylinkdatagen.model import MISSING, AnnotationFormat, Genotypes, Markers
 from pylinkdatagen.options import (
     MendelAction,
@@ -659,6 +659,48 @@ def test_population_tests_note_is_empty_when_every_individual_is_covered() -> No
 
     # Assert
     assert note is None
+
+
+def test_population_tests_note_is_empty_without_autosomal_sites(
+    tmp_path: Path,
+) -> None:
+    # Arrange: only X is tested, so there is no autosomal site to cover.
+    inputs = window_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--regions", "X", "--pop-het-test", "summary")
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "not reliable" not in result.output
+    summary = json.loads((inputs["out"] / "run.json").read_text())
+    assert summary["population_test_note"] is None
+
+
+def test_population_test_warning_names_a_variant_only_vcf_for_vcf_runs() -> None:
+    # Arrange
+    note = "low call coverage (0.30 in F C1)"
+
+    # Act
+    text = population_test_warning(note, True)
+
+    # Assert
+    assert note in text
+    assert "variant-only VCF" in text
+
+
+def test_population_test_warning_does_not_blame_a_vcf_for_finalreport_runs() -> None:
+    # Arrange
+    note = "low call coverage (0.30 in F C1)"
+
+    # Act
+    text = population_test_warning(note, False)
+
+    # Assert
+    assert note in text
+    assert "VCF" not in text
 
 
 def test_no_marker_in_the_window_stops_the_run_before_the_genotypes_are_read(

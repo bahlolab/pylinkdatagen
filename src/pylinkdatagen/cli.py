@@ -261,6 +261,19 @@ def parse_callable(specs: list[str]) -> "CallableBeds":
     return CallableBeds(shared, per_sample)
 
 
+def population_test_warning(note: str, read_vcfs: bool) -> str:
+    """The warning for a population test on poorly covered individuals."""
+    cause = (
+        ", which is few on a variant-only VCF"
+        if read_vcfs
+        else ", so individuals with many missing calls give chi-squares that mean little"
+    )
+    return (
+        f"the population tests are not reliable: {note}. They count only the "
+        f"markers that have a call{cause}; see the troubleshooting page."
+    )
+
+
 @contextmanager
 def clean_warnings() -> Generator[None]:
     """Print the package's warnings as `Warning: <message>` lines when raised.
@@ -649,9 +662,10 @@ def run(
     summary = summarise(result, config)
     if summary.population_test_note:
         typer.echo(
-            f"Warning: the population tests are not reliable: "
-            f"{summary.population_test_note}. They count only the markers that have "
-            "a call, which is few on a variant-only VCF; see the troubleshooting page.",
+            "Warning: "
+            + population_test_warning(
+                summary.population_test_note, result.vcf_report is not None
+            ),
             err=True,
         )
     autosomes = any(slot != X_CHROMOSOME for slot in result.linkage.chromosomes)

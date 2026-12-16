@@ -561,6 +561,8 @@ def population_test_note(
     """
     if config.pop_het_test is None and not config.best_pop_test:
         return None
+    if usable_sites == 0:
+        return None
     columns = [person.column for person in people]
     covered = call_coverage(
         genotypes.calls[autosomal_rows(markers)][:, columns], usable_sites

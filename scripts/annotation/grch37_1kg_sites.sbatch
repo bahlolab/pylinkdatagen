@@ -84,7 +84,8 @@ done
 
 # Genotype-free copy of the whole panel, for the build step's conflict check.
 panel="panel/chr${chrom}.sites.bcf"
-if [ ! -s "$panel.csi" ]; then
+# Rebuilt when missing or older than a fresh download of the VCF.
+if [ ! -s "$panel.csi" ] || [ "vcf/$vcf_name" -nt "$panel" ]; then
     bcftools view --threads 3 -G -Ob -o "$panel.part" "vcf/$vcf_name"
     mv "$panel.part" "$panel"
     bcftools index -f "$panel"

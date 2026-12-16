@@ -112,6 +112,12 @@ def annot_build(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
+    if phase3_deletions and not panel_vcf:
+        raise typer.BadParameter(
+            "--phase3-deletions changes how --panel-vcf records are read, so it "
+            "needs at least one --panel-vcf",
+            param_hint="--phase3-deletions",
+        )
     config = AnnotConfig(
         sites=tuple(sites),
         genetic_map=genetic_map,

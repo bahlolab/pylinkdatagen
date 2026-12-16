@@ -60,7 +60,10 @@ def panel_conflicts(
     # One file at a time keeps memory to one chromosome's panel records.
     return pl.concat(
         panel_exclusions(
-            sites, read_panel_records([path]), min_span_af, phase3_deletions
+            sites,
+            read_panel_records([path], read_svlen=phase3_deletions),
+            min_span_af,
+            phase3_deletions,
         )
         for path in panel_vcfs
     ).unique()

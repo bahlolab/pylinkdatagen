@@ -63,21 +63,36 @@ def allele_frequency(value: object, index: int) -> float | None:
     return float(value)  # ty: ignore[invalid-argument-type]
 
 
-def allele_length(value: object, index: int) -> int | None:
-    """The |SVLEN| of the `index`-th ALT from an INFO value (scalar or per-ALT tuple)."""
+def allele_length(value: object, index: int, n_alts: int) -> int | None:
+    """The |SVLEN| of the `index`-th of `n_alts` ALTs from an INFO value.
+
+    A per-ALT tuple gives each ALT its own value, and ALTs beyond it get None. A
+    scalar is used only when the record has one ALT, since it cannot say which ALT
+    it belongs to. A value that is not an integer is None.
+    """
     if isinstance(value, tuple):
         value = value[index] if index < len(value) else None
-    return None if value is None else abs(int(value))  # ty: ignore[invalid-argument-type]
+    elif n_alts > 1:
+        value = None
+    try:
+        return None if value is None else abs(int(value))  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError):
+        return None
 
 
-def read_panel_file(path: Path) -> pl.DataFrame:
-    """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`)."""
+def read_panel_file(path: Path, read_svlen: bool = False) -> pl.DataFrame:
+    """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`).
+
+    `svlen` is read only when `read_svlen` is set (the phase 3 rules use it), and is
+    null otherwise.
+    """
     columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
     with closing(VCF(str(path), lazy=True, threads=2)) as vcf:
         for variant in vcf:
             info = variant.INFO
             af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
-            svlen = info.get("SVLEN")
+            svlen = info.get("SVLEN") if read_svlen else None
+            n_alts = len(variant.ALT)
             for index, alt in enumerate(variant.ALT):
                 columns["chrom"].append(variant.CHROM)
                 columns["pos"].append(variant.POS)
@@ -86,13 +101,13 @@ def read_panel_file(path: Path) -> pl.DataFrame:
                 columns["svtype"].append(svtype)
                 columns["end"].append(end)
                 columns["af"].append(allele_frequency(af, index))
-                columns["svlen"].append(allele_length(svlen, index))
+                columns["svlen"].append(allele_length(svlen, index, n_alts))
     return pl.DataFrame(columns, schema=RECORD_SCHEMA)
 
 
-def read_panel_records(paths: Sequence[Path]) -> pl.DataFrame:
+def read_panel_records(paths: Sequence[Path], read_svlen: bool = False) -> pl.DataFrame:
     """Stack panel files as chrom (bare names), pos, ref, alt, svtype, end, af, svlen."""
-    records = pl.concat([read_panel_file(p) for p in paths], how="vertical")
+    records = pl.concat([read_panel_file(p, read_svlen) for p in paths], how="vertical")
     return records.with_columns(bare_chroms(pl.col("chrom")))
 
 

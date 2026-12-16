@@ -8,14 +8,14 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 
 ## Install
 
-The repository is private, so the install URL needs an SSH key that is added to your GitHub account. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen` and an SSH key that is added to your GitHub account. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
 
 ```sh
 uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
 linkdatagen --help
 ```
 
-A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth setup-git` after `gh auth login`, or use a personal access token, and then use `git+https://github.com/...` instead. To try the tool without installing it, run it once with `uvx`:
+A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth login` and then `gh auth setup-git`. After that, use `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0` instead. To try the tool without installing it, run it once with `uvx`:
 
 ```sh
 uvx --from "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help

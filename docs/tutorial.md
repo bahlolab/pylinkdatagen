@@ -4,7 +4,7 @@ This tutorial takes you from installing `linkdatagen` to a MERLIN LOD table. It 
 
 The commands on this page are tested. A test runs the shell blocks that are marked as runnable, so they do not drift from the code. Blocks that need GitHub credentials, a download or a cluster are not run.
 
-<details>
+<details markdown="1">
 <summary>How the test treats each block</summary>
 
 A comment above each block says how the test treats it.
@@ -19,14 +19,14 @@ A comment above each block says how the test treats it.
 
 ## Step 1. Install the tool
 
-The repository is private, so GitHub must know who you are. The simplest way is an SSH key that is added to your GitHub account. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`, and GitHub must know who you are. The simplest way is an SSH key that is added to your GitHub account. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
 
 <!-- tutorial: install -->
 ```sh
 uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
 ```
 
-A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, there are two other ways. Sign in with `gh auth login` and run `gh auth setup-git`, or use a personal access token with read access to the repository. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0`.
+A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0`.
 
 Check the install. The command prints `linkdatagen` and its version number.
 
@@ -41,14 +41,14 @@ If the shell cannot find the command, add the folder that `uv tool dir --bin` pr
 
 `linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. The MERLIN licence does not allow us to redistribute it, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`.
 
-First clone the repository at the tag. The clone also gives you the example scripts used below. If you signed in with `gh auth login`, use `gh repo clone`. If you have no SSH key, first run `gh config set git_protocol https`.
+First clone the repository at the tag. The clone also gives you the example scripts used below. This command needs the same SSH key as Step 1.
 
 <!-- tutorial: skip-network -->
 ```sh
-gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0
+git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git
 ```
 
-With an SSH key, `git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git` does the same.
+If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login` and run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. Run `gh config set git_protocol https` first. You can also clone the `https://` address with a git credential helper.
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
@@ -82,11 +82,15 @@ A run needs a pedigree, genotype calls and an annotation.
 
 ## Step 4. Download the annotation
 
-The GRCh38 annotation is an asset of the same GitHub release as the tool. It is private, like the repository. Download it in a browser, then check it.
+The GRCh38 annotation is an asset of the same GitHub release as the tool. It is private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+
+Download the annotation in a browser, then check it.
 
 1. Open the `v0.1.0` release on the repository's Releases page and sign in to GitHub.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
-3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If it fails, download the file again.
+3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, download the file again.
+
+On macOS, Safari may unpack the `.gz` file after the download. If the check cannot find the `.gz` file, turn off "Open safe files after downloading" in Safari or use another browser. Then download the file again.
 
 On Linux, use `sha256sum`:
 
@@ -117,14 +121,14 @@ gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30
 
 **Option B. `curl`.** Follow these steps.
 
-Step 1. Make a personal access token on GitHub with read access to the repository. Put it in `GITHUB_TOKEN`. Keep it out of shared files.
+a. Make a personal access token on GitHub with read access to the repository. Put it in `GITHUB_TOKEN`. Keep it out of shared files.
 
 <!-- tutorial: skip-network -->
 ```sh
 export GITHUB_TOKEN=...
 ```
 
-Step 2. List the release's assets. In the output, find the `id` next to the `name` of the annotation and of its `.sha256` file.
+b. List the release's assets. In the output, find the `id` next to the `name` of the annotation and of its `.sha256` file.
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -132,7 +136,7 @@ curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
 ```
 
-Step 3. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.
+c. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -142,7 +146,7 @@ curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ANNOTATION_ASSET_ID
 ```
 
-Step 4. Download the `.sha256` file in the same way, with its own asset ID.
+d. Download the `.sha256` file in the same way, with its own asset ID.
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -152,15 +156,17 @@ curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
   https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/SHA256_ASSET_ID
 ```
 
-Step 5. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
+e. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
 
 ## Step 5. Check sex and relatedness
+
+This step is for real data. The simulated family in Step 6 needs no check, so you can skip to Step 6 now.
 
 `linkdatagen run` checks sex and relatedness itself, but the checks only warn by default (`--sex-check warn`, `--relatedness-check warn`).
 
 The run goes on, and writes the MERLIN files, whatever the checks find.
 
-A wrong sex or a swapped sample gives wrong linkage results, so check both before the run, with a tool that works on the whole genome, and then read every warning that the run prints and every QC table it writes. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
+A wrong sex or a swapped sample gives wrong linkage results, so check both before the run. Use a tool that works on the whole genome. Then read every warning that the run prints and every QC table it writes. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
 
 <!-- tutorial: skip-external -->
 ```sh
@@ -176,7 +182,7 @@ The repository has a script that simulates a three-generation family of 14 peopl
 
 A fully penetrant dominant trait is planted on chromosome 1 at 31 cM, and an X-linked recessive trait on X. Nothing in the data is real.
 
-The script is `scripts/simulate_family.py` in the clone from the previous section, and it is a uv script, so `uv run` fetches what it needs.
+The script is `scripts/simulate_family.py` in the clone from Step 2, and it is a uv script, so `uv run` fetches what it needs.
 
 <!-- tutorial: run -->
 ```sh

@@ -203,6 +203,7 @@ def annot_from_manifest(
             help="Sites tables (chrom, pos, id, ref, alt, then ALT frequencies) of "
             "the manifests' build. Only the chromosomes they cover are written.",
             exists=True,
+            dir_okay=False,
         ),
     ],
     manifest: Annotated[
@@ -218,7 +219,10 @@ def annot_from_manifest(
     genetic_map: Annotated[
         Path,
         typer.Option(
-            "--map", help="Eagle-format genetic map for the same build.", exists=True
+            "--map",
+            help="Eagle-format genetic map for the same build.",
+            exists=True,
+            dir_okay=False,
         ),
     ],
     out: Annotated[
@@ -230,11 +234,15 @@ def annot_from_manifest(
     ] = "GRCh38",
     male_map: Annotated[
         Path | None,
-        typer.Option(help="Eagle-format male map, for cm_male.", exists=True),
+        typer.Option(
+            help="Eagle-format male map, for cm_male.", exists=True, dir_okay=False
+        ),
     ] = None,
     female_map: Annotated[
         Path | None,
-        typer.Option(help="Eagle-format female map, for cm_female.", exists=True),
+        typer.Option(
+            help="Eagle-format female map, for cm_female.", exists=True, dir_okay=False
+        ),
     ] = None,
     panel: Annotated[
         str | None,
@@ -266,6 +274,7 @@ def annot_from_manifest(
             "it the sites tables alone decide, and the GRCh38 tables hold only "
             "biallelic SNVs, so such sites look clean.",
             exists=True,
+            dir_okay=False,
         ),
     ] = None,
     min_span_af: Annotated[

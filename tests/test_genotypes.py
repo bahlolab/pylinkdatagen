@@ -341,3 +341,18 @@ def test_a_gsa_final_report_with_an_empty_sample_name_is_read_from_the_top_colum
     assert parsed.samples["S1"].calls == {"rs1": "AG", "1:103380393": "CC"}
     assert parsed.skipped == {"GSA-rs7"}
     assert (parsed.compared, parsed.agreeing) == (2, 2)
+
+
+def test_skipped_names_are_collected_from_the_first_sample_only(tmp_path: Path) -> None:
+    # Arrange: S2 has a name that S1 lacks, which no valid file would have.
+    path = tmp_path / "two.FinalReport.txt"
+    path.write_text(
+        "[Data]\nSample ID\tSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+        "S1\trs1\tA\tA\nS1\tcnv1\tA\tA\nS2\trs1\tA\tA\nS2\tcnv2\tA\tA\n"
+    )
+
+    # Act
+    parsed = illumina.parse_final_report(path)
+
+    # Assert
+    assert parsed.skipped == {"cnv1"}

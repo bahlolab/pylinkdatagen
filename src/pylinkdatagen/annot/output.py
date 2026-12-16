@@ -64,6 +64,10 @@ def count_lines(result: ManifestResult) -> list[str]:
         lines.append(
             f"Names left out for a different place or alleles: {union.conflicting_names}"
         )
+    if union.repeated_names:
+        lines.append(
+            f"Names left out because a manifest repeats them: {union.repeated_names}"
+        )
     if union.reduced_markers:
         lines.append(
             "Markers left out as copies of another marker at the same position and "

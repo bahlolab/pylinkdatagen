@@ -210,6 +210,7 @@ def parse_final_report(
         if by_sample and sample_col is not None:
             needed = max(needed, sample_col)
         first = None
+        first_seen = ""
         for line in handle:
             fields = line.rstrip("\n").split("\t")
             if len(fields) <= needed:
@@ -220,6 +221,7 @@ def parse_final_report(
                 else sample_default
             )
             names.setdefault(sample)
+            first_seen = first_seen or sample
             # A wanted sample is kept even when none of its rows are rs-like or annotation markers.
             kept = wanted is None or sample in wanted
             if kept:
@@ -228,7 +230,8 @@ def parse_final_report(
             if RS_ID.fullmatch(snp) is None and (
                 pass_through is None or snp not in pass_through
             ):
-                parsed.skipped.add(snp)
+                if sample == first_seen:
+                    parsed.skipped.add(snp)
                 continue
             first = sample if first is None else first
             if compare and reference is not None and sample == first:

@@ -724,7 +724,9 @@ def test_a_name_repeated_in_one_manifest_is_left_out_of_the_union(
 
     # Assert
     assert "rs1000" not in set(result.annotation["id"])
-    assert result.union.conflicting_names == 1
+    assert result.union.repeated_names == 1
+    assert result.union.conflicting_names == 0
+    assert "repeats them: 1" in "\n".join(count_lines(result))
 
 
 def test_a_plus_strand_probe_without_top_alleles_does_not_conflict_with_a_top_one(
@@ -1161,3 +1163,70 @@ def test_a_build_text_for_another_build_is_a_stop_that_quotes_it() -> None:
     # Act and assert
     with pytest.raises(ManifestError, match="build hg19, not GRCh38"):
         select_markers(probes, "GRCh38")
+
+
+def sites_with(tmp_path: Path, extra: str) -> Path:
+    path = tmp_path / "sites.tsv"
+    path.write_text((DATA / "sites.tsv").read_text() + extra)
+    return path
+
+
+def test_positions_with_several_site_records_are_counted_on_their_own(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a second record at 1,100,000, where a marker sits.
+    sites = sites_with(tmp_path, "chr1\t1100000\trsX\tG\tC\t0.2\t0.2\t0.2\n")
+    config = ManifestConfig(
+        manifests=(DATA / "manifest.csv",),
+        sites=(sites,),
+        genetic_map=DATA / "map.txt",
+        build="GRCh38",
+        panel="synthetic",
+        map_name="synthetic",
+        frequencies="synthetic",
+    )
+
+    # Act
+    result = build_from_manifest(config)
+
+    # Assert
+    assert result.union.dropped["multiallelic_site"] == 1
+    assert result.union.dropped["no_site_at_position"] == 1  # as in the fixture
+
+
+def test_a_non_integer_position_in_the_sites_is_blamed_on_the_sites(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    sites = sites_with(tmp_path, "chr1\tabc\trsY\tA\tG\t0.2\t0.2\t0.2\n")
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(sites), "--map", str(DATA / "map.txt"),
+            "--out", str(tmp_path / "gsa.tsv.gz"),
+        ],
+    )  # fmt: skip
+
+    # Assert
+    assert result.exit_code == 2
+    assert "SITES" in result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+def test_a_sites_folder_is_refused_before_building(tmp_path: Path) -> None:
+    # Act
+    result = CliRunner().invoke(
+        app,
+        [
+            "annot", "from-manifest", "--manifest", str(DATA / "manifest.csv"),
+            str(tmp_path), "--map", str(DATA / "map.txt"),
+            "--out", str(tmp_path / "gsa.tsv.gz"),
+        ],
+    )  # fmt: skip
+
+    # Assert
+    assert result.exit_code == 2
+    assert "directory" in result.output.lower() or "folder" in result.output.lower()

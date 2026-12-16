@@ -138,6 +138,9 @@ class UnionCounts:
     that holds a name but left its probe out (an unsupported strand, say) does not count."""
     conflicting_names: int
     """Names whose position or alleles differ between manifests, left out."""
+    repeated_names: int
+    """Names left out because a manifest holds them more than once (a FinalReport could
+    not tell the probes apart), not counted in `conflicting_names`."""
     reduced_markers: int
     """Markers left out because another marker has the same chromosome, position and
     alleles and was preferred (see `reduce_shared_positions`)."""
@@ -391,11 +394,22 @@ def forward_frequencies(markers: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFr
     A site's `ref` and `alt` are forward-strand bases. They equal the marker's Top
     alleles, or their complement when the Top strand is the reverse strand. A marker
     whose site has other alleles gets no frequency. The result has the boolean columns
-    `has_site` and `matched` besides the markers and their frequencies.
+    `has_site`, `matched` and `multiallelic_site` (several site records at the position,
+    so none is used) besides the markers and their frequencies.
     """
     pops = population_columns(sites)
-    single = drop_multiallelic(sites.with_columns(bare_chroms(pl.col("chrom"))))
+    bare = sites.with_columns(bare_chroms(pl.col("chrom")))
+    single = drop_multiallelic(bare)
+    several = (
+        bare.group_by("chrom", "pos")
+        .len()
+        .filter(pl.col("len") > 1)
+        .select("chrom", "pos", pl.lit(True).alias("multiallelic_site"))
+    )
     joined = markers.join(
+        several, on=["chrom", "pos"], how="left", maintain_order="left"
+    ).with_columns(pl.col("multiallelic_site").fill_null(False))
+    joined = joined.join(
         single.select("chrom", "pos", "ref", "alt", *pops),
         on=["chrom", "pos"],
         how="left",
@@ -443,7 +457,7 @@ def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
 
 def union_markers(
     per_manifest: Sequence[pl.DataFrame], places: Sequence[pl.DataFrame]
-) -> tuple[pl.DataFrame, dict[int, int], int]:
+) -> tuple[pl.DataFrame, dict[int, int], int, int]:
     """The markers of several manifests as one table, one row per marker name.
 
     `places` holds `probe_places` of every manifest. A name that every manifest
@@ -455,7 +469,8 @@ def union_markers(
     that any manifest repeats. The markers have the extra column `manifests`, the
     number of manifests that hold the name in any probe, kept or not, which is how many
     FinalReports can report it. Returns the markers, the number of markers by how many
-    manifests kept them, and the number of kept names left out.
+    manifests kept them, the number of kept names left out for a different place or
+    alleles, and the number left out because a manifest repeats them.
     """
     conflicting = (
         pl.concat(places, how="vertical")
@@ -469,7 +484,7 @@ def union_markers(
             .alias("alleles"),
         )
         .filter(pl.col("repeated") | (pl.col("places") > 1) | (pl.col("alleles") > 1))
-        .select("id")
+        .select("id", "repeated")
     )
     stacked = pl.concat(per_manifest, how="vertical")
     summary = stacked.group_by("id").agg(pl.len().alias("n"))
@@ -491,7 +506,9 @@ def union_markers(
     )
     by_count = consistent["n"].value_counts()
     in_manifests = dict(sorted(zip(by_count["n"], by_count["count"], strict=True)))
-    return markers, in_manifests, summary.height - consistent.height
+    flagged = summary.join(conflicting, on="id", how="inner")
+    repeated = flagged.filter(pl.col("repeated")).height
+    return markers, in_manifests, flagged.height - repeated, repeated
 
 
 def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
@@ -550,12 +567,14 @@ def manifest_counts(
 def at_stage[**P, T](
     param_hint: str, step: Callable[P, T], *args: P.args, **kwargs: P.kwargs
 ) -> T:
-    """Call `step`; an `InputError` that names no parameter gets `param_hint`."""
+    """Call `step`. A problem with the input it reads (an `InputError` that names no
+    parameter, or an unreadable or malformed file) becomes a `ManifestError` with
+    `param_hint`."""
     try:
         return step(*args, **kwargs)
     except ManifestError:
         raise
-    except InputError as error:
+    except (InputError, pl.exceptions.PolarsError, OSError, ValueError) as error:
         raise ManifestError(str(error), param_hint) from error
 
 
@@ -594,7 +613,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         counts[path.name] = manifest_counts(probes, markers, dropped, mismatch)
         selected.append(markers)
         places.append(probe_places(probes))
-    united, in_manifests, conflicting = union_markers(selected, places)
+    united, in_manifests, conflicting, repeated = union_markers(selected, places)
     combined, reduced = reduce_shared_positions(united)
     if combined.is_empty():
         raise ManifestError(
@@ -634,8 +653,10 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         )
         panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
     joined = forward_frequencies(inside, sites)
+    several = joined.filter(pl.col("multiallelic_site"))
+    left_out["multiallelic_site"] = several.height
     sited = joined.filter(pl.col("has_site"))
-    left_out["no_site_at_position"] = joined.height - sited.height
+    left_out["no_site_at_position"] = joined.height - sited.height - several.height
     agreeing = sited.filter(pl.col("matched"))
     left_out["site_alleles_differ"] = sited.height - agreeing.height
     has_frequency = agreeing.filter(pl.any_horizontal(pl.col(*pops).is_not_null()))
@@ -655,7 +676,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     mapped = at_stage(
         "--map",
         add_genetic_positions,
-        has_frequency.drop("has_site", "matched"),
+        has_frequency.drop("has_site", "matched", "multiallelic_site"),
         at_stage("--map", read_eagle_map, config.genetic_map),
     )
     for column, (option, sex_map) in sex_maps.items():
@@ -681,5 +702,5 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         "manifest": ",".join(names),
         "manifest_sha256": ",".join(file_sha256(p) for p in config.manifests),
     }
-    union = UnionCounts(in_manifests, conflicting, reduced, left_out)
+    union = UnionCounts(in_manifests, conflicting, repeated, reduced, left_out)
     return ManifestResult(annotation, meta, counts, union)

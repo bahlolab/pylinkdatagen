@@ -12,7 +12,9 @@ written by the scripts that `linkdatagen run` sets up:
 It reads `merlin_*_<stem>-parametric.tbl` (and, with --nonparametric,
 `merlin_*_<stem>-nonparametric.tbl`), joins the chromosomes on a cumulative
 centimorgan axis, and writes `<out>.html`, `<out>.png`, `<out>.svg` and the merged
-table `<out>.tsv`.
+table `<out>.tsv`, one row per position with columns chr, position_cm, cum_cm, lod and
+(with the overlay) exlod. The two tables are joined on chromosome and position in cM
+rounded to 3 decimals, and each curve is drawn from its own rows.
 """
 
 from __future__ import annotations
@@ -43,9 +45,16 @@ FONT = "Helvetica Neue, Helvetica, Arial, sans-serif"
 
 
 def chromosome_number(label: str) -> int:
-    """Map a CHR value (`7`, `X`, `23` or `999`) to a number, with X as 23."""
-    text = str(label).strip().upper()
-    return X_CHROMOSOME if text in X_LABELS else int(text)
+    """Map a CHR value (`7`, `chr7`, `X`, `23` or `999`) to a number, with X as 23.
+
+    Raises ValueError for any other label, such as Y, XY or MT.
+    """
+    text = str(label).strip().upper().removeprefix("CHR")
+    if text in X_LABELS:
+        return X_CHROMOSOME
+    if text.isdigit() and 1 <= int(text) <= X_CHROMOSOME:
+        return int(text)
+    raise ValueError(text)
 
 
 def chromosome_name(number: int) -> str:
@@ -61,8 +70,10 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
     """Read a MERLIN table by column name (any case), with numbers parsed.
 
     Rows whose CHR is `na` (the two score-range rows that start each nonparametric
-    analysis) are dropped. `pos` becomes `cm`, times 100 only when it is in Morgans
-    (the parametric table; the nonparametric table is already in cM). Numeric
+    analysis) are dropped. `cm` is the LABEL column of a parametric table when it is
+    a number, else POS times 100 (that POS is in Morgans); in the nonparametric
+    table POS is already in cM. Raises PlotError for a chromosome label that is not
+    1 to 22, X, 23 or 999. Numeric
     columns keep `-INF` as -inf and turn `na` and NaN into null. Raises PlotError,
     naming the file, when it is empty or lacks a required column.
     """
@@ -76,6 +87,14 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
         raise PlotError(f"{path} has no {', '.join(missing).upper()} column")
     numeric = [c for c in ("pos", "lod", "hlod", "exlod") if c in raw.columns]
     raw = raw.filter(pl.col("chr").str.strip_chars().str.to_uppercase() != "NA")
+    for value in raw["chr"].unique().to_list():
+        try:
+            chromosome_number(value)
+        except ValueError as error:
+            raise PlotError(
+                f"{path} has the chromosome label {value!r}; only 1 to 22, X, 23 "
+                "and 999 are plotted"
+            ) from error
     table = raw.with_columns(
         pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
         *[
@@ -87,8 +106,12 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
             for c in numeric
         ],
     )
-    scale = 100 if morgans else 1
-    return table.with_columns((pl.col("pos") * scale).round(4).alias("cm"))
+    cm = pl.col("pos") * 100 if morgans else pl.col("pos")
+    if morgans and "label" in table.columns:
+        # POS has four decimals in Morgans; LABEL holds the map position in cM.
+        label_cm = pl.col("label").str.strip_chars().cast(pl.Float64, strict=False)
+        cm = pl.coalesce(label_cm, cm)
+    return table.with_columns(cm.round(3).alias("cm"))
 
 
 STEM_FILE = re.compile(r"merlin_[^_]+_(?P<stem>.+)-parametric\.tbl$")
@@ -115,8 +138,27 @@ def choose_stem(folder: Path, stem: str | None) -> str:
 
 
 def find_tables(folder: Path, stem: str, kind: str) -> list[Path]:
-    """Per-chromosome tables for a stem; the `genome/` folder is not searched."""
-    return sorted(folder.glob(f"merlin_*_{stem}-{kind}.tbl"))
+    """Per-chromosome tables for a stem; the `genome/` folder is not searched.
+
+    The glob also matches longer stems that end in this one (`x_recessive` for
+    `recessive`), so the file name is checked again against the exact pattern.
+    """
+    exact = re.compile(rf"merlin_[^_]+_{re.escape(stem)}-{kind}\.tbl")
+    return sorted(
+        p for p in folder.glob(f"merlin_*_{stem}-{kind}.tbl") if exact.fullmatch(p.name)
+    )
+
+
+def require_tables(folder: Path, stem: str) -> list[Path]:
+    """The parametric tables of a stem; PlotError names the pattern and stems found."""
+    paths = find_tables(folder, stem, "parametric")
+    if not paths:
+        found = ", ".join(find_stems(folder)) or "none"
+        raise PlotError(
+            f"No merlin_<chr>_{stem}-parametric.tbl files in {folder}; "
+            f"stems found: {found}"
+        )
+    return paths
 
 
 def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame:
@@ -162,18 +204,18 @@ def load_exlod(paths: list[Path], analysis: str) -> pl.DataFrame:
         how="diagonal_relaxed",
     ).with_columns(analysis_name(pl.col("analysis")).alias("analysis"))
     present = sorted(table["analysis"].drop_nulls().unique().to_list())
+    if not present:
+        raise PlotError("The nonparametric tables hold no analyses")
     table = table.filter(pl.col("analysis").str.to_lowercase() == analysis.lower())
     if table.is_empty():
         raise PlotError(
             f"No analysis {analysis!r} in the nonparametric tables; present: "
             + ", ".join(present)
         )
-    return (
-        table.drop_nulls("exlod")
-        .group_by("chr", "cm")
-        .agg(pl.col("exlod").max())
-        .sort("chr", "cm")
-    )
+    table = table.drop_nulls("exlod")
+    if table.is_empty():
+        raise PlotError(f"Analysis {analysis!r} has no usable ExLOD values")
+    return table.group_by("chr", "cm").agg(pl.col("exlod").max()).sort("chr", "cm")
 
 
 def chromosome_offsets(table: pl.DataFrame) -> pl.DataFrame:
@@ -314,13 +356,11 @@ def end_labels(
     order = sorted(names, key=lambda c: height[c])
     nudge = {c: 0 for c in names}
     if abs(height[order[0]] - height[order[1]]) < 14:
-        nudge[order[0]], nudge[order[1]] = 7, -7
-    span = (top - LOD_FLOOR) / PLOT_HEIGHT
+        nudge[order[0]], nudge[order[1]] = 7, -7  # pixels, down is positive
     colors = {"lod": LOD_COLOR, "exlod": EXLOD_COLOR}
     layers = []
     for column, text in names.items():
-        at = ends[column] - nudge[column] * span
-        row = [{"x": merged["cum_cm"].max(), "y": at, "t": text}]
+        row = [{"x": merged["cum_cm"].max(), "y": ends[column], "t": text}]
         layers.append(
             text_layer(
                 row,
@@ -329,6 +369,7 @@ def end_labels(
                 align="left",
                 baseline="middle",
                 dx=SERIES_DX,
+                dy=nudge[column],
                 color=INK,
                 fontSize=11,
                 fontWeight="bold",
@@ -337,7 +378,12 @@ def end_labels(
         )
         layers.append(
             alt.Chart(alt.Data(values=row))
-            .mark_rule(color=colors[column], strokeWidth=2, strokeCap="round")
+            .mark_rule(
+                color=colors[column],
+                strokeWidth=2,
+                strokeCap="round",
+                yOffset=nudge[column],
+            )
             .encode(
                 x=alt.value(PLOT_WIDTH + SERIES_DX - 22),
                 x2=alt.value(PLOT_WIDTH + SERIES_DX - 6),
@@ -399,6 +445,20 @@ def hover_layers(base: alt.Chart, y: alt.Scale, has_exlod: bool) -> list[alt.Cha
     )
     rule = base.mark_rule(color="#6b6b6b", strokeWidth=1).transform_filter(near)
     return [pick, rule]
+
+
+def default_title(label: str) -> str:
+    """The plot title for a MODEL label."""
+    return f"Genome-wide LOD scores, {label} model"
+
+
+def caption_for(folder: Path, stem: str, files: int, clipped: bool) -> str:
+    """The grey source line, with a note when LODs below the floor are drawn at it."""
+    caption = (
+        f"Source: MERLIN tables in {folder.resolve().name}/ ({stem}), "
+        f"{files} chromosome files."
+    )
+    return caption + " LOD values below -2 are drawn at -2." if clipped else caption
 
 
 def build_chart(
@@ -477,12 +537,18 @@ def build_chart(
         "lod_text",
         "exlod_text",
     ]
-    data = alt.Data(
-        values=shown.select(c for c in keep if c in shown.columns).to_dicts()
-    )
-    base = alt.Chart(data).encode(
-        x=alt.X("cum_cm:Q", scale=x, axis=None), detail="chr:N"
-    )
+
+    def curve_base(column: str) -> alt.Chart:
+        """A chart on the curve's own rows, so gaps in the other series do not break it."""
+        rows = shown.drop_nulls(f"{column}_plot")
+        data = alt.Data(
+            values=rows.select(c for c in keep if c in rows.columns).to_dicts()
+        )
+        return alt.Chart(data).encode(
+            x=alt.X("cum_cm:Q", scale=x, axis=None), detail="chr:N"
+        )
+
+    base = curve_base("lod")
     line = {"strokeWidth": 2, "strokeJoin": "round", "strokeCap": "round", "clip": True}
     layers = [bands, *rule_layers, rule_text]
     layers.append(
@@ -492,9 +558,9 @@ def build_chart(
     )
     if has_exlod:
         layers.append(
-            base.mark_line(color=EXLOD_COLOR, **line).encode(
-                y=alt.Y("exlod_plot:Q", scale=y)
-            )
+            curve_base("exlod")
+            .mark_line(color=EXLOD_COLOR, **line)
+            .encode(y=alt.Y("exlod_plot:Q", scale=y))
         )
         layers += end_labels(
             merged, {"lod": "parametric LOD", "exlod": exlod_label}, top, y, x
@@ -618,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         args.stem = choose_stem(args.folder, args.stem)
-        paths = find_tables(args.folder, args.stem, "parametric")
+        paths = require_tables(args.folder, args.stem)
         parametric = load_parametric(paths, args.label)
         exlod = load_nonparametric(args)
     except PlotError as error:
@@ -627,17 +693,12 @@ def main(argv: list[str] | None = None) -> int:
     merged, offsets = merge_tables(parametric, exlod)
     label = merged["model"][0]
     alt.theme.register("healy", enable=False)(healy_theme)
-    caption = (
-        f"Source: MERLIN tables in {args.folder.resolve().name}/ ({args.stem}), "
-        f"{len(paths)} chromosome files."
-    )
-    if is_clipped(merged):
-        caption += " LOD values below -2 are drawn at -2."
+    caption = caption_for(args.folder, args.stem, len(paths), is_clipped(merged))
     with alt.theme.enable("healy"):
         shared = (
             merged,
             offsets,
-            args.title or f"Genome-wide LOD scores, {label} model",
+            args.title or default_title(label),
             subtitle_for(merged, exlod is not None),
             caption,
             f"exLOD ({args.nonparametric})",

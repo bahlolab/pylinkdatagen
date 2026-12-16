@@ -25,24 +25,27 @@ LABEL = "Rare_dominant"
 
 @pytest.fixture
 def folder(tmp_path: Path) -> Path:
+    # Real precision: POS is Morgans at four decimals, LABEL is cM at three, so
+    # POS * 100 (0.27) differs from the LABEL (0.274) that the nonparametric POS has.
     (tmp_path / "merlin_1_dominant-parametric.tbl").write_text(
         PARAMETRIC
-        + f"1\t0.0\tm1\t{LABEL}\t-1.0\t1\t0\n1\t0.003\tm2\t{LABEL}\t2.4\t1\t0\n"
-        + f"1\t0.5\tm3\t{LABEL}\t0.1\t1\t0\n"
+        + f"1\t0.0000\t0.000\t{LABEL}\t-1.0\t1\t0\n"
+        + f"1\t0.0027\t0.274\t{LABEL}\t2.4\t1\t0\n"
+        + f"1\t0.5000\t50.000\t{LABEL}\t0.1\t1\t0\n"
     )
     # X is labelled 999 and chromosome 2 is missing.
     (tmp_path / "merlin_23_dominant-parametric.tbl").write_text(
         PARAMETRIC
-        + f"999\t0.0\tm1\t{LABEL}\t-3.0\t1\t0\n999\t0.2\tm2\t{LABEL}\t-INF\t1\t0\n"
-        + f"999\t0.4\tm3\t{LABEL}\tna\t1\t0\n999\t0.6\tm4\t{LABEL}\t0.5\t1\t0\n"
+        + f"999\t0.0\t0\t{LABEL}\t-3.0\t1\t0\n999\t0.2\t20\t{LABEL}\t-INF\t1\t0\n"
+        + f"999\t0.4\t40\t{LABEL}\tna\t1\t0\n999\t0.6\t60\t{LABEL}\t0.5\t1\t0\n"
     )
     # Nonparametric POS is in cM, ANALYSIS is "<trait> [<name>]", and each
     # analysis starts with two rows that have na for CHR and POS.
     (tmp_path / "merlin_1_dominant-nonparametric.tbl").write_text(
         NONPARAMETRIC
         + NA_ROWS
-        + "1\t0.3\tm2\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t1.1\t0.1\n"
-        + "1\t0.3\tm2\tdisease [ALL]\t1\t1\t1\t0.1\t1\t0.9\t0.1\n"
+        + "1\t0.274\t0.274\tdisease [Pairs]\t1\t1\t1\t0.1\t1\t1.1\t0.1\n"
+        + "1\t0.274\t0.274\tdisease [ALL]\t1\t1\t1\t0.1\t1\t0.9\t0.1\n"
     )
     return tmp_path
 
@@ -67,7 +70,39 @@ def test_parametric_parsing_handles_x_label_and_missing_values(folder: Path) -> 
     assert table["cm"].max() == pytest.approx(60.0)
 
 
-def test_nonparametric_na_rows_and_bracketed_analysis(folder: Path) -> None:
+def test_parametric_cm_comes_from_the_label_column(folder: Path) -> None:
+    # Arrange / Act
+    table = parametric(folder)
+
+    # Assert
+    assert 0.274 in table.filter(pl.col("chr") == 1)["cm"].to_list()
+    assert 0.27 not in table["cm"].to_list()
+
+
+def test_cm_falls_back_to_pos_when_label_is_a_marker_name(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.0027\trs123\tA\t1.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert table["cm"].to_list() == [0.27]
+
+
+def test_nonparametric_na_rows_are_dropped(folder: Path) -> None:
+    # Arrange
+    paths = plot_lod.find_tables(folder, "dominant", "nonparametric")
+
+    # Act
+    table = plot_lod.load_exlod(paths, "Pairs")
+
+    # Assert
+    assert table["cm"].to_list() == [0.274]
+
+
+def test_analysis_is_matched_inside_the_brackets(folder: Path) -> None:
     # Arrange
     paths = plot_lod.find_tables(folder, "dominant", "nonparametric")
 
@@ -76,7 +111,6 @@ def test_nonparametric_na_rows_and_bracketed_analysis(folder: Path) -> None:
 
     # Assert
     assert table["exlod"].to_list() == [1.1]
-    assert table["cm"].to_list() == [0.3]
 
 
 def test_unknown_analysis_lists_those_present(folder: Path) -> None:
@@ -91,7 +125,35 @@ def test_unknown_analysis_lists_those_present(folder: Path) -> None:
     assert "ALL" in str(error.value) and "Pairs" in str(error.value)
 
 
-def test_units_differ_and_positions_join(folder: Path) -> None:
+def test_header_only_nonparametric_table_says_no_analyses(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-nonparametric.tbl"
+    path.write_text(NONPARAMETRIC)
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.load_exlod([path], "Pairs")
+
+    # Assert
+    assert "no analyses" in str(error.value)
+
+
+def test_analysis_with_only_na_exlod_is_an_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-nonparametric.tbl"
+    path.write_text(
+        NONPARAMETRIC + "1\t0.1\t0.1\tdisease [Pairs]\t1\t1\t1\t0.1\t1\tna\t0.1\n"
+    )
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.load_exlod([path], "Pairs")
+
+    # Assert
+    assert "no usable ExLOD" in str(error.value)
+
+
+def test_real_precision_curves_join_on_one_row(folder: Path) -> None:
     # Arrange
     exlod = plot_lod.load_exlod(
         plot_lod.find_tables(folder, "dominant", "nonparametric"), "Pairs"
@@ -100,10 +162,32 @@ def test_units_differ_and_positions_join(folder: Path) -> None:
     # Act
     merged, _ = plot_lod.merge_tables(parametric(folder), exlod)
 
-    # Assert: 0.003 Morgans and 0.3 cM are one position, so one row holds both.
-    row = merged.filter((pl.col("chr") == 1) & (pl.col("cm") == 0.3))
+    # Assert: both tables put the marker at 0.274 cM, so one row holds both values.
+    row = merged.filter((pl.col("chr") == 1) & (pl.col("cm") == 0.274))
     assert row.height == 1
     assert row["lod"].to_list() == [2.4] and row["exlod"].to_list() == [1.1]
+
+
+def test_each_curve_is_drawn_from_its_own_rows(folder: Path) -> None:
+    # Arrange
+    exlod = plot_lod.load_exlod(
+        plot_lod.find_tables(folder, "dominant", "nonparametric"), "Pairs"
+    )
+    merged, offsets = plot_lod.merge_tables(parametric(folder), exlod)
+
+    # Act
+    spec = plot_lod.build_chart(merged, offsets, "t", "s", "c").to_dict()
+
+    # Assert
+    layers = spec["vconcat"][0]["layer"]
+    ex_layer = next(
+        layer
+        for layer in layers
+        if layer.get("encoding", {}).get("y", {}).get("field") == "exlod_plot"
+        and layer["mark"]["type"] == "line"
+    )
+    ex_data = ex_layer["data"]["values"]
+    assert len(ex_data) == 1
 
 
 def test_floor_applies_to_plotted_column_only(folder: Path) -> None:
@@ -119,7 +203,7 @@ def test_floor_applies_to_plotted_column_only(folder: Path) -> None:
     assert plot_lod.subtitle_for(merged, False).count("max LOD 2.40") == 1
 
 
-def test_offsets_accumulate_and_rows_sort_by_chr_and_cm(folder: Path) -> None:
+def test_offsets_accumulate_over_present_chromosomes(folder: Path) -> None:
     # Arrange / Act
     merged, offsets = plot_lod.merge_tables(parametric(folder), None)
 
@@ -127,8 +211,16 @@ def test_offsets_accumulate_and_rows_sort_by_chr_and_cm(folder: Path) -> None:
     assert offsets["name"].to_list() == ["1", "X"]
     assert offsets["start"].to_list() == [0.0, 50.0]
     assert offsets["centre"].to_list() == [25.0, 80.0]
-    assert merged["chr"].to_list() == sorted(merged["chr"].to_list())
     assert merged["cum_cm"].max() == pytest.approx(110.0)
+
+
+def test_rows_sort_by_chr_and_cm(folder: Path) -> None:
+    # Arrange / Act
+    merged, _ = plot_lod.merge_tables(parametric(folder), None)
+
+    # Assert
+    keys = merged.select("chr", "cm").rows()
+    assert keys == sorted(keys)
 
 
 def test_top_of_axis_covers_a_high_exlod(folder: Path) -> None:
@@ -161,27 +253,62 @@ def test_nan_lod_becomes_null(tmp_path: Path) -> None:
     assert table["lod"].is_nan().sum() == 0
 
 
-def test_empty_table_and_missing_exlod_name_the_file(tmp_path: Path) -> None:
+def test_empty_table_names_the_file(tmp_path: Path) -> None:
     # Arrange
     empty = tmp_path / "merlin_1_s-parametric.tbl"
     empty.write_text("")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.load_parametric([empty])
+
+    # Assert
+    assert str(empty) in str(error.value)
+
+
+def test_nonparametric_table_without_exlod_names_the_file(tmp_path: Path) -> None:
+    # Arrange
     no_ex = tmp_path / "merlin_1_s-nonparametric.tbl"
     no_ex.write_text("CHR\tPOS\tANALYSIS\tLOD\n1\t0.1\tD [Pairs]\t1\n")
 
     # Act
-    with pytest.raises(plot_lod.PlotError) as empty_error:
-        plot_lod.load_parametric([empty])
-    with pytest.raises(plot_lod.PlotError) as ex_error:
+    with pytest.raises(plot_lod.PlotError) as error:
         plot_lod.load_exlod([no_ex], "Pairs")
 
     # Assert
-    assert str(empty) in str(empty_error.value)
-    assert str(no_ex) in str(ex_error.value)
+    assert str(no_ex) in str(error.value)
 
 
-def test_png_is_written(folder: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("value", ["Y", "XY", "MT", "chrM"])
+def test_unsupported_chromosome_label_names_file_and_value(
+    tmp_path: Path, value: str
+) -> None:
     # Arrange
-    pytest.importorskip("vl_convert")
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + f"{value}\t0.0\tm\tA\t1.0\t1\t0\n")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert str(path) in str(error.value) and repr(value) in str(error.value)
+
+
+def test_chr_prefix_is_accepted(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "chrX\t0.0\tm\tA\t1.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert table["chr"].to_list() == [23]
+
+
+def test_png_and_tsv_are_written(folder: Path, tmp_path: Path) -> None:
+    # Arrange
     out = tmp_path / "plot"
 
     # Act
@@ -197,9 +324,7 @@ def test_png_is_written(folder: Path, tmp_path: Path) -> None:
     assert "-inf" in out.with_suffix(".tsv").read_text()
 
 
-def test_bad_label_returns_one_and_lists_labels(
-    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_bad_label_returns_one(folder: Path, tmp_path: Path) -> None:
     # Arrange
     args = ["--folder", str(folder), "--out", str(tmp_path / "p"), "--label", "zzz"]
 
@@ -208,6 +333,18 @@ def test_bad_label_returns_one_and_lists_labels(
 
     # Assert
     assert status == 1
+
+
+def test_bad_label_lists_the_labels_present(
+    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    args = ["--folder", str(folder), "--out", str(tmp_path / "p"), "--label", "zzz"]
+
+    # Act
+    plot_lod.main(args)
+
+    # Assert
     assert LABEL in capsys.readouterr().err
 
 
@@ -227,22 +364,83 @@ def test_several_labels_without_label_option_is_an_error(
     assert "A, B" in capsys.readouterr().err
 
 
-def test_stem_is_found_or_listed(tmp_path: Path) -> None:
+def test_only_stem_is_found(tmp_path: Path) -> None:
     # Arrange
     (tmp_path / "merlin_1_one-parametric.tbl").write_text(PARAMETRIC)
 
     # Act
     found = plot_lod.choose_stem(tmp_path, None)
+
+    # Assert
+    assert found == "one"
+
+
+def test_several_stems_are_listed(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_one-parametric.tbl").write_text(PARAMETRIC)
     (tmp_path / "merlin_1_two-parametric.tbl").write_text(PARAMETRIC)
+
+    # Act
     with pytest.raises(plot_lod.PlotError) as error:
         plot_lod.choose_stem(tmp_path, None)
 
     # Assert
-    assert found == "one"
     assert "one, two" in str(error.value)
 
 
-def test_title_has_model_and_subtitle_does_not(folder: Path) -> None:
+def test_stem_match_is_exact(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_recessive-parametric.tbl").write_text(PARAMETRIC)
+    (tmp_path / "merlin_1_x_recessive-parametric.tbl").write_text(PARAMETRIC)
+
+    # Act
+    found = plot_lod.find_tables(tmp_path, "recessive", "parametric")
+
+    # Assert
+    assert [p.name for p in found] == ["merlin_1_recessive-parametric.tbl"]
+
+
+def test_wrong_stem_names_pattern_and_lists_stems(
+    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    args = ["--folder", str(folder), "--stem", "nope", "--out", str(tmp_path / "p")]
+
+    # Act
+    status = plot_lod.main(args)
+
+    # Assert
+    err = capsys.readouterr().err
+    assert status == 1
+    assert "merlin_<chr>_nope-parametric.tbl" in err and "dominant" in err
+
+
+def test_wrong_folder_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    args = ["--folder", str(tmp_path / "missing"), "--out", str(tmp_path / "p")]
+
+    # Act
+    status = plot_lod.main(args)
+
+    # Assert
+    assert status == 1
+    assert "No merlin_" in capsys.readouterr().err
+
+
+def test_title_names_the_model_label(folder: Path) -> None:
+    # Arrange
+    merged, _ = plot_lod.merge_tables(parametric(folder), None)
+
+    # Act
+    title = plot_lod.default_title(merged["model"][0])
+
+    # Assert
+    assert LABEL in title
+
+
+def test_subtitle_does_not_repeat_the_model_label(folder: Path) -> None:
     # Arrange
     merged, _ = plot_lod.merge_tables(parametric(folder), None)
 
@@ -256,7 +454,7 @@ def test_title_has_model_and_subtitle_does_not(folder: Path) -> None:
 def test_subtitle_says_no_positive_lod_when_all_nonpositive(tmp_path: Path) -> None:
     # Arrange
     (tmp_path / "merlin_1_s-parametric.tbl").write_text(
-        PARAMETRIC + "1\t0.0\tm\tA\t0.0\t1\t0\n1\t0.2\tm\tA\t-1.0\t1\t0\n"
+        PARAMETRIC + "1\t0.0\t0\tA\t0.0\t1\t0\n1\t0.2\t20\tA\t-1.0\t1\t0\n"
     )
     table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
     merged, _ = plot_lod.merge_tables(table, None)
@@ -268,23 +466,30 @@ def test_subtitle_says_no_positive_lod_when_all_nonpositive(tmp_path: Path) -> N
     assert "no positive LOD" in subtitle
 
 
-def test_caption_notes_clipping_only_when_it_occurs(
-    folder: Path, tmp_path: Path
-) -> None:
+def test_caption_notes_clipping_when_it_occurs(folder: Path) -> None:
     # Arrange
-    pytest.importorskip("vl_convert")
-    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
-        PARAMETRIC + "1\t0.0\tm\tA\t0.5\t1\t0\n"
-    )
-    clipped, _ = plot_lod.merge_tables(parametric(folder), None)
-    clear = plot_lod.merge_tables(
-        plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric")),
-        None,
-    )[0]
+    merged, _ = plot_lod.merge_tables(parametric(folder), None)
 
-    # Act / Assert
-    assert plot_lod.is_clipped(clipped)
-    assert not plot_lod.is_clipped(clear)
+    # Act
+    caption = plot_lod.caption_for(folder, "dominant", 2, plot_lod.is_clipped(merged))
+
+    # Assert
+    assert "drawn at -2" in caption
+
+
+def test_caption_is_silent_without_clipping(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.0\t0\tA\t0.5\t1\t0\n"
+    )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+    merged, _ = plot_lod.merge_tables(table, None)
+
+    # Act
+    caption = plot_lod.caption_for(tmp_path, "s", 1, plot_lod.is_clipped(merged))
+
+    # Assert
+    assert "drawn at" not in caption
 
 
 def test_html_has_hover_and_static_output_does_not(folder: Path) -> None:
@@ -303,9 +508,10 @@ def test_html_has_hover_and_static_output_does_not(folder: Path) -> None:
 def test_23_chromosomes_label_in_two_rows(tmp_path: Path) -> None:
     # Arrange
     for chrom in range(1, 24):
+        end = 30.0 if chrom == 1 else 0.6
         (tmp_path / f"merlin_{chrom}_s-parametric.tbl").write_text(
             PARAMETRIC
-            + f"{chrom}\t0.0\tm\tA\t0.1\t1\t0\n{chrom}\t{30.0 if chrom == 1 else 0.6}\tm\tA\t0.2\t1\t0\n"
+            + f"{chrom}\t0.0\t0\tA\t0.1\t1\t0\n{chrom}\t{end}\t{end * 100}\tA\t0.2\t1\t0\n"
         )
     table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
     merged, offsets = plot_lod.merge_tables(table, None)

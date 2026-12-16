@@ -7,8 +7,8 @@
 #     the sites tables (each chromosome also needs panel/chr<N>.sites.bcf from
 #     grch38_1kg_panel.sbatch); with ANNOT that file is used and no sites tables are needed.
 #   BUILD=grch37: the trio comes from the phase 3 release VCFs that grch37_1kg_sites.sbatch
-#     downloaded into vcf/. A child that is not in the main release file is taken from
-#     its supporting/related_samples_vcf file, which this script downloads into
+#     downloaded into vcf/. Trio members that are not in the main release file (the child) are taken from
+#     the supporting/related_samples_vcf file, which this script downloads into
 #     vcf/related/, and the parts are merged per chromosome. ANNOT is required (the
 #     GRCh37 release annotation). Phase 3 holds only GT, with no DP or GQ, and its
 #     genotypes are statistically phased and imputed with no missing calls. The depth
@@ -53,12 +53,14 @@ case "$BUILD" in
     *) echo "BUILD must be grch37 or grch38" >&2; exit 1 ;;
 esac
 module load bcftools/1.23 uv
+OUT=$(realpath "$OUT"); SRC=$(realpath "$SRC")
+[ -z "${ANNOT:-}" ] || ANNOT=$(realpath "$ANNOT")
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 cd "$OUT"
 
 if [ -n "${CHROMS:-}" ]; then
     :
-elif [ "$BUILD" = grch37 ]; then
+elif [ "$BUILD" = grch37 ] || [ -n "${ANNOT:-}" ]; then
     CHROMS="$(seq -s ' ' 1 22) X"
 else
     CHROMS=$(ls sites/*.tsv.gz | sed 's|sites/chr||; s|\.tsv\.gz||' | sort -V | tr '\n' ' ')
@@ -196,7 +198,7 @@ summary="trio/summary_${TRIO}_${BUILD}_chr${tag}.tsv"
                     (c in ps) ? ps[c] : "NA", (c in pe) ? pe[c] : "NA", (c in ul) ? ul[c] : "NA"
                 ta += after[c]; tm += m; ts += sel[c]; tu += ul[c]
             }
-            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", tu
+            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", (length(ul) ? tu : "NA")
         }' "$run/SNP_TotalCountPerChromosome.txt" "$run/MendelErrorsPerChromosome.txt" \
         "$run/SNP_SelectedCountPerChromosome.txt" "$run/unlikely.tsv" \
         | sort -t$'\t' -k1,1n | awk '$1 == "all" { total = $0; next } { print } END { print total }'

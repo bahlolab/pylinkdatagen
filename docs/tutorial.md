@@ -82,11 +82,11 @@ A run needs a pedigree, genotype calls and an annotation.
 
 ## Step 4. Download the annotation
 
-The annotations are assets of the GitHub releases. The GRCh38 annotation is in release v0.1.0, and later versions of the tool use the same file. The GRCh37 annotation, `grch37_1kg_p3_decode2019.tsv.gz`, is in release v0.2.0. Download it in the same way from the v0.2.0 release page. The assets are private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+The annotations are assets of the same GitHub release as the tool, and each release holds all of them. They are private, like the repository. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
 
 Download the annotation in a browser, then check it.
 
-1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.1.0`. A private repository shows a 404 page if you are not signed in.
+1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.2.0`. A private repository shows a 404 page if you are not signed in.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
 3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
 
@@ -118,7 +118,7 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+gh release download v0.2.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
 **Option B. `curl`.** Follow these steps.
@@ -135,7 +135,7 @@ b. List the release's assets. In the output, find the `id` next to the `name` of
 <!-- tutorial: skip-network -->
 ```sh
 curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.2.0
 ```
 
 c. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.

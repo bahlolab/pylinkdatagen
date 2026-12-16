@@ -4,7 +4,7 @@
 
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome, and version 0.2.0 to SNP array data on GRCh37.
 
-**Status:** version 0.2.0 runs `linkdatagen run` on whole-genome sequencing data and on SNP array data, on GRCh38 or GRCh37. It reads per-sample gVCFs and joint-called VCFs. Array data come as a VCF exported from PLINK files, or as Illumina FinalReports. FinalReports work with the original LINKDATAGEN build 37 Illumina annotations, as in the Perl tool. They also work with an annotation built from a chip manifest, such as the Global Screening Array. The releases hold a genome-wide annotation for each build and a Global Screening Array annotation for GRCh37.
+**Status:** version 0.2.0 runs `linkdatagen run` on whole-genome sequencing data and on SNP array data, on GRCh38 or GRCh37. It reads per-sample gVCFs and joint-called VCFs. Array data come as a VCF exported from PLINK files, or as Illumina FinalReports. FinalReports work with the original LINKDATAGEN build 37 Illumina annotations, as in the Perl tool. They also work with an annotation built from a chip manifest, such as the Global Screening Array. Each release holds a genome-wide annotation for each build and a Global Screening Array annotation for GRCh37.
 
 ## Install
 
@@ -25,7 +25,7 @@ The [tutorial](docs/tutorial.md) explains how to build MERLIN, which pylinkdatag
 
 ## Quick start
 
-You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to release v0.1.0. For GRCh37 data, use the GRCh37 annotation attached to release v0.2.0. The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. For GRCh37 data, use the GRCh37 annotation of the same release. The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
 
 ```sh
 linkdatagen run \

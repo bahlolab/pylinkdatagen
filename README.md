@@ -8,7 +8,7 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 
 ## Install
 
-The repository is private. You need collaborator access to `bahlolab/pylinkdatagen` and an SSH key that is added to your GitHub account. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
 
 ```sh
 uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"

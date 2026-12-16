@@ -48,7 +48,7 @@ First clone the repository at the tag. The clone also gives you the example scri
 git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git
 ```
 
-If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login` and run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. Run `gh config set git_protocol https` first. You can also clone the `https://` address with a git credential helper.
+If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. You can also clone the `https://` address with a git credential helper.
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
@@ -76,7 +76,7 @@ A run needs a pedigree, genotype calls and an annotation.
 - Affection status is `1` for unaffected, `2` for affected and `0` for unknown.
 - List every family member, also those with no data. Those without a VCF sample stay in the pedigree as untyped individuals.
 
-**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. [Linkage from whole-genome sequencing](wgs.md) explains how to get such calls, how VCF sample names are matched to pedigree individuals, and the call filters.
+**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
 
 **The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. The next step downloads it.
 
@@ -86,11 +86,13 @@ The GRCh38 annotation is an asset of the same GitHub release as the tool. It is 
 
 Download the annotation in a browser, then check it.
 
-1. Open the `v0.1.0` release on the repository's Releases page and sign in to GitHub.
+1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.1.0`. A private repository shows a 404 page if you are not signed in.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
-3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, download the file again.
+3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
+
 
 On macOS, Safari may unpack the `.gz` file after the download. If the check cannot find the `.gz` file, turn off "Open safe files after downloading" in Safari or use another browser. Then download the file again.
+Do the next check in the folder that holds both files. Move the files there, or use `cd` to go to your download folder. If the run happens on a cluster, copy the annotation to the cluster first, for example with `scp`, and check it again there.
 
 On Linux, use `sha256sum`:
 
@@ -218,7 +220,7 @@ linkdatagen run \
 
 The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line.
 
-Each of linkdatagen's own warnings is a single line that starts with `Warning:`, with no file path or source line after it. Warnings from other packages keep their usual format:
+Each of linkdatagen's own warnings is a single line that starts with `Warning:`, with no file path or source line after it. Warnings from other packages keep their usual format. The last line is:
 
 ```text
 1800 sites called, 1800 after Mendel checks, 600 selected. Outputs in run

@@ -231,11 +231,11 @@ Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM 
 
 ### Plot the LOD across the genome
 
-To see all chromosomes at once, run the plotting script from the clone, in the folder with the MERLIN outputs. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The `--model` option names the model in the file names, and `--nonparametric ALL` overlays the Kong and Cox LOD of the `ALL` analysis when the nonparametric tables exist:
+To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the repository from release v0.2.0 on, so the v0.1.0 clone above does not have it; clone a later release or download the file from the `main` branch. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The `--model` option names the model in the file names, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
 
 <!-- tutorial: skip-network -->
 ```sh
-uv run pylinkdatagen/examples/plot_lod.py --model dominant --out dominant
+uv run ../../../pylinkdatagen/examples/plot_lod.py --model dominant --out dominant
 ```
 
 It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `dominant.tsv` with the chromosome, position in cM, cumulative position and LOD. The repository does not include a plot image, because it depends on your data.

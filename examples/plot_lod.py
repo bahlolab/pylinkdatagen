@@ -30,6 +30,10 @@ X_LABELS = {"X", "23", "999"}
 """MERLIN writes X as 23, and MINX may label it 999 or X."""
 
 PLOT_WIDTH = 900
+PLOT_HEIGHT = 320
+SERIES_DX = 172
+LOD_COLOR = "#257de0"
+EXLOD_COLOR = "#e8730c"
 LOD_FLOOR = -2.0
 SIGNIFICANT = 3.0
 INK = "#3c3c3c"
@@ -245,39 +249,156 @@ def healy_theme() -> alt.theme.ThemeConfig:
                 "titleFontSize": 12,
                 "titleFontWeight": "normal",
             },
-            "axisY": {"grid": True, "gridColor": GRID, "tickCount": 5},
-            "padding": {"left": 20, "right": 130, "top": 20, "bottom": 15},
+            "axisY": {"grid": True, "gridColor": GRID, "gridWidth": 1, "tickCount": 5},
+            "padding": {"left": 20, "right": 300, "top": 20, "bottom": 15},
         }
     }
 
 
-def subtitle_for(merged: pl.DataFrame, exlod: bool) -> str:
-    """Model label, number of positions, and the highest finite LOD with its place."""
+def best_lod(merged: pl.DataFrame) -> dict | None:
+    """The row with the highest finite parametric LOD, or None if none is positive."""
     finite = merged.filter(pl.col("lod").is_finite())
+    if finite.is_empty():
+        return None
     best = finite.sort("lod", descending=True).row(0, named=True)
-    place = f"chromosome {chromosome_name(best['chr'])} at {best['cm']:.1f} cM"
+    return best if best["lod"] > 0 else None
+
+
+def subtitle_for(merged: pl.DataFrame, exlod: bool) -> str:
+    """Number of positions and the highest finite LOD with its place."""
+    best = best_lod(merged)
+    if best is None:
+        summary = "no positive LOD"
+    else:
+        place = f"chromosome {chromosome_name(best['chr'])} at {best['cm']:.1f} cM"
+        summary = f"max LOD {best['lod']:.2f} on {place}"
     extra = " Kong and Cox exLOD overlaid." if exlod else ""
-    return f"{merged.height:,} positions, max LOD {best['lod']:.2f} on {place}.{extra}"
+    return f"{merged.height:,} positions, {summary}.{extra}"
 
 
-def peak_label(
-    merged: pl.DataFrame, column: str, text: str, color: str, x: alt.Scale, y: alt.Scale
+def is_clipped(merged: pl.DataFrame) -> bool:
+    """Whether any plotted LOD or exLOD lies below the floor."""
+    columns = [c for c in ("lod", "exlod") if c in merged.columns]
+    return any(merged.filter(pl.col(c) < LOD_FLOOR).height > 0 for c in columns)
+
+
+def last_value(merged: pl.DataFrame, column: str) -> tuple[float, float]:
+    """The x and plotted value of a curve's last non-null point."""
+    row = merged.drop_nulls(column).sort("cum_cm").row(-1, named=True)
+    return row["cum_cm"], row[column]
+
+
+def text_layer(
+    rows: list[dict], x: alt.Scale, y: alt.Scale, **mark: object
 ) -> alt.Chart:
-    """A direct label above the highest finite point of a curve."""
-    best = merged.filter(pl.col(column).is_finite()).sort(column, descending=True)
-    row = best.row(0, named=True)
-    point = {"x": row["cum_cm"], "y": min(float(row[column]), y.domain[1]), "t": text}
+    """Text marks at data x and y, with `t` as the text."""
     return (
-        alt.Chart(alt.Data(values=[point]))
-        .mark_text(
-            baseline="bottom", dy=-6, color=color, fontSize=11, fontWeight="bold"
-        )
+        alt.Chart(alt.Data(values=rows))
+        .mark_text(**mark)
         .encode(
             x=alt.X("x:Q", scale=x, axis=None),
             y=alt.Y("y:Q", scale=y, title="LOD"),
             text="t:N",
         )
     )
+
+
+def end_labels(
+    merged: pl.DataFrame, names: dict[str, str], top: float, y: alt.Scale, x: alt.Scale
+) -> list[alt.Chart]:
+    """Ink labels at the right end of each curve, nudged apart when they touch."""
+    ends = {c: last_value(merged, f"{c}_plot")[1] for c in names}
+    height = {
+        c: (v - LOD_FLOOR) / (top - LOD_FLOOR) * PLOT_HEIGHT for c, v in ends.items()
+    }
+    order = sorted(names, key=lambda c: height[c])
+    nudge = {c: 0 for c in names}
+    if abs(height[order[0]] - height[order[1]]) < 14:
+        nudge[order[0]], nudge[order[1]] = 7, -7
+    span = (top - LOD_FLOOR) / PLOT_HEIGHT
+    colors = {"lod": LOD_COLOR, "exlod": EXLOD_COLOR}
+    layers = []
+    for column, text in names.items():
+        at = ends[column] - nudge[column] * span
+        row = [{"x": merged["cum_cm"].max(), "y": at, "t": text}]
+        layers.append(
+            text_layer(
+                row,
+                x,
+                y,
+                align="left",
+                baseline="middle",
+                dx=SERIES_DX,
+                color=INK,
+                fontSize=11,
+                fontWeight="bold",
+                clip=False,
+            )
+        )
+        layers.append(
+            alt.Chart(alt.Data(values=row))
+            .mark_rule(color=colors[column], strokeWidth=2, strokeCap="round")
+            .encode(
+                x=alt.value(PLOT_WIDTH + SERIES_DX - 22),
+                x2=alt.value(PLOT_WIDTH + SERIES_DX - 6),
+                y=alt.Y("y:Q", scale=y),
+            )
+        )
+    return layers
+
+
+def chromosome_label_layers(
+    offsets: pl.DataFrame, x: alt.Scale, y: alt.Scale
+) -> list[alt.Chart]:
+    """Chromosome names at band centres; crowded neighbours alternate in two rows."""
+    total = float(offsets["end"].max())
+    rows = offsets.with_columns(
+        (pl.col("length") / total * PLOT_WIDTH).alias("px")
+    ).to_dicts()
+    layers = []
+    for parity in (0, 1):
+        picked = [
+            {"x": r["centre"], "y": LOD_FLOOR, "t": r["name"]}
+            for i, r in enumerate(rows)
+            if (i % 2 if rows[i]["px"] < 18 or rows[i - 1]["px"] < 18 else 0) == parity
+        ]
+        if picked:
+            layers.append(
+                text_layer(
+                    picked,
+                    x,
+                    y,
+                    baseline="top",
+                    color=INK,
+                    fontSize=11,
+                    dy=4 + 12 * parity,
+                )
+            )
+    return layers
+
+
+def hover_layers(base: alt.Chart, y: alt.Scale, has_exlod: bool) -> list[alt.Chart]:
+    """A nearest-point selection on x with a vertical rule and a tooltip."""
+    near = alt.selection_point(
+        name="near",
+        fields=["cum_cm"],
+        nearest=True,
+        on="pointerover",
+        empty=False,
+        clear="pointerout",
+    )
+    tips = [
+        alt.Tooltip("chr_name:N", title="Chromosome"),
+        alt.Tooltip("cm:Q", title="Position (cM)", format=".1f"),
+        alt.Tooltip("lod_text:N", title="LOD"),
+    ] + ([alt.Tooltip("exlod_text:N", title="exLOD")] if has_exlod else [])
+    pick = (
+        base.mark_point(opacity=0, size=60)
+        .encode(y=alt.Y("lod_plot:Q", scale=y), tooltip=tips)
+        .add_params(near)
+    )
+    rule = base.mark_rule(color="#6b6b6b", strokeWidth=1).transform_filter(near)
+    return [pick, rule]
 
 
 def build_chart(
@@ -287,8 +408,10 @@ def build_chart(
     subtitle: str,
     caption: str,
     exlod_label: str = "exLOD",
+    hover: bool = False,
 ) -> alt.TopLevelMixin:
-    """The layered genome-wide LOD chart."""
+    """The layered genome-wide LOD chart; `hover` adds the HTML tooltip layer."""
+    has_exlod = "exlod" in merged.columns
     peaks = [
         float(merged.filter(pl.col(c).is_finite())[c].max() or 0)
         for c in ("lod", "exlod")
@@ -302,82 +425,133 @@ def build_chart(
             alt.Data(values=offsets.filter(pl.int_range(pl.len()) % 2 == 1).to_dicts())
         )
         .mark_rect(color=BAND)
-        .encode(
-            x=alt.X("start:Q", scale=x, axis=None),
-            x2="end:Q",
+        .encode(x=alt.X("start:Q", scale=x, axis=None), x2="end:Q")
+    )
+    rules = [
+        {"y": SIGNIFICANT, "label": "LOD 3, genome-wide significance", "dash": True},
+        {"y": 0.0, "label": "LOD 0", "dash": False},
+        {"y": LOD_FLOOR, "label": "LOD -2, exclusion", "dash": True},
+    ]
+    rule_layers: list[alt.Chart] = []
+    for dash in (True, False):
+        chosen = alt.Data(values=[r for r in rules if r["dash"] is dash])
+        mark = (
+            {"strokeDash": [6, 4], "strokeWidth": 1.5, "color": "#6b6b6b"}
+            if dash
+            else {"strokeWidth": 1, "color": "#6b6b6b"}
         )
-    )
-    ticks = alt.Data(values=offsets.to_dicts())
-    labels = (
-        alt.Chart(ticks)
-        .mark_text(baseline="top", color=INK, fontSize=11, dy=4)
-        .encode(
-            x=alt.X("centre:Q", scale=x),
-            y=alt.datum(LOD_FLOOR),
-            text="name:N",
+        rule_layers.append(
+            alt.Chart(chosen).mark_rule(**mark).encode(y=alt.Y("y:Q", scale=y))
         )
-    )
-    rules = alt.Data(
-        values=[
-            {"y": 0.0, "label": "LOD 0"},
-            {"y": LOD_FLOOR, "label": "LOD -2 (exclusion)"},
-            {"y": SIGNIFICANT, "label": "LOD 3 (significant)"},
-        ]
-    )
-    lines = (
-        alt.Chart(rules)
-        .mark_rule(color="#9a9a9a", strokeDash=[4, 3])
-        .encode(y=alt.Y("y:Q", scale=y))
-    )
     rule_text = (
-        alt.Chart(rules)
+        alt.Chart(alt.Data(values=rules))
         .mark_text(
             align="left", baseline="middle", color="#6b6b6b", fontSize=10, clip=False
         )
         .encode(x=alt.value(PLOT_WIDTH + 8), y=alt.Y("y:Q", scale=y), text="label:N")
     )
-    shown = ("chr", "cum_cm", "lod_plot", "exlod_plot")
+    shown = merged.with_columns(
+        pl.col("chr")
+        .map_elements(chromosome_name, return_dtype=pl.String)
+        .alias("chr_name"),
+        pl.col("lod").round(3).cast(pl.String).fill_null("na").alias("lod_text"),
+        *(
+            [
+                pl.col("exlod")
+                .round(3)
+                .cast(pl.String)
+                .fill_null("na")
+                .alias("exlod_text")
+            ]
+            if has_exlod
+            else []
+        ),
+    )
+    keep = [
+        "chr",
+        "chr_name",
+        "cm",
+        "cum_cm",
+        "lod_plot",
+        "exlod_plot",
+        "lod_text",
+        "exlod_text",
+    ]
     data = alt.Data(
-        values=merged.select(c for c in shown if c in merged.columns).to_dicts()
+        values=shown.select(c for c in keep if c in shown.columns).to_dicts()
     )
     base = alt.Chart(data).encode(
-        x=alt.X("cum_cm:Q", scale=x, axis=None),
-        detail="chr:N",
+        x=alt.X("cum_cm:Q", scale=x, axis=None), detail="chr:N"
     )
-    lod = base.mark_line(color="#2b4a6f", strokeWidth=1.5, clip=True).encode(
-        y=alt.Y("lod_plot:Q", scale=y, title="LOD")
+    line = {"strokeWidth": 2, "strokeJoin": "round", "strokeCap": "round", "clip": True}
+    layers = [bands, *rule_layers, rule_text]
+    layers.append(
+        base.mark_line(color=LOD_COLOR, **line).encode(
+            y=alt.Y("lod_plot:Q", scale=y, title="LOD")
+        )
     )
-    layers = [
-        bands,
-        lines,
-        rule_text,
-        lod,
-        peak_label(merged, "lod", "parametric LOD", "#2b4a6f", x, y),
-    ]
-    if "exlod" in merged.columns:
-        layers.append(peak_label(merged, "exlod", exlod_label, "#b5651d", x, y))
+    if has_exlod:
         layers.append(
-            base.mark_line(color="#b5651d", strokeWidth=1.2, clip=True).encode(
+            base.mark_line(color=EXLOD_COLOR, **line).encode(
                 y=alt.Y("exlod_plot:Q", scale=y)
             )
         )
-    layers.append(labels)
+        layers += end_labels(
+            merged, {"lod": "parametric LOD", "exlod": exlod_label}, top, y, x
+        )
+    best = best_lod(merged)
+    if best is not None:
+        layers.append(
+            text_layer(
+                [
+                    {
+                        "x": best["cum_cm"],
+                        "y": min(best["lod"], top),
+                        "t": f"{best['lod']:.2f}",
+                    }
+                ],
+                x,
+                y,
+                baseline="bottom",
+                dy=-6,
+                color=INK,
+                fontSize=11,
+                fontWeight="bold",
+            )
+        )
+    layers += chromosome_label_layers(offsets, x, y)
+    layers.append(
+        text_layer(
+            [{"x": float(offsets["end"].max()) / 2, "y": LOD_FLOOR, "t": "Chromosome"}],
+            x,
+            y,
+            baseline="top",
+            dy=36,
+            color="#6b6b6b",
+            fontSize=12,
+        )
+    )
+    if hover:
+        layers += hover_layers(base, y, has_exlod)
     chart = alt.layer(*layers).properties(
         width=PLOT_WIDTH,
-        height=320,
+        height=PLOT_HEIGHT,
         title=alt.TitleParams(title, subtitle=subtitle, anchor="start"),
     )
     note = (
         alt.Chart(alt.Data(values=[{"t": caption}]))
         .mark_text(align="left", color="#8a8a8a", fontSize=10, x=0)
         .encode(text="t:N")
-        .properties(width=900, height=14)
+        .properties(width=PLOT_WIDTH, height=14)
     )
     return alt.vconcat(chart, note, spacing=6)
 
 
 def write_outputs(
-    chart: alt.TopLevelMixin, merged: pl.DataFrame, out: str
+    chart: alt.TopLevelMixin,
+    merged: pl.DataFrame,
+    out: str,
+    hover_chart: alt.TopLevelMixin | None = None,
 ) -> list[Path]:
     """Write HTML, PNG, SVG and the merged TSV; return the paths."""
     import vl_convert as vlc
@@ -389,7 +563,7 @@ def write_outputs(
         Path(f"{out}.svg"),
         Path(f"{out}.tsv"),
     ]
-    chart.save(paths[0])
+    (hover_chart or chart).save(paths[0])
     paths[1].write_bytes(vlc.vegalite_to_png(spec, scale=2))
     paths[2].write_text(vlc.vegalite_to_svg(spec))
     columns = ["chr", "cm", "cum_cm", "lod"] + (
@@ -453,17 +627,24 @@ def main(argv: list[str] | None = None) -> int:
     merged, offsets = merge_tables(parametric, exlod)
     label = merged["model"][0]
     alt.theme.register("healy", enable=False)(healy_theme)
+    caption = (
+        f"Source: MERLIN tables in {args.folder.resolve().name}/ ({args.stem}), "
+        f"{len(paths)} chromosome files."
+    )
+    if is_clipped(merged):
+        caption += " LOD values below -2 are drawn at -2."
     with alt.theme.enable("healy"):
-        chart = build_chart(
+        shared = (
             merged,
             offsets,
             args.title or f"Genome-wide LOD scores, {label} model",
             subtitle_for(merged, exlod is not None),
-            f"Source: MERLIN tables in {args.folder.resolve().name}/ ({args.stem}), "
-            f"{len(paths)} chromosome files.",
+            caption,
             f"exLOD ({args.nonparametric})",
         )
-        for path in write_outputs(chart, merged, args.out):
+        chart = build_chart(*shared)
+        hover_chart = build_chart(*shared, hover=True)
+        for path in write_outputs(chart, merged, args.out, hover_chart):
             print(path)
     return 0
 

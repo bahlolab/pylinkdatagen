@@ -251,3 +251,68 @@ def test_title_has_model_and_subtitle_does_not(folder: Path) -> None:
 
     # Assert
     assert LABEL not in subtitle
+
+
+def test_subtitle_says_no_positive_lod_when_all_nonpositive(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.0\tm\tA\t0.0\t1\t0\n1\t0.2\tm\tA\t-1.0\t1\t0\n"
+    )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+    merged, _ = plot_lod.merge_tables(table, None)
+
+    # Act
+    subtitle = plot_lod.subtitle_for(merged, False)
+
+    # Assert
+    assert "no positive LOD" in subtitle
+
+
+def test_caption_notes_clipping_only_when_it_occurs(
+    folder: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    pytest.importorskip("vl_convert")
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.0\tm\tA\t0.5\t1\t0\n"
+    )
+    clipped, _ = plot_lod.merge_tables(parametric(folder), None)
+    clear = plot_lod.merge_tables(
+        plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric")),
+        None,
+    )[0]
+
+    # Act / Assert
+    assert plot_lod.is_clipped(clipped)
+    assert not plot_lod.is_clipped(clear)
+
+
+def test_html_has_hover_and_static_output_does_not(folder: Path) -> None:
+    # Arrange
+    merged, offsets = plot_lod.merge_tables(parametric(folder), None)
+
+    # Act
+    static = plot_lod.build_chart(merged, offsets, "t", "s", "c").to_dict()
+    hover = plot_lod.build_chart(merged, offsets, "t", "s", "c", hover=True).to_dict()
+
+    # Assert
+    assert "params" not in str(static)
+    assert "near" in str(hover)
+
+
+def test_23_chromosomes_label_in_two_rows(tmp_path: Path) -> None:
+    # Arrange
+    for chrom in range(1, 24):
+        (tmp_path / f"merlin_{chrom}_s-parametric.tbl").write_text(
+            PARAMETRIC
+            + f"{chrom}\t0.0\tm\tA\t0.1\t1\t0\n{chrom}\t{30.0 if chrom == 1 else 0.6}\tm\tA\t0.2\t1\t0\n"
+        )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+    merged, offsets = plot_lod.merge_tables(table, None)
+
+    # Act
+    spec = plot_lod.build_chart(merged, offsets, "t", "s", "c").to_dict()
+
+    # Assert
+    assert offsets.height == 23
+    assert str(spec).count("'dy': 16") >= 1

@@ -1,0 +1,346 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["polars", "altair>=5.5", "vl-convert-python"]
+# ///
+"""Draw one genome-wide LOD plot from the per-chromosome MERLIN tables.
+
+Run it after MERLIN, in the folder that holds the `merlin_<chr>_<model>` outputs
+written by the scripts that `linkdatagen run` sets up:
+
+    uv run plot_lod.py --model dominant --out dominant
+
+It reads `merlin_*_<model>-parametric.tbl` (and, with --nonparametric,
+`merlin_*_<model>-nonparametric.tbl`), joins the chromosomes on a cumulative
+centimorgan axis, and writes `<out>.html`, `<out>.png`, `<out>.svg` and the merged
+table `<out>.tsv`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import altair as alt
+import polars as pl
+
+X_CHROMOSOME = 23
+X_LABELS = {"X", "23", "999"}
+"""MERLIN writes X as 23, and MINX may label it 999 or X."""
+
+LOD_FLOOR = -2.0
+SIGNIFICANT = 3.0
+INK = "#3c3c3c"
+GRID = "#e6e6e6"
+BAND = "#f3f3f3"
+FONT = "Helvetica Neue, Helvetica, Arial, sans-serif"
+
+
+def chromosome_number(label: str) -> int:
+    """Map a CHR value (`7`, `X`, `23` or `999`) to a number, with X as 23."""
+    text = str(label).strip().upper()
+    return X_CHROMOSOME if text in X_LABELS else int(text)
+
+
+def chromosome_name(number: int) -> str:
+    """The axis label for a chromosome number."""
+    return "X" if number == X_CHROMOSOME else str(number)
+
+
+def read_table(path: Path) -> pl.DataFrame:
+    """Read a MERLIN table by column name (any case) with numeric columns parsed.
+
+    Columns `chr`, `pos` (converted from Morgans to cM) and every numeric column
+    among `lod`, `hlod`, `exlod` come out as numbers, with `na` and `INF` as null.
+    """
+    raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    raw = raw.rename({name: name.strip().lower() for name in raw.columns})
+    numeric = [c for c in ("pos", "lod", "hlod", "exlod") if c in raw.columns]
+    table = raw.with_columns(
+        pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
+        *[
+            pl.col(c)
+            .str.strip_chars()
+            .cast(pl.Float64, strict=False)
+            .replace([float("inf"), float("-inf")], None)
+            for c in numeric
+        ],
+    )
+    return table.with_columns((pl.col("pos") * 100).alias("cm"))
+
+
+def find_tables(folder: Path, model: str, kind: str) -> list[Path]:
+    """Per-chromosome tables for a model; the `genome/` folder is not searched."""
+    return sorted(folder.glob(f"merlin_*_{model}-{kind}.tbl"))
+
+
+def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame:
+    """Parametric LOD per chromosome and position, the best model row if several."""
+    table = pl.concat([read_table(p) for p in paths], how="diagonal_relaxed")
+    if label is not None:
+        table = table.filter(pl.col("model").str.to_lowercase() == label.lower())
+    return (
+        table.drop_nulls("lod")
+        .group_by("chr", "cm")
+        .agg(pl.col("lod").max())
+        .sort("chr", "cm")
+    )
+
+
+def load_exlod(paths: list[Path], analysis: str) -> pl.DataFrame:
+    """The Kong and Cox LOD (exLOD) of one nonparametric analysis."""
+    table = pl.concat([read_table(p) for p in paths], how="diagonal_relaxed")
+    table = table.filter(pl.col("analysis").str.to_lowercase() == analysis.lower())
+    return (
+        table.drop_nulls("exlod")
+        .group_by("chr", "cm")
+        .agg(pl.col("exlod").max())
+        .sort("chr", "cm")
+    )
+
+
+def chromosome_offsets(table: pl.DataFrame) -> pl.DataFrame:
+    """Start, end and centre of each chromosome present, on a cumulative cM axis."""
+    lengths = table.group_by("chr").agg(pl.col("cm").max().alias("length")).sort("chr")
+    return lengths.with_columns(
+        (pl.col("length").cum_sum() - pl.col("length")).alias("start")
+    ).with_columns(
+        (pl.col("start") + pl.col("length")).alias("end"),
+        (pl.col("start") + pl.col("length") / 2).alias("centre"),
+        pl.col("chr")
+        .map_elements(chromosome_name, return_dtype=pl.String)
+        .alias("name"),
+    )
+
+
+def merge_tables(
+    parametric: pl.DataFrame, exlod: pl.DataFrame | None
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The merged table (with `cum_cm`) and the chromosome offsets."""
+    span = (
+        parametric
+        if exlod is None
+        else pl.concat([parametric.select("chr", "cm"), exlod.select("chr", "cm")])
+    )
+    offsets = chromosome_offsets(span)
+    merged = parametric
+    if exlod is not None:
+        merged = merged.join(exlod, on=["chr", "cm"], how="full", coalesce=True)
+    merged = (
+        merged.join(offsets.select("chr", "start"), on="chr")
+        .with_columns((pl.col("cm") + pl.col("start")).alias("cum_cm"))
+        .drop("start")
+        .sort("cum_cm")
+    )
+    return merged, offsets
+
+
+def healy_theme() -> alt.theme.ThemeConfig:
+    """A plain theme in the manner of Kieran Healy's plots."""
+    return {
+        "config": {
+            "background": "white",
+            "view": {"stroke": None},
+            "font": FONT,
+            "title": {
+                "anchor": "start",
+                "font": FONT,
+                "fontSize": 18,
+                "fontWeight": "bold",
+                "color": INK,
+                "subtitleFont": FONT,
+                "subtitleFontSize": 12,
+                "subtitleColor": "#6b6b6b",
+                "offset": 10,
+            },
+            "axis": {
+                "domain": False,
+                "grid": False,
+                "ticks": False,
+                "labelFont": FONT,
+                "labelColor": INK,
+                "labelFontSize": 11,
+                "titleFont": FONT,
+                "titleColor": INK,
+                "titleFontSize": 12,
+                "titleFontWeight": "normal",
+            },
+            "axisY": {"grid": True, "gridColor": GRID, "tickCount": 5},
+            "padding": {"left": 20, "right": 30, "top": 20, "bottom": 15},
+        }
+    }
+
+
+def subtitle_for(merged: pl.DataFrame, model: str, exlod: bool) -> str:
+    """Model, number of markers, and the highest parametric LOD with its place."""
+    best = merged.drop_nulls("lod").sort("lod", descending=True).row(0, named=True)
+    place = f"chromosome {chromosome_name(best['chr'])} at {best['cm']:.1f} cM"
+    extra = " Kong and Cox exLOD overlaid." if exlod else ""
+    return (
+        f"{model} model, {merged.height:,} positions, "
+        f"max LOD {best['lod']:.2f} on {place}.{extra}"
+    )
+
+
+def build_chart(
+    merged: pl.DataFrame,
+    offsets: pl.DataFrame,
+    title: str,
+    subtitle: str,
+    caption: str,
+) -> alt.TopLevelMixin:
+    """The layered genome-wide LOD chart."""
+    top = max(SIGNIFICANT, float(merged["lod"].max() or 0) + 0.5)
+    y = alt.Scale(domain=[LOD_FLOOR, top], clamp=True, nice=False)
+    x = alt.Scale(domain=[0, float(offsets["end"].max())], nice=False)
+    bands = (
+        alt.Chart(
+            alt.Data(values=offsets.filter(pl.int_range(pl.len()) % 2 == 1).to_dicts())
+        )
+        .mark_rect(color=BAND)
+        .encode(
+            x=alt.X("start:Q", scale=x, axis=None),
+            x2="end:Q",
+        )
+    )
+    ticks = alt.Data(values=offsets.to_dicts())
+    labels = (
+        alt.Chart(ticks)
+        .mark_text(baseline="top", color=INK, fontSize=11, dy=4)
+        .encode(
+            x=alt.X("centre:Q", scale=x),
+            y=alt.datum(LOD_FLOOR),
+            text="name:N",
+        )
+    )
+    rules = alt.Data(
+        values=[
+            {"y": 0.0, "label": "LOD 0"},
+            {"y": LOD_FLOOR, "label": "LOD -2 (exclusion)"},
+            {"y": SIGNIFICANT, "label": "LOD 3 (genome-wide significance)"},
+        ]
+    )
+    lines = (
+        alt.Chart(rules)
+        .mark_rule(color="#9a9a9a", strokeDash=[4, 3])
+        .encode(y=alt.Y("y:Q", scale=y))
+    )
+    rule_text = (
+        alt.Chart(rules)
+        .mark_text(
+            align="left", baseline="bottom", dx=4, dy=-2, color="#6b6b6b", fontSize=10
+        )
+        .encode(x=alt.value(2), y=alt.Y("y:Q", scale=y), text="label:N")
+    )
+    data = alt.Data(values=merged.to_dicts())
+    base = alt.Chart(data).encode(
+        x=alt.X("cum_cm:Q", scale=x, axis=None),
+        detail="chr:N",
+    )
+    lod = base.mark_line(color="#2b4a6f", strokeWidth=1.5, clip=True).encode(
+        y=alt.Y("lod:Q", scale=y, title="LOD")
+    )
+    layers = [bands, lines, rule_text, lod]
+    if "exlod" in merged.columns:
+        layers.append(
+            base.mark_line(color="#b5651d", strokeWidth=1.2, clip=True).encode(
+                y=alt.Y("exlod:Q", scale=y)
+            )
+        )
+    layers.append(labels)
+    chart = alt.layer(*layers).properties(
+        width=900,
+        height=320,
+        title=alt.TitleParams(title, subtitle=subtitle, anchor="start"),
+    )
+    note = (
+        alt.Chart(alt.Data(values=[{"t": caption}]))
+        .mark_text(align="left", color="#8a8a8a", fontSize=10, x=0)
+        .encode(text="t:N")
+        .properties(width=900, height=14)
+    )
+    return alt.vconcat(chart, note, spacing=6)
+
+
+def write_outputs(
+    chart: alt.TopLevelMixin, merged: pl.DataFrame, out: str
+) -> list[Path]:
+    """Write HTML, PNG, SVG and the merged TSV; return the paths."""
+    import vl_convert as vlc
+
+    spec = chart.to_dict()
+    paths = [
+        Path(f"{out}.html"),
+        Path(f"{out}.png"),
+        Path(f"{out}.svg"),
+        Path(f"{out}.tsv"),
+    ]
+    chart.save(paths[0])
+    paths[1].write_bytes(vlc.vegalite_to_png(spec, scale=2))
+    paths[2].write_text(vlc.vegalite_to_svg(spec))
+    columns = ["chr", "cm", "cum_cm", "lod"] + (
+        ["exlod"] if "exlod" in merged.columns else []
+    )
+    merged.select(columns).rename({"cm": "position_cm"}).write_csv(
+        paths[3], separator="\t"
+    )
+    return paths
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Command-line options."""
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--model", default="dominant", help="model name in the file names")
+    p.add_argument(
+        "--folder", type=Path, default=Path("."), help="MERLIN output folder"
+    )
+    p.add_argument("--out", default="lod", help="output prefix")
+    p.add_argument(
+        "--label", help="keep only this MODEL label in the parametric tables"
+    )
+    p.add_argument(
+        "--nonparametric",
+        metavar="ANALYSIS",
+        help="overlay the exLOD of this analysis (for example ALL or Pairs)",
+    )
+    p.add_argument("--title", help="plot title (default: LOD scores, <model>)")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Merge the tables, draw the plot and write the outputs."""
+    args = parse_args(argv)
+    paths = find_tables(args.folder, args.model, "parametric")
+    if not paths:
+        print(
+            f"No merlin_*_{args.model}-parametric.tbl files in {args.folder}",
+            file=sys.stderr,
+        )
+        return 1
+    parametric = load_parametric(paths, args.label)
+    exlod = None
+    if args.nonparametric:
+        np_paths = find_tables(args.folder, args.model, "nonparametric")
+        if not np_paths:
+            print(
+                "No nonparametric tables found; run MERLIN with --pairs.",
+                file=sys.stderr,
+            )
+            return 1
+        exlod = load_exlod(np_paths, args.nonparametric)
+    merged, offsets = merge_tables(parametric, exlod)
+    alt.theme.register("healy", enable=True)(healy_theme)
+    chart = build_chart(
+        merged,
+        offsets,
+        args.title or f"Genome-wide LOD scores, {args.model} model",
+        subtitle_for(merged, args.model, exlod is not None),
+        f"Source: MERLIN tables in {args.folder.resolve().name}/, {len(paths)} chromosome files.",
+    )
+    for path in write_outputs(chart, merged, args.out):
+        print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

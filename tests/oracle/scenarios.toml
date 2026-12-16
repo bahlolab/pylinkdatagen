@@ -171,6 +171,50 @@ steps = [
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
 
+# `-popHetTest` and `-bestPopTest` with the exact annotations above, so that both programs
+# test the same markers. `-binsize 0` selects every marker and `-MendelErrors keep`
+# removes none, so r997's test sees the genotypes that `run` tests (divergences 2 and 14).
+# The four steps of the first scenario write `-popHetTest`'s four modes to separate
+# folders. T-1 is male and A-7 is female.
+[[scenario]]
+name = "illumina_famT_610_pophet_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -popHetTest summary -binsize 0 -MendelErrors keep -outputDir out_summary",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -popHetTest verbose -binsize 0 -MendelErrors keep -outputDir out_verbose",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -popHetTest perChr -binsize 0 -MendelErrors keep -outputDir out_perchr",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -popHetTest perChrVerbose -binsize 0 -MendelErrors keep -outputDir out_perchrverbose",
+]
+
+[[scenario]]
+name = "illumina_famA_610_pophet_exact"
+copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famA.wsl famA.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famA.ped -whichSamplesList famA.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop TSI -popHetTest perChrVerbose -binsize 0 -MendelErrors keep -outputDir out",
+]
+
+# The `bestpop` scenarios first drop the markers that lack a frequency for any population,
+# because `run` tests only markers that have one for `--pop`.
+[[scenario]]
+name = "illumina_famT_610_bestpop_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir base annot && awk -F'\\t' 'NR == 1 {{ print; next }} {{ for (i = 8; i <= 18; i++) if ($i ~ /NA/) next; print }}' /data/annot/annotIllumina/annot610.txt > base/annot610.txt",
+  "perl /oracle/exact_annot.pl base/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -bestPopTest -binsize 0 -MendelErrors keep -outputDir out",
+]
+
+[[scenario]]
+name = "illumina_famA_610_bestpop_exact"
+copy = ["/oracle/pedigrees/famA.ped", "/oracle/pedigrees/famA.wsl"]
+steps = [
+  "mkdir base annot && awk -F'\\t' 'NR == 1 {{ print; next }} {{ for (i = 8; i <= 18; i++) if ($i ~ /NA/) next; print }}' /data/annot/annotIllumina/annot610.txt > base/annot610.txt",
+  "perl /oracle/exact_annot.pl base/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famA.wsl famA.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famA.ped -whichSamplesList famA.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -bestPopTest -binsize 0 -MendelErrors keep -outputDir out",
+]
+
 # Divergence 9: r997 looks up the rows of the X, Y and MT tables by column 1 of a legacy
 # Illumina annotation (the probe ID) but stores them under column 2 (the rs name). The
 # public annotations have the two equal, so the first two scenarios cannot show it. This

@@ -24,6 +24,7 @@ from pylinkdatagen.population_fit import (
     POPULATION_FIT_TABLE,
     fit_individuals,
     fit_rows,
+    fit_status,
     fit_warning,
     jackknife_se,
     population_fit,
@@ -466,3 +467,14 @@ def test_run_fits_only_markers_kept_by_the_mendel_check(tmp_path: Path) -> None:
     summary = json.loads((inputs["out"] / "run.json").read_text())
     assert summary["population_fit"]["markers"] == AUTOSOMAL - 1
     assert summary["population_fit"]["status"].startswith("too few markers")
+
+
+def test_fit_status_names_the_first_individual_on_a_tie_in_coverage() -> None:
+    # Arrange: two founders at the same low coverage, the later one first alphabetically.
+    coverage = {"F Z": 0.5, "F A": 0.5, "F M": 0.9}
+
+    # Act
+    status = fit_status(5000, coverage)
+
+    # Assert: the pedigree's order decides, not the names.
+    assert status == "not reliable: low call coverage (0.50 in F Z)"

@@ -38,6 +38,7 @@ class AnnotConfig:
     female_map: Path | None = None
     panel_vcfs: tuple[Path, ...] = ()
     min_span_af: float = MIN_SPAN_AF
+    phase3_deletions: bool = False
 
 
 @dataclass(frozen=True)
@@ -50,12 +51,20 @@ class AnnotResult:
 
 
 def panel_conflicts(
-    sites: pl.DataFrame, panel_vcfs: Sequence[Path], min_span_af: float
+    sites: pl.DataFrame,
+    panel_vcfs: Sequence[Path],
+    min_span_af: float,
+    phase3_deletions: bool = False,
 ) -> pl.DataFrame:
     """Sites that conflict with the full panel, as chrom, pos, cause."""
     # One file at a time keeps memory to one chromosome's panel records.
     return pl.concat(
-        panel_exclusions(sites, read_panel_records([path]), min_span_af)
+        panel_exclusions(
+            sites,
+            read_panel_records([path], read_svlen=phase3_deletions),
+            min_span_af,
+            phase3_deletions,
+        )
         for path in panel_vcfs
     ).unique()
 
@@ -81,8 +90,12 @@ def build_pipeline(
     exclusions = None
     panel_filter = None
     if config.panel_vcfs:
-        exclusions = panel_conflicts(table, config.panel_vcfs, config.min_span_af)
+        exclusions = panel_conflicts(
+            table, config.panel_vcfs, config.min_span_af, config.phase3_deletions
+        )
         panel_filter = f"conflicts_removed; min_span_af={config.min_span_af:g}"
+        if config.phase3_deletions:
+            panel_filter += "; phase3_deletions"
         if on_conflicts is not None:
             on_conflicts(exclusions)
     annotation = build_annotation(

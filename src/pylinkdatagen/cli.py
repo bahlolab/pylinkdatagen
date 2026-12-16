@@ -15,6 +15,7 @@ from pylinkdatagen.options import (
     MAX_REF_MISMATCH,
     MIN_SPAN_AF,
     MendelAction,
+    PopHetMode,
     Program,
     RelatednessCheckPolicy,
     SexCheckPolicy,
@@ -90,6 +91,14 @@ def annot_build(
             max=1.0,
         ),
     ] = MIN_SPAN_AF,
+    phase3_deletions: Annotated[
+        bool,
+        typer.Option(
+            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
+            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
+            "deletion without END ends at POS + |SVLEN|.",
+        ),
+    ] = False,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
     import polars as pl
@@ -105,6 +114,12 @@ def annot_build(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
+    if phase3_deletions and not panel_vcf:
+        raise typer.BadParameter(
+            "--phase3-deletions changes how --panel-vcf records are read, so it "
+            "needs at least one --panel-vcf",
+            param_hint="--phase3-deletions",
+        )
     config = AnnotConfig(
         sites=tuple(sites),
         genetic_map=genetic_map,
@@ -116,6 +131,7 @@ def annot_build(
         female_map=female_map,
         panel_vcfs=tuple(panel_vcf or ()),
         min_span_af=min_span_af,
+        phase3_deletions=phase3_deletions,
     )
 
     def echo_conflicts(exclusions: pl.DataFrame) -> None:
@@ -286,6 +302,14 @@ def annot_from_manifest(
             max=1.0,
         ),
     ] = MIN_SPAN_AF,
+    phase3_deletions: Annotated[
+        bool,
+        typer.Option(
+            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
+            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
+            "deletion without END ends at POS + |SVLEN|.",
+        ),
+    ] = False,
     report: Annotated[
         Path | None,
         typer.Option(help="Write the marker counts to this JSON file as well."),
@@ -315,6 +339,12 @@ def annot_from_manifest(
         *(p for p in (male_map, female_map) if p is not None),
         *(panel_vcf or ()),
     ]
+    if phase3_deletions and not panel_vcf:
+        raise typer.BadParameter(
+            "--phase3-deletions changes how --panel-vcf records are read, so it "
+            "needs at least one --panel-vcf",
+            param_hint="--phase3-deletions",
+        )
     check_output_file(out, "--out", inputs)
     if report is not None:
         check_output_file(report, "--report", [*inputs, out])
@@ -344,6 +374,7 @@ def annot_from_manifest(
         female_map=female_map,
         panel_vcfs=tuple(panel_vcf or ()),
         min_span_af=min_span_af,
+        phase3_deletions=phase3_deletions,
     )
     try:
         result = build_from_manifest(config)
@@ -438,6 +469,28 @@ def parse_callable(specs: list[str]) -> "CallableBeds":
             )
         per_sample[sample] = Path(path)
     return CallableBeds(shared, per_sample)
+
+
+def population_test_warning(
+    note: str, read_vcfs: bool, tested: int | None = None
+) -> str:
+    """The warning for a population test on poorly covered individuals.
+
+    A variant-only VCF is named as the cause only when the run read VCFs and most
+    of the `tested` individuals are below the threshold. One or two named
+    individuals usually mean a poor sample.
+    """
+    named = note.count("; ") + 1
+    variant_only = read_vcfs and tested is not None and 2 * named > tested
+    cause = (
+        ", which is few on a variant-only VCF"
+        if variant_only
+        else ", so individuals with many missing calls give chi-squares that mean little"
+    )
+    return (
+        f"the population tests are not reliable: {note}. They count only the "
+        f"markers that have a call{cause}; see the troubleshooting page."
+    )
 
 
 @contextmanager
@@ -696,6 +749,26 @@ def run(
         ),
     ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
+    pop_het_test: Annotated[
+        PopHetMode | None,
+        typer.Option(
+            help="Test each individual's genotypes against the --pop frequencies "
+            "at markers with a frequency from 0.4 to 0.6 and write popHetTest.txt "
+            "(r997's -popHetTest). summary writes the genome and autosome "
+            "chi-square of each individual; the other modes also write popHetTestDetails.txt. The "
+            "test uses the genotypes as called, before the Mendel action, WFHBS "
+            "removal and selection remove any marker."
+        ),
+    ] = None,
+    best_pop_test: Annotated[
+        bool,
+        typer.Option(
+            help="Run the same test against every population in the annotation and "
+            "write bestPopTest.txt, with the best population for each individual "
+            "(r997's -bestPopTest). Unlike r997, the run goes on to write its "
+            "other outputs."
+        ),
+    ] = False,
     freq: Annotated[
         bool,
         typer.Option(
@@ -774,6 +847,8 @@ def run(
         max_maf=max_maf,
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
+        pop_het_test=pop_het_test,
+        best_pop_test=best_pop_test,
         founder_frequencies=freq,
     )
     programs = parse_programs(prog)
@@ -804,6 +879,16 @@ def run(
     if fit_message := fit_warning(result.population_fit):
         typer.echo(f"Warning: {fit_message}", err=True)
     summary = summarise(result, config)
+    if summary.population_test_note:
+        typer.echo(
+            "Warning: "
+            + population_test_warning(
+                summary.population_test_note,
+                result.vcf_report is not None,
+                len(result.inputs.samples.genotyped()),
+            ),
+            err=True,
+        )
     autosomes = any(slot != X_CHROMOSOME for slot in result.linkage.chromosomes)
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):

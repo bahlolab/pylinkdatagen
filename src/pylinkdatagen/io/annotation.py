@@ -437,9 +437,14 @@ def filter_minor_allele(
     return frame
 
 
+WINDOW = (0.4, 0.6)
+"""Frequencies of the `--pop` population inside this closed interval are tested by
+`--pop-het-test`."""
+
+
 def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
-    """Keep 0.4 <= p <= 0.6, the window r997's `-popHetTest` uses."""
-    return frame.filter(pl.col(pop).is_between(0.4, 0.6))
+    """Keep the frequencies inside `WINDOW`, which r997's `-popHetTest` uses."""
+    return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 
 def filter_annotation(

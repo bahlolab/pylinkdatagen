@@ -1,5 +1,6 @@
 """linkdatagen command line interface."""
 
+import math
 import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -497,6 +498,38 @@ def run(
             help="Comma-separated chromosomes or ranges, e.g. 1,chr5:1-2000,X."
         ),
     ] = None,
+    min_maf: Annotated[
+        float | None,
+        typer.Option(
+            min=0.0,
+            max=0.5,
+            help="Drop annotation SNPs whose --pop minor allele frequency is below "
+            "this, before selection (r997 -minMAF). With --finalreport the "
+            "allele-A frequency (as the original annotation gives it) is compared as "
+            "r997 does, so a SNP whose allele-A frequency is 0.93 is "
+            "dropped at 0.07 (entry 55 of the differences page). The relatedness "
+            "check, the sex check and the population fit use only the kept markers. A narrow range "
+            "can leave too few for the relatedness check. The fit favours --pop, "
+            "because markers are chosen by their --pop frequency, so run without "
+            "this option to check --pop.",
+        ),
+    ] = None,
+    max_maf: Annotated[
+        float | None,
+        typer.Option(
+            min=0.0,
+            max=0.5,
+            help="Drop annotation SNPs whose --pop minor allele frequency is above "
+            "this, before selection (r997 -maxMAF). With --finalreport the "
+            "allele-A frequency (as the original annotation gives it) is compared as "
+            "r997 does, so a SNP whose allele-A frequency is 0.57 is "
+            "dropped at 0.43, because 1 - 0.43 is 0.5700000000000001 (entry 55 of the "
+            "differences page). The relatedness check, the sex check and the population fit use only the kept markers. A narrow range "
+            "can leave too few for the relatedness check. The fit favours --pop, "
+            "because markers are chosen by their --pop frequency, so run without "
+            "this option to check --pop.",
+        ),
+    ] = None,
     prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
     freq: Annotated[
         bool,
@@ -523,6 +556,14 @@ def run(
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     require_one_genotype_input(vcf, finalreport)
+    for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf)):
+        if value is not None and not math.isfinite(value):
+            raise typer.BadParameter(f"must be a number; got {value}", param_hint=name)
+    if min_maf is not None and max_maf is not None and min_maf > max_maf:
+        raise typer.BadParameter(
+            f"--min-maf must be at most --max-maf; got {min_maf} and {max_maf}",
+            param_hint="--min-maf/--max-maf",
+        )
     if finalreport:
         reject_vcf_only_options(ctx)
     if common_snps and not finalreport:
@@ -564,6 +605,8 @@ def run(
         callable_beds=parse_callable(callable_beds or []),
         sample_names=read_sample_names(sample_names),
         regions=parse_region_option(regions),
+        min_maf=min_maf,
+        max_maf=max_maf,
         duplicate_vcfs=tuple(repeat for repeat, _ in repeats),
         relatedness_check=relatedness_check,
         founder_frequencies=freq,

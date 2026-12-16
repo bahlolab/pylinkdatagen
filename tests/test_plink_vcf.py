@@ -9,6 +9,7 @@ from test_run import app, make_inputs, run_args, vcf_lines, write_lines
 from typer.testing import CliRunner
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.io.genotypes.vcf import (
     RefMismatchWarning,
     VcfReport,
@@ -18,14 +19,32 @@ from pylinkdatagen.io.genotypes.vcf import (
 FID_IID = {"P1": "F_P1", "P2": "F_P2", "C1": "F_C1", "C2": "F_C2"}
 
 
+def strip_contig_lengths(path: Path) -> None:
+    """Remove the length from every ##contig line.
+
+    plink2 2.00a5 writes no lengths without `--fa`. With `--ref-from-fa --fa` it
+    gives a length only to the contigs it read from the FASTA (such as chr22), and
+    none to others (such as chrX and chrXY), so a real header can mix both forms.
+    """
+    lines = [
+        line.split(",length=")[0] + ">" if line.startswith("##contig") else line
+        for line in vcf_lines(path)
+    ]
+    write_lines(path, lines)
+
+
+@pytest.fixture
+def few_records_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enforce the REF mismatch limit on this test's 1,051 records."""
+    monkeypatch.setattr(vcf_io, "MIN_REF_COMPARED", 100)
+
+
 def keep_gt_only(path: Path) -> None:
     """Drop the DP and GQ fields and the QUAL, FILTER and INFO values, as plink2 does."""
     lines = []
     for line in vcf_lines(path):
         if line.startswith(("##FORMAT=<ID=DP", "##FORMAT=<ID=GQ")):
             continue
-        if line.startswith("##contig"):
-            line = line.split(",length=")[0] + ">"  # plink2 writes no lengths
         if not line.startswith("#"):
             fields = line.split("\t")
             fields[8] = "GT"
@@ -63,6 +82,7 @@ def plink_inputs(tmp_path: Path) -> dict[str, Path]:
     """Inputs with a GT-only VCF whose samples are named FID_IID."""
     inputs = make_inputs(tmp_path)
     keep_gt_only(inputs["vcf"])
+    strip_contig_lengths(inputs["vcf"])
     rename_samples(inputs["vcf"], FID_IID)
     names = tmp_path / "names.txt"
     names.write_text("".join(f"F {iid} {name}\n" for iid, name in FID_IID.items()))
@@ -94,6 +114,7 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     assert run["vcf"]["ref_mismatch"] == 0
 
 
+@pytest.mark.usefixtures("few_records_enforced")
 def test_swapped_ref_and_alt_stop_the_run_with_a_pointer_to_the_plink_page(
     tmp_path: Path,
 ) -> None:
@@ -129,6 +150,7 @@ def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:
     # Arrange: plink2 --export vcf id-paste=iid names samples by IID
     inputs = make_inputs(tmp_path)
     keep_gt_only(inputs["vcf"])
+    strip_contig_lengths(inputs["vcf"])
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))

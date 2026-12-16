@@ -28,7 +28,9 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     Repeated IIDs: if individual IDs repeat across families, remove `id-paste=iid` from this command and export again (see step 5).
 
-3. Optional. If you already have an export with the wrong REF, or you lifted over a VCF, fix it with bcftools. The contig names in the VCF must equal the names in the FASTA. `+fixref` silently discards every record on a contig that the FASTA lacks, with exit status 0, so a name mismatch can remove all of X without an error. Rename the contigs with `bcftools annotate --rename-chrs`, using a map file of old name and new name per line. For a FASTA with `chr` names, write the map with a shell loop. It covers numeric codes and bare names, so it works whichever your export uses:
+3. Optional. If you already have an export with the wrong REF, or you lifted over a VCF, fix it with bcftools in three parts: rename and trim the contigs, test the build, and convert.
+
+    First, the contig names in the VCF must equal the names in the FASTA. For each contig that the FASTA lacks, `+fixref` prints one line and then drops the contig's records with exit status 0, so a name mismatch can remove all of X without an error. Rename the contigs with `bcftools annotate --rename-chrs`, using a map file of old name and new name per line. For a FASTA with `chr` names, write the map with a shell loop. It covers numeric codes and bare names, so it works whichever your export uses:
 
     ```sh
     { for i in $(seq 1 22); do echo "$i chr$i"; done
@@ -47,20 +49,31 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     If your VCF has `chr` names and the FASTA has bare names, map `chr1` to `1` and so on, with `chrX X`, `chrY Y`, `chrXY XY` and `chrM MT`. With `--output-chr MT`, plink2 already writes 1 to 22, X, Y, XY and MT, which match the b37 names, so no rename is needed.
 
-    Array `.bim` files often give chromosome 0 to unplaced markers. plink2 writes them on contig `0` at position 0, `+fixref` prints "sequence 0 was not found", and `bcftools index` warns about a coordinate of 0. The run ignores these records. Drop them together with the XY records, using the XY name that your VCF has after the rename (`chrXY`, or `XY` for bare names):
+    Array `.bim` files often give chromosome 0 to unplaced markers. plink2 writes them on contig `0` (`chr0` with `--output-chr chrM`) at position 0. `+fixref` reports that the contig is missing, and `bcftools index` warns about a coordinate of 0. The run ignores these records. Drop them together with the XY records (`chrXY` with `--output-chr chrM`, or `XY` for bare names):
 
     ```sh
     bcftools annotate --rename-chrs chr_map.txt data.vcf.gz -Oz -o data.renamed.vcf.gz
-    bcftools view -t ^0,chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
+    bcftools view -t ^0,chr0,chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
+    ```
+
+    For bare names use `-t ^0,XY`.
+
+    Second, test the build before you convert. Run `+fixref` in stats mode, which prints counts and writes nothing:
+
+    ```sh
+    bcftools +fixref data.noxy.vcf.gz -- -f reference.fa
+    ```
+
+    Against any reference, every non-ambiguous SNP resolves by a match, a swap, a flip or a flip with a swap, so the converted file below always has a 100% REF match. A large share of flipped or flip-and-swapped sites therefore means a wrong build or a strand problem, not something to repair. After the conversion, the run's REF check no longer tests the build, because it cannot fail on the converted file.
+
+    Third, convert. Each command writes to a new file, and the last one replaces the original, so that later steps stay the same.
+
+    ```sh
     bcftools +fixref data.noxy.vcf.gz -Oz -o data.fixed.vcf.gz -- -d -f reference.fa -m flip
     mv data.fixed.vcf.gz data.vcf.gz
     ```
 
-    For bare names use `-t ^0,XY`. Each command writes to a new file, and the last one replaces the original, so that later steps stay the same.
-
-    Run `+fixref` in stats mode first, which prints counts and writes nothing: `bcftools +fixref data.noxy.vcf.gz -- -f reference.fa`. Against any reference, every non-ambiguous SNP resolves by a match, a swap, a flip or a flip with a swap, so the converted file always has a 100% REF match. A large share of flipped or flip-and-swapped sites therefore means a wrong build or a strand problem, not something to repair. Check this before you convert. After step 3, the run's REF check no longer tests the build, because it cannot fail on the converted file.
-
-    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped. Then make sure that X records remain: count the records per contig with `bcftools view -H data.vcf.gz | cut -f1 | uniq -c`.
+    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. The output therefore lacks every A/T and C/G SNP and every record that is not a biallelic SNP (indels, multiallelic sites and records with no ALT allele), so fewer markers are called than the chip has. Read the summary to see how many sites it dropped. Then make sure that X records remain: count the records per contig with `bcftools view -H data.vcf.gz | cut -f1 | uniq -c`.
 
 4. Drop the records that have no ALT allele. plink2 writes a variant with only one known allele with ALT `.`. The run treats such a record as a reference block and takes it as homozygous reference without comparing REF. The site is monomorphic in the family, so it carries no linkage information.
 

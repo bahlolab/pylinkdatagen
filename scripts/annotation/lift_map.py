@@ -12,12 +12,18 @@ is dropped when it
 - maps to more than one place (`multiple`; the UCSC chain gives at most one, so this
   count should be 0),
 - maps to another chromosome, including alternative haplotypes (`other_chrom`),
+- maps on the minus strand, so its segment is inverted between the builds
+  (`inverted`),
 - repeats the GRCh37 position and cM of an earlier point (`duplicate`; the first is
   kept), or
 - breaks the order of position and cM on GRCh37 (`non_monotone`). The points kept
   are the largest set in which the cM never decreases as the GRCh37 position rises,
-  and no two share a position. Segments that are inverted between the builds, or
-  moved, lose their points; interpolation then runs straight across them.
+  and no two share a position. Segments that are moved lose their points;
+  interpolation then runs straight across them.
+
+An inverted segment is dropped by strand, not by order, because its points fall in
+reverse cM order and the largest ordered subset would keep one of them, flattening the
+map across the segment and pushing its genetic length into the interval after it.
 
 The rate column is recomputed from the kept points: the rate at a point is the cM
 gained up to the next point, per Mb, and 0 at the last point of a chromosome.
@@ -52,7 +58,7 @@ MAPS = ("avg", "pat", "mat")
 HEADER = "chr position COMBINED_rate(cM/Mb) Genetic_Map(cM)\n"
 MAP_SCHEMA = {"chrom": pl.String, "pos": pl.Int64, "rate": pl.Float64, "cm": pl.Float64}
 """Columns of a lifted map, so that a chromosome with no point left still stacks."""
-DROPS = ("unmapped", "multiple", "other_chrom", "duplicate", "non_monotone")
+DROPS = ("unmapped", "multiple", "other_chrom", "inverted", "duplicate", "non_monotone")
 """Reasons a map point is dropped, in the order they are tested and reported."""
 
 Lifter = Callable[[str, int], Sequence[tuple[str, int, str]]]
@@ -114,7 +120,7 @@ def lift_points(
     """GRCh37 positions of one chromosome's points, and why each unusable one fails.
 
     The reason is "" for a point that maps once to the same chromosome, otherwise one
-    of the first three `DROPS`; its position is then 0.
+    of the first four `DROPS`; its position is then 0.
     """
     lifted = np.zeros(len(positions), dtype=np.int64)
     reasons = np.full(len(positions), "", dtype=object)
@@ -126,6 +132,8 @@ def lift_points(
             reasons[i] = "multiple"
         elif hits[0][0].removeprefix("chr") != chrom:
             reasons[i] = "other_chrom"
+        elif hits[0][2] == "-":
+            reasons[i] = "inverted"
         else:
             lifted[i] = hits[0][1]
     return lifted, reasons

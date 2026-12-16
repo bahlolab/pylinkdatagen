@@ -11,6 +11,7 @@ plugins:
 markdown_extensions:
   - admonition
   - md_in_html
+  - pymdownx.superfences
 hooks:
   - hooks/cli_docs.py
 nav:
@@ -26,6 +27,7 @@ nav:
   - Building the annotations: annotations.md
   - Linkage from WGS: wgs.md
   - Linkage from Illumina FinalReports: finalreport.md
+  - PLINK data: plink.md
   - Outputs of linkdatagen run: outputs.md
   - Troubleshooting: troubleshooting.md
   - Testing against the Perl: testing.md

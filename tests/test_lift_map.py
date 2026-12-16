@@ -27,8 +27,8 @@ def lift_map() -> ModuleType:
 
 
 # hg38 position -> hits on hg19. 1000 is unmapped, 2000 maps to chromosome 2, 3000
-# maps twice, and 6000 and 7000 sit in a segment that is inverted and moved upstream
-# on hg19, so they come before every other point out of cM order.
+# maps twice, 6000 and 7000 sit in a segment that is moved upstream on hg19 (in order, so
+# they come before every other point out of cM order), and 9500 is on the minus strand.
 HITS: dict[int, list[tuple[str, int, str]]] = {
     500: [("chr1", 400, "+")],
     1000: [],
@@ -36,10 +36,11 @@ HITS: dict[int, list[tuple[str, int, str]]] = {
     3000: [("chr1", 2900, "+"), ("chr5", 10, "+")],
     4000: [("chr1", 3900, "+")],
     5000: [("chr1", 4900, "+")],
-    6000: [("chr1", 310, "-")],
-    7000: [("chr1", 300, "-")],
+    6000: [("chr1", 300, "+")],
+    7000: [("chr1", 310, "+")],
     8000: [("chr1", 5900, "+")],
     9000: [("chr1", 8900, "+")],
+    9500: [("chr1", 9400, "-")],
 }
 
 
@@ -116,16 +117,55 @@ def test_lift_map_counts_each_kind_of_drop(lift_map: ModuleType) -> None:
     # Assert
     assert counts.row(0, named=True) == {
         "chrom": "1",
-        "input": 10,
+        "input": 11,
         "unmapped": 1,
         "multiple": 1,
         "other_chrom": 1,
+        "inverted": 1,
         "duplicate": 0,
         "non_monotone": 2,
         "kept": 5,
     }
     assert lifted["pos"].to_list() == [400, 3900, 4900, 5900, 8900]
     assert lifted["cm"].to_list() == pytest.approx([0.0, 0.4, 0.5, 0.8, 0.9])
+
+
+def test_lift_map_drops_points_of_an_inverted_segment(lift_map: ModuleType) -> None:
+    # Arrange: 400 to 600 are inverted in place, so 400 and 600 swap places.
+    hits = {
+        300: [("chr1", 300, "+")],
+        400: [("chr1", 600, "-")],
+        500: [("chr1", 500, "-")],
+        600: [("chr1", 400, "-")],
+        700: [("chr1", 700, "+")],
+    }
+    genetic_map = pl.DataFrame(
+        {"chrom": ["1"] * 5, "pos": list(hits), "cm": [0.2, 1.0, 2.0, 3.0, 3.1]}
+    )
+
+    # Act
+    lifted, counts = lift_map.lift_map(genetic_map, lambda _, pos: hits[pos])
+
+    # Assert
+    assert lifted["pos"].to_list() == [300, 700]
+    assert counts.row(0, named=True)["inverted"] == 3
+    assert counts.row(0, named=True)["non_monotone"] == 0
+
+
+def test_lift_points_tests_chromosome_and_hit_count_before_strand(
+    lift_map: ModuleType,
+) -> None:
+    # Arrange
+    hits = {
+        1: [("chr2", 10, "-")],
+        2: [("chr1", 20, "-"), ("chr1", 30, "+")],
+    }
+
+    # Act
+    _, reasons = lift_map.lift_points("1", [1, 2], lambda _, pos: hits[pos])
+
+    # Assert
+    assert reasons.tolist() == ["other_chrom", "multiple"]
 
 
 def test_lift_map_recomputes_the_rate_to_the_next_point(lift_map: ModuleType) -> None:
@@ -196,6 +236,7 @@ def test_lift_map_keeps_going_when_no_point_of_a_chromosome_lifts(
         "unmapped": 2,
         "multiple": 0,
         "other_chrom": 0,
+        "inverted": 0,
         "duplicate": 0,
         "non_monotone": 0,
         "kept": 0,

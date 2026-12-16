@@ -51,15 +51,16 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     ```sh
     bcftools annotate --rename-chrs chr_map.txt data.vcf.gz -Oz -o data.renamed.vcf.gz
-    bcftools index data.renamed.vcf.gz
     bcftools view -t ^0,chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
     bcftools +fixref data.noxy.vcf.gz -Oz -o data.fixed.vcf.gz -- -d -f reference.fa -m flip
     mv data.fixed.vcf.gz data.vcf.gz
     ```
 
-    For bare names use `-t ^0,XY`. Each command writes to a new file, and the last one replaces the original, so that later steps stay the same. The `bcftools index` call is needed because `view -t` reads the index.
+    For bare names use `-t ^0,XY`. Each command writes to a new file, and the last one replaces the original, so that later steps stay the same.
 
-    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped. Then make sure that X records remain: index the result with `bcftools index data.vcf.gz` and count the records per contig with `bcftools index -s data.vcf.gz`.
+    Run `+fixref` in stats mode first, which prints counts and writes nothing: `bcftools +fixref data.noxy.vcf.gz -- -f reference.fa`. Against any reference, every non-ambiguous SNP resolves by a match, a swap, a flip or a flip with a swap, so the converted file always has a 100% REF match. A large share of flipped or flip-and-swapped sites therefore means a wrong build or a strand problem, not something to repair. Check this before you convert. After step 3, the run's REF check no longer tests the build, because it cannot fail on the converted file.
+
+    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped. Then make sure that X records remain: count the records per contig with `bcftools view -H data.vcf.gz | cut -f1 | uniq -c`.
 
 4. Drop the records that have no ALT allele. plink2 writes a variant with only one known allele with ALT `.`. The run treats such a record as a reference block and takes it as homozygous reference without comparing REF. The site is monomorphic in the family, so it carries no linkage information.
 
@@ -68,10 +69,10 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     mv data.polymorphic.vcf.gz data.vcf.gz
     ```
 
-5. Index the file, and match the sample names. With `id-paste=iid`, plink2 names each sample by its individual ID, which is what the second column of the pedigree holds, so no further step is needed, provided that individual IDs are unique across all families. Linkage `.fam` files often reuse IDs such as 1, 2 and 3 in every family. In that case remove `id-paste=iid` from the step 2 command and export again. plink2 then names samples `FID_IID`. Keep those names and give `--sample-names` a file with a `FID IID name` line for each individual (see [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples)). List the names with `bcftools query -l data.vcf.gz`. Write missing affection as 0 in the pedigree, because PLINK writes -9.
+5. Index the file (with `-f`, which replaces any index left from an earlier step), and match the sample names. With `id-paste=iid`, plink2 names each sample by its individual ID, which is what the second column of the pedigree holds, so no further step is needed, provided that individual IDs are unique across all families. Linkage `.fam` files often reuse IDs such as 1, 2 and 3 in every family. In that case remove `id-paste=iid` from the step 2 command and export again. plink2 then names samples `FID_IID`. Keep those names and give `--sample-names` a file with a `FID IID name` line for each individual (see [Matching pedigree individuals to VCF samples](wgs.md#matching-pedigree-individuals-to-vcf-samples)). List the names with `bcftools query -l data.vcf.gz`. Write missing affection as 0 in the pedigree, because PLINK writes -9.
 
     ```sh
-    bcftools index data.vcf.gz
+    bcftools index -f data.vcf.gz
     ```
 
 6. Run the analysis with the annotation that you chose in step 1, and `--pop` set to a population in its `##populations` header line.

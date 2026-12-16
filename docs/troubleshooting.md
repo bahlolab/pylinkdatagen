@@ -159,8 +159,9 @@ Masking can leave nothing to analyse. If every call in the run was an X call of 
 
 - The VCFs are on another build from the annotation, for example GRCh37 VCFs with a GRCh38 annotation.
 - The VCFs use a different reference sequence on the same build. This gives only a few mismatches, well below the 1% limit.
+- The VCF was exported from PLINK, which does not store the reference allele. This gives a large fraction of mismatches on the correct build.
 
-**How to tell them apart.** The contig-length error is certain: the VCF header gives the lengths of another build. For the REF error, the message gives the fraction. A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal. The run compares bases without regard to case, so the lowercase bases of a soft-masked reference do not count as mismatches.
+**How to tell them apart.** A PLINK export has `##source=PLINK` in its header or the `INFO/PR` flag on its records, which separates it from a wrong build (see [PLINK data](plink.md)). The contig-length error is certain: the VCF header gives the lengths of another build. For the REF error, the message gives the fraction. A wrong build gives a large fraction, often above 10%, because most panel positions hold a different base. A fraction well below 0.1% is normal. The run compares bases without regard to case, so the lowercase bases of a soft-masked reference do not count as mismatches.
 
 Files listed in `vcf.unknown_build_files` have no contig lengths, or lengths that match neither GRCh37 nor GRCh38, so the run cannot test their build from the header. Read their contig lines with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 is 248,956,422 bp in GRCh38 and 249,250,621 bp in GRCh37.
 

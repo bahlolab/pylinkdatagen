@@ -24,6 +24,8 @@ def keep_gt_only(path: Path) -> None:
     for line in vcf_lines(path):
         if line.startswith(("##FORMAT=<ID=DP", "##FORMAT=<ID=GQ")):
             continue
+        if line.startswith("##contig"):
+            line = line.split(",length=")[0] + ">"  # plink2 writes no lengths
         if not line.startswith("#"):
             fields = line.split("\t")
             fields[8] = "GT"

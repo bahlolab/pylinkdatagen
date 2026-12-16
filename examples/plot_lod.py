@@ -4,13 +4,13 @@
 # ///
 """Draw one genome-wide LOD plot from the per-chromosome MERLIN tables.
 
-Run it after MERLIN, in the folder that holds the `merlin_<chr>_<model>` outputs
+Run it after MERLIN, in the folder that holds the `merlin_<chr>_<stem>` outputs
 written by the scripts that `linkdatagen run` sets up:
 
-    uv run plot_lod.py --model dominant --out dominant
+    uv run plot_lod.py --out dominant
 
-It reads `merlin_*_<model>-parametric.tbl` (and, with --nonparametric,
-`merlin_*_<model>-nonparametric.tbl`), joins the chromosomes on a cumulative
+It reads `merlin_*_<stem>-parametric.tbl` (and, with --nonparametric,
+`merlin_*_<stem>-nonparametric.tbl`), joins the chromosomes on a cumulative
 centimorgan axis, and writes `<out>.html`, `<out>.png`, `<out>.svg` and the merged
 table `<out>.tsv`.
 """
@@ -18,6 +18,7 @@ table `<out>.tsv`.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -51,41 +52,78 @@ class PlotError(Exception):
     """A problem with the input tables that the user can fix."""
 
 
-def read_table(path: Path) -> pl.DataFrame:
-    """Read a MERLIN table by column name (any case) with numeric columns parsed.
+def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataFrame:
+    """Read a MERLIN table by column name (any case), with numbers parsed.
 
-    Columns `chr`, `pos` (converted from Morgans to cM) and every numeric column
-    among `lod`, `hlod`, `exlod` come out as numbers, with `na` as null and `-INF` (an excluded region) as the plot floor.
+    Rows whose CHR is `na` (the two score-range rows that start each nonparametric
+    analysis) are dropped. `pos` becomes `cm`, times 100 only when it is in Morgans
+    (the parametric table; the nonparametric table is already in cM). Numeric
+    columns keep `-INF` as -inf and turn `na` and NaN into null. Raises PlotError,
+    naming the file, when it is empty or lacks a required column.
     """
-    raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    try:
+        raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    except pl.exceptions.NoDataError as error:
+        raise PlotError(f"{path} is empty") from error
     raw = raw.rename({name: name.strip().lower() for name in raw.columns})
+    missing = [c for c in ("chr", "pos", *required) if c not in raw.columns]
+    if missing:
+        raise PlotError(f"{path} has no {', '.join(missing).upper()} column")
     numeric = [c for c in ("pos", "lod", "hlod", "exlod") if c in raw.columns]
+    raw = raw.filter(pl.col("chr").str.strip_chars().str.to_uppercase() != "NA")
     table = raw.with_columns(
         pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
         *[
             pl.col(c)
             .str.strip_chars()
             .cast(pl.Float64, strict=False)
-            .replace(float("-inf"), LOD_FLOOR if c != "pos" else None)
+            .fill_nan(None)
             .replace(float("inf"), None)
             for c in numeric
         ],
     )
-    return table.with_columns((pl.col("pos") * 100).alias("cm"))
+    scale = 100 if morgans else 1
+    return table.with_columns((pl.col("pos") * scale).round(4).alias("cm"))
 
 
-def find_tables(folder: Path, model: str, kind: str) -> list[Path]:
-    """Per-chromosome tables for a model; the `genome/` folder is not searched."""
-    return sorted(folder.glob(f"merlin_*_{model}-{kind}.tbl"))
+STEM_FILE = re.compile(r"merlin_[^_]+_(?P<stem>.+)-parametric\.tbl$")
+
+
+def find_stems(folder: Path) -> list[str]:
+    """The pedigree file stems that have per-chromosome parametric tables."""
+    matches = (STEM_FILE.match(p.name) for p in folder.glob("merlin_*-parametric.tbl"))
+    return sorted({m["stem"] for m in matches if m})
+
+
+def choose_stem(folder: Path, stem: str | None) -> str:
+    """The given stem, or the only one in the folder; PlotError otherwise."""
+    if stem is not None:
+        return stem
+    stems = find_stems(folder)
+    if len(stems) == 1:
+        return stems[0]
+    if not stems:
+        raise PlotError(f"No merlin_*-parametric.tbl files in {folder}")
+    raise PlotError(
+        "Several file stems here, choose one with --stem: " + ", ".join(stems)
+    )
+
+
+def find_tables(folder: Path, stem: str, kind: str) -> list[Path]:
+    """Per-chromosome tables for a stem; the `genome/` folder is not searched."""
+    return sorted(folder.glob(f"merlin_*_{stem}-{kind}.tbl"))
 
 
 def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame:
     """Parametric LOD per chromosome and position for one MODEL label.
 
-    Raises PlotError when several labels are present and none is chosen, when the
-    chosen label is absent, or when no LOD value is left.
+    The result has `chr`, `cm`, `lod` and the `model` label. Raises PlotError when
+    several labels are present and none is chosen, when the chosen label is absent,
+    or when no LOD value is left.
     """
-    table = pl.concat([read_table(p) for p in paths], how="diagonal_relaxed")
+    table = pl.concat(
+        [read_table(p, True, ("model", "lod")) for p in paths], how="diagonal_relaxed"
+    )
     present = sorted(table["model"].drop_nulls().unique().to_list())
     if label is None and len(present) > 1:
         raise PlotError(
@@ -99,12 +137,25 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
         raise PlotError(
             "No LOD values to plot; MODEL labels present: " + ", ".join(present)
         )
-    return table.group_by("chr", "cm").agg(pl.col("lod").max()).sort("chr", "cm")
+    return (
+        table.group_by("chr", "cm")
+        .agg(pl.col("lod").max(), pl.col("model").first())
+        .sort("chr", "cm")
+    )
+
+
+def analysis_name(column: pl.Expr) -> pl.Expr:
+    """The name inside the brackets of `Disease [Pairs]`, or the whole text."""
+    inside = column.str.extract(r"\[([^\]]+)\]\s*$", 1)
+    return inside.fill_null(column.str.strip_chars())
 
 
 def load_exlod(paths: list[Path], analysis: str) -> pl.DataFrame:
-    """The Kong and Cox LOD (exLOD) of one nonparametric analysis."""
-    table = pl.concat([read_table(p) for p in paths], how="diagonal_relaxed")
+    """The Kong and Cox LOD (exLOD) of one nonparametric analysis (`Pairs`, `ALL`)."""
+    table = pl.concat(
+        [read_table(p, False, ("analysis", "exlod")) for p in paths],
+        how="diagonal_relaxed",
+    ).with_columns(analysis_name(pl.col("analysis")).alias("analysis"))
     present = sorted(table["analysis"].drop_nulls().unique().to_list())
     table = table.filter(pl.col("analysis").str.to_lowercase() == analysis.lower())
     if table.is_empty():
@@ -124,7 +175,7 @@ def chromosome_offsets(table: pl.DataFrame) -> pl.DataFrame:
     """Start, end and centre of each chromosome present, on a cumulative cM axis."""
     lengths = table.group_by("chr").agg(pl.col("cm").max().alias("length")).sort("chr")
     return lengths.with_columns(
-        (pl.col("length").cum_sum() - pl.col("length")).alias("start")
+        pl.col("length").cum_sum().shift(1).fill_null(0.0).alias("start")
     ).with_columns(
         (pl.col("start") + pl.col("length")).alias("end"),
         (pl.col("start") + pl.col("length") / 2).alias("centre"),
@@ -146,12 +197,19 @@ def merge_tables(
     offsets = chromosome_offsets(span)
     merged = parametric
     if exlod is not None:
-        merged = merged.join(exlod, on=["chr", "cm"], how="full", coalesce=True)
+        merged = merged.join(
+            exlod, on=["chr", "cm"], how="full", coalesce=True
+        ).with_columns(pl.lit(parametric["model"][0]).alias("model"))
     merged = (
         merged.join(offsets.select("chr", "start"), on="chr")
         .with_columns((pl.col("cm") + pl.col("start")).alias("cum_cm"))
         .drop("start")
-        .sort("cum_cm")
+        .sort("chr", "cm")
+    )
+    merged = merged.with_columns(
+        pl.col(c).clip(lower_bound=LOD_FLOOR).alias(f"{c}_plot")
+        for c in ("lod", "exlod")
+        if c in merged.columns
     )
     return merged, offsets
 
@@ -192,13 +250,15 @@ def healy_theme() -> alt.theme.ThemeConfig:
     }
 
 
-def subtitle_for(merged: pl.DataFrame, model: str, exlod: bool) -> str:
-    """Model, number of markers, and the highest parametric LOD with its place."""
-    best = merged.drop_nulls("lod").sort("lod", descending=True).row(0, named=True)
+def subtitle_for(merged: pl.DataFrame, exlod: bool) -> str:
+    """Model label, number of positions, and the highest finite LOD with its place."""
+    label = merged["model"][0]
+    finite = merged.filter(pl.col("lod").is_finite())
+    best = finite.sort("lod", descending=True).row(0, named=True)
     place = f"chromosome {chromosome_name(best['chr'])} at {best['cm']:.1f} cM"
     extra = " Kong and Cox exLOD overlaid." if exlod else ""
     return (
-        f"{model} model, {merged.height:,} positions, "
+        f"{label} model, {merged.height:,} positions, "
         f"max LOD {best['lod']:.2f} on {place}.{extra}"
     )
 
@@ -212,7 +272,9 @@ def build_chart(
 ) -> alt.TopLevelMixin:
     """The layered genome-wide LOD chart."""
     peaks = [
-        float(merged[c].max() or 0) for c in ("lod", "exlod") if c in merged.columns
+        float(merged.filter(pl.col(c).is_finite())[c].max() or 0)
+        for c in ("lod", "exlod")
+        if c in merged.columns
     ]
     top = max(SIGNIFICANT, max(peaks) + 0.5)
     y = alt.Scale(domain=[LOD_FLOOR, top], clamp=True, nice=False)
@@ -256,19 +318,22 @@ def build_chart(
         )
         .encode(x=alt.value(2), y=alt.Y("y:Q", scale=y), text="label:N")
     )
-    data = alt.Data(values=merged.to_dicts())
+    shown = ("chr", "cum_cm", "lod_plot", "exlod_plot")
+    data = alt.Data(
+        values=merged.select(c for c in shown if c in merged.columns).to_dicts()
+    )
     base = alt.Chart(data).encode(
         x=alt.X("cum_cm:Q", scale=x, axis=None),
         detail="chr:N",
     )
     lod = base.mark_line(color="#2b4a6f", strokeWidth=1.5, clip=True).encode(
-        y=alt.Y("lod:Q", scale=y, title="LOD")
+        y=alt.Y("lod_plot:Q", scale=y, title="LOD")
     )
     layers = [bands, lines, rule_text, lod]
     if "exlod" in merged.columns:
         layers.append(
             base.mark_line(color="#b5651d", strokeWidth=1.2, clip=True).encode(
-                y=alt.Y("exlod:Q", scale=y)
+                y=alt.Y("exlod_plot:Q", scale=y)
             )
         )
     layers.append(labels)
@@ -314,7 +379,10 @@ def write_outputs(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Command-line options."""
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--model", default="dominant", help="model name in the file names")
+    p.add_argument(
+        "--stem",
+        help="file stem in merlin_<chr>_<stem>-parametric.tbl (default: the only one)",
+    )
     p.add_argument(
         "--folder", type=Path, default=Path("."), help="MERLIN output folder"
     )
@@ -327,7 +395,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="ANALYSIS",
         help="overlay the exLOD of this analysis (the generated scripts run Pairs)",
     )
-    p.add_argument("--title", help="plot title (default: LOD scores, <model>)")
+    p.add_argument(
+        "--title",
+        help="plot title (default: Genome-wide LOD scores, <MODEL label> model)",
+    )
     return p.parse_args(argv)
 
 
@@ -335,10 +406,10 @@ def load_nonparametric(args: argparse.Namespace) -> pl.DataFrame | None:
     """The exLOD table when --nonparametric is given, else None."""
     if not args.nonparametric:
         return None
-    paths = find_tables(args.folder, args.model, "nonparametric")
+    paths = find_tables(args.folder, args.stem, "nonparametric")
     if not paths:
         raise PlotError(
-            f"No merlin_*_{args.model}-nonparametric.tbl files in {args.folder}"
+            f"No merlin_*_{args.stem}-nonparametric.tbl files in {args.folder}"
         )
     return load_exlod(paths, args.nonparametric)
 
@@ -346,28 +417,25 @@ def load_nonparametric(args: argparse.Namespace) -> pl.DataFrame | None:
 def main(argv: list[str] | None = None) -> int:
     """Merge the tables, draw the plot and write the outputs."""
     args = parse_args(argv)
-    paths = find_tables(args.folder, args.model, "parametric")
-    if not paths:
-        print(
-            f"No merlin_*_{args.model}-parametric.tbl files in {args.folder}",
-            file=sys.stderr,
-        )
-        return 1
     try:
+        args.stem = choose_stem(args.folder, args.stem)
+        paths = find_tables(args.folder, args.stem, "parametric")
         parametric = load_parametric(paths, args.label)
         exlod = load_nonparametric(args)
     except PlotError as error:
         print(error, file=sys.stderr)
         return 1
     merged, offsets = merge_tables(parametric, exlod)
+    label = merged["model"][0]
     alt.theme.register("healy", enable=False)(healy_theme)
     with alt.theme.enable("healy"):
         chart = build_chart(
             merged,
             offsets,
-            args.title or f"Genome-wide LOD scores, {args.model} model",
-            subtitle_for(merged, args.model, exlod is not None),
-            f"Source: MERLIN tables in {args.folder.resolve().name}/, {len(paths)} chromosome files.",
+            args.title or f"Genome-wide LOD scores, {label} model",
+            subtitle_for(merged, exlod is not None),
+            f"Source: MERLIN tables in {args.folder.resolve().name}/ ({args.stem}), "
+            f"{len(paths)} chromosome files.",
         )
         for path in write_outputs(chart, merged, args.out):
             print(path)

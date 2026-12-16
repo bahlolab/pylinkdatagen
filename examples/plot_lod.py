@@ -171,7 +171,8 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
 
     The result has `chr`, `cm`, `lod` and the `model` label. Raises PlotError when
     several labels are present and none is chosen, when the chosen label is absent,
-    or when no LOD value is left.
+    or when no LOD value is left. With one model, a position that has several rows
+    (markers that share a rounded position) keeps the highest LOD.
     """
     table = pl.concat(
         [read_table(p, True, ("model", "lod")) for p in paths], how="diagonal_relaxed"
@@ -194,7 +195,7 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
         .agg(pl.col("lod").n_unique().alias("n"))
         .filter(pl.col("n") > 1)
     )
-    if not clashes.is_empty():
+    if not clashes.is_empty() and table["model"].n_unique() > 1:
         first = clashes.sort("chr", "cm").row(0, named=True)
         raise PlotError(
             f"{clashes.height} positions have several different LOD values after "
@@ -203,7 +204,7 @@ def load_parametric(paths: list[Path], label: str | None = None) -> pl.DataFrame
         )
     return (
         table.group_by("chr", "cm")
-        .agg(pl.col("lod").first(), pl.col("model").first())
+        .agg(pl.col("lod").max(), pl.col("model").first())
         .sort("chr", "cm")
     )
 
@@ -284,7 +285,7 @@ def merge_tables(
         ).with_columns(pl.lit(parametric["model"][0]).alias("model"))
     merged = (
         merged.join(offsets.select("chr", "start"), on="chr")
-        .with_columns((pl.col("cm") + pl.col("start")).alias("cum_cm"))
+        .with_columns((pl.col("cm") + pl.col("start")).round(3).alias("cum_cm"))
         .drop("start")
         .sort("chr", "cm")
     )
@@ -493,7 +494,7 @@ def caption_for(folder: Path, stem: str, files: int, clipped: bool) -> str:
     """The grey source line, with a note when LODs below the floor are drawn at it."""
     caption = (
         f"Source: MERLIN tables in {folder.resolve().name}/ ({stem}), "
-        f"{files} chromosome files."
+        f"{files} chromosome {'file' if files == 1 else 'files'}."
     )
     return caption + " LOD values below -2 are drawn at -2." if clipped else caption
 
@@ -604,6 +605,7 @@ def build_chart(
         )
     best = best_lod(merged)
     if best is not None:
+        near_left_edge = best["cum_cm"] / float(offsets["end"].max()) * PLOT_WIDTH < 20
         layers.append(
             text_layer(
                 [
@@ -616,6 +618,7 @@ def build_chart(
                 x,
                 y,
                 baseline="bottom",
+                align="left" if near_left_edge else "center",
                 dy=-6,
                 color=INK,
                 fontSize=11,
@@ -721,6 +724,9 @@ def load_nonparametric(args: argparse.Namespace) -> pl.DataFrame | None:
 def main(argv: list[str] | None = None) -> int:
     """Merge the tables, draw the plot and write the outputs."""
     args = parse_args(argv)
+    if args.trait and not args.nonparametric:
+        print("--trait needs --nonparametric", file=sys.stderr)
+        return 1
     try:
         args.stem = choose_stem(args.folder, args.stem)
         paths = require_tables(args.folder, args.stem)

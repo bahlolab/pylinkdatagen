@@ -555,14 +555,26 @@ def test_two_traits_in_one_analysis_must_be_chosen(tmp_path: Path) -> None:
     assert chosen["exlod"].to_list() == [2.5]
 
 
-def test_different_lods_at_one_position_are_an_error(tmp_path: Path) -> None:
+def test_one_model_keeps_the_highest_lod_at_a_shared_position(tmp_path: Path) -> None:
     # Arrange
     path = tmp_path / "merlin_1_s-parametric.tbl"
-    path.write_text(PARAMETRIC + "1\t0.1\t10\tA\t1.0\t1\t0\n1\t0.1\t10\tA\t2.0\t1\t0\n")
+    path.write_text(PARAMETRIC + "1\t0.1\tm1\tA\t1.0\t1\t0\n1\t0.1\tm2\tA\t2.0\t1\t0\n")
+
+    # Act
+    table = plot_lod.load_parametric([path])
+
+    # Assert
+    assert table["lod"].to_list() == [2.0]
+
+
+def test_several_models_at_one_position_are_an_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t0.1\t10\tA\t1.0\t1\t0\n1\t0.1\t10\ta\t2.0\t1\t0\n")
 
     # Act
     with pytest.raises(plot_lod.PlotError) as error:
-        plot_lod.load_parametric([path])
+        plot_lod.load_parametric([path], "a")
 
     # Assert
     assert "--label" in str(error.value)
@@ -621,3 +633,42 @@ def test_flat_peak_reports_the_first_position(tmp_path: Path) -> None:
 
     # Assert
     assert best is not None and best["cm"] == 10.0
+
+
+def test_cum_cm_is_rounded_to_three_decimals(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.0\t0\tA\t1.0\t1\t0\n1\t0.1\t10\tA\t1.0\t1\t0\n"
+    )
+    (tmp_path / "merlin_2_s-parametric.tbl").write_text(
+        PARAMETRIC + "2\t0.0027\t0.27\tA\t1.0\t1\t0\n"
+    )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+
+    # Act
+    merged, _ = plot_lod.merge_tables(table, None)
+
+    # Assert
+    assert all(round(v, 3) == v for v in merged["cum_cm"].to_list())
+
+
+def test_caption_uses_singular_for_one_file(tmp_path: Path) -> None:
+    # Arrange / Act
+    caption = plot_lod.caption_for(tmp_path, "s", 1, False)
+
+    # Assert
+    assert "1 chromosome file." in caption
+
+
+def test_trait_without_nonparametric_exits_one(
+    folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    args = ["--folder", str(folder), "--trait", "x", "--out", str(tmp_path / "p")]
+
+    # Act
+    status = plot_lod.main(args)
+
+    # Assert
+    assert status == 1
+    assert "--nonparametric" in capsys.readouterr().err

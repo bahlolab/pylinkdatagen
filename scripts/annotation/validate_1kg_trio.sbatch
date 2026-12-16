@@ -99,10 +99,21 @@ subset() { # vcf out
 related_url=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502/supporting/related_samples_vcf
 fetch_related() { # file name
     local f="vcf/related/$1" expected attempt want
-    if [ ! -s trio/tree.txt ]; then # the release lines of current.tree (115 MB whole), once
-        curl -sSf --retry 5 https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree \
-            | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > trio/tree.txt.part
-        mv trio/tree.txt.part trio/tree.txt
+    # A file that matches its recorded size was verified before; no network is needed.
+    if [ -s "$f.size" ] && [ -s "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" = "$(cat "$f.size")" ] \
+        && gzip -t "$f" 2>/dev/null; then
+        return 0
+    fi
+    # The release lines of current.tree (115 MB whole), once. Not inside $( ), where -e is off.
+    if [ ! -s trio/tree.txt ]; then
+        if curl -sSf --retry 5 https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree \
+            | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > trio/tree.txt.part; then
+            mv trio/tree.txt.part trio/tree.txt
+        else
+            rm -f trio/tree.txt.part
+            echo "could not read current.tree" >&2
+            return 1
+        fi
     fi
     want=$(awk -F'\t' -v p="ftp/release/20130502/supporting/related_samples_vcf/$1" \
         '$1 == p { print $2 }' trio/tree.txt)
@@ -115,11 +126,12 @@ fetch_related() { # file name
             && [ "$( (md5sum "$f" 2>/dev/null || md5 -r "$f") | cut -d' ' -f1)" = "$want" ]
     }
     for attempt in 1 2 3; do
-        good && return 0
+        good && { echo "$expected" > "$f.size"; return 0; }
         rm -f "$f" "$f.part"
         curl -sSfL --retry 5 --retry-all-errors -o "$f.part" "$related_url/$1" && mv "$f.part" "$f"
     done
     good || { echo "no valid download of $related_url/$1" >&2; return 1; }
+    echo "$expected" > "$f.size"
 }
 # One chromosome of the trio on GRCh37: the main release file, plus the related-samples
 # file when it holds a trio member, merged. -m none keeps records at one position apart,
@@ -219,13 +231,18 @@ summary="trio/summary_${TRIO}_${BUILD}_chr${tag}.tsv"
             for (c in after) {
                 if (!(c in keep)) continue
                 m = (c in me) ? me[c] : 0
-                print c, after[c] + m, m, after[c], sel[c] + 0, (c in het) ? het[c] : "na", \
+                print c, after[c] + m, m, after[c], sel[c] + 0, (c in het && het[c] != "na") ? het[c] : "NA", \
                     (c in ps) ? ps[c] : "NA", (c in pe) ? pe[c] : "NA", (c in ul) ? ul[c] : "NA"
-                ta += after[c]; tm += m; ts += sel[c]; if (c in ul) { tu += ul[c]; nu++ }
+                ta += after[c]; tm += m; ts += sel[c]; if (c in ul) { nu++; if (ul[c] ~ /^[0-9]+$/) tu += ul[c]; else bad = 1 }
             }
-            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", (nu ? tu : "NA")
+            print "all", ta + tm, tm, ta, ts, "NA", "NA", "NA", ((nu && !bad) ? tu : "NA")
         }' "$run/SNP_TotalCountPerChromosome.txt" "$run/MendelErrorsPerChromosome.txt" \
         "$run/SNP_SelectedCountPerChromosome.txt" "$run/unlikely.tsv" \
         | sort -t$'\t' -k1,1n | awk '$1 == "all" { total = $0; next } { print } END { print total }'
 } > "$summary"
 cat "$summary"
+# A failed MERLIN or MINX check must not end the job as COMPLETED.
+if [ -s "$run/unlikely.tsv" ] && awk -F'\t' '$4 == "NA" { f = 1 } END { exit !f }' "$run/unlikely.tsv"; then
+    echo "a MERLIN or MINX check failed; see $run/merlin/*.check.out" >&2
+    exit 1
+fi

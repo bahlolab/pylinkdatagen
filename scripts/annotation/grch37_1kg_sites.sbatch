@@ -54,29 +54,43 @@ valid() { # file expected_bytes
 }
 # The release lines of current.tree (115 MB whole), fetched once per task.
 tree_lines="meta/tree.$SLURM_ARRAY_TASK_ID.txt"
-listed_md5() { # url: the MD5 that current.tree lists for it
-    if [ ! -s "$tree_lines" ]; then
-        curl -sSf --retry 5 "$TREE" \
-            | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > "$tree_lines.part"
+load_tree() { # called outside $( ), where -e is off and a failure would be lost
+    [ -s "$tree_lines" ] && return 0
+    if curl -sSf --retry 5 "$TREE" \
+        | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > "$tree_lines.part"; then
         mv "$tree_lines.part" "$tree_lines"
+    else
+        rm -f "$tree_lines.part"
+        echo "could not read current.tree" >&2
+        return 1
     fi
+}
+listed_md5() { # url: the MD5 that current.tree lists for it
     awk -F'\t' -v p="ftp/${1#*/vol1/ftp/}" '$1 == p { print $2 }' "$tree_lines"
 }
 md5_of() { (md5sum "$1" 2>/dev/null || md5 -r "$1") | cut -d' ' -f1; }
 fetch() { # url dest
     local expected attempt want
+    # A file that matches its recorded size and has its checksum record was verified
+    # before, so a rerun needs no network.
+    if [ -s "$2.sha256" ] && [ -s "$2.size" ] && valid "$2" "$(cat "$2.size")"; then
+        return 0
+    fi
     expected=$(curl -sSfIL --retry 5 "$1" \
         | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
-    # A file that is complete and already has its checksum record was verified before.
-    [ -s "$2.sha256" ] && valid "$2" "$expected" && return 0
+    load_tree
     want=$(listed_md5 "$1")
     [ -n "$want" ] || { echo "no MD5 listed for $1" >&2; return 1; }
     for attempt in 1 2 3; do
-        valid "$2" "$expected" && [ "$(md5_of "$2")" = "$want" ] && return 0
-        rm -f "$2" "$2.part" "$2.sha256"
+        if valid "$2" "$expected" && [ "$(md5_of "$2")" = "$want" ]; then
+            echo "$expected" > "$2.size"
+            return 0
+        fi
+        rm -f "$2" "$2.part" "$2.sha256" "$2.size"
         curl -sSfL --retry 5 --retry-all-errors -o "$2.part" "$1" && mv "$2.part" "$2"
     done
     { valid "$2" "$expected" && [ "$(md5_of "$2")" = "$want" ]; } || { echo "no valid download of $1" >&2; return 1; }
+    echo "$expected" > "$2.size"
 }
 checksum() { # file: write file.sha256 once
     [ -s "$1.sha256" ] && return 0

@@ -8,36 +8,55 @@ from test_run import app, make_inputs, run_args, vcf_lines, write_lines
 from typer.testing import CliRunner
 
 from pylinkdatagen.errors import InputError
+from pylinkdatagen.io.genotypes.vcf import RefCounts, ref_mismatch_message
 
 FID_IID = {"P1": "F_P1", "P2": "F_P2", "C1": "F_C1", "C2": "F_C2"}
 
 
-def as_plink2_export(
-    path: Path, swap_alleles: bool = False, id_paste_iid: bool = False
-) -> None:
-    """Rewrite a test VCF as plink2 writes one: GT only and FID_IID sample names."""
+def keep_gt_only(path: Path) -> None:
+    """Drop the DP and GQ fields and the QUAL, FILTER and INFO values, as plink2 does."""
     lines = []
     for line in vcf_lines(path):
         if line.startswith(("##FORMAT=<ID=DP", "##FORMAT=<ID=GQ")):
             continue
-        if line.startswith("#CHROM"):
-            for iid, name in ({} if id_paste_iid else FID_IID).items():
-                line = line.replace(iid, name)
-        elif not line.startswith("#"):
+        if not line.startswith("#"):
             fields = line.split("\t")
             fields[8] = "GT"
             fields[9:] = [gt.split(":")[0] for gt in fields[9:]]
             fields[5:8] = [".", ".", "."]
-            if swap_alleles:
-                fields[3], fields[4] = fields[4], fields[3]
             line = "\t".join(fields)
         lines.append(line)
     write_lines(path, lines)
 
 
-def plink_inputs(tmp_path: Path, swap_alleles: bool = False) -> dict[str, Path]:
+def rename_samples(path: Path, names: dict[str, str]) -> None:
+    """Rename the samples in the #CHROM line."""
+    lines = vcf_lines(path)
+    for i, line in enumerate(lines):
+        if line.startswith("#CHROM"):
+            for iid, name in names.items():
+                line = line.replace(iid, name)
+            lines[i] = line
+    write_lines(path, lines)
+
+
+def swap_ref_and_alt(path: Path) -> None:
+    """Write the other allele as REF at every site, as PLINK does."""
+    lines = []
+    for line in vcf_lines(path):
+        if not line.startswith("#"):
+            fields = line.split("\t")
+            fields[3], fields[4] = fields[4], fields[3]
+            line = "\t".join(fields)
+        lines.append(line)
+    write_lines(path, lines)
+
+
+def plink_inputs(tmp_path: Path) -> dict[str, Path]:
+    """Inputs with a GT-only VCF whose samples are named FID_IID."""
     inputs = make_inputs(tmp_path)
-    as_plink2_export(inputs["vcf"], swap_alleles)
+    keep_gt_only(inputs["vcf"])
+    rename_samples(inputs["vcf"], FID_IID)
     names = tmp_path / "names.txt"
     names.write_text("".join(f"F {iid} {name}\n" for iid, name in FID_IID.items()))
     inputs["names"] = names
@@ -68,9 +87,12 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     assert run["vcf"]["ref_mismatch"] == 0
 
 
-def test_swapped_ref_and_alt_stop_the_run(tmp_path: Path) -> None:
+def test_swapped_ref_and_alt_stop_the_run_with_a_pointer_to_the_plink_page(
+    tmp_path: Path,
+) -> None:
     # Arrange: PLINK wrote the other allele as REF at every site
-    inputs = plink_inputs(tmp_path, swap_alleles=True)
+    inputs = plink_inputs(tmp_path)
+    swap_ref_and_alt(inputs["vcf"])
 
     # Act
     result = CliRunner().invoke(app, plink_args(inputs))
@@ -78,26 +100,28 @@ def test_swapped_ref_and_alt_stop_the_run(tmp_path: Path) -> None:
     # Assert
     assert isinstance(result.exception, InputError)
     assert "differing from the annotation" in str(result.exception)
+    assert "PLINK data" in str(result.exception)
     assert not (inputs["out"] / "run.json").exists()
 
 
-def test_the_ref_stop_message_points_to_the_plink_page(tmp_path: Path) -> None:
+def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> None:
     # Arrange
-    inputs = plink_inputs(tmp_path, swap_alleles=True)
+    counts = RefCounts(compared=100, mismatched=40)
+    note = " (not enforced below 1000 records)"
 
     # Act
-    result = CliRunner().invoke(app, plink_args(inputs))
+    message = ref_mismatch_message(counts, 0.01, "the VCFs", note)
 
     # Assert
-    assert "PLINK data" in str(result.exception)
-
-    assert not (inputs["out"] / "run.json").exists()
+    assert "more than 1.0% (not enforced below 1000 records);" in message
+    assert message.index("not enforced") < message.index("PLINK")
+    assert "PLINK data" in message
 
 
 def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:
     # Arrange: plink2 --export vcf id-paste=iid names samples by IID
     inputs = make_inputs(tmp_path)
-    as_plink2_export(inputs["vcf"], id_paste_iid=True)
+    keep_gt_only(inputs["vcf"])
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))

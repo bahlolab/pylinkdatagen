@@ -8,7 +8,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
 ## Steps
 
-1. Choose the annotation and check the build. The build of the PLINK data must match the annotation. Prefer an annotation on the data's own build: the release has GRCh38 and GRCh37 annotations (see [Building the annotations](annotations.md)), and `linkdatagen annot from-manifest` builds an array annotation from a chip manifest (see [Linkage from Illumina FinalReports](finalreport.md)). Many array manifests, such as GSA v3, are on GRCh37, so use the GRCh37 annotation for them. Lift the data over to another build only as a fallback, and see the note on liftover after step 6. Whatever build you choose, call its FASTA `reference.fa` below.
+1. Choose the annotation and check the build. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation is in release v0.1.0. The GRCh37 annotation ships from release v0.2.0, and [Building the annotations](annotations.md) describes how to build either one from source. Lift the data over to another build only as a fallback, and see the note on liftover after step 6. Whatever build you choose, call its FASTA `reference.fa` below.
 
 2. Export a VCF with the reference as REF. Use the FASTA of the data's own build.
 
@@ -32,6 +32,8 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     ```text
     1 chr1
+    2 chr2
+    ...
     22 chr22
     23 chrX
     24 chrY
@@ -39,16 +41,18 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     26 chrM
     ```
 
+    The `...` stands for lines 3 to 21, which you must write out. A shell loop writes the whole map: `{ for i in $(seq 1 22); do echo "$i chr$i"; done; printf '23 chrX\n24 chrY\n25 chrXY\n26 chrM\n'; } > chr_map.txt`. For a FASTA with bare names, as on GRCh37 (b37), use `23 X`, `24 Y`, `25 XY` and `26 MT` instead, and drop the XY records with `-t ^XY`. With `--output-chr MT`, plink2 already writes 1 to 22, X, Y, XY and MT, which match the b37 names, so no rename is needed.
+
     Then drop the XY records, fix REF with `+fixref`, and write the result back to `data.vcf.gz` so that later steps stay the same. Each command writes to a new file, and the last one replaces the original.
 
     ```sh
     bcftools annotate --rename-chrs chr_map.txt data.vcf.gz -Oz -o data.renamed.vcf.gz
     bcftools view -t ^chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
-    bcftools +fixref data.noxy.vcf.gz -Oz -o data.fixed.vcf.gz -- -f reference.fa -m flip
+    bcftools +fixref data.noxy.vcf.gz -Oz -o data.fixed.vcf.gz -- -d -f reference.fa -m flip
     mv data.fixed.vcf.gz data.vcf.gz
     ```
 
-    Variants that `+fixref` cannot resolve, mostly A/T and C/G SNPs on an unknown strand, stay unchanged. Read its summary, and drop or repair those variants.
+    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped.
 
 4. Drop the records that have no ALT allele. plink2 writes a variant with only one known allele with ALT `.`. The run treats such a record as a reference block and takes it as homozygous reference without comparing REF. The site is monomorphic in the family, so it carries no linkage information.
 

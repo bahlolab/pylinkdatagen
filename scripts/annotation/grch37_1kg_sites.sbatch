@@ -19,8 +19,8 @@
 # Also writes $OUT/panel/chr<N>.sites.bcf, the whole panel without genotypes, for
 # `linkdatagen annot build --panel-vcf`. Phase 3 writes deletions as <CN0> alleles
 # (SVTYPE=DEL, or within multiallelic CNV records); give the build --phase3-deletions
-# so that all of them count as deletions (release_annotation.sbatch does). Each downloaded file gets a .sha256 file beside it, since EBI publishes
-# no checksums for this release.
+# so that all of them count as deletions (release_annotation.sbatch does). Each download is compared with the MD5 that EBI lists
+# for it in vol1/ftp/current.tree, and gets a .sha256 file beside it as the record.
 #SBATCH --job-name=grch37-1kg-sites
 #SBATCH --array=1-23
 #SBATCH --cpus-per-task=4
@@ -32,7 +32,8 @@ set -euo pipefail
 
 : "${OUT:?set OUT to the output directory}"
 MIN_MAF="${MIN_MAF:-0.05}"
-BASE=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502
+TREE=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/current.tree
+BASE=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502
 SAMPLES_URL="$BASE/integrated_call_samples_v3.20130502.ALL.panel"
 
 module load bcftools/1.23
@@ -44,39 +45,71 @@ vcf_name="ALL.chr${chrom}.phase3_shapeit2_mvncall_integrated_v5b.20130502.genoty
 mkdir -p "$OUT/vcf" "$OUT/sites" "$OUT/panel" "$OUT/meta"
 cd "$OUT"
 
-# Sample groups: "sample<TAB>superpop,pop", shared by all tasks. The panel file has
-# columns sample, pop, super_pop, gender (and trailing tabs).
-groups=meta/groups.txt
-if [ ! -s "$groups" ]; then
-    curl -sSfL --retry 5 -o "meta/samples.$SLURM_ARRAY_TASK_ID.txt" "$SAMPLES_URL"
-    awk -F'\t' 'NR > 1 { print $1 "\t" $3 "," $2 }' "meta/samples.$SLURM_ARRAY_TASK_ID.txt" \
-        > "$groups.$SLURM_ARRAY_TASK_ID"
-    mv -f "meta/samples.$SLURM_ARRAY_TASK_ID.txt" meta/samples.txt
-    mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
-fi
-
 # A file counts as good when its size matches the server's Content-Length and it
-# decompresses cleanly (VCFs and .tbi indexes are both BGZF). Bad files are deleted
-# and fetched again from scratch, as in grch38_1kg_sites.sbatch.
+# decompresses cleanly (VCFs and .tbi indexes are both BGZF; the sample list is text).
+# Bad files are deleted and fetched again from scratch, as in grch38_1kg_sites.sbatch.
 valid() { # file expected_bytes
-    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq "$2" ] && gzip -t "$1" 2>/dev/null
+    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq "$2" ] || return 1
+    case "$1" in *.gz | *.tbi) gzip -t "$1" 2>/dev/null ;; esac
 }
+# The release lines of current.tree (115 MB whole), fetched once per task.
+tree_lines="meta/tree.$SLURM_ARRAY_TASK_ID.txt"
+load_tree() { # called outside $( ), where -e is off and a failure would be lost
+    [ -s "$tree_lines" ] && return 0
+    if curl -sSf --retry 5 "$TREE" \
+        | awk -F'\t' '$1 ~ /^ftp\/release\/20130502\// { print $1 "\t" $5 }' > "$tree_lines.part"; then
+        mv "$tree_lines.part" "$tree_lines"
+    else
+        rm -f "$tree_lines.part"
+        echo "could not read current.tree" >&2
+        return 1
+    fi
+}
+listed_md5() { # url: the MD5 that current.tree lists for it
+    awk -F'\t' -v p="ftp/${1#*/vol1/ftp/}" '$1 == p { print $2 }' "$tree_lines"
+}
+md5_of() { (md5sum "$1" 2>/dev/null || md5 -r "$1") | cut -d' ' -f1; }
 fetch() { # url dest
-    local expected attempt
+    local expected attempt want
+    # A file that matches its recorded size and has its checksum record was verified
+    # before, so a rerun needs no network.
+    if [ -s "$2.sha256" ] && [ -s "$2.size" ] && valid "$2" "$(cat "$2.size")"; then
+        return 0
+    fi
     expected=$(curl -sSfIL --retry 5 "$1" \
         | awk 'tolower($1) == "content-length:" { n = $2 } END { print n + 0 }')
+    load_tree
+    want=$(listed_md5 "$1")
+    [ -n "$want" ] || { echo "no MD5 listed for $1" >&2; return 1; }
     for attempt in 1 2 3; do
-        valid "$2" "$expected" && return 0
-        rm -f "$2" "$2.part" "$2.sha256"
+        if valid "$2" "$expected" && [ "$(md5_of "$2")" = "$want" ]; then
+            echo "$expected" > "$2.size"
+            return 0
+        fi
+        rm -f "$2" "$2.part" "$2.sha256" "$2.size"
         curl -sSfL --retry 5 --retry-all-errors -o "$2.part" "$1" && mv "$2.part" "$2"
     done
-    valid "$2" "$expected" || { echo "no valid download of $1" >&2; return 1; }
+    { valid "$2" "$expected" && [ "$(md5_of "$2")" = "$want" ]; } || { echo "no valid download of $1" >&2; return 1; }
+    echo "$expected" > "$2.size"
 }
 checksum() { # file: write file.sha256 once
     [ -s "$1.sha256" ] && return 0
     (cd "$(dirname "$1")" && { sha256sum "$(basename "$1")" 2>/dev/null \
         || shasum -a 256 "$(basename "$1")"; } > "$(basename "$1").sha256")
 }
+# Sample groups: "sample<TAB>superpop,pop", shared by all tasks. The panel file has
+# columns sample, pop, super_pop, gender (and trailing tabs). Each task fetches its own
+# copy, so that tasks starting together do not delete each other's download.
+groups=meta/groups.txt
+if [ ! -s "$groups" ]; then
+    mine="meta/samples.$SLURM_ARRAY_TASK_ID.txt"
+    fetch "$SAMPLES_URL" "$mine"
+    awk -F'\t' 'NR > 1 { print $1 "\t" $3 "," $2 }' "$mine" > "$groups.$SLURM_ARRAY_TASK_ID"
+    mv -f "$mine" meta/samples.txt
+    checksum meta/samples.txt
+    mv -f "$groups.$SLURM_ARRAY_TASK_ID" "$groups"
+fi
+
 for f in "$vcf_name" "$vcf_name.tbi"; do
     fetch "$BASE/$f" "vcf/$f"
     checksum "vcf/$f"

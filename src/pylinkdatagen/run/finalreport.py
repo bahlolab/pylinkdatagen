@@ -78,8 +78,8 @@ class FinalReportReport:
     indel_snps: int = 0
     """SNPs left out because a sample has an insertion or deletion call at them."""
     skipped_names: int = 0
-    """SNP names in the files that are neither `rs` and digits nor an annotation
-    marker; their rows are not read."""
+    """SNP names in the first sample of each file that are neither `rs` and digits nor
+    an annotation marker; their rows are not read."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
     duplicate_files: list[str] = field(default_factory=list)
@@ -294,7 +294,8 @@ class FinalReportFiles:
     positions_compared: int = 0
     position_agreement: float | None = None
     skipped_names: int = 0
-    """Distinct SNP names, over the files, that are neither `rs` and digits nor an
+    """Distinct SNP names in the first sample of each file, over the files, that are
+    neither `rs` and digits nor an
     annotation marker, so their rows were not read."""
 
     def left_out(self) -> set[str]:
@@ -461,9 +462,14 @@ def read_genotypes(
     reports = [found.reports[(name, found.files[name][0])] for name in names]
     for name, report in zip(names, reports, strict=True):
         if not report.calls and not report.indels:
+            extra = (
+                " or names of annotation markers"
+                if markers.unfiltered_ids is not None
+                else ""
+            )
             raise InputError(
-                f"sample {name} in {found.files[name][0]} has no SNP names like rs123 "
-                "or names of annotation markers"
+                f"sample {name} in {found.files[name][0]} has no SNP names like "
+                f"rs123{extra}"
             )
     in_indels = indel_snps(reports, markers)
     if in_indels:

@@ -1048,6 +1048,7 @@ def test_a_report_that_cannot_be_written_is_blamed_on_the_report(
     assert result.exit_code == 2
     assert "--report" in result.output
     assert "disk full" in result.output
+    assert not out.exists()
 
 
 def test_an_unsupported_build_is_refused_before_the_description_options(
@@ -1230,3 +1231,17 @@ def test_a_sites_folder_is_refused_before_building(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "directory" in result.output.lower() or "folder" in result.output.lower()
+
+
+def test_an_unplaced_probe_without_a_build_is_counted_as_unplaced(
+    tmp_path: Path,
+) -> None:
+    # Arrange: `rs1000` is on chromosome 0 with an empty GenomeBuild.
+    path = edited_manifest(tmp_path, "unplaced.csv", {"rs1000": {8: "", 9: "0"}})
+
+    # Act
+    _, dropped, _ = select_markers(read_manifest(path), "GRCh38")
+
+    # Assert
+    assert dropped["no_genome_build"] == 0
+    assert dropped["off_autosomes_and_x_or_unplaced"] == 5

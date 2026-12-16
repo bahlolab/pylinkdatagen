@@ -606,7 +606,11 @@ V2_POPULATIONS = ("CEU", "YRI")
 
 
 def write_v2_annotation(
-    path: Path, rows: list[dict], panel: bool = False, converted: bool = False
+    path: Path,
+    rows: list[dict],
+    panel: bool = False,
+    converted: bool = False,
+    native: bool = False,
 ) -> Path:
     """A version-2 annotation of `rows` (chrom, pos, id, alleles, CEU, YRI).
 
@@ -624,6 +628,8 @@ def write_v2_annotation(
     meta = {"build": "GRCh37", "populations": ",".join(V2_POPULATIONS)}
     if converted:
         meta["source_sha256"] = "0" * 64
+    if native:
+        meta["manifest"] = "chip.csv"
     write_annotation_v2(path, frame.select(*COLUMNS, *V2_POPULATIONS), meta)
     return path
 
@@ -1270,6 +1276,7 @@ def test_a_sample_with_no_rs_named_snps_is_a_stop_that_names_the_file(
     assert "P1.FinalReport.txt" in str(result.exception)
     assert "sample P1 in " in str(result.exception)
     assert "has no SNP names like rs123" in str(result.exception)
+    assert "annotation markers" not in str(result.exception)
 
 
 def test_an_unreadable_file_next_to_a_good_one_for_the_same_sample_is_a_stop(
@@ -1567,7 +1574,7 @@ def test_a_marker_the_array_annotation_filters_out_is_not_a_skipped_name(
         v2_row("rs1", 100, ("A", "G")),
         v2_row("cnv5", 500, ("A", "C"), ceu=None),  # filtered: no CEU frequency
     ]
-    annotation = write_v2_annotation(tmp_path / "chip.tsv.gz", rows)
+    annotation = write_v2_annotation(tmp_path / "chip.tsv.gz", rows, native=True)
 
     # Act
     skipped = skipped_names_of(annotation, tmp_path)
@@ -1602,22 +1609,26 @@ def gsa_named_report(path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("converted", "read", "skipped"),
+    ("kind", "read", "skipped"),
     [
-        (True, {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # as r997 reads a legacy annotation
-        (False, {"rs1", "GSA-rs2"}, {"GSA-rs3"}),
+        ("converted", {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # as r997 reads legacy ones
+        ("neither", {"rs1"}, {"GSA-rs2", "GSA-rs3"}),  # no `##manifest`, no source
+        ("native", {"rs1", "GSA-rs2"}, {"GSA-rs3"}),
     ],
 )
-def test_non_rs_names_are_read_only_for_a_native_version_2_annotation(
-    tmp_path: Path, converted: bool, read: set[str], skipped: set[str]
+def test_non_rs_names_are_read_only_for_a_from_manifest_annotation(
+    tmp_path: Path, kind: str, read: set[str], skipped: set[str]
 ) -> None:
-    # Arrange: a legacy-style annotation (converted) and a native one both hold GSA-rs2.
+    # Arrange: three kinds of annotation, each holding GSA-rs2.
     rows = [
         v2_row("rs1", 100, ("A", "G")),
         v2_row("GSA-rs2", 200, ("A", "C")),
     ]
     annotation = write_v2_annotation(
-        tmp_path / "chip.tsv.gz", rows, converted=converted
+        tmp_path / "chip.tsv.gz",
+        rows,
+        converted=kind == "converted",
+        native=kind == "native",
     )
     markers, _ = array_annotation(annotation, "CEU")
     report = gsa_named_report(tmp_path / "S1.FinalReport.txt")
@@ -1746,3 +1757,20 @@ def test_a_converted_annotation_drops_duplicates_after_the_maf_filter(
 
     # Assert
     assert markers.frame["pos"].to_list() == [700, 800]
+
+
+def test_the_no_usable_names_message_names_markers_only_for_a_from_manifest_file(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: reports whose names are in no annotation, and a native annotation.
+    for path in inputs["reports"].glob("*.txt"):
+        path.write_text(path.read_text().replace("\trs", "\tGSA-rs"))
+    rows = [v2_row("GSA-x", 100, ("A", "G"))]
+    inputs["annot"] = write_v2_annotation(tmp_path / "chip.tsv.gz", rows, native=True)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "rs123 or names of annotation markers" in str(result.exception)

@@ -334,7 +334,11 @@ def select_markers(
         )
     if with_build.is_empty() and placed_probes.height:
         raise ManifestError(f"the manifest has no GenomeBuild, so not {build}")
-    built = keep(unique, "no_genome_build", build_text != "")
+    built = keep(
+        unique,
+        "no_genome_build",
+        (bare_chroms(pl.col("Chr")) == "0") | (build_text != ""),
+    )
     # A SNV on a PLUS or MINUS strand (some v4 probes) has no Top alleles here.
     stranded = keep(
         built,

@@ -350,15 +350,16 @@ def annot_from_manifest(
     except InputError as error:
         hint = getattr(error, "param_hint", "--manifest")
         raise typer.BadParameter(str(error), param_hint=hint) from error
-    try:
-        write_manifest_annotation(out, result)
-    except OSError as error:
-        raise typer.BadParameter(str(error), param_hint="--out") from error
+    # The report goes first, so that a failed report leaves no finished annotation.
     if report is not None:
         try:
             write_manifest_report(report, result)
         except OSError as error:
             raise typer.BadParameter(str(error), param_hint="--report") from error
+    try:
+        write_manifest_annotation(out, result)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
     for line in count_lines(result):
         typer.echo(line)
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")

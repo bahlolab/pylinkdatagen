@@ -2,7 +2,7 @@
 
 `linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN and PLINK.
 
-It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) (Bahlo and Bromhead, 2009; Smith et al., 2011), extended to the GRCh38 reference genome and to calls from whole-genome sequencing. Support for T2T-CHM13 and for PLINK 1 and PLINK 2 input is planned but not implemented yet. The only input is VCF, BCF or gVCF, and the only outputs are MERLIN and PLINK files.
+It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) (Bahlo and Bromhead, 2009; Smith et al., 2011), extended to the GRCh38 reference genome and to calls from whole-genome sequencing. Support for T2T-CHM13 and a direct reader for PLINK 1 and PLINK 2 files are planned but not implemented yet. PLINK data work through a VCF exported with plink2 (see [PLINK data](plink.md)). The inputs are VCF, BCF, gVCF and Illumina FinalReports, and the outputs are MERLIN and PLINK files.
 
 ## What works today
 

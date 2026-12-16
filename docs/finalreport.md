@@ -11,7 +11,7 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
   A version-2 file is taken as an array annotation when none of its markers has a reference or alternate allele (`ref` and `alt` are empty), which is how the converter writes it. A version-2 annotation of a sequenced panel, such as one made by `linkdatagen annot build`, has those alleles and is refused: use it with `--vcf`.
 - A population for the allele frequencies, such as `CEU`. The annotation must have frequencies for it.
 
-For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array).
+For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array). An annotation from `annot from-manifest` has no REF and ALT alleles, so it works only with `--finalreport` input. For PLINK data exported to a VCF, use a panel annotation instead (see [PLINK data](plink.md)).
 
 ## Running it
 

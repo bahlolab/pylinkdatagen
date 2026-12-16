@@ -37,6 +37,6 @@ Known limits:
 
 - The hg19 checks use three data sources (one Affymetrix 6.0 family and the Smith et al. families A, T and M), and the pedigrees of the Smith families are reconstructions.
 - The public families are small. A family with more meioses would test the linkage results more strongly.
-- Support for T2T-CHM13 and for PLINK 1 and PLINK 2 input is planned but not implemented yet, so nothing is validated for them.
+- Support for T2T-CHM13 and a direct PLINK 1 and PLINK 2 reader are planned but not implemented yet, so nothing is validated for them. PLINK data work through a VCF exported with plink2 (see [PLINK data](plink.md)).
 
 [Testing against the Perl](testing.md) gives the results, and this section is updated as work lands.

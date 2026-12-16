@@ -8,7 +8,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
 ## Steps
 
-1. Choose the annotation and check the build. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation is in release v0.1.0. The GRCh37 annotation ships from release v0.2.0, and [Building the annotations](annotations.md) describes how to build either one from source. Lift the data over to another build only as a fallback, and see the note on liftover after step 6. Whatever build you choose, call its FASTA `reference.fa` below.
+1. Choose the annotation and check the build. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation is in release v0.1.0. The GRCh37 annotation is planned for release v0.2.0. Until then, build it as [Building the annotations](annotations.md) describes. Lift the data over to another build only as a fallback, and see the note on liftover after step 6. Whatever build you choose, call its FASTA `reference.fa` below.
 
 2. Export a VCF with the reference as REF. Use the FASTA of the data's own build.
 
@@ -28,31 +28,38 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
     Repeated IIDs: if individual IDs repeat across families, remove `id-paste=iid` from this command and export again (see step 5).
 
-3. Optional. If you already have an export with the wrong REF, or you lifted over a VCF, fix it with bcftools. First make the contig names match the FASTA. For numeric or unprefixed names, rename them with `bcftools annotate --rename-chrs`, using a map file of old name and new name per line:
+3. Optional. If you already have an export with the wrong REF, or you lifted over a VCF, fix it with bcftools. The contig names in the VCF must equal the names in the FASTA. `+fixref` silently discards every record on a contig that the FASTA lacks, with exit status 0, so a name mismatch can remove all of X without an error. Rename the contigs with `bcftools annotate --rename-chrs`, using a map file of old name and new name per line. For a FASTA with `chr` names, write the map with a shell loop. It covers numeric codes and bare names, so it works whichever your export uses:
 
-    ```text
-    1 chr1
-    2 chr2
-    ...
-    22 chr22
-    23 chrX
-    24 chrY
-    25 chrXY
-    26 chrM
+    ```sh
+    { for i in $(seq 1 22); do echo "$i chr$i"; done
+      printf '23 chrX\n24 chrY\n25 chrXY\n26 chrM\n'
+      printf 'X chrX\nY chrY\nXY chrXY\nMT chrM\nM chrM\n'; } > chr_map.txt
     ```
 
-    The `...` stands for lines 3 to 21, which you must write out. A shell loop writes the whole map: `{ for i in $(seq 1 22); do echo "$i chr$i"; done; printf '23 chrX\n24 chrY\n25 chrXY\n26 chrM\n'; } > chr_map.txt`. For a FASTA with bare names, as on GRCh37 (b37), use `23 X`, `24 Y`, `25 XY` and `26 MT` instead, and drop the XY records with `-t ^XY`. With `--output-chr MT`, plink2 already writes 1 to 22, X, Y, XY and MT, which match the b37 names, so no rename is needed.
+    For a FASTA with bare names, as on GRCh37 (b37), the map has only the numeric codes 23 to 26, with no `chr` lines:
 
-    Then drop the XY records, fix REF with `+fixref`, and write the result back to `data.vcf.gz` so that later steps stay the same. Each command writes to a new file, and the last one replaces the original.
+    ```text
+    23 X
+    24 Y
+    25 XY
+    26 MT
+    ```
+
+    If your VCF has `chr` names and the FASTA has bare names, map `chr1` to `1` and so on, with `chrX X`, `chrY Y`, `chrXY XY` and `chrM MT`. With `--output-chr MT`, plink2 already writes 1 to 22, X, Y, XY and MT, which match the b37 names, so no rename is needed.
+
+    Array `.bim` files often give chromosome 0 to unplaced markers. plink2 writes them on contig `0` at position 0, `+fixref` prints "sequence 0 was not found", and `bcftools index` warns about a coordinate of 0. The run ignores these records. Drop them together with the XY records, using the XY name that your VCF has after the rename (`chrXY`, or `XY` for bare names):
 
     ```sh
     bcftools annotate --rename-chrs chr_map.txt data.vcf.gz -Oz -o data.renamed.vcf.gz
-    bcftools view -t ^chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
+    bcftools index data.renamed.vcf.gz
+    bcftools view -t ^0,chrXY data.renamed.vcf.gz -Oz -o data.noxy.vcf.gz
     bcftools +fixref data.noxy.vcf.gz -Oz -o data.fixed.vcf.gz -- -d -f reference.fa -m flip
     mv data.fixed.vcf.gz data.vcf.gz
     ```
 
-    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped.
+    For bare names use `-t ^0,XY`. Each command writes to a new file, and the last one replaces the original, so that later steps stay the same. The `bcftools index` call is needed because `view -t` reads the index.
+
+    `-m flip` skips every A/T and C/G SNP, because their strand cannot be told from the alleles. `-d` discards the sites that `+fixref` could not resolve, so that they cannot push the run over the 1% REF stop. Read the summary to see how many sites it dropped. Then make sure that X records remain: index the result with `bcftools index data.vcf.gz` and count the records per contig with `bcftools index -s data.vcf.gz`.
 
 4. Drop the records that have no ALT allele. plink2 writes a variant with only one known allele with ALT `.`. The run treats such a record as a reference block and takes it as homozygous reference without comparing REF. The site is monomorphic in the family, so it carries no linkage information.
 

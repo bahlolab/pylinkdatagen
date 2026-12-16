@@ -3,12 +3,17 @@
 import json
 from pathlib import Path
 
+import pytest
 import test_run
 from test_run import app, make_inputs, run_args, vcf_lines, write_lines
 from typer.testing import CliRunner
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.genotypes.vcf import RefCounts, ref_mismatch_message
+from pylinkdatagen.io.genotypes.vcf import (
+    RefMismatchWarning,
+    VcfReport,
+    check_ref_mismatch,
+)
 
 FID_IID = {"P1": "F_P1", "P2": "F_P2", "C1": "F_C1", "C2": "F_C2"}
 
@@ -105,17 +110,17 @@ def test_swapped_ref_and_alt_stop_the_run_with_a_pointer_to_the_plink_page(
 
 
 def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> None:
-    # Arrange
-    counts = RefCounts(compared=100, mismatched=40)
-    note = " (not enforced below 1000 records)"
+    # Arrange: 40 of 100 records differ, below MIN_REF_COMPARED, so the check warns
+    report = VcfReport(sites_called=60, ref_mismatch=40)
 
     # Act
-    message = ref_mismatch_message(counts, 0.01, "the VCFs", note)
+    with pytest.warns(RefMismatchWarning, match=r"40 of 100") as caught:
+        check_ref_mismatch(report, 0.01)
 
     # Assert
+    message = str(caught[0].message)
     assert "more than 1.0% (not enforced below 1000 records);" in message
-    assert message.index("not enforced") < message.index("PLINK")
-    assert "PLINK data" in message
+    assert message.index("not enforced") < message.index("PLINK data")
 
 
 def test_iid_sample_names_need_no_sample_names_file(tmp_path: Path) -> None:

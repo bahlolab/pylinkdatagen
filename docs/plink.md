@@ -8,7 +8,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
 ## Steps
 
-1. Choose the annotation. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation is in release v0.1.0. The GRCh37 annotation is planned for release v0.2.0. Until then, build it as [Building the annotations](annotations.md) describes. Whatever build you choose, call the FASTA of that build `reference.fa` below.
+1. Choose the annotation. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. The GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`, is an asset of release v0.1.0. The GRCh37 annotation, `grch37_1kg_p3_decode2019.tsv.gz`, is an asset of release v0.2.0. Step 4 of the [tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file and check it. Whatever build you choose, call the FASTA of that build `reference.fa` below.
 
 2. Export a VCF with the reference as REF. First decide how the samples are named. When individual IDs are unique across all families, export with `id-paste=iid`, as below, so that each sample is named by its individual ID. When IDs repeat across families, as linkage `.fam` files often do with 1, 2 and 3, leave `id-paste=iid` out. plink2 then names samples `FID_IID`, and you give `--sample-names` a file at the run (step 5).
 
@@ -52,6 +52,8 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
     linkdatagen run --ped family.ped --vcf data.vcf.gz \
         --annot annotation.tsv.gz --pop EUR --out run
     ```
+
+    The run reads the whole annotation, so it needs far more memory than the size of the chip data suggests. A run of chip-density data for a trio with a release annotation was stopped at a limit of 32 GB. It completed in a few minutes with a limit of 64 GB. Run it as a batch job with 64 GB, not on a login node or a laptop. The [tutorial](tutorial.md#step-7-run-on-a-slurm-cluster-optional) has a Slurm script for the run.
 
 ## Other builds
 

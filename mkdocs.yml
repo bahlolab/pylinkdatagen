@@ -4,6 +4,7 @@ docs_dir: docs
 exclude_docs: |
   design*.md
   tasks.md
+  readiness*.md
 theme:
   name: material
 plugins:

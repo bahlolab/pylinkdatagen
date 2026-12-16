@@ -23,10 +23,10 @@ The repository is private. You need collaborator access to `bahlolab/pylinkdatag
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
 ```
 
-A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0`.
+A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.2.0`.
 
 Check the install. The command prints `linkdatagen` and its version number.
 
@@ -45,10 +45,10 @@ First clone the repository at the tag. The clone also gives you the example scri
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git
+git clone --depth 1 --branch v0.2.0 git@github.com:bahlolab/pylinkdatagen.git
 ```
 
-If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. You can also clone the `https://` address with a git credential helper.
+If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.2.0`. You can also clone the `https://` address with a git credential helper.
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
@@ -82,7 +82,7 @@ A run needs a pedigree, genotype calls and an annotation.
 
 ## Step 4. Download the annotation
 
-The GRCh38 annotation is an asset of the same GitHub release as the tool. It is private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+The annotations are assets of the GitHub releases. The GRCh38 annotation is in release v0.1.0, and later versions of the tool use the same file. The GRCh37 annotation, `grch37_1kg_p3_decode2019.tsv.gz`, is in release v0.2.0. Download it in the same way from the v0.2.0 release page. The assets are private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
 
 Download the annotation in a browser, then check it.
 
@@ -305,7 +305,7 @@ Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM 
 
 ### Plot the LOD across the genome
 
-To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the repository from release v0.2.0 on, so the v0.1.0 clone above does not have it; clone a later release or download the file from the `main` branch. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The script finds the file stem (here `dominant`) on its own when the folder has only one, and otherwise `--stem` names it. The `--label` option picks one MODEL label when a table has several, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
+To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the clone from Step 2. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The script finds the file stem (here `dominant`) on its own when the folder has only one, and otherwise `--stem` names it. The `--label` option picks one MODEL label when a table has several, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
 
 <!-- tutorial: run -->
 ```sh

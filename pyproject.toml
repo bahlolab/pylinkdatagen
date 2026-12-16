@@ -1,6 +1,6 @@
 [project]
 name = "pylinkdatagen"
-version = "0.1.0"
+version = "0.2.0"
 description = "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 readme = "README.md"
 license = "GPL-2.0-or-later"

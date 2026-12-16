@@ -2,7 +2,12 @@
 
 This tutorial takes you from installing `linkdatagen` to a MERLIN LOD table. It is written for someone who knows linkage analysis and MERLIN but has not used this tool. You will install the tool, simulate a small family, run `linkdatagen run`, run the MERLIN scripts that it writes, and find the planted linkage peak. The later sections show how the same steps run on a Slurm cluster with real whole-genome data.
 
-The commands on this page are tested. A test extracts the shell blocks marked below and runs them, so they do not drift from the code. A comment above each block says how the test treats it:
+The commands on this page are tested. A test runs the shell blocks that are marked as runnable, so they do not drift from the code. Blocks that need GitHub credentials, a download or a cluster are not run.
+
+<details markdown="1">
+<summary>How the test treats each block</summary>
+
+A comment above each block says how the test treats it.
 
 - `run` blocks are run as written.
 - `install` blocks are run with the local checkout in place of the GitHub URL.
@@ -10,34 +15,42 @@ The commands on this page are tested. A test extracts the shell blocks marked be
 - `skip-external` blocks need software that the test does not install, such as somalier.
 - `skip-hpc` blocks are Slurm scripts and commands. The test only checks that the scripts parse.
 
-## Install
+</details>
 
-The repository is private. You need collaborator access to `bahlolab/pylinkdatagen` and GitHub credentials on the machine where you install: an SSH key added to your GitHub account, or a login made with `gh auth login`. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/).
+## Step 1. Install the tool
+
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`, and GitHub must know who you are. The simplest way is an SSH key that is added to your GitHub account. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
 ```
 
-With an SSH key, use the SSH form of the URL instead: `git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0`. If your cluster provides uv as a module, load it first, for example with `module load uv`. Check the install and the version:
+A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0`.
+
+Check the install. The command prints `linkdatagen` and its version number.
 
 <!-- tutorial: run -->
 ```sh
 linkdatagen --version
 ```
 
-The command prints `linkdatagen` and its version number. If the shell cannot find the command, add the folder that `uv tool dir --bin` prints to your `PATH`.
+If the shell cannot find the command, add the folder that `uv tool dir --bin` prints to your `PATH`.
 
-### MERLIN
+## Step 2. Build MERLIN
 
-`linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. MERLIN may not be redistributed, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`. The repository has a script that downloads the source from the University of Michigan, checks its SHA-256 and builds it into a folder that you choose. Clone the repository at your tag, which also gives you the example scripts used below, and build into a folder such as `~/merlin`. The build script needs `bash`, `curl`, `tar`, a C++ compiler (`c++`, or the one named in `CXX`), `make`, and network access to download the MERLIN source. On macOS, `xcode-select --install` provides the compiler and `make`. If you signed in with `gh auth login`, use `gh repo clone`. It clones with the protocol that you chose at login, so if you have no SSH key, first run `gh config set git_protocol https`:
+`linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. The MERLIN licence does not allow us to redistribute it, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`.
+
+First clone the repository at the tag. The clone also gives you the example scripts used below. This command needs the same SSH key as Step 1.
 
 <!-- tutorial: skip-network -->
 ```sh
-gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0
+git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git
 ```
 
-`git clone --depth 1 --branch v0.1.0 https://github.com/bahlolab/pylinkdatagen.git` does the same with a git credential or a personal access token. The SSH form, `git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git`, works only if an SSH key is added to your GitHub account. Without one it fails with `Permission denied (publickey)`. Then build and put the programs on your `PATH`:
+If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. You can also clone the `https://` address with a git credential helper.
+
+Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -45,48 +58,43 @@ bash pylinkdatagen/scripts/build_merlin.sh ~/merlin
 export PATH="$HOME/merlin:$PATH"
 ```
 
-Add the `export` line to your shell profile, or to your job scripts, so that the programs are found later. Check that they are there:
+Add the `export` line to your shell profile, or to your job scripts, so that the programs are found later. Check that they are there. The command prints three paths. If it prints fewer, the missing program is not on your `PATH`.
 
 <!-- tutorial: run -->
 ```sh
 command -v merlin minx pedwipe
 ```
 
-This prints three paths. If it prints fewer, the missing program is not on your `PATH`.
-
-## The files you bring
+## Step 3. Know the files you bring
 
 A run needs a pedigree, genotype calls and an annotation.
 
-**The pedigree** is a text file with six whitespace-separated columns and no header: family ID, individual ID, father's ID, mother's ID, sex, and affection status. A founder has `0` for both parents. Sex is `1` for male, `2` for female and `0` for unknown. Affection status is `1` for unaffected, `2` for affected and `0` for unknown. Fill in the sex of every individual if you want to analyse X, because males are treated as hemizygous there. List every family member, also those with no data. The ones without a VCF sample stay in the pedigree as untyped individuals.
+**The pedigree** is a text file with six whitespace-separated columns and no header. The columns are family ID, individual ID, father's ID, mother's ID, sex, and affection status.
 
-**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites, or a missing record is read as a missing call. [Linkage from whole-genome sequencing](wgs.md) explains the routes to such calls (gVCFs, calling at the panel sites, or joint-called VCFs with `--absent-as-ref`), how VCF sample names are matched to pedigree individuals, and the call filters.
+- A founder has `0` for both parents.
+- Sex is `1` for male, `2` for female and `0` for unknown. Fill in the sex of everyone if you want to analyse X, because males are treated as hemizygous there.
+- Affection status is `1` for unaffected, `2` for affected and `0` for unknown.
+- List every family member, also those with no data. Those without a VCF sample stay in the pedigree as untyped individuals.
 
-**The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. Use the GRCh38 annotation published as an asset of the same release as the tool. It is private, like the repository. The release also has a `.sha256` file as an asset. With the GitHub CLI, download both with `gh`:
+**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
 
-<!-- tutorial: skip-network -->
-```sh
-gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
-```
+**The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. The next step downloads it.
 
-If `gh` is not installed, for example on a cluster, use `curl` and a personal access token with read access to the repository. Put the token in `GITHUB_TOKEN`. First list the release's assets and find the `id` next to the `name` of each file, then download each asset by its API URL, once for the annotation and once for its `.sha256` file. The `Accept: application/octet-stream` header makes the API return the file and not its description.
+## Step 4. Download the annotation
 
-<!-- tutorial: skip-network -->
-```sh
-export GITHUB_TOKEN=...   # a personal access token; keep it out of shared files
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H "Accept: application/octet-stream" \
-  -o grch38_1kg30x_decode2019.tsv.gz \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ANNOTATION_ASSET_ID
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H "Accept: application/octet-stream" \
-  -o grch38_1kg30x_decode2019.tsv.gz.sha256 \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/SHA256_ASSET_ID
-```
+The GRCh38 annotation is an asset of the same GitHub release as the tool. It is private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
 
-Then check the annotation against the `.sha256` file. The check prints `OK` when the two match. If it fails, download the file again. On Linux, use `sha256sum`:
+Download the annotation in a browser, then check it.
+
+1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.1.0`. A private repository shows a 404 page if you are not signed in.
+2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
+3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
+
+On macOS, Safari may unpack the `.gz` file after the download. If the check cannot find the `.gz` file, turn off "Open safe files after downloading" in Safari or use another browser. Then download the file again.
+
+Do the next check in the folder that holds both files. Move the files there, or use `cd` to go to your download folder. If the run happens on a cluster, copy the annotation to the cluster first, for example with `scp`, and check it again there.
+
+On Linux, use `sha256sum`:
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -100,11 +108,67 @@ macOS has no `sha256sum`, so use `shasum -a 256` there:
 shasum -a 256 -c grch38_1kg30x_decode2019.tsv.gz.sha256
 ```
 
-You pass the file to `linkdatagen run` with `--annot`. Choose `--pop` from the population names in the annotation's `##populations` header line. The example below uses a synthetic annotation with one population, `ALL`.
+You pass the file to `linkdatagen run` with `--annot`. Choose `--pop` from the population names in the annotation's `##populations` header line. The worked example below uses a synthetic annotation with one population, `ALL`.
 
-## Check sex and relatedness first
+### Optional: download on a cluster without a browser
 
-`linkdatagen run` checks sex and relatedness itself, but the checks only warn by default (`--sex-check warn`, `--relatedness-check warn`). The run goes on, and writes the MERLIN files, whatever the checks find. A wrong sex or a swapped sample gives wrong linkage results, so check both before the run, with a tool that works on the whole genome, and then read every warning that the run prints and every QC table it writes. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
+Use this route when you work on a machine that has no browser. Pick one of two ways.
+
+**Option A. The GitHub CLI.** If `gh` is installed and you are signed in, one command downloads both files. Then run the checksum command from above.
+
+<!-- tutorial: skip-network -->
+```sh
+gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+```
+
+**Option B. `curl`.** Follow these steps.
+
+a. Make a personal access token on GitHub with read access to the repository. Put it in `GITHUB_TOKEN`. Keep it out of shared files.
+
+<!-- tutorial: skip-network -->
+```sh
+export GITHUB_TOKEN=...
+```
+
+b. List the release's assets. In the output, find the `id` next to the `name` of the annotation and of its `.sha256` file.
+
+<!-- tutorial: skip-network -->
+```sh
+curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
+```
+
+c. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.
+
+<!-- tutorial: skip-network -->
+```sh
+curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/octet-stream" \
+  -o grch38_1kg30x_decode2019.tsv.gz \
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ANNOTATION_ASSET_ID
+```
+
+d. Download the `.sha256` file in the same way, with its own asset ID.
+
+<!-- tutorial: skip-network -->
+```sh
+curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/octet-stream" \
+  -o grch38_1kg30x_decode2019.tsv.gz.sha256 \
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/SHA256_ASSET_ID
+```
+
+e. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
+
+## Step 5. Check sex and relatedness
+
+This step is for real data. The simulated family in Step 6 needs no check, so you can skip to Step 6 now.
+
+`linkdatagen run` checks sex and relatedness itself, but the checks only warn by default (`--sex-check warn`, `--relatedness-check warn`).
+
+The run goes on, and writes the MERLIN files, whatever the checks find.
+
+A wrong sex or a swapped sample gives wrong linkage results, so check both before the run. Use a tool that works on the whole genome. Then read every warning that the run prints and every QC table it writes. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
 
 <!-- tutorial: skip-external -->
 ```sh
@@ -114,9 +178,13 @@ somalier relate --ped family.ped -o somalier/family extracted/*.somalier
 
 Look at the sex predicted for each sample and at each pair's relatedness compared with the pedigree in `somalier/family.samples.tsv` and `somalier/family.pairs.tsv`. Fix the pedigree, or remove the sample, before you go on. Use `--sex-check fail` and `--relatedness-check fail` once you trust your inputs, so that a new problem stops the run.
 
-## A worked example on a simulated family
+## Step 6. Run a worked example on a simulated family
 
-The repository has a script that simulates a three-generation family of 14 people, 12 of them with calls, over chromosomes 1, 2 and X, using a fixed seed. It writes a VCF, a synthetic annotation on a 1 cM per Mb map, and a pedigree for each of two planted traits. A fully penetrant dominant trait is planted on chromosome 1 at 31 cM, and an X-linked recessive trait on X. Nothing in the data is real. The script is `scripts/simulate_family.py` in the clone from the previous section, and it is a uv script, so `uv run` fetches what it needs.
+The repository has a script that simulates a three-generation family of 14 people, 12 of them with calls, over chromosomes 1, 2 and X, using a fixed seed. It writes a VCF, a synthetic annotation on a 1 cM per Mb map, and a pedigree for each of two planted traits.
+
+A fully penetrant dominant trait is planted on chromosome 1 at 31 cM, and an X-linked recessive trait on X. Nothing in the data is real.
+
+The script is `scripts/simulate_family.py` in the clone from Step 2, and it is a uv script, so `uv run` fetches what it needs.
 
 <!-- tutorial: run -->
 ```sh
@@ -150,13 +218,19 @@ linkdatagen run \
   --out run
 ```
 
-The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line. Each of linkdatagen's own warnings is a single line that starts with `Warning:`, with no file path or source line after it. Warnings from other packages keep their usual format:
+The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line.
+
+Each of linkdatagen's own warnings is a single line that starts with `Warning:`, with no file path or source line after it. Warnings from other packages keep their usual format. The last line is:
 
 ```text
 1800 sites called, 1800 after Mendel checks, 600 selected. Outputs in run
 ```
 
-Read the warnings. The first two are expected, because the first-generation founders have no data. The relatedness check needs the called markers to cover at least 1,750 cM of the autosomes, and this toy family has 130 cM, so the check did not run. That is why you check relatedness before the run, as above. The last line gives the markers called, the markers left after the Mendel checks and the markers selected by thinning to one per 0.3 cM bin. Here that is every third site, because the sites are 0.1 cM apart.
+Read the warnings. The first two are expected, because the first-generation founders have no data.
+
+The relatedness check needs the called markers to cover at least 1,750 cM of the autosomes, and this toy family has 130 cM, so the check did not run. That is why you check relatedness before the run, as above.
+
+The last line gives the markers called, the markers left after the Mendel checks and the markers selected by thinning to one per 0.3 cM bin. Here that is every third site, because the sites are 0.1 cM apart.
 
 ### Read the QC outputs
 
@@ -242,7 +316,11 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 ## Running on a Slurm cluster
 
-A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs. These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF. A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.
+A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
+
+These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF.
+
+A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 
@@ -268,7 +346,11 @@ linkdatagen run \
   --out /path/to/run
 ```
 
-The MERLIN scripts use much less than the run itself for a small family, but their time and memory grow steeply with the size of the pedigree. The [troubleshooting page](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree) explains how to work out whether a family is too big. The scripts need `param.tbl`, which holds your disease model. Write it beforehand, in a folder of your own, because the run's `merlin/` folder does not exist until the first job has finished. The job copies it in and runs the chromosomes one after the other. A first request of 8 GB and 4 hours is a guess to adjust for your pedigree after a first run. These figures were not measured.
+The MERLIN scripts use much less than the run itself for a small family, but their time and memory grow steeply with the size of the pedigree. The [troubleshooting page](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree) explains how to work out whether a family is too big.
+
+The scripts need `param.tbl`, which holds your disease model. Write it beforehand, in a folder of your own, because the run's `merlin/` folder does not exist until the first job has finished. The job copies it in and runs the chromosomes one after the other.
+
+A first request of 8 GB and 4 hours is a guess to adjust for your pedigree after a first run. These figures were not measured.
 
 <!-- tutorial: skip-hpc -->
 ```bash

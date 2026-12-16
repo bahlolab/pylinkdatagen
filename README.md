@@ -8,24 +8,24 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 
 ## Install
 
-Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
 
 ```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
 linkdatagen --help
 ```
 
-To try it without installing, run it once with `uvx`:
+A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth login` and then `gh auth setup-git`. After that, use `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0` instead. To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help
+uvx --from "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help
 ```
 
 The [tutorial](docs/tutorial.md) explains how to build MERLIN, which pylinkdatagen does not bundle. The script `scripts/build_merlin.sh` builds it.
 
 ## Quick start
 
-You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. The tutorial explains how to download the annotation and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. The tutorial explains how to download the annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
 
 ```sh
 linkdatagen run \

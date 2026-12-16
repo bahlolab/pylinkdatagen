@@ -296,7 +296,7 @@ The test runs on the genotypes as called, after the sex check (which can stop th
 | `GenomeChi^2` | The chi-square over the autosomes and X. |
 | `AutosomeChi^2` | The chi-square over the autosomes. |
 
-Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count (divergence 59). The run stops when no marker with a call has a frequency in the window.
+Both columns are written with three decimals and padded to a fixed width. `NA` means that an expected count is 0, for example when the individual has no call at any marker in the window. A male whose window holds no autosomal marker, for example with `--regions X`, has `NA` in both columns even though his X row has a chi-square, because his X calls have no expected heterozygous count (divergence 59). A female with no autosomal marker in the window, and an individual with no call at the window markers, also have `NA` (divergence 60). The run stops when no marker with a call has a frequency in the window.
 
 ### `popHetTestDetails.txt`
 
@@ -306,7 +306,7 @@ Written with `--pop-het-test verbose`, `per-chr` or `per-chr-verbose`, and laid 
 
 Written with `--best-pop-test`. It is r997's `-bestPopTest`: the autosomal chi-square of `popHetTest.txt` for every population in the annotation, in annotation order, and the population with the smallest value for each individual in the `BEST` column. A population with no marker in the window shows `N/A`. An individual with no autosomal value in any population has `N/A` in `BEST`, and r997 names the first population when the first has none (divergence 54). Under the table, `Number of SNPs` gives the autosomal markers used for each population and `Mean heterozyg` their mean expected heterozygosity.
 
-Only markers that have a frequency for the `--pop` population are tested, for every population. With the original LINKDATAGEN Illumina annotations, which have `NA` for some populations, r997 tests every population on the markers that have a frequency for it, so the counts differ slightly from r997's.
+Only markers that have a frequency for the `--pop` population are tested, for every population. With the original LINKDATAGEN Illumina annotations, which have `NA` for some populations, r997 tests every population on the markers that have a frequency for it, so the counts differ slightly from r997's. `--min-maf` and `--max-maf` also narrow the markers of every population, because they apply to the `--pop` frequency, where r997 filters each population by its own column (divergence 56).
 
 Unlike r997, `--best-pop-test` does not have to be used alone, and the run goes on to write its other outputs (entry 51).
 

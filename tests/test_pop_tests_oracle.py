@@ -39,6 +39,7 @@ from pylinkdatagen.pop_test_tables import (
     write_best_pop_table,
     write_pop_het_tables,
 )
+from pylinkdatagen.run.output import write_population_tests
 from pylinkdatagen.run.pipeline import RunConfig, RunResult, run_pipeline
 
 pytestmark = pytest.mark.oracle
@@ -155,5 +156,28 @@ def test_best_pop_table_matches_r997(case: Case, tmp_path: Path) -> None:
     assert ours[1:] == theirs[1:]
     assert ours[0].replace("--best-pop-test", "-bestPopTest") == theirs[0]
     assert len(theirs) == 10
+
+
+@pytest.mark.parametrize("case", [c for c in CASES if c.best], ids=lambda c: c.scenario)
+def test_best_pop_test_alone_leaves_no_pop_het_table(
+    case: Case, tmp_path: Path
+) -> None:
+    # Arrange: r997's -bestPopTest leaves a popHetTest.txt, and the port does not.
+    run, result = run_case(case)
+    config = RunConfig(
+        ped=run / case.ped,
+        vcfs=(),
+        annotation=run / "annot" / "annot610.txt",
+        pop=case.pop,
+        best_pop_test=True,
+    )
+    (tmp_path / POP_HET_TABLE).write_text("left by an earlier run\n")
+
+    # Act
+    write_population_tests(tmp_path, result, config)
+
+    # Assert
+    assert (run / "out_tables" / POP_HET_TABLE).exists()
+    assert (tmp_path / BEST_POP_TABLE).exists()
     assert not (tmp_path / POP_HET_TABLE).exists()
     assert (run / "out_tables" / POP_HET_TABLE).exists()

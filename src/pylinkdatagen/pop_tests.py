@@ -24,10 +24,8 @@ import numpy as np
 import polars as pl
 
 from pylinkdatagen.chromosomes import X_CHROMOSOME
+from pylinkdatagen.io.annotation import WINDOW
 from pylinkdatagen.model import MISSING, Genotypes, Markers
-
-WINDOW = (0.4, 0.6)
-"""Frequencies of allele A inside this closed interval are tested."""
 
 AUTOSOME = "autosome"
 GENOME = "genome"

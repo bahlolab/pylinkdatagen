@@ -574,6 +574,36 @@ def test_a_male_with_no_autosomal_marker_has_no_genome_or_autosome_chi_square() 
     assert test.chromosomes[-1].tallies[0].chi2 is not None
 
 
+@pytest.mark.divergence(60)
+def test_a_female_with_no_autosomal_marker_has_no_autosome_chi_square() -> None:
+    # Arrange: two X markers in the window and no autosomal one.
+    markers = small_markers(["X", "X"], {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[0], [1]])
+
+    # Act
+    test = pop_het_test(markers, genotypes, (FEMALE,), "CEU")
+
+    # Assert: r997 prints 0.000 here.
+    assert test is not None
+    assert test.autosome_chi2() == (None,)
+
+
+@pytest.mark.divergence(60)
+def test_an_individual_with_no_call_in_the_window_has_no_chi_square() -> None:
+    # Arrange: the second individual has no call at the window markers.
+    markers = small_markers(["1"] * 2, {"CEU": [0.5, 0.5]})
+    genotypes = small_genotypes([[0, MISSING], [1, MISSING]])
+    people = (FEMALE, dataclasses.replace(FEMALE, column=1))
+
+    # Act
+    test = pop_het_test(markers, genotypes, people, "CEU")
+
+    # Assert: r997 divides by zero here.
+    assert test is not None
+    assert test.autosome_chi2()[1] is None
+    assert test.genome.tallies[1].chi2 is None
+
+
 @pytest.mark.divergence(54)
 def test_best_population_skips_a_population_with_no_value_unlike_r997() -> None:
     # Arrange: the first population has no marker in the window, the second has.
@@ -681,14 +711,25 @@ def test_population_tests_note_is_empty_without_autosomal_sites(
 
 def test_population_test_warning_names_a_variant_only_vcf_for_vcf_runs() -> None:
     # Arrange
-    note = "low call coverage (0.30 in F C1)"
+    note = "low call coverage (0.30 in F C1; 0.35 in F C2)"
 
     # Act
-    text = population_test_warning(note, True)
+    text = population_test_warning(note, True, 3)
 
     # Assert
     assert note in text
     assert "variant-only VCF" in text
+
+
+def test_population_test_warning_blames_a_poor_sample_when_few_are_named() -> None:
+    # Arrange: one of ten individuals is below the threshold.
+    note = "low call coverage (0.30 in F C1)"
+
+    # Act
+    text = population_test_warning(note, True, 10)
+
+    # Assert
+    assert "VCF" not in text
 
 
 def test_population_test_warning_does_not_blame_a_vcf_for_finalreport_runs() -> None:

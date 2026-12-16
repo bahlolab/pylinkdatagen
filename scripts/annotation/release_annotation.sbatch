@@ -47,6 +47,7 @@ export SOURCE_DATE_EPOCH
 
 # The GRCh38 build passes no header options, so it keeps the command's defaults.
 BUILD="${BUILD:-GRCh38}"
+case "$(echo "$BUILD" | tr A-Z a-z)" in grch38) BUILD=GRCh38 ;; grch37) BUILD=GRCh37 ;; esac
 case "$BUILD" in
 GRCh38)
     stem=grch38_1kg30x_decode2019 map_build=hg38 header_options=()

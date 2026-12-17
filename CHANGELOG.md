@@ -2,6 +2,12 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
+## Unreleased
+
+### Added
+
+- Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

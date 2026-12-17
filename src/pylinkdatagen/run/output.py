@@ -11,6 +11,7 @@ from pylinkdatagen.founder_freqs import (
     write_allele_freqs,
 )
 from pylinkdatagen.io.output import write_lines, write_text
+from pylinkdatagen.io.pedigree import check_output_stem
 from pylinkdatagen.options import MendelAction, Program
 from pylinkdatagen.pop_test_tables import (
     BEST_POP_TABLE,
@@ -177,6 +178,8 @@ def write_run(
     programs: Collection[Program],
 ) -> None:
     """Write every output of a run into `out`."""
+    if Program.MERLIN in programs:
+        check_output_stem(config.ped)
     out.mkdir(parents=True, exist_ok=True)
     write_qc_tables(out, result, config)
     if result.relatedness is not None:

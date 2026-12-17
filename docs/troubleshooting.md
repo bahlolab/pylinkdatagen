@@ -20,6 +20,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `has no genetic position` or `has a smaller genetic position than` | Correct the `cm` column, or build the annotation again. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
+| `the pedigree file name '<name>' cannot be used` | Rename the pedigree file. Use only unaccented letters, digits, `.`, `_` and `-` in its name. |
 
 ## The run stops on Illumina FinalReports
 
@@ -180,9 +181,17 @@ Try these steps in order:
 2. If the family is only a few bits above 24, set a higher limit with `--bits`.
 3. Set `--megabytes` to the memory that you have.
 4. Use fewer markers, with a `--binsize` of 0.5 or 1.
-5. Run the chromosomes in parallel, each in its own copy of the folder. The scripts share file names, so do not run two in one folder.
+5. Run the chromosomes in parallel. The per-chromosome scripts can run at the same time in one folder.
 6. Split the family into parts, and add the LOD scores. Do not put a genotyped individual in two parts, because their data then count twice.
 7. Use a program that samples inheritance patterns, such as MORGAN. You must prepare its input files yourself.
+
+## The error check of a MERLIN script stops with "command not found"
+
+**Symptom.** A generated `.in` script stops at its error check with `merlin: command not found`, `minx: command not found` or `pedwipe: command not found`. In a chromosome script this is the fourth line (the first three are `ls`, `rm -rf` and `mkdir`). In the genome script it is the fourth line for the autosomes, and the X check comes later. Run without `-e`, the script goes on and both `mv` lines fail. A chromosome script then runs its analysis on the genotypes that were not wiped. The genome script runs its analysis on the `merlin_*_wiped_*` files, which are then missing, or are old ones left by an earlier run.
+
+**Likely cause.** Each script runs the error check and pedwipe inside a subfolder of the run folder (`wipe_<prefix>`). A `PATH` entry that is relative, or is `.`, points to another folder from there. This happens, for example, with `PATH=../merlin/executables:$PATH`, or with the MERLIN programs copied into the run folder.
+
+**What to do.** Put the folder with `merlin`, `minx` and `pedwipe` on the `PATH` by its full name, for example `export PATH="$HOME/merlin/executables:$PATH"`, and run the script again as `bash -e merlin_<chr>_<stem>.in`. A leftover `wipe_...` folder from the failed run is removed by the next run.
 
 ## MINX reports errors on X
 

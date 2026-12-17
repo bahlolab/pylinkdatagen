@@ -44,6 +44,13 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.run import pipeline
 from pylinkdatagen.run.finalreport import array_annotation
 from pylinkdatagen.selection import select_markers
+from pylinkdatagen.writers.merlin import (
+    dat_halves,
+    is_genome_script,
+    r997_readme,
+    script_difference,
+    script_stem,
+)
 
 pytestmark = pytest.mark.oracle
 
@@ -648,9 +655,41 @@ def r997_outputs(run: Path) -> dict[str, Path]:
     return found
 
 
+def scripted_names(theirs: dict[str, Path], ours: dict[str, Path]) -> list[str]:
+    """The MERLIN scripts and READMEs both programs wrote (divergence 61)."""
+    return [n for n in theirs if n in ours and n.endswith((".in", "README.txt"))]
+
+
+def differing_scripts(
+    names: list[str], theirs: dict[str, Path], ours: dict[str, Path]
+) -> list[str]:
+    """Scripts whose check or analysis lines, or READMEs, differ from r997's.
+
+    The scripts differ from r997's only in how they keep pedwipe's files apart, so
+    the check and `mv` lines are compared after undoing that, and the analysis lines as
+    they are. A README differs only in its advice on running the scripts.
+    """
+    differing = []
+    for name in names:
+        before, after = r997_text(theirs[name]), ours[name].read_text()
+        if name.endswith("README.txt"):
+            same = r997_readme(after) == before
+        else:
+            stem = script_stem(name)
+            halves = (
+                dat_halves(ours[name].parent, stem) if is_genome_script(name) else None
+            )
+            same = script_difference(before, after, halves, stem) is None
+        if not same:
+            differing.append(name)
+    return differing
+
+
 def exempt_from_bytes(family: Family, name: str) -> bool:
-    """Whether an output is checked by its own test: entries 45, 47, 49 and 50."""
+    """Whether an output is checked by its own test: entries 45, 47, 49, 50 and 61."""
     if name in ENTRY_45_FILES + ENTRY_49_FILES + ENTRY_50_FILES:
+        return True
+    if name.endswith((".in", "README.txt")):  # checked by differing_scripts
         return True
     return family.genotypes_lost and name.endswith(".ped")
 
@@ -694,15 +733,18 @@ def test_exact_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
 
     # Act
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+    scripts = scripted_names(theirs, ours)
+    script_differences = differing_scripts(scripts, theirs, ours)
 
     # Assert
-    assert len(names) > 100
+    assert len(names) + len(scripts) > 100
     assert {
         "missingMarkers.txt",
         "SNP_SelectedCountPerChromosome.txt",
         "plink/plink.map",
     } <= set(names)
     assert differing == []
+    assert script_differences == []
 
 
 @pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
@@ -782,11 +824,19 @@ def test_exact_runs_match_r997_on_every_chromosome_whose_selection_matches(
 
     # Act
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+    kept_scripts = [
+        n
+        for n in scripted_names(theirs, ours)
+        if n.endswith("README.txt") or n.split("_")[1] in unchanged
+    ]
+    script_differences = differing_scripts(kept_scripts, theirs, ours)
 
     # Assert
     assert len(unchanged) >= 20
     assert len(names) > 50
     assert differing == []
+    assert len(kept_scripts) > 20
+    assert script_differences == []
 
 
 @pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
@@ -881,15 +931,18 @@ def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
 
     # Act
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+    scripts = scripted_names(theirs, ours)
+    script_differences = differing_scripts(scripts, theirs, ours)
 
     # Assert
-    assert len(names) > 100
+    assert len(names) + len(scripts) > 100
     assert {
         "missingMarkers.txt",
         "SNP_SelectedCountPerChromosome.txt",
         "plink/plink.map",
     } <= set(names)
     assert differing == []
+    assert script_differences == []
 
 
 BASELINE_FAMILY = next(f for f in EXACT_FAMILIES if f.name == "T_exact")

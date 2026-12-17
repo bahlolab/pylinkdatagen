@@ -112,7 +112,7 @@ cut -f4 models-parametric.tbl | sort -u
 
 The last command prints the header `MODEL` and the label of each model in the table. Make sure that all your labels are there.
 
-If a file called `param.tbl` is in the working folder, MERLIN reads it even without `--model`. The generated scripts move the file away during the error check for this reason. Remember this when you run MERLIN by hand.
+If a file called `param.tbl` is in the working folder, MERLIN reads it even without `--model`. The generated scripts run the error check in a separate folder for this reason. Remember this when you run MERLIN by hand.
 
 ## Affected-only analysis
 
@@ -173,4 +173,4 @@ The first line of output is the real data, and the rest are the five replicates.
 
 ## Where the files go
 
-The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts share the names `wiped.*` and `param.tbl`, so do not run a generated `.in` script and one of these commands at the same moment in one folder.
+The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts replace the wiped `.ped` and `.dat` files of their own chromosome, so do not run a generated `.in` script and one of these commands on the same chromosome at the same moment.

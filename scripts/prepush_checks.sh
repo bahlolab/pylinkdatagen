@@ -10,8 +10,9 @@
 #
 # The checks read the files of the working tree, and pre-commit gives the range of the
 # first pushed branch only. A push therefore counts as a code push unless the pushed
-# commit is the checked-out commit. A push of several branches then runs at least what
-# the checked-out branch needs, as a hook that always runs the whole suite does.
+# commit is the checked-out commit and no change is staged. A push of several branches
+# then runs at least what the checked-out branch needs, as a hook that always runs the
+# whole suite does.
 #
 # With the argument --print-mode the script prints "docs" or "full" and stops.
 set -euo pipefail
@@ -29,6 +30,8 @@ if [[ -n "${PRE_COMMIT_FROM_REF:-}" && -n "${PRE_COMMIT_TO_REF:-}" ]] &&
     reason="${code%%$'\n'*} changed"
   elif [[ -z "$pushed" || "$pushed" != "$(git rev-parse HEAD)" ]]; then
     reason="the pushed commit is not the checked-out commit"
+  elif ! git diff --cached --quiet; then
+    reason="staged changes are not in the pushed commit"
   else
     mode=docs
     reason="$(printf '%s\n' "$changed" | wc -l | tr -d ' ') Markdown files changed"

@@ -172,6 +172,21 @@ def test_markdown_name_with_other_letters_runs_docs(repo: Path) -> None:
     assert result == "docs"
 
 
+def test_markdown_push_with_a_staged_change_runs_full(repo: Path) -> None:
+    # Arrange: the checks would read the staged page, not the pushed one.
+    (repo / "a.md").write_text("b\n")
+    commit_all(repo)
+    refs = last_commit_refs(repo)
+    (repo / "a.md").write_text("c\n")
+    git(repo, "add", "a.md")
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
 def test_markdown_push_of_another_commit_runs_full(repo: Path) -> None:
     # Arrange: the pushed commit changes only Markdown, but the checked-out commit is a
     # later one, so the checks cannot read the pushed files.

@@ -20,7 +20,7 @@ Only public data (the WEHI LINKDATAGEN test sets, 1000 Genomes, published maps) 
 ```sh
 uv sync                                  # dev env
 uv run pytest                            # full suite, serial (oracle-marked tests skip without a cached run)
-uv run pytest -q -n 4                    # full suite in parallel, as the pre-push hook runs it
+uv run pytest -q -n 4 --dist loadgroup   # full suite in parallel, as the pre-push hook runs it
 uv run pytest -m docs                    # only the tests that read docs/*.md (the hook's choice for a Markdown-only push)
 uv run ruff check --fix && uv run ruff format
 uv run ty check                          # type check src/, tests/, hooks/ (scripts/ are standalone uv scripts)

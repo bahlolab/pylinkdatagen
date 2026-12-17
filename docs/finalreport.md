@@ -11,7 +11,7 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
   A version-2 file is taken as an array annotation when none of its markers has a reference or alternate allele (`ref` and `alt` are empty), which is how the converter writes it. A version-2 annotation of a sequenced panel, such as one made by `linkdatagen annot build`, has those alleles and is refused: use it with `--vcf`.
 - A population for the allele frequencies, such as `CEU`. The annotation must have frequencies for it.
 
-For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array). An annotation from `annot from-manifest` has no REF and ALT alleles, so it works only with `--finalreport` input. For PLINK data exported to a VCF, use a panel annotation instead (see [PLINK data](plink.md)).
+For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array). For Global Screening Array data on GRCh37, no build is needed: each release from v0.2.0 on holds `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. An annotation from `annot from-manifest` has no REF and ALT alleles, so it works only with `--finalreport` input. For PLINK data exported to a VCF, use a panel annotation instead (see [PLINK data](plink.md)).
 
 ## Running it
 
@@ -107,7 +107,7 @@ The GRCh37 annotation of the release joins the four GRCh37 manifests with the 10
 
 No public family has GSA FinalReports, so the released annotation has no run on real FinalReports of the full chip. The synthetic fixtures check the route, and the genome-wide GRCh37 annotation, which has the same frequencies and map, was checked on a 1000 Genomes trio.
 
-An annotation for GRCh38, or for another chip, needs the sites tables and the maps of that build. They are not in the repository. [Building the annotations](annotations.md) describes how to make them with `grch38_1kg_sites.sbatch` or `grch37_1kg_sites.sbatch`. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
+An annotation for GRCh38, or for another chip, needs the sites tables and the maps of that build. They are not in the repository. [Building the annotations](annotations.md) describes how to make both for each build. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
 
 ## Everything after the genotypes
 

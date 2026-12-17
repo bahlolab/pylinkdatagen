@@ -48,7 +48,7 @@ No point mapped to more than one place, and no two points landed on the same GRC
 
 ### Building it
 
-The person running the build sets `OUT` to a new folder for the GRCh37 inputs, `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`), and `SRC` to a checkout of the release tag. Submit from a folder outside the checkout, so that the Slurm logs do not make the checkout unclean (`release_annotation.sbatch` stops on an unclean checkout):
+The person running the build sets `OUT` to a new folder for the GRCh37 inputs, `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`), and `SRC` to a checkout of the release tag. Submit from a folder outside the checkout, so that the Slurm logs do not make the checkout unclean (`release_annotation.sbatch` and `release_gsa_annotation.sbatch` stop on an unclean checkout):
 
 ```sh
 # 1. Sites tables, panel copies and checksums, one task per chromosome.

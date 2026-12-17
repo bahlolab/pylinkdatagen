@@ -320,7 +320,7 @@ A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run
 
 These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory depends mostly on the number of sites in the annotation, and it grows further with the size of the VCF. A small VCF still needs more than 32 GB with a release annotation, as [PLINK data](plink.md) reports for chip data.
 
-A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.
+A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time. After the run, lower the time request to what the run used. Keep the memory request at 64 GB with a release annotation, because the peak is short and the `MaxRSS` that `sacct` reports can miss it.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 

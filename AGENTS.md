@@ -42,6 +42,8 @@ Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997
 
 Branch from `origin/main`. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
 
+`CHANGELOG.md` lists what a user can see, release by release, and is written by hand. A PR that changes what a user sees adds a line under `## Unreleased` at the top, with its PR number. The release preparation PR renames that heading to the version and date. It also sets the version in `pyproject.toml` and updates the release tags in the README and the tutorial. A person makes the tag and the release.
+
 Start parallel work with `claude -w <name>`. The session gets its own worktree with the local files listed in `.worktreeinclude`. Before you push, rename its `worktree-<name>` branch to a `type/scope-summary` name with `git branch -m`.
 
 Open work is in GitHub issues (`gh issue list`), grouped by milestone and labelled by where it can run: `agent:cloud` (code and unit tests only), `agent:local` (needs the oracle cache or container), `needs-hpc` (needs the HPC cluster), `human` (needs a person). Close issues from PRs with `Closes #n`. When you find new work, open an issue rather than leaving a note. If `docs/tasks.md` exists (private notes and validation records), read it at the start of a session.

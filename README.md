@@ -38,7 +38,9 @@ linkdatagen run \
 
 A whole-genome trio of gVCFs took about 65 minutes and 46 GB of memory, so run it as a batch job and not on a login node. Cutting the gVCFs down first halves the reading time, as the [gVCF section of docs/wgs.md](docs/wgs.md#per-sample-gvcfs-preferred) explains.
 
-The run writes QC reports and the input files for MERLIN and the other programs to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [PLINK data](docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data that come as FinalReports.
+The run writes QC reports and the input files for MERLIN and PLINK to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [PLINK data](docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data that come as FinalReports.
+
+[CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
 
 ## Development
 

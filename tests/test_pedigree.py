@@ -258,3 +258,20 @@ def test_check_output_stem_refuses_names_that_are_unsafe_in_scripts(name: str) -
     assert name in str(raised.value)
     assert "ASCII" in str(raised.value)
     assert "Rename the file" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "text", ["", "\n\n", "  \n\t\n", "#FID IID PAT MAT SEX PHENO\n"]
+)
+def test_read_pedigree_without_individual_names_the_file(
+    tmp_path: Path, text: str
+) -> None:
+    # Arrange
+    path = write(tmp_path, text)
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        pedigree.read_pedigree(path)
+
+    # Assert
+    assert str(caught.value) == f"Pedigree file {path} holds no individual"

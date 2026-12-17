@@ -933,8 +933,16 @@ class FillTracker:
 
 
 def open_vcf(path: Path) -> VCF:
-    """Open one VCF/BCF/gVCF for reading. A stream can only be opened this once."""
-    return VCF(str(path), gts012=False, lazy=True, threads=2)
+    """Open one VCF/BCF/gVCF for reading. A stream can only be opened this once.
+
+    Raises InputError, naming the file, when the file cannot be opened or its header
+    cannot be read. cyvcf2 raises an OSError for a file of another format and a plain
+    Exception for a header that is cut short, so every failure of the open counts.
+    """
+    try:
+        return VCF(str(path), gts012=False, lazy=True, threads=2)
+    except Exception as error:
+        raise InputError(f"{path} is not a readable VCF or BCF file") from error
 
 
 def is_stream(path: Path) -> bool:

@@ -1,6 +1,6 @@
 # PLINK data
 
-Array data often reach you as PLINK files (`.bed`, `.bim` and `.fam`). `linkdatagen run` has no PLINK reader. Instead, export a VCF with plink2 and pass it to `linkdatagen run --vcf`. The step that needs care is the REF allele, because PLINK does not know the reference.
+Array data are often exported as PLINK files (`.bed`, `.bim` and `.fam`). `linkdatagen run` has no PLINK reader, so instead, we recommend you export a VCF with plink2 and pass it to `linkdatagen run --vcf`. The step that needs care is the REF allele, because PLINK does not know the reference.
 
 ## Why the REF allele matters
 
@@ -8,7 +8,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
 
 ## Steps
 
-1. Choose the annotation. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. Each release from v0.2.0 on holds a panel annotation for each build: `grch38_1kg30x_decode2019.tsv.gz` for GRCh38 and `grch37_1kg_p3_decode2019.tsv.gz` for GRCh37. Step 4 of the [tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file and check it. Whatever build you choose, call the FASTA of that build `reference.fa` below.
+1. Choose the annotation. The build of the PLINK data must match the annotation. Go by the build of the positions in the `.bim` file, not by the chip name. The PLINK route needs a panel annotation, which is a release annotation file or one from `linkdatagen annot build`. It cannot use an array annotation from `linkdatagen annot from-manifest`, which has no REF and ALT alleles and is for `--finalreport` input only. Each release from v0.2.0 on holds a panel annotation for each build: `grch38_1kg30x_decode2019.tsv.gz` for GRCh38 and `grch37_1kg_p3_decode2019.tsv.gz` for GRCh37. Step 4 of the [tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file and check it.
 
 2. Export a VCF with the reference as REF. First decide how the samples are named. When individual IDs are unique across all families, export with `id-paste=iid`, as below, so that each sample is named by its individual ID. When IDs repeat across families, as linkage `.fam` files often do with 1, 2 and 3, leave `id-paste=iid` out. plink2 then names samples `FID_IID`, and you give `--sample-names` a file at the run (step 5).
 
@@ -53,11 +53,11 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
         --annot annotation.tsv.gz --pop EUR --out run
     ```
 
-    The run needs far more memory than the size of the chip data suggests. A trio run of chip-density data (390,453 records) with the GRCh37 release annotation was stopped at a limit of 32 GB. With a limit of 64 GB it completed in a few minutes. The likely cause is that the run reads the whole annotation of 10.7 million sites before it reads any genotype. The true peak between 32 and 64 GB is not measured yet. Run it as a batch job with 64 GB, not on a login node or a laptop. The [tutorial](tutorial.md#step-7-run-on-a-slurm-cluster-optional) has a Slurm script for the run.
+ The [tutorial](tutorial.md#step-7-run-on-a-slurm-cluster-optional) has a Slurm script for the run.
 
 ## Other builds
 
-Use the annotation of the data's own build. The project has not tested lifting array data over to another build, and this page gives no recipe for it. Do not lift sequencing calls or gVCFs either (see [Troubleshooting](troubleshooting.md#the-vcfs-and-the-annotation-are-on-different-builds)).
+Use the annotation of the data's own build. The project has not tested lifting array data over to another build.. Do not lift sequencing calls or gVCFs either (see [Troubleshooting](troubleshooting.md#the-vcfs-and-the-annotation-are-on-different-builds)).
 
 ## What a plink2 export looks like
 

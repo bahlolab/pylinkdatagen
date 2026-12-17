@@ -2,6 +2,12 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
+## Unreleased
+
+### Fixed
+
+- The generated MERLIN `.in` scripts no longer move `param.tbl` or share the `wiped.*` files, so scripts for different chromosomes can run at the same time in one folder. Each script runs its error check and pedwipe in a private temporary folder (#173, divergence 61).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

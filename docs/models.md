@@ -91,7 +91,7 @@ cut -f4 models-parametric.tbl | sort -u
 
 The last command lists the header `MODEL` and the label of every model that is in the table, so you can check that each of your labels is there. This command reads the wiped `.ped` and `.dat` files. A generated `.in` script, when it runs, runs the error check, then `pedwipe`, then its analysis.
 
-The generated scripts move `param.tbl` out of the way while the error check runs, and then put it back. The reason is that MERLIN reads a file called `param.tbl` in its working folder whenever the file exists, even if the command line has no `--model`. Keep this in mind when you run MERLIN by hand in a folder that holds a `param.tbl`.
+The generated scripts run the error check in a temporary folder that holds no `param.tbl`. The reason is that MERLIN reads a file called `param.tbl` in its working folder whenever the file exists, even if the command line has no `--model`. Keep this in mind when you run MERLIN by hand in a folder that holds a `param.tbl`.
 
 ## Affected-only analysis
 
@@ -147,4 +147,4 @@ Two limits are worth knowing. First, `--simulate` is documented as a simulation 
 
 ## Where the files go
 
-The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts share the names `wiped.*` and `param.tbl`, so do not run a generated `.in` script and one of these commands at the same moment in one folder.
+The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts replace the wiped `.ped` and `.dat` files of their own chromosome, so do not run a generated `.in` script and one of these commands on the same chromosome at the same moment.

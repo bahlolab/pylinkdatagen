@@ -124,7 +124,7 @@ The Ubuntu legs of the CI test job run the same script and keep the binaries in 
 Things MERLIN does that the scripts depend on:
 
 - Names in `param.tbl` match the affection status case-insensitively. So the README's `Disease` matches the `A disease` line in the per-chromosome `.dat` files.
-- pedwipe writes `wiped.dat`, `wiped.ped` and `wiped.freq` in the working directory. It moves the affection status after the markers in both files, which MERLIN reads correctly.
+- pedwipe writes `wiped.dat`, `wiped.ped` and `wiped.freq` in the working directory, with no option to rename them, so the scripts run it in a temporary folder. It moves the affection status after the markers in both files, which MERLIN reads correctly.
 - MINX labels X as chromosome 999 in its tables, and warns that `--extended` is undefined. The warning does no harm.
 - MINX analyses a person of unknown sex as a female. Its tables still come out, but a male of unknown sex loses information.
 

@@ -15,6 +15,7 @@ import json
 import shutil
 import subprocess
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -135,8 +136,8 @@ def write_param_tables(merlin: Path, model: str) -> None:
         (folder / "param.tbl").write_text(param)
 
 
-def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
-    """Run `linkdatagen run` and every generated MERLIN script for one trait."""
+def prepare(directory: Path, sim: Simulation, trait: Trait) -> Path:
+    """Run `linkdatagen run` for one trait and return its `merlin` folder."""
     ped = directory / trait.name / f"{STEM}.ped"
     ped.parent.mkdir()
     ped.write_text(pedigree_text(sim.status[trait.name]))
@@ -153,8 +154,14 @@ def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
     assert result.exit_code == 0, result.output
 
     merlin = out / "merlin"
-    genome = merlin / "genome"
     write_param_tables(merlin, trait.model)
+    return merlin
+
+
+def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
+    """Run `linkdatagen run` and every generated MERLIN script for one trait."""
+    merlin = prepare(directory, sim, trait)
+    genome = merlin / "genome"
     scripts, tables = {}, {}
     for chrom in CHROMOSOME_PARTS:
         base = f"merlin_{chrom}_{STEM}"
@@ -178,6 +185,30 @@ def analyses(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Analysis]:
     directory = tmp_path_factory.mktemp("merlin_scripts")
     sim = simulate(directory)
     return {trait.name: analyse(directory, sim, trait) for trait in TRAITS}
+
+
+@needs_merlin
+def test_chromosome_scripts_run_at_the_same_time_in_one_folder(
+    analyses: dict[str, Analysis], tmp_path: Path
+) -> None:
+    # Arrange
+    sequential = analyses[DOMINANT.name]
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    scripts = [f"merlin_{chrom}_{STEM}.in" for chrom in CHROMOSOME_PARTS]
+
+    # Act
+    with ThreadPoolExecutor(len(scripts)) as pool:
+        results = list(pool.map(lambda script: run_script(merlin, script), scripts))
+
+    # Assert
+    assert [r.returncode for r in results] == [0, 0, 0]
+    assert not list(merlin.glob("wipe.*"))
+    for chrom in CHROMOSOME_PARTS:
+        name = f"merlin_{chrom}_{STEM}-parametric.tbl"
+        assert (merlin / name).read_text() == (sequential.merlin / name).read_text()
+    assert (merlin / "param.tbl").exists()
+    assert not (merlin / "temp.tbl").exists()
 
 
 def test_simulation_plants_the_traits_as_designed() -> None:

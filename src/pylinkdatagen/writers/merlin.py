@@ -278,20 +278,42 @@ def write_data_files(directory: Path, data: LinkageData) -> None:
     write_lines(merlin_path(directory, "X", data.stem, "dat"), x, terminator="")
 
 
+WIPE_DIR = "wipe_dir=$(mktemp -d wipe.XXXXXX)\n"
+
+
+def check_command(program: str, files: dict[str, str], prefix: str) -> str:
+    """The error check and pedwipe, in a folder that only this script uses.
+
+    pedwipe always writes `wiped.*`, and MERLIN reads a `param.tbl` that is in its
+    working folder even without `--model`. Running both in a private folder keeps
+    scripts that run at the same time apart, and the script never moves `param.tbl`.
+    `files` maps the options `d`, `p`, `f` and `m` to file names.
+    """
+    inputs = " ".join(f"-{option} ../{name}" for option, name in files.items())
+    return (
+        f'(cd "$wipe_dir" && {program} {inputs} --prefix ../{prefix} --error '
+        f"&& pedwipe -d ../{files['d']} -p ../{files['p']} -e ../{prefix}.err)\n"
+    )
+
+
 def chromosome_script(chrom: int, stem: str) -> str:
     """A chromosome's `.in` script: error check, pedwipe, then the analysis."""
     program = "minx" if chrom == X_CHROMOSOME else "merlin"
     base = merlin_name(chrom, stem)
+    files = {
+        "d": f"{base}.dat",
+        "p": f"{base}.ped",
+        "f": f"{base}.freq",
+        "m": f"{base}.map",
+    }
     inputs = f"-d {base}.dat -p {base}.ped -f {base}.freq -m {base}.map"
     return (
-        "mv param.tbl temp.tbl\n"
-        f"{program} {inputs} --prefix {base} --error\n"
-        f"pedwipe -d {base}.dat -p {base}.ped -e {base}.err\n"
-        f"mv wiped.dat {base}.dat\n"
-        f"mv wiped.ped {base}.ped\n"
-        "mv temp.tbl param.tbl\n"
-        f"{program} {inputs}{ANALYSIS_OPTIONS} --prefix {base}> {base}.out\n"
-        "rm wiped.freq\n"
+        WIPE_DIR
+        + check_command(program, files, base)
+        + f'mv "$wipe_dir/wiped.dat" {base}.dat\n'
+        + f'mv "$wipe_dir/wiped.ped" {base}.ped\n'
+        + 'rm -r "$wipe_dir"\n'
+        + f"{program} {inputs}{ANALYSIS_OPTIONS} --prefix {base}> {base}.out\n"
     )
 
 
@@ -303,28 +325,22 @@ def genome_script(stem: str) -> str:
     for program, part in (("merlin", "autosome"), ("minx", "X")):
         base = merlin_name(part, stem)
         wiped = merlin_name(f"{part}_wiped", stem)
+        files = {
+            "d": f"{base}.dat",
+            "p": f"{genome}.ped",
+            "f": f"{genome}.freq",
+            "m": f"{genome}.map",
+        }
         checks += [
-            (
-                f"{program} -d {base}.dat -p {genome}.ped {shared} "
-                f"--prefix {base} --error\n"
-            ),
-            f"pedwipe -d {base}.dat -p {genome}.ped -e {base}.err\n",
-            f"mv wiped.dat {wiped}.dat\n",
-            f"mv wiped.ped {wiped}.ped\n",
+            check_command(program, files, base),
+            f'mv "$wipe_dir/wiped.dat" {wiped}.dat\n',
+            f'mv "$wipe_dir/wiped.ped" {wiped}.ped\n',
         ]
         analyses.append(
             f"{program} -d {wiped}.dat -p {wiped}.ped {shared}{ANALYSIS_OPTIONS} "
             f"--prefix {base} > {base}.out\n"
         )
-    return "".join(
-        [
-            "mv param.tbl temp.tbl\n",
-            *checks,
-            "rm wiped.freq\n",
-            "mv temp.tbl param.tbl\n",
-            *analyses,
-        ]
-    )
+    return "".join([WIPE_DIR, *checks, 'rm -r "$wipe_dir"\n', *analyses])
 
 
 def write_run_scripts(directory: Path, chromosomes: tuple[int, ...], stem: str) -> None:

@@ -183,12 +183,43 @@ def check_writer(written: WriterRun, program: str) -> None:
         and r997_bytes(expected_dir / f) != (actual_dir / f).read_bytes()
         # r997 loses the genotypes in these files (divergence 47), tested below.
         and not (name in LOST_GENOTYPES and f.suffix == ".ped")
+        # The run scripts differ by design (divergence 61), tested below.
+        and f.suffix != ".in"
     ]
 
     # Assert
     assert expected_files
     assert actual_files == expected_files
     assert differing == []
+
+
+@pytest.mark.divergence(61)
+def test_merlin_scripts_differ_from_r997_only_in_the_check_step(
+    merlin_run: WriterRun,
+) -> None:
+    # Bug 61: r997 moves param.tbl and shares wiped.* between scripts.
+    # Arrange
+    _, run, out = merlin_run
+    expected = sorted((run / "out_merlin").rglob("*.in"))
+
+    # Act
+    r997 = {p: r997_text(p).splitlines() for p in expected}
+    port = {
+        p: (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
+        for p in expected
+    }
+    analyses = {
+        p: [line for line in lines if "--model param.tbl" in line]
+        for p, lines in r997.items()
+    }
+
+    # Assert
+    assert expected
+    for path in expected:
+        assert "mv param.tbl temp.tbl" in r997[path]
+        assert "temp.tbl" not in port[path]
+        for line in analyses[path]:
+            assert line + "\n" in port[path]
 
 
 def has_allele_b(path: Path) -> bool:

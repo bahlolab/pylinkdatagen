@@ -480,7 +480,7 @@ Disease	0.001	0.0001,0.0001,1.0	Rare_recessive
 
 The fields are the trait name, the disease allele frequency, the penetrances for 0, 1 and 2 copies of the disease allele, and a label. The trait is called `disease` in the per-chromosome `.dat` files and `Disease` in the genome files. MERLIN matches trait names without regard to case, so one `param.tbl` with `Disease` works for both.
 
-The scripts move `param.tbl` aside while the error check runs and put it back for the analysis. The two kinds of script treat the wiped genotypes differently:
+MERLIN reads a `param.tbl` in its working folder even without `--model`, and pedwipe always writes `wiped.dat`, `wiped.ped` and `wiped.freq`. So each script runs its error check and pedwipe in a temporary folder of its own (`wipe.XXXXXX`, made with `mktemp -d` in the script's folder and removed before the analysis), where there is no `param.tbl`. A script never moves `param.tbl`, and scripts for different chromosomes can run at the same time in one folder. Each script still replaces its own files, and the two kinds of script treat the wiped genotypes differently:
 
 - A per-chromosome script replaces its `.ped` and `.dat` files with the wiped versions. Run it only once per directory. If you run it again, it does the error check on genotypes that are already wiped.
 - The genome script writes the wiped genotypes to new `merlin_autosome_wiped_<stem>` and `merlin_X_wiped_<stem>` files. `merlin_genome_<stem>.ped` keeps the calls as the run wrote them.

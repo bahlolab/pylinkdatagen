@@ -649,8 +649,10 @@ def r997_outputs(run: Path) -> dict[str, Path]:
 
 
 def exempt_from_bytes(family: Family, name: str) -> bool:
-    """Whether an output is checked by its own test: entries 45, 47, 49 and 50."""
+    """Whether an output is checked by its own test: entries 45, 47, 49, 50 and 61."""
     if name in ENTRY_45_FILES + ENTRY_49_FILES + ENTRY_50_FILES:
+        return True
+    if name.endswith(".in"):  # the run scripts differ by design (divergence 61)
         return True
     return family.genotypes_lost and name.endswith(".ped")
 
@@ -696,7 +698,7 @@ def test_exact_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
 
     # Assert
-    assert len(names) > 100
+    assert len(names) > 80
     assert {
         "missingMarkers.txt",
         "SNP_SelectedCountPerChromosome.txt",
@@ -883,7 +885,7 @@ def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
 
     # Assert
-    assert len(names) > 100
+    assert len(names) > 80
     assert {
         "missingMarkers.txt",
         "SNP_SelectedCountPerChromosome.txt",

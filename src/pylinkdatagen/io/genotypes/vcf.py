@@ -17,6 +17,7 @@ Sites a file has no record at stay missing unless absent calls are filled (see
 the sample was callable: inside its callable BED, or else near its own usable calls.
 """
 
+import gzip
 import os
 import warnings
 from collections.abc import Iterator, Sequence
@@ -50,13 +51,14 @@ DEPTH_FIELDS = ("DP", "MIN_DP")
 """FORMAT fields `--min-dp` tests, in order of preference within a record."""
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
-INDEX_SUFFIXES = (".tbi", ".csi")
+INDEX_SUFFIXES = (".csi", ".tbi")
+"""Index suffixes in the order htslib tries them."""
 UNKNOWN_GT = 2
 """cyvcf2's `gt_types` code for a missing genotype (with `gts012=False`)."""
 COHORT_SAMPLES = 100
 """Above this many samples, a file's absent sites are mostly coverage gaps."""
 MIN_REF_COMPARED = 1_000
-"""SNP records compared at annotation sites before the REF mismatch limit applies."""
+"""SNP and one-base reference records compared before the REF limit applies."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class VcfReport:
     records: int = 0
     failed_filter: int = 0
     ref_mismatch: int = 0
+    ref_only_matched: int = 0
     indel_records: int = 0
     other_allele_records: int = 0
     other_allele_calls: int = 0
@@ -141,7 +144,8 @@ class CallMatrix:
     the site; these end up missing. `fillable` marks calls where there is evidence
     the sample was callable (see `AbsentFill`), the only places absent calls may be
     filled in. `source` holds the index of the file whose records spoke for each call
-    (-1 for none yet), and `file` the index of the file being read.
+    (-1 for none yet), and `file` the index of the file being read. `snp_stored` marks
+    calls a SNP record stored, which a reference-only record must not replace.
     """
 
     alt: np.ndarray
@@ -149,6 +153,7 @@ class CallMatrix:
     unusable: np.ndarray
     fillable: np.ndarray
     source: np.ndarray
+    snp_stored: np.ndarray
     file: int = 0
     report: VcfReport = field(default_factory=VcfReport)
 
@@ -197,6 +202,7 @@ def empty_matrix(sites: int, samples: int, files: int = 1) -> CallMatrix:
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
         fillable=np.zeros(shape, bool),
+        snp_stored=np.zeros(shape, bool),
         source=np.full(
             shape, -1, np.int8 if files <= np.iinfo(np.int8).max else np.int32
         ),
@@ -471,6 +477,47 @@ def ref_block_calls(
     matrix.report.block_sites += rows.size
 
 
+def is_single_base_ref_record(variant: Variant) -> bool:
+    """Whether a record is one base with no ALT or only `*`, not a gVCF block."""
+    return (
+        all(alt == "*" for alt in variant.ALT)
+        and len(variant.REF) == 1
+        and not is_gvcf_record(variant)
+    )
+
+
+def ref_only_calls(
+    ref: str,
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    i: int,
+    out: np.ndarray,
+    gt: np.ndarray,
+    passing: np.ndarray,
+) -> None:
+    """Reference calls at site `i` from a one-base record with no ALT, if REF fits.
+
+    A REF base that differs from the annotation counts in `ref_mismatch` and gives no
+    call, as at a SNP record (see `site_calls`). A call a SNP record of the file already
+    stored at the site is kept, in either record order, unless the sample carries a
+    non-reference allele in this record (a `*`): that call is missing, as at a record
+    with another ALT allele.
+    """
+    if ref.upper() != sites.ref[i]:
+        matrix.report.ref_mismatch += 1
+        mark_seen(matrix, sites.row[i : i + 1], out)
+        return
+    matrix.report.ref_only_matched += 1
+    rows = sites.row[i : i + 1]
+    cells = np.ix_(rows, out)
+    calls = missing_unless(passing, ref_copies(gt))
+    matrix.report.other_allele_calls += flag_unusable(matrix, rows, out, carriers(gt))
+    keep = ~matrix.snp_stored[cells]
+    matrix.alt[cells] = np.where(keep, calls[None, :], matrix.alt[cells])
+    mark_seen(matrix, rows, out)
+    matrix.report.block_sites += 1
+
+
 def site_calls(
     ref: str,
     alts: list[str],
@@ -502,6 +549,7 @@ def site_calls(
     calls = missing_unless(passing, alt_copies(gt, alt_index))
     report.failed_calls += int((~passing).sum())
     store(matrix, row, out, calls[None, :])
+    matrix.snp_stored[np.ix_(row, out)] = True
     report.sites_called += 1
 
 
@@ -538,6 +586,9 @@ def read_record(
     if deletions:
         deletion_calls(matrix, sites, deletions, out, gt, passing)
     match kind:
+        case RecordKind.BLOCK if is_single_base_ref_record(variant):
+            for i in range(span.start, span.stop):
+                ref_only_calls(ref, matrix, sites, i, out, gt, passing)
         case RecordKind.BLOCK:
             ref_block_calls(matrix, sites, span, out, gt, passing)
         case RecordKind.SITE if at_site:
@@ -576,14 +627,188 @@ def gvcf_error(path: Path) -> InputError:
     )
 
 
+def index_advice(path: Path) -> str:
+    """How to make a new index for `path`, as a BCF or a bgzipped VCF."""
+    if path.suffix == ".bcf":
+        return f"`bcftools index -f {path}`"
+    return (
+        f"delete its old .tbi and .csi files, then `tabix -f -p vcf {path}` "
+        f"(or `bcftools index -f -t {path}` for a .tbi index)"
+    )
+
+
+def index_error(path: Path, detail: str) -> InputError:
+    """The error for an index that does not belong to its file or cannot be read.
+
+    These checks cannot catch every wrong index; after any change to a VCF, index it
+    again.
+    """
+    return InputError(
+        f"{path}: {detail}. Index the file again ({index_advice(path)}) and rerun"
+    )
+
+
+def loaded_index(path: Path) -> Path | None:
+    """The index htslib loads for `path`: `.csi` if present, else `.tbi`."""
+    for suffix in INDEX_SUFFIXES:
+        index = Path(f"{path}{suffix}")
+        if index.exists():
+            return index
+    return None
+
+
+def warn_if_index_older(path: Path) -> None:
+    """Warn when the index htslib loads is older than its file.
+
+    This often means the file was rewritten and the index is stale, but a correct
+    index can be older too (a download that fetched it first), and a stale index can
+    be newer, so it is a warning only. `records` makes the checks that stop the run.
+    """
+    index = loaded_index(path)
+    if index is None or not path.is_file():
+        return
+    if index.stat().st_mtime_ns < path.stat().st_mtime_ns:
+        warnings.warn(
+            f"{path}: its index {index.name} is older than the file. If the file "
+            "was rewritten, the index may not belong to it; index it again "
+            f"({index_advice(path)})",
+            LinkdatagenWarning,
+            stacklevel=2,
+        )
+
+
+def index_contigs(index: Path) -> set[str] | None:
+    """Contig names an index lists (as in the file's records), or None if unread.
+
+    Reads the name block of a tabix index, or of a CSI index that carries one (a
+    CSI index of a BCF does not). This is written by hand because no dependency of
+    the project, cyvcf2 included, gives the names an index lists, and one check does
+    not justify another dependency such as pysam.
+    """
+    try:
+        with gzip.open(index, "rb") as handle:
+            magic = handle.read(4)
+            if magic == b"TBI\x01":
+                handle.read(4)
+            elif magic == b"CSI\x01":
+                head = handle.read(12)
+                if int.from_bytes(head[8:12], "little") < 28:
+                    return None
+            else:
+                return None
+            handle.read(24)
+            length = int.from_bytes(handle.read(4), "little")
+            names = handle.read(length).decode().split("\0")
+    except (OSError, EOFError, ValueError):
+        return None
+    return {name for name in names if name}
+
+
+def first_record(path: Path) -> tuple[str, int, str] | None:
+    """The chromosome, position and REF of the file's first record, read without
+    its index; None for a file with no record."""
+    with closing(open_vcf(path)) as plain:
+        variant = next(iter(plain), None)
+        return None if variant is None else (variant.CHROM, variant.POS, variant.REF)
+
+
+def check_index_gives_first_record(vcf: VCF, path: Path) -> None:
+    """Stop unless the index returns the file's first record, as a right one does.
+
+    The first record read from the start of the file must also be the first one the
+    index returns on its contig. This needs no knowledge of the index format, so it
+    covers VCF and BCF with a `.tbi` or `.csi` index. A file with no record passes.
+    """
+    first = first_record(path)
+    if first is None:
+        return
+    chrom, pos, ref = first
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = next(iter(vcf(chrom)), None)
+            seen = None if found is None else (found.POS, found.REF)
+    except AssertionError as error:
+        raise index_error(path, "its index cannot be loaded") from error
+    except Exception as error:
+        raise index_error(
+            path, f"reading {chrom} through its index failed ({error})"
+        ) from error
+    if seen != (pos, ref):
+        raise index_error(
+            path,
+            f"its index does not give the file's first record ({chrom}:{pos}), so "
+            "it probably does not belong to the file",
+        )
+
+
+def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
+    """The records of one whole contig of an indexed file.
+
+    cyvcf2 raises AssertionError for an index it cannot load, which stops the run as
+    an index error. Any other failure is reported as a failed read of the file.
+    """
+    try:
+        yield from vcf(name)
+    except AssertionError as error:
+        raise index_error(path, "its index cannot be loaded") from error
+    except Exception as error:
+        raise InputError(
+            f"{path}: reading {name} failed ({error}). A wrong index can be the "
+            "cause, so try indexing the file again first"
+        ) from error
+
+
+def requested_contigs(vcf: VCF, chroms: set[str], listed: set[str] | None) -> list[str]:
+    """Contigs to fetch: annotation chromosomes the index lists, if it is known.
+
+    The names come from the header, or from the index when the header has no contig
+    lines. Contigs the index does not list are not fetched, as they hold no record.
+    """
+    names = list(vcf.seqnames) or sorted(listed or ())
+    return [
+        name
+        for name in names
+        if bare_chrom(name) in chroms and (listed is None or name in listed)
+    ]
+
+
+def contig_records(
+    vcf: VCF, path: Path, names: Sequence[str], listed: set[str] | None
+) -> Iterator[Variant]:
+    """The records of each contig; a contig the index lists must give a record."""
+    for name in names:
+        count = 0
+        for variant in indexed_records(vcf, path, name):
+            count += 1
+            yield variant
+        if listed is not None and name in listed and count == 0:
+            raise index_error(
+                path,
+                f"its index lists {name} but the file has no record there, so it "
+                "probably does not belong to the file",
+            )
+
+
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
-    """The file's records, only on annotation chromosomes when the file is indexed."""
+    """The file's records, only on annotation chromosomes when the file is indexed.
+
+    An indexed file is checked first: its index must return the file's first record
+    (see `check_index_gives_first_record`), and each requested contig that the index
+    lists must give a record (see `contig_records`). A file with a header with no
+    contig lines and an index with no names is read in full, from a new handle.
+    """
     if not is_indexed(path):
         yield from vcf
         return
-    for name in vcf.seqnames:
-        if bare_chrom(name) in chroms:
-            yield from vcf(name)
+    check_index_gives_first_record(vcf, path)
+    index = loaded_index(path)
+    listed = index_contigs(index) if index else None
+    if not vcf.seqnames and not listed:
+        with closing(open_vcf(path)) as plain:
+            yield from plain
+        return
+    yield from contig_records(vcf, path, requested_contigs(vcf, chroms, listed), listed)
 
 
 def usable_calls(
@@ -864,10 +1089,11 @@ class RefMismatchWarning(LinkdatagenWarning):
 
 @dataclass(frozen=True)
 class RefCounts:
-    """SNP records at annotation sites whose REF was compared, and how many differed.
+    """Records at annotation sites whose REF was compared, and how many differed.
 
-    The records compared are those called at a site, those carrying another ALT
-    (their REF matched) and those whose REF differed.
+    The records compared are SNP records called at a site, those carrying another ALT
+    (their REF matched), one-base records with no ALT whose REF matched, and every
+    record whose REF differed.
     """
 
     compared: int
@@ -887,7 +1113,12 @@ class RefCounts:
 
 def ref_counts(report: VcfReport) -> RefCounts:
     """The REF comparisons counted in a report so far."""
-    compared = report.sites_called + report.other_allele_records + report.ref_mismatch
+    compared = (
+        report.sites_called
+        + report.other_allele_records
+        + report.ref_only_matched
+        + report.ref_mismatch
+    )
     return RefCounts(compared, report.ref_mismatch)
 
 
@@ -899,7 +1130,7 @@ def ref_mismatch_message(
     `limit_note` goes right after the limit, before the advice.
     """
     return (
-        f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
+        f"{source}: {counts.mismatched} of {counts.compared} SNP and one-base reference records at "
         f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
         f"the annotation, more than {max_fraction:.1%}{limit_note}. If the VCF was "
         "exported from PLINK, its REF base is usually wrong, and raising "
@@ -1067,15 +1298,19 @@ def read_vcf(
 
     When `build` (the annotation's) is a known build, each file's contig lengths are
     checked against it just before the file's records are read (see `check_build`).
-    A stream is opened once and a regular file twice (header, then records).
+    A stream is opened once and a regular file twice (header, then records). An
+    indexed file is opened once more for the first-record probe, and once more when
+    the header and the index give no contig names.
     `handles` come from `peek_vcfs`: one per path, in
     order, either a stream already open or `None` for a file opened here. A handle
     is consumed by the read, so do not pass the same handles to `read_vcf` twice.
     Files opened here are closed as soon as they are read. A file stops the read
-    once enough of its SNP records are compared and too many REF bases differ (see
+    once enough of its SNP and one-base reference records are compared and too many REF bases differ (see
     `RefGuard`).
     """
     filters = filters or VcfFilters()
+    for path in paths:
+        warn_if_index_older(path)
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     require_reference_alleles(markers)

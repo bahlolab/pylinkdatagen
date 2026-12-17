@@ -5,7 +5,7 @@ Three layouts, each from an r997 reader in linkdatagen.pl: Affymetrix
 L2202-2331) and the universal MPS/Illumina format (`read_in_annot_mps_illuminaSNP`,
 L2343-2518). Files are read whole; r997's per-line keep rules and filters are separate
 functions applied afterwards. The layout is detected from the file content rather than
-from `-chip`, which fixes bug 28, and an empty result is an error for every layout
+from `-chip`, so the reader does not repeat bug 28 (r997 reads no SNPs from a universal file given as `-chip 7` with `-data i`; `linkdatagen run --finalreport` still rejects such a file), and an empty result is an error for every layout
 (bug 8).
 """
 

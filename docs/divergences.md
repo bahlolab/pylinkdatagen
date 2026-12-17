@@ -53,7 +53,7 @@ The Status column says whether the new behaviour is implemented and tested yet. 
 | 13 | A pedigree given with a directory path breaks the output file names. | Output names use the file name stem. | Done |
 | 18 | `-callDir` is joined to file names as a plain string, so it must end in `/`. | A directory or a prefix. | Done |
 | 19 | A pedigree's first line is taken as a header if it contains no digit. | An explicit rule. | Done |
-| 28 | With Illumina FinalReports, the universal HapMap annotations (`-chip 7` or `8`) give 0 usable SNPs, and the run exits successfully with empty outputs. | The universal annotations work with FinalReports, and an empty marker set is an error. | Done |
+| 28 | With Illumina FinalReports, the universal HapMap annotations (`-chip 7` or `8`) give 0 usable SNPs, and the run exits successfully with empty outputs. | Not fixed. The library reader reads the universal annotations, but `linkdatagen run --finalreport` rejects them with an error that says the file is not an array annotation. Use an original Illumina annotation or a version-2 array annotation. | Planned |
 | 29 | BRLMM and CRLMM rows that are short, non-integer or outside the code set are stored and counted as homozygous. | An error naming the line. | Done |
 | 30 | Illumina samples are checked only by their total row count, and `-removeAIS` drops only SNPs missing from the last samples read. | Every sample must report the same SNPs; `-removeAIS` (`--common-snps` in `run`) keeps the SNPs common to all. In `linkdatagen run --finalreport` only, a SNP with an insertion or deletion call in any sample is dropped for all first, and `--common-snps` stops when no SNP is common. | Done |
 | 31 | Allele frequencies outside [0, 1] are rejected only in universal annotations. | Rejected for every layout. | Done |
@@ -91,4 +91,4 @@ The `--absent-as-ref` option of the port has no Perl counterpart and so has no e
 
 ## Reproducing an entry
 
-Every entry marked Done has a test that checks the new behaviour. Entry 28 is also an oracle scenario (`illumina_famT_hapmap2u` in `tests/oracle/scenarios.toml`) that shows the r997 behaviour; the others will gain a small scenario that reproduces the r997 behaviour with the Perl before the first release. See [Testing against the Perl](testing.md) for how to run them.
+Every entry marked Done has a test that checks the new behaviour. Entry 28 also has an oracle scenario (`illumina_famT_hapmap2u` in `tests/oracle/scenarios.toml`) that shows the r997 behaviour. For the other entries there is not yet a minimal Perl reproduction. A test shows what the port does, and only the full oracle scenarios show what r997 does. A minimal reproduction for each entry is tracked in [issue #25](https://github.com/bahlolab/pylinkdatagen/issues/25) and is still open. See [Testing against the Perl](testing.md) for how to run the oracle scenarios.

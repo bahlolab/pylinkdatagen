@@ -2,6 +2,12 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
+## Unreleased
+
+### Changed
+
+- The documentation no longer claims T2T-CHM13 support, a direct PLINK reader or FinalReport support for the universal HapMap annotations (divergence 28 is now Planned). `docs/r997.md` lists every option and output format of r997 and says whether the port has it, and the new `docs/limits.md` lists the known limits (PR number to be added).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

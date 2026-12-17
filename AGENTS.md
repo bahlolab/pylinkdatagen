@@ -30,7 +30,7 @@ uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
 ```
 
-Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push the parallel suite (or, for a Markdown-only push, the strict docs build and the `docs`-marked tests). Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push the strict docs build and the `docs`-marked tests when only Markdown files changed, or the whole suite in parallel for any other push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
 
 ## Architecture
 

@@ -56,12 +56,13 @@ repos:
         pass_filenames: false
       # At pre-push, pre-commit passes the files changed between the remote and
       # local refs (a new branch is compared with its merge base with the default
-      # branch), so a push of Markdown only never matches the first hook.
+      # branch). A hook is skipped when no changed file passes its files and
+      # exclude filters, so a push of Markdown only never runs the full suite.
       - id: pytest
         name: pytest (full suite, parallel)
         language: system
         entry: uv run pytest -q -n 4
-        files: ^(src|tests|scripts|hooks|examples)/|^(pyproject\.toml|uv\.lock|mkdocs\.yml|\.pre-commit-config\.yaml)$
+        exclude: \.md$
         pass_filenames: false
         stages: [pre-push]
       - id: docs

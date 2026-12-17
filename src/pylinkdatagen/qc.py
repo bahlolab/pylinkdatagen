@@ -535,9 +535,9 @@ def enforce_absolute_sex_check(
 def parent_columns(pedigree: Pedigree, samples: SampleMap) -> tuple[np.ndarray, ...]:
     """Genotype column of each genotyped individual's father and mother, or -1."""
     rows = samples.genotyped()
-    # Index -1 (a founder's parent) reads the appended -1.
-    column = np.append(samples.column_of_row(), -1)
-    return column[pedigree.father_idx[rows]], column[pedigree.mother_idx[rows]]
+    column = samples.column_of_row()
+    parents = (pedigree.father_idx[rows], pedigree.mother_idx[rows])
+    return tuple(np.where(p >= 0, column[p], -1) for p in parents)
 
 
 def male_x_heterozygotes(

@@ -5,6 +5,7 @@ rule, any line ending, loops are errors, CR stripped from whichSamplesList, and 
 check runs over every row in turn, so the first error reported may differ.
 """
 
+import itertools
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -184,9 +185,9 @@ def read_which_samples_file(path: Path) -> SampleMap:
 def read_which_samples_list(path: Path) -> SampleMap:
     """Read a whichSamplesList: one call file per pedigree row, 0 for ungenotyped."""
     entries = tuple(read_text(path).splitlines())
-    typed = np.array([entry != "0" for entry in entries], dtype=bool)
-    columns = np.where(typed, np.cumsum(typed), 0)
-    return SampleMap(columns=tuple(columns.tolist()), files=entries)
+    n = itertools.count(1)
+    columns = tuple(0 if entry == "0" else next(n) for entry in entries)
+    return SampleMap(columns=columns, files=entries)
 
 
 def check_sample_count(frame: pl.DataFrame, samples: SampleMap) -> None:

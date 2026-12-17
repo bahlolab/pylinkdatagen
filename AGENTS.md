@@ -19,7 +19,9 @@ Only public data (the WEHI LINKDATAGEN test sets, 1000 Genomes, published maps) 
 
 ```sh
 uv sync                                  # dev env
-uv run pytest                            # full suite (oracle-marked tests skip without a cached run)
+uv run pytest                            # full suite, serial (oracle-marked tests skip without a cached run)
+uv run pytest -q -n 4                    # full suite in parallel, as the pre-push hook runs it
+uv run pytest -m docs                    # only the tests that read docs/*.md (the hook's choice for a Markdown-only push)
 uv run ruff check --fix && uv run ruff format
 uv run ty check                          # type check src/, tests/, hooks/ (scripts/ are standalone uv scripts)
 uv run pre-commit install                # lint hooks, commitizen commit-msg, pytest on pre-push
@@ -28,7 +30,7 @@ uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
 ```
 
-Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, pytest on push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push the parallel suite (or, for a Markdown-only push, the strict docs build and the `docs`-marked tests). Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
 
 ## Architecture
 

@@ -287,3 +287,9 @@ The scenario runs through the QC, selection, writer and `linkdatagen run --final
 ## Divergence tests
 
 Each test that checks an entry in [Differences from the Perl](divergences.md) is marked `@pytest.mark.divergence(n)`. `tests/test_divergences.py` fails if an entry marked Done has no such test, or a test is marked with an entry that is not Done, so the register and the tests cannot drift apart.
+
+## Running the suite
+
+`uv run pytest` runs the whole suite on one core, and a run of one file stays serial. The `pytest-xdist` plugin spreads the suite over several worker processes with `uv run pytest -n 4`. Put MERLIN on `PATH` first, because the tests that need it skip without it.
+
+The pre-push hook runs the suite in parallel when a push changes anything other than Markdown files, such as `src/`, `tests/`, `scripts/`, `hooks/`, `examples/`, `pyproject.toml`, `uv.lock`, `mkdocs.yml` or the pre-commit configuration. When a push changes only Markdown files, the hook builds the site with `mkdocs build --strict` and runs only the tests marked `docs`, which are the tests that read a page under `docs/`. A push that changes both kinds of file runs the full suite, which includes the docs tests, and also the strict site build.

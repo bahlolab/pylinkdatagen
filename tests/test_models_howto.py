@@ -20,6 +20,8 @@ from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
 
+pytestmark = pytest.mark.docs
+
 ROOT = Path(__file__).parents[1]
 PAGE = ROOT / "docs" / "models.md"
 BLOCK = re.compile(

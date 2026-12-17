@@ -424,7 +424,7 @@ def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> M
     keep = markers.frame.select(
         (pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()).alias("k")
     )["k"]
-    if keep.all() and not regions:
+    if keep.fill_null(False).all() and not regions:
         return markers
     frame = markers.frame.filter(keep)
     if regions:

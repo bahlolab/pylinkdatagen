@@ -48,7 +48,9 @@ class Markers:
     `allele_a`, `allele_b`, `snp_type`, `strand`, `topbot` and one frequency column
     per population. Columns a format lacks are null. Frequencies are of
     `freq_allele`, which is allele A in every legacy format. `pos`, `cm` and the
-    frequencies also appear as read, under the same name with `TEXT_SUFFIX`.
+    frequencies also appear as read, under the same name with `TEXT_SUFFIX`; the
+    version-2 reader keeps those copies for only the populations it is asked for,
+    and never for the sex-specific maps `cm_male` and `cm_female`.
     """
 
     frame: pl.DataFrame

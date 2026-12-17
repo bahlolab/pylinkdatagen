@@ -5,12 +5,14 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from builders import markers_from
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation, sniff_format
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.model import AnnotationFormat
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.run.pipeline import filter_chromosomes
 
 
 @pytest.fixture
@@ -115,3 +117,28 @@ def test_text_copies_are_kept_only_for_the_asked_populations(
     assert {"pos_text", "cm_text", "EUR_text"} <= set(frame.columns)
     assert "ALL_text" not in frame.columns
     assert frame["ALL"].to_list() == pytest.approx([0.75, 0.4, 0.7])
+
+
+def test_blocks_of_any_size_give_the_same_annotation(
+    annotation_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    whole, _ = read_annotation_v2(annotation_file)
+    monkeypatch.setattr("pylinkdatagen.io.compressed.BLOCK_BYTES", 1)
+
+    # Act
+    blocks, _ = read_annotation_v2(annotation_file)
+
+    # Assert
+    assert blocks.frame.equals(whole.frame)
+
+
+def test_null_chromosome_row_is_dropped_by_the_chromosome_filter() -> None:
+    # Arrange
+    markers = markers_from({"chrom": ["1", None, "2"], "CEU": [0.1, 0.2, 0.3]})
+
+    # Act
+    kept = filter_chromosomes(markers, "CEU", None)
+
+    # Assert
+    assert kept.frame["chrom"].to_list() == ["1", "2"]

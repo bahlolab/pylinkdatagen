@@ -114,11 +114,11 @@ def read_tsv_blocks(
     schema: Mapping[str, pl.DataType | type[pl.DataType]],
     null_values: Sequence[str],
     convert: Callable[[pl.DataFrame], pl.DataFrame],
-    block_bytes: int = BLOCK_BYTES,
+    block_bytes: int | None = None,
 ) -> pl.DataFrame:
     """Read a headerless, possibly compressed TSV in blocks of lines.
 
-    The file is decompressed as a stream and parsed `block_bytes` at a time with the
+    The file is decompressed as a stream and parsed `block_bytes` (default `BLOCK_BYTES`) at a time with the
     given `schema`, and `convert` turns each block into its final form before the
     next is read. Neither the whole decompressed text nor a frame of text for every
     column is ever held, which is what lets a genome-wide annotation fit in memory.
@@ -128,7 +128,7 @@ def read_tsv_blocks(
     with open_binary(path) as handle:
         for _ in range(skip_lines):
             handle.readline()
-        while lines := handle.readlines(block_bytes):
+        while lines := handle.readlines(block_bytes or BLOCK_BYTES):
             block = pl.read_csv(
                 b"".join(lines),
                 separator="\t",
@@ -137,6 +137,7 @@ def read_tsv_blocks(
                 schema=dict(schema),
                 null_values=list(null_values),
                 quote_char=None,
+                missing_columns="insert",
             )
             blocks.append(convert(block))
     if not blocks:

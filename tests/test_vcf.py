@@ -329,6 +329,8 @@ def test_indexed_files_are_read_only_on_annotation_chromosomes(
 ) -> None:
     # Arrange
     monkeypatch.setattr(vcf_io, "is_indexed", lambda path: True)
+    monkeypatch.setattr(vcf_io, "check_index_gives_first_record", lambda v, p: None)
+    monkeypatch.setattr(vcf_io, "loaded_index", lambda path: None)
 
     # Act
     found = list(vcf_io.records(StubVcf(), Path("x.vcf.gz"), {"1", "X"}))  # type: ignore[arg-type]
@@ -1472,11 +1474,13 @@ class FailingVcf:
         raise OSError("bad index")
 
 
-def test_a_failed_indexed_fetch_stops_the_run_and_names_the_file(
+def test_a_failed_indexed_read_is_reported_as_a_failed_read_of_the_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     monkeypatch.setattr(vcf_io, "is_indexed", lambda path: True)
+    monkeypatch.setattr(vcf_io, "check_index_gives_first_record", lambda v, p: None)
+    monkeypatch.setattr(vcf_io, "loaded_index", lambda path: None)
 
     # Act
     with pytest.raises(InputError) as stop:
@@ -1484,7 +1488,8 @@ def test_a_failed_indexed_fetch_stops_the_run_and_names_the_file(
 
     # Assert
     assert "x.vcf.gz" in str(stop.value)
-    assert "Index the file again" in str(stop.value)
+    assert "reading chr1 failed (bad index)" in str(stop.value)
+    assert "Index the file again" not in str(stop.value)
 
 
 def stale_tbi_fresh_csi(tmp_path: Path) -> Path:
@@ -1647,3 +1652,189 @@ def test_many_matching_one_base_records_keep_a_few_mismatches_under_the_limit(
     # Assert: 20 of 3,010 compared is 0.7%, under the 1% limit
     assert report.ref_mismatch == 20
     assert report.ref_only_matched == 2000
+
+
+needs_bcftools = pytest.mark.skipif(
+    shutil.which("bgzip") is None
+    or shutil.which("tabix") is None
+    or shutil.which("bcftools") is None,
+    reason="bgzip, tabix and bcftools are needed to index a VCF or BCF",
+)
+
+
+def make_indexed(
+    path: Path,
+    records: list[str],
+    contigs: tuple[tuple[str, int], ...],
+    index: bool = True,
+) -> Path:
+    """Write `records` as a bgzipped VCF (`.vcf.gz`) or a BCF (`.bcf`), and index it."""
+    plain = path.parent / "plain.vcf"
+    plain.write_text(
+        vcf_header(["S1"], contigs=contigs, extra=GVCF_LINES)
+        + "\n".join(records)
+        + "\n"
+    )
+    if path.suffix == ".bcf":
+        subprocess.run(
+            ["bcftools", "view", "-Ob", "-o", str(path), str(plain)], check=True
+        )
+        if index:
+            subprocess.run(["bcftools", "index", "-f", str(path)], check=True)
+    else:
+        subprocess.run(
+            ["bgzip", "-f", "-c", str(plain)], check=True, stdout=path.open("wb")
+        )
+        if index:
+            subprocess.run(["tabix", "-f", "-p", "vcf", str(path)], check=True)
+    plain.unlink()
+    return path
+
+
+def line(chrom: str, pos: int, ref: str = "G", alt: str = "A") -> str:
+    return f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"
+
+
+CONTIGS = (("chrM", 100000), ("chr1", 1000), ("chrX", 1000))
+FILLER = [line("chrM", i, "A", "C") for i in range(1, 20001)]
+
+
+def read_one(path: Path) -> None:
+    read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+
+@needs_bcftools
+@pytest.mark.parametrize("suffix", [".vcf.gz", ".bcf"])
+def test_case_a_a_rewritten_file_with_its_old_index_stops(
+    tmp_path: Path, suffix: str
+) -> None:
+    # Arrange: old content has chrM records before chr1; the new has chr1 only
+    path = make_indexed(tmp_path / f"S1{suffix}", [*FILLER, line("chr1", 100)], CONTIGS)
+    suffix_index = ".csi" if suffix == ".bcf" else ".tbi"
+    old_index = Path(f"{path}{suffix_index}").read_bytes()
+    make_indexed(path, [line("chr1", 100)], CONTIGS, index=False)
+    Path(f"{path}{suffix_index}").write_bytes(old_index)
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_one(path)
+
+    # Assert
+    message = str(stop.value)
+    assert f"S1{suffix}" in message
+    assert "Index the file again" in message
+    if suffix == ".bcf":
+        assert "bcftools index -f" in message
+        assert "tabix" not in message
+
+
+@needs_bcftools
+def test_case_b_a_damaged_index_stops_when_the_header_has_no_contig_lines(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = make_indexed(tmp_path / "S1.vcf.gz", [line("chr1", 100)], ())
+    Path(f"{path}.tbi").write_bytes(b"")
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_one(path)
+
+    # Assert
+    assert "its index cannot be loaded" in str(stop.value)
+
+
+@needs_bcftools
+def test_case_c_a_contig_the_index_lists_but_the_file_lacks_stops(
+    tmp_path: Path,
+) -> None:
+    # Arrange: chr1 is read through the old index, chrX is lost
+    path = make_indexed(
+        tmp_path / "S1.vcf.gz",
+        [line("chr1", 100), *FILLER, line("chrX", 50, "T", "C")],
+        CONTIGS,
+    )
+    old_index = Path(f"{path}.tbi").read_bytes()
+    make_indexed(
+        path, [line("chr1", 100), line("chrX", 50, "T", "C")], CONTIGS, index=False
+    )
+    Path(f"{path}.tbi").write_bytes(old_index)
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_one(path)
+
+    # Assert
+    assert "its index lists chrX" in str(stop.value)
+
+
+@needs_bcftools
+@pytest.mark.parametrize("suffix", [".vcf.gz", ".bcf"])
+def test_case_d_the_index_of_another_file_stops(tmp_path: Path, suffix: str) -> None:
+    # Arrange: the index of a chrM-only file sits beside a file with chr1 records
+    path = make_indexed(tmp_path / f"S1{suffix}", FILLER, CONTIGS)
+    suffix_index = ".csi" if suffix == ".bcf" else ".tbi"
+    old_index = Path(f"{path}{suffix_index}").read_bytes()
+    make_indexed(path, [line("chr1", 100)], CONTIGS, index=False)
+    Path(f"{path}{suffix_index}").write_bytes(old_index)
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_one(path)
+
+    # Assert
+    assert "does not give the file's first record" in str(stop.value)
+
+
+@needs_bcftools
+@pytest.mark.parametrize("suffix", [".vcf.gz", ".bcf"])
+def test_a_correct_index_passes_the_first_record_probe(
+    tmp_path: Path, suffix: str
+) -> None:
+    # Arrange
+    path = make_indexed(
+        tmp_path / f"S1{suffix}",
+        [line("chrM", 5, "A", "C"), line("chr1", 100)],
+        CONTIGS,
+    )
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 0
+
+
+@needs_bcftools
+def test_a_bcf_warning_names_a_bcf_index_command(tmp_path: Path) -> None:
+    # Arrange
+    path = make_indexed(tmp_path / "S1.bcf", [line("chr1", 100)], CONTIGS)
+    now = path.stat().st_mtime_ns
+    os.utime(f"{path}.csi", ns=(now - 5 * SECOND, now - 5 * SECOND))
+
+    # Act
+    with pytest.warns(LinkdatagenWarning) as caught:
+        read_one(path)
+
+    # Assert
+    text = str(caught[0].message)
+    assert "bcftools index -f" in text
+    assert "tabix" not in text
+
+
+def test_a_one_base_record_with_only_a_star_alt_has_its_ref_compared(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the site at 100 has REF G
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t100\t.\tT\t*\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == MISSING
+    assert report.ref_mismatch == 1

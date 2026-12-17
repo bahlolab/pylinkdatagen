@@ -58,7 +58,7 @@ UNKNOWN_GT = 2
 COHORT_SAMPLES = 100
 """Above this many samples, a file's absent sites are mostly coverage gaps."""
 MIN_REF_COMPARED = 1_000
-"""SNP records compared at annotation sites before the REF mismatch limit applies."""
+"""SNP and one-base reference records compared before the REF limit applies."""
 
 
 @dataclass(frozen=True)
@@ -475,8 +475,12 @@ def ref_block_calls(
 
 
 def is_single_base_ref_record(variant: Variant) -> bool:
-    """Whether a record is one base with no ALT, not a gVCF reference block."""
-    return not variant.ALT and len(variant.REF) == 1 and not is_gvcf_record(variant)
+    """Whether a record is one base with no ALT or only `*`, not a gVCF block."""
+    return (
+        all(alt == "*" for alt in variant.ALT)
+        and len(variant.REF) == 1
+        and not is_gvcf_record(variant)
+    )
 
 
 def ref_only_calls(
@@ -609,12 +613,24 @@ def gvcf_error(path: Path) -> InputError:
     )
 
 
-def stale_index_error(path: Path, detail: str) -> InputError:
-    """The error for an index that does not belong to its file."""
+def index_advice(path: Path) -> str:
+    """How to make a new index for `path`, as a BCF or a bgzipped VCF."""
+    if path.suffix == ".bcf":
+        return f"`bcftools index -f {path}`"
+    return (
+        f"delete its old .tbi and .csi files, then `tabix -f -p vcf {path}` "
+        f"(or `bcftools index -f -t {path}` for a .tbi index)"
+    )
+
+
+def index_error(path: Path, detail: str) -> InputError:
+    """The error for an index that does not belong to its file or cannot be read.
+
+    These checks cannot catch every wrong index; after any change to a VCF, index it
+    again.
+    """
     return InputError(
-        f"{path}: {detail}, so its calls cannot be read reliably. Index the file "
-        "again (for example `tabix -f -p vcf FILE`, after deleting any .csi beside it) and "
-        "rerun."
+        f"{path}: {detail}. Index the file again ({index_advice(path)}) and rerun"
     )
 
 
@@ -632,7 +648,7 @@ def warn_if_index_older(path: Path) -> None:
 
     This often means the file was rewritten and the index is stale, but a correct
     index can be older too (a download that fetched it first), and a stale index can
-    be newer, so it is a warning only. `records` stops when the index gives no data.
+    be newer, so it is a warning only. `records` makes the checks that stop the run.
     """
     index = loaded_index(path)
     if index is None or not path.is_file():
@@ -640,9 +656,8 @@ def warn_if_index_older(path: Path) -> None:
     if index.stat().st_mtime_ns < path.stat().st_mtime_ns:
         warnings.warn(
             f"{path}: its index {index.name} is older than the file. If the file "
-            f"was rewritten, the index may not belong to it; index it again with "
-            f"`tabix -f -p vcf {path}` (or `bcftools index -f -t {path}`) after "
-            "deleting any .csi beside it",
+            "was rewritten, the index may not belong to it; index it again "
+            f"({index_advice(path)})",
             LinkdatagenWarning,
             stacklevel=2,
         )
@@ -651,7 +666,10 @@ def warn_if_index_older(path: Path) -> None:
 def index_contigs(index: Path) -> set[str] | None:
     """Contig names an index lists (as in the file's records), or None if unread.
 
-    Reads the name block of a tabix index, or of a CSI index that carries one.
+    Reads the name block of a tabix index, or of a CSI index that carries one (a
+    CSI index of a BCF does not). This is written by hand because no dependency of
+    the project, cyvcf2 included, gives the names an index lists, and one check does
+    not justify another dependency such as pysam.
     """
     try:
         with gzip.open(index, "rb") as handle:
@@ -672,47 +690,89 @@ def index_contigs(index: Path) -> set[str] | None:
     return {name for name in names if name}
 
 
-def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
-    """The records of one contig of an indexed file, stopping if the fetch fails.
+def first_record(path: Path) -> tuple[str, int, str] | None:
+    """The chromosome, position and REF of the file's first record, read without
+    its index; None for a file with no record."""
+    with closing(open_vcf(path)) as plain:
+        variant = next(iter(plain), None)
+        return None if variant is None else (variant.CHROM, variant.POS, variant.REF)
 
-    cyvcf2 raises AssertionError for an index it cannot load and a bare Exception
-    for a line it cannot parse, so any exception stops the run.
+
+def check_index_gives_first_record(vcf: VCF, path: Path) -> None:
+    """Stop unless the index returns the file's first record, as a right one does.
+
+    The first record read from the start of the file must also be the first one the
+    index returns on its contig. This needs no knowledge of the index format, so it
+    covers VCF and BCF with a `.tbi` or `.csi` index. A file with no record passes.
+    """
+    first = first_record(path)
+    if first is None:
+        return
+    chrom, pos, ref = first
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            found = next(iter(vcf(chrom)), None)
+            seen = None if found is None else (found.POS, found.REF)
+    except AssertionError as error:
+        raise index_error(path, "its index cannot be loaded") from error
+    except Exception as error:
+        raise index_error(
+            path, f"reading {chrom} through its index failed ({error})"
+        ) from error
+    if seen != (pos, ref):
+        raise index_error(
+            path,
+            f"its index does not give the file's first record ({chrom}:{pos}), so "
+            "it probably does not belong to the file",
+        )
+
+
+def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
+    """The records of one whole contig of an indexed file.
+
+    cyvcf2 raises AssertionError for an index it cannot load, which stops the run as
+    an index error. Any other failure is reported as a failed read of the file.
     """
     try:
         yield from vcf(name)
+    except AssertionError as error:
+        raise index_error(path, "its index cannot be loaded") from error
     except Exception as error:
-        raise stale_index_error(
-            path, f"reading {name} through its index failed"
-        ) from error
+        raise InputError(f"{path}: reading {name} failed ({error})") from error
 
 
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
     """The file's records, only on annotation chromosomes when the file is indexed.
 
-    Stops when the index lists a requested contig but no record comes from any such
-    contig, as when the file was rewritten and the old index kept.
+    An indexed file is checked first: its index must return the file's first record,
+    and each requested contig that the index lists must give a record (see
+    `check_index_gives_first_record`). Without contig lines in the header, the
+    contigs come from the index, and without either the file is read in full.
     """
     if not is_indexed(path):
         yield from vcf
         return
+    check_index_gives_first_record(vcf, path)
     index = loaded_index(path)
     listed = index_contigs(index) if index else None
-    names = [
-        name
-        for name in vcf.seqnames
-        if bare_chrom(name) in chroms and (listed is None or name in listed)
-    ]
-    count = 0
-    for name in names:
+    contigs = list(vcf.seqnames) or sorted(listed or ())
+    if not contigs:
+        yield from vcf
+        return
+    for name in contigs:
+        if bare_chrom(name) not in chroms:
+            continue
+        count = 0
         for variant in indexed_records(vcf, path, name):
             count += 1
             yield variant
-    if names and listed is not None and count == 0:
-        raise stale_index_error(
-            path,
-            f"its index lists {', '.join(names)} but the file has no record there, "
-            "so the index probably does not belong to it",
-        )
+        if listed is not None and name in listed and count == 0:
+            raise index_error(
+                path,
+                f"its index lists {name} but the file has no record there, so it "
+                "probably does not belong to the file",
+            )
 
 
 def usable_calls(
@@ -1207,7 +1267,7 @@ def read_vcf(
     order, either a stream already open or `None` for a file opened here. A handle
     is consumed by the read, so do not pass the same handles to `read_vcf` twice.
     Files opened here are closed as soon as they are read. A file stops the read
-    once enough of its SNP records are compared and too many REF bases differ (see
+    once enough of its SNP and one-base reference records are compared and too many REF bases differ (see
     `RefGuard`).
     """
     filters = filters or VcfFilters()

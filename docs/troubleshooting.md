@@ -173,17 +173,26 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 ## An index does not belong to its VCF
 
-**Symptom.** The run stops with `<file>: its index lists <contigs> but the file has no record there, so the index probably does not belong to it. Index the file again ...`. Or it stops with `<file>: reading <contig> through its index failed ...`. Before this check, such a file gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message. A warning that `its index <file>.tbi is older than the file` may come first, before any file is read.
+**Symptom.** The run stops with one of these messages, each ending with `Index the file again (...) and rerun`.
+
+- `<file>: its index does not give the file's first record (<contig>:<pos>), so it probably does not belong to the file`
+- `<file>: its index lists <contig> but the file has no record there, so it probably does not belong to the file`
+- `<file>: its index cannot be loaded`
+- `<file>: reading <contig> through its index failed (<reason>)`
+
+A different message, `<file>: reading <contig> failed (<reason>)`, means that the file itself could not be read, and indexing again will not help. Without these checks, a VCF with a wrong index gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message. A warning that `its index <file>.tbi is older than the file` may come first, before any file is read.
+
+**What the checks cover.** For every indexed VCF or BCF, the run reads the first record of the file without the index and asks the index for it. It also stops when the index lists a contig that you asked for and the file gives no record on it; this second check needs the contig names, which a tabix index, and a CSI index of a bgzipped VCF, hold and a CSI index of a BCF does not. They do not catch every wrong index. For example, an index that returns the first record but is wrong later in the file, or a BCF index of the right first record but the wrong later contigs, can still lose calls with no message. The sure fix after any change to a VCF or BCF is to index it again.
 
 **Likely causes.**
 
-- The VCF was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content.
+- The file was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content, or the index of another file was copied beside it.
 - The index file is damaged, for example cut short by a failed copy.
-- For the warning alone: the VCF was downloaded or copied after its index, so a correct index has an earlier time.
+- For the warning alone: the file was downloaded or copied after its index, so a correct index has an earlier time.
 
 **How to tell them apart.** The run reads the `.csi` index when both a `.csi` and a `.tbi` sit next to the file, so a fresh `.csi` beside an old `.tbi` gives no message. Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -s file.vcf.gz` to list the records the index holds on each contig, and compare it with `bcftools view -H file.vcf.gz | cut -f1 | uniq -c`. The times alone cannot settle it, because a stale index can be newer than its file.
 
-**What to do.** Delete the old index files and index the file again, with `tabix -f -p vcf file.vcf.gz` or `bcftools index -f -t file.vcf.gz` for a `.tbi` index. Then the index is the one the run reads. A warning alone, with the content check passed, can be ignored when you know the index is correct.
+**What to do.** For a bgzipped VCF, delete the old `.tbi` and `.csi` files and index again with `tabix -f -p vcf file.vcf.gz`, or `bcftools index -f -t file.vcf.gz` for a `.tbi` index. For a BCF, run `bcftools index -f file.bcf`. A warning alone can be ignored when you know the index is correct.
 
 ## `--absent-as-ref` is used with a gVCF
 

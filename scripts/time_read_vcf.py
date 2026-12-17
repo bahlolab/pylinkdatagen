@@ -25,7 +25,7 @@ after a `bcftools view` prefilter, must give the same digest.
 `report` prints the timings as a markdown table and, for each `--same` pair, whether
 their digests agree; it exits 1 if any pair differs.
 
-`scripts/annotation/time_gvcf.sbatch` runs it on Milton.
+`scripts/annotation/time_gvcf.sbatch` runs it on a Slurm cluster.
 """
 
 import argparse

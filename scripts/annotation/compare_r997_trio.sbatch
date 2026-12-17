@@ -4,7 +4,7 @@
 # from the port's called markers (scripts/oracle_vcf.py inputs), then
 # scripts/oracle_vcf.py compare checks every r997 output against the port's.
 #
-#   sbatch --export=ALL,OUT=/vast/scratch/users/$USER/pylinkdatagen/grch38,SRC=<checkout>,\
+#   sbatch --export=ALL,OUT=<output folder>,SRC=<checkout>,\
 #   SIF=<oracle .sif>,ANNOT=annot/<file>.tsv.gz,VCF=trio/<file>.vcf.gz \
 #     scripts/annotation/compare_r997_trio.sbatch
 #

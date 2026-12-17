@@ -16,9 +16,9 @@ individual, parent, sex or affection field, any marker's chromosome, name, cM or
 or any call (alleles compared unordered). With `--mendel`, for a run that removed
 Mendel-error SNPs, it also fails if PLINK 1.9 `--mendel` finds an error in a trio.
 
-PLINK 1.9 and plink2 must be on PATH (`module load plink plink2` on Milton) or given
-with `--plink1` and `--plink2`. One Markdown line per check goes to standard output;
-the exit status is 1 if any check fails.
+PLINK 1.9 and plink2 must be on PATH (on a cluster with modules,
+`module load plink plink2`) or given with `--plink1` and `--plink2`. One Markdown
+line per check goes to standard output; the exit status is 1 if any check fails.
 """
 
 import argparse

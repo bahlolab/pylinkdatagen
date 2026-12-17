@@ -155,7 +155,7 @@ Masking can leave nothing to analyse. If every call in the run was an X call of 
 
 ## The VCFs and the annotation are on different builds
 
-**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%. If the VCF was exported from PLINK, its REF base is usually wrong, and raising --max-ref-mismatch would give wrong calls; see the PLINK data page in the documentation. Otherwise check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
+**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP and one-base reference records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%. If the VCF was exported from PLINK, its REF base is usually wrong, and raising --max-ref-mismatch would give wrong calls; see the PLINK data page in the documentation. Otherwise check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
 
 **Likely causes.**
 
@@ -172,6 +172,29 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 **What to do.** Use an annotation for the VCFs' build, or realign or re-call on the annotation's build. Do not lift gVCFs or sequencing calls over to another build, because gVCF reference blocks do not convert reliably. Lifting array data over is not tested, so use the annotation of the data's own build (see [PLINK data](plink.md)). Raise `--max-ref-mismatch` only when you know the reason for the mismatches and the build is correct.
 
 **VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Do not raise `--max-ref-mismatch` for it, because that gives wrong calls with no message. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, from the PLINK files. See [PLINK data](plink.md).
+
+## An index does not belong to its VCF
+
+**Symptom.** The run stops with one of these messages, each ending with `Index the file again (...) and rerun`.
+
+- `<file>: its index does not give the file's first record (<contig>:<pos>), so it probably does not belong to the file`
+- `<file>: its index lists <contig> but the file has no record there, so it probably does not belong to the file`
+- `<file>: its index cannot be loaded`
+- `<file>: reading <contig> through its index failed (<reason>)`
+
+A different message, `<file>: reading <contig> failed (<reason>). A wrong index can be the cause, so try indexing the file again first`, means that the read failed after the first-record check passed. A wrong index can still be the cause, so index the file again first; if the same message comes back, the file itself may be damaged. Without these checks, a VCF with a wrong index gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message. A warning that `its index <file>.tbi is older than the file` may come first, before any file is read.
+
+**What the checks cover.** For every indexed VCF or BCF, the run reads the first record of the file without the index and asks the index for it. It also stops when the index lists a contig that you asked for and the file gives no record on it; this second check needs the contig names, which a tabix index, and a CSI index of a bgzipped VCF, hold and a CSI index of a BCF does not. They do not catch every wrong index. For example, an index that returns the first record but is wrong later in the file, a BCF index of the right first record but the wrong later contigs, or the old index of a file with chr1 records only kept beside a new file with chr1 and chrX records and the same first record, can still lose calls with no message. In the last case the run does not fetch chrX, because the index does not list it, and only the older-index warning can show the problem. The sure fix after any change to a VCF or BCF is to index it again.
+
+**Likely causes.**
+
+- The file was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content, or the index of another file was copied beside it.
+- The index file is damaged, for example cut short by a failed copy.
+- For the warning alone: the file was downloaded or copied after its index, so a correct index has an earlier time.
+
+**How to tell them apart.** The run reads the `.csi` index when both a `.csi` and a `.tbi` sit next to the file, so a fresh `.csi` beside an old `.tbi` gives no message. Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -s file.vcf.gz` to list the records the index holds on each contig, and compare it with `bcftools view -H file.vcf.gz | cut -f1 | uniq -c`. The times alone cannot settle it, because a stale index can be newer than its file.
+
+**What to do.** For a bgzipped VCF, delete the old `.tbi` and `.csi` files and index again with `tabix -f -p vcf file.vcf.gz`, or `bcftools index -f -t file.vcf.gz` for a `.tbi` index. For a BCF, run `bcftools index -f file.bcf`. A warning alone can be ignored when you know the index is correct.
 
 ## `--absent-as-ref` is used with a gVCF
 

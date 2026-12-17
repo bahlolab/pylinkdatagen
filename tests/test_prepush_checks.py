@@ -55,9 +55,9 @@ def repo(tmp_path: Path) -> Path:
 
 def mode(repo: Path, refs: dict[str, str]) -> str:
     done = subprocess.run(
-        ["bash", str(SCRIPT)],
+        ["bash", str(SCRIPT), "--print-mode"],
         cwd=repo,
-        env=isolated_env({"PREPUSH_PRINT_MODE": "1", **refs}),
+        env=isolated_env(refs),
         check=True,
         capture_output=True,
         text=True,
@@ -111,12 +111,86 @@ def test_code_only_runs_full(repo: Path) -> None:
     assert result == "full"
 
 
+def test_file_renamed_to_markdown_runs_full(repo: Path) -> None:
+    # Arrange: the old name of a renamed file is a changed path too.
+    git(repo, "mv", "old.py", "old.md")
+    refs = push_refs(repo)
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
+def test_markdown_under_tests_runs_full(repo: Path) -> None:
+    # Arrange: a Markdown file under tests/ can be test data.
+    (repo / "tests").mkdir()
+    (repo / "tests" / "expected.md").write_text("report\n")
+    refs = push_refs(repo)
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
 def test_unset_refs_run_full(repo: Path) -> None:
     # Act
     result = mode(repo, {})
 
     # Assert
     assert result == "full"
+
+
+def test_unknown_commit_runs_full(repo: Path) -> None:
+    # Arrange: the diff fails, because the first commit does not exist.
+    refs = {"PRE_COMMIT_FROM_REF": "0" * 39 + "1", "PRE_COMMIT_TO_REF": "HEAD"}
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
+def test_empty_range_runs_full(repo: Path) -> None:
+    # Arrange
+    head = git(repo, "rev-parse", "HEAD")
+    refs = {"PRE_COMMIT_FROM_REF": head, "PRE_COMMIT_TO_REF": head}
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
+def test_print_mode_needs_the_argument(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    # Arrange: an environment variable alone must not switch the checks off. A stand-in
+    # `uv` that fails comes first on the PATH, so the real checks start and stop at once.
+    bin_dir = tmp_path_factory.mktemp("bin")
+    fake_uv = bin_dir / "uv"
+    fake_uv.write_text("#!/bin/sh\nexit 3\n")
+    fake_uv.chmod(0o755)
+    env = isolated_env({"PREPUSH_PRINT_MODE": "1", "PATH": f"{bin_dir}:/usr/bin:/bin"})
+
+    # Act
+    done = subprocess.run(
+        ["bash", str(SCRIPT)],
+        check=False,
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    # Assert
+    assert done.returncode == 3
+    assert "prepush: full suite" in done.stdout
 
 
 def test_git_commands_ignore_the_variables_of_a_hook(

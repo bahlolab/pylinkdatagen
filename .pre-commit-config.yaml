@@ -54,21 +54,14 @@ repos:
         entry: uv lock --check
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
-      # At pre-push, pre-commit passes the files changed between the remote and
-      # local refs (a new branch is compared with its merge base with the default
-      # branch). A hook is skipped when no changed file passes its files and
-      # exclude filters, so a push of Markdown only never runs the full suite.
-      - id: pytest
-        name: pytest (full suite, parallel)
+      # At pre-push, pre-commit exports PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF
+      # for the first pushed branch. For a new branch, FROM is the parent of the
+      # first commit that no remote-tracking ref of the remote holds. The script
+      # reads the changed paths, deletions included, and chooses the checks.
+      - id: prepush
+        name: pre-push checks (docs build, then docs tests or the whole suite)
         language: system
-        entry: uv run pytest -q -n 4
-        exclude: \.md$
-        pass_filenames: false
-        stages: [pre-push]
-      - id: docs
-        name: docs (strict build and docs tests)
-        language: system
-        entry: bash -c 'uv run mkdocs build --strict --site-dir "$(mktemp -d)" && uv run pytest -q -n 4 -m docs'
-        files: \.md$
+        entry: scripts/prepush_checks.sh
+        always_run: true
         pass_filenames: false
         stages: [pre-push]

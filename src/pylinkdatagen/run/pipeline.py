@@ -515,10 +515,8 @@ def genotyped_individuals(inputs: PedigreeInput) -> tuple[Individual, ...]:
     """Each genotyped individual with the pedigree's sex and genotype column."""
     rows = inputs.frame.rows()
     return tuple(
-        individual(
-            rows[row][0], rows[row][1], rows[row][4], inputs.samples.columns[row] - 1
-        )
-        for row in inputs.samples.genotyped()
+        individual(rows[row][0], rows[row][1], rows[row][4], column)
+        for column, row in enumerate(inputs.samples.genotyped())
     )
 
 

@@ -54,8 +54,10 @@ SEX_CHROMOSOME_TABLES = {"X": Table.X_SNPS, "Y": Table.Y_SNPS, "M": Table.MT_SNP
 def write_pedigree_table(path: Path, frame: pl.DataFrame, samples: SampleMap) -> None:
     """`pedigree.txt`: the six pedigree columns and whether each row is genotyped."""
     rows = (
-        "".join(f"{field}\t" for field in fields) + ("Yes" if column > 0 else "No")
-        for fields, column in zip(frame.iter_rows(), samples.columns, strict=True)
+        "".join(f"{field}\t" for field in fields) + ("Yes" if typed else "No")
+        for fields, typed in zip(
+            frame.iter_rows(), samples.genotyped_mask(), strict=True
+        )
     )
     write_lines(path, rows, header="FID\tIID\tPID\tMID\tSex\tAffStat\tGenotyped?")
 

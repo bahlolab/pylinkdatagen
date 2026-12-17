@@ -268,11 +268,6 @@ def pedigree_sexes(pedigree: Pedigree) -> np.ndarray:
     return pedigree.frame["sex"].cast(pl.Int8).to_numpy()
 
 
-def genotyped_mask(samples: SampleMap) -> np.ndarray:
-    """True for pedigree rows with genotypes."""
-    return np.array(samples.columns) != 0
-
-
 def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
     """Standardise X heterozygosity within each sex; NaN for unknown sex or no X.
 
@@ -390,7 +385,7 @@ def sex_check(
     """
     genotypes, classes = inputs.genotypes, inputs.classes
     sex = pedigree_sexes(inputs.pedigree)
-    genotyped = genotyped_mask(inputs.samples)
+    genotyped = inputs.samples.genotyped_mask()
     x_called, x_hets = masked_counts(genotypes.calls, classes.x_suffix)
     autosomal = (classes.slot >= 0) & (classes.slot < X_SLOT)
     auto_called, auto_hets = masked_counts(genotypes.calls, autosomal)
@@ -546,7 +541,7 @@ def mask_unknown_sex_x(
     A male of unknown sex would otherwise be checked as a female on X, and his
     hemizygous calls would conflict with his father's.
     """
-    columns = np.flatnonzero(np.isin(samples.genotyped(), unknown_sex_rows(check)))
+    columns = samples.columns_of(unknown_sex_rows(check))
     if columns.size == 0:
         return genotypes
     calls = genotypes.calls.copy()
@@ -569,7 +564,7 @@ def check_masked_calls(
             f"of unknown sex, whose X calls are set missing: {names}. Set their "
             "sex in the PED file or use --sex-check off."
         )
-    columns = np.flatnonzero(np.isin(samples.genotyped(), unknown_sex_rows(check)))
+    columns = samples.columns_of(unknown_sex_rows(check))
     bare = (genotypes.calls[:, columns] == MISSING).all(axis=0)
     if bare.any():
         names = ", ".join(
@@ -639,12 +634,9 @@ def enforce_absolute_sex_check(
 def parent_columns(pedigree: Pedigree, samples: SampleMap) -> tuple[np.ndarray, ...]:
     """Genotype column of each genotyped individual's father and mother, or -1."""
     rows = samples.genotyped()
-    column_of_row = np.full(len(samples.columns) + 1, -1, dtype=np.int64)
-    column_of_row[rows] = np.arange(len(rows))
-    # Index -1 (a founder's parent) reads the trailing -1.
-    father = column_of_row[pedigree.father_idx[rows]]
-    mother = column_of_row[pedigree.mother_idx[rows]]
-    return father, mother
+    # Index -1 (a founder's parent) reads the appended -1.
+    column = np.append(samples.column_of_row(), -1)
+    return column[pedigree.father_idx[rows]], column[pedigree.mother_idx[rows]]
 
 
 def male_x_heterozygotes(
@@ -754,7 +746,7 @@ def mendel_errors(inputs: QcInputs) -> MendelCheck:
     genotypes, classes = inputs.genotypes, inputs.classes
     pedigree, samples = inputs.pedigree, inputs.samples
     sex = pedigree_sexes(pedigree)
-    genotyped = genotyped_mask(samples)
+    genotyped = samples.genotyped_mask()
     male = sex[genotyped] == MALE
     calls = genotypes.calls
     male_hets, wiped = wipe_male_x_heterozygotes(calls, classes, male)

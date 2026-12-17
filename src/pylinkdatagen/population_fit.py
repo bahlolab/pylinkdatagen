@@ -131,15 +131,16 @@ def fit_individuals(
     founder = (pedigree.father_idx == -1) & (pedigree.mother_idx == -1)
     chosen: dict[str, list[int]] = {}
     first_typed: dict[str, int] = {}
+    typed = samples.genotyped_mask()
     for row, fid in enumerate(pedigree.frame["fid"].to_list()):
-        if samples.columns[row] == 0:
+        if not typed[row]:
             continue
         first_typed.setdefault(fid, row)
         if founder[row]:
             chosen.setdefault(fid, []).append(row)
     stand_ins = tuple(row for fid, row in first_typed.items() if fid not in chosen)
     rows = sorted([r for rs in chosen.values() for r in rs] + list(stand_ins))
-    return tuple(samples.columns[r] - 1 for r in rows), stand_ins
+    return tuple(samples.column_of_row()[rows].tolist()), stand_ins
 
 
 def autosomal_rows(markers: Markers) -> np.ndarray:

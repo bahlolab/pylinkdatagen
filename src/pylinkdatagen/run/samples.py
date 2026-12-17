@@ -78,10 +78,12 @@ def unmatched_individuals(
     """Pedigree individuals without a VCF sample, in pedigree order."""
     return tuple(
         Individual(fid, iid, renames.name(fid, iid))
-        for (fid, iid), column in zip(
-            frame.select("fid", "iid").iter_rows(), samples.columns, strict=True
+        for (fid, iid), typed in zip(
+            frame.select("fid", "iid").iter_rows(),
+            samples.genotyped_mask(),
+            strict=True,
         )
-        if column == 0
+        if not typed
     )
 
 
@@ -99,7 +101,7 @@ def family_typing(frame: pl.DataFrame, samples: SampleMap) -> tuple[FamilyTyping
     """Members, typed, affected and typed affected counts per family, in file order."""
     counts = (
         frame.with_columns(
-            typed=pl.Series(samples.columns) != 0,
+            typed=pl.Series(samples.genotyped_mask()),
             affected=pl.col("affection") == AFFECTED,
         )
         .group_by("fid", maintain_order=True)

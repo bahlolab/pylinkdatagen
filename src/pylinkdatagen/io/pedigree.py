@@ -197,15 +197,9 @@ def read_which_samples_file(path: Path) -> SampleMap:
 def read_which_samples_list(path: Path) -> SampleMap:
     """Read a whichSamplesList: one call file per pedigree row, 0 for ungenotyped."""
     entries = tuple(read_text(path).splitlines())
-    columns = []
-    n = 0
-    for entry in entries:
-        if entry == "0":
-            columns.append(0)
-        else:
-            n += 1
-            columns.append(n)
-    return SampleMap(columns=tuple(columns), files=entries)
+    typed = np.array([entry != "0" for entry in entries], dtype=bool)
+    columns = np.where(typed, np.cumsum(typed), 0)
+    return SampleMap(columns=tuple(columns.tolist()), files=entries)
 
 
 def check_sample_count(frame: pl.DataFrame, samples: SampleMap) -> None:

@@ -132,6 +132,19 @@ class SampleMap:
         """Pedigree rows with genotypes, in pedigree order (the output column order)."""
         return [i for i, column in enumerate(self.columns) if column != 0]
 
+    def genotyped_mask(self) -> np.ndarray:
+        """True for pedigree rows with genotypes."""
+        return np.array(self.columns) != 0
+
+    def column_of_row(self) -> np.ndarray:
+        """Each row's genotype matrix column (its place in `genotyped()`), or -1."""
+        typed = self.genotyped_mask()
+        return np.where(typed, np.cumsum(typed) - 1, -1)
+
+    def columns_of(self, rows: np.ndarray) -> np.ndarray:
+        """Genotype matrix columns of the genotyped rows among `rows`."""
+        return np.flatnonzero(np.isin(self.genotyped(), rows))
+
 
 def subset_rows(
     markers: Markers, genotypes: Genotypes, keep: np.ndarray

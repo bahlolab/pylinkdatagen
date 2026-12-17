@@ -2,7 +2,7 @@
 # Write genotype-free copies of the 1000 Genomes 30x (NYGC) phased panel, one
 # chromosome per array task, for `linkdatagen annot build --panel-vcf`.
 #
-#   sbatch --export=ALL,OUT=/vast/scratch/users/$USER/pylinkdatagen/grch38 \
+#   sbatch --export=ALL,OUT=<output folder> \
 #     scripts/annotation/grch38_1kg_panel.sbatch
 #
 # Reads $OUT/vcf/ (downloaded by grch38_1kg_sites.sbatch) and writes

@@ -6,6 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
+- A `SECURITY.md` says how to report a vulnerability in private, and issue forms for a bug report and a feature request ask for the version, the command and the kind of input. The package metadata gains keywords, classifiers and links to the repository, the issues and the changelog.
 - Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
 
 ### Changed

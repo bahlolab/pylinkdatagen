@@ -26,7 +26,7 @@ penetrant model and a disease allele frequency of 0.0001. `compare` places both 
 curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
 of each maximum.
 
-`scripts/annotation/lod_check_smith.sbatch` runs the whole check on Milton.
+`scripts/annotation/lod_check_smith.sbatch` runs the whole check on a Slurm cluster.
 """
 
 import argparse

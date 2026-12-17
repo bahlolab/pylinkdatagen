@@ -34,7 +34,7 @@ differing lines; see docs/divergences.md) or `DIFF`, and exits 1 on any DIFF. Ta
 r997 writes for every chromosome are compared on the chromosomes the port wrote. Use
 r997-tiebreak: plain r997 breaks selection ties in hash order.
 
-`scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on Milton.
+`scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on a Slurm cluster.
 """
 
 import argparse

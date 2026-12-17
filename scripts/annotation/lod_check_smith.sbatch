@@ -7,7 +7,7 @@
 # (tests/oracle/pedigrees/README.md), so the LODs check concordance between builds,
 # not the paper's results.
 #
-#   sbatch --export=ALL,OUT=/vast/scratch/users/$USER/pylinkdatagen/grch38,SRC=<checkout>,\
+#   sbatch --export=ALL,OUT=<output folder>,SRC=<checkout>,\
 #   SIF=<oracle .sif>,ANNOT=annot/<genome-wide v2 annotation>.tsv.gz \
 #     scripts/annotation/lod_check_smith.sbatch
 #

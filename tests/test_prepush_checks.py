@@ -1,4 +1,10 @@
-"""The pre-push script picks the docs path only when every changed path is Markdown."""
+"""The pre-push script picks the docs path only when every changed path is Markdown.
+
+The tests build a small git repository in a temporary folder. Every git command gets an
+environment without the `GIT_*` variables. A git hook exports `GIT_DIR` and
+`GIT_INDEX_FILE`, and with them a command meant for the temporary repository would write
+to the repository that runs the hook.
+"""
 
 import os
 import subprocess
@@ -9,15 +15,35 @@ import pytest
 SCRIPT = Path(__file__).parents[1] / "scripts" / "prepush_checks.sh"
 
 
+def isolated_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment without git and pre-commit variables, and without user git config."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("GIT_", "PRE_COMMIT_"))
+    }
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return env | (extra or {})
+
+
 def git(repo: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    ).stdout.strip()
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        env=isolated_env(),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip()
 
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     git(tmp_path, "init", "-q")
+    top = Path(git(tmp_path, "rev-parse", "--show-toplevel")).resolve()
+    assert top == tmp_path.resolve(), (
+        "git did not create the repository in the temporary folder"
+    )
     git(tmp_path, "config", "user.email", "t@example.org")
     git(tmp_path, "config", "user.name", "t")
     (tmp_path / "a.md").write_text("a\n")
@@ -28,17 +54,15 @@ def repo(tmp_path: Path) -> Path:
 
 
 def mode(repo: Path, refs: dict[str, str]) -> str:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PRE_COMMIT_")}
-    env |= {"PREPUSH_PRINT_MODE": "1", **refs}
-    out = subprocess.run(
+    done = subprocess.run(
         ["bash", str(SCRIPT)],
         cwd=repo,
-        env=env,
+        env=isolated_env({"PREPUSH_PRINT_MODE": "1", **refs}),
         check=True,
         capture_output=True,
         text=True,
     )
-    return out.stdout.strip()
+    return done.stdout.strip()
 
 
 def push_refs(repo: Path) -> dict[str, str]:
@@ -53,26 +77,66 @@ def push_refs(repo: Path) -> dict[str, str]:
 def test_markdown_only_runs_docs(repo: Path) -> None:
     # Arrange
     (repo / "a.md").write_text("b\n")
+    refs = push_refs(repo)
 
     # Act
-    result = mode(repo, push_refs(repo))
+    result = mode(repo, refs)
 
     # Assert
     assert result == "docs"
 
 
 def test_deleted_python_file_runs_full(repo: Path) -> None:
+    # Arrange
     (repo / "a.md").write_text("b\n")
     (repo / "old.py").unlink()
+    refs = push_refs(repo)
 
-    assert mode(repo, push_refs(repo)) == "full"
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
 
 
 def test_code_only_runs_full(repo: Path) -> None:
+    # Arrange
     (repo / "old.py").write_text("x = 2\n")
+    refs = push_refs(repo)
 
-    assert mode(repo, push_refs(repo)) == "full"
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
 
 
 def test_unset_refs_run_full(repo: Path) -> None:
-    assert mode(repo, {}) == "full"
+    # Act
+    result = mode(repo, {})
+
+    # Assert
+    assert result == "full"
+
+
+def test_git_commands_ignore_the_variables_of_a_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: a second repository stands in for the one that runs the hook.
+    outer = tmp_path / "outer"
+    inner = tmp_path / "inner"
+    outer.mkdir()
+    inner.mkdir()
+    git(outer, "init", "-q")
+    before = (outer / ".git" / "config").read_text()
+    monkeypatch.setenv("GIT_DIR", str(outer / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(outer / ".git" / "index"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(outer))
+
+    # Act
+    git(inner, "init", "-q")
+    git(inner, "config", "user.name", "t")
+
+    # Assert
+    assert (inner / ".git").is_dir()
+    assert (outer / ".git" / "config").read_text() == before

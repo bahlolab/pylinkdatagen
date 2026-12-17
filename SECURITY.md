@@ -14,4 +14,4 @@ The maintainers tell you when a fix is released, and they credit you in the chan
 
 ## Scope
 
-`linkdatagen` reads local files and writes local files. It does not open network connections. The helper scripts under `scripts/` download public data. The scripts that `linkdatagen run` writes for MERLIN remove and move files by name, so the run accepts only pedigree file names made of ASCII letters, digits, `.`, `_` and `-`.
+`linkdatagen` reads local files and writes local files. It does not open network connections. The helper scripts under `scripts/` download public data. The scripts that `linkdatagen run` writes for MERLIN remove and move files by name. A run that writes MERLIN output therefore accepts a pedigree file only when its name without the extension is made of ASCII letters, digits, `.`, `_` and `-`.

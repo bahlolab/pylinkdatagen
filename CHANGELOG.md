@@ -4,14 +4,31 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+## 0.2.0 (2026-12-18)
+
+This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.
+
 ### Added
 
+- GRCh37 annotation. The release holds `grch37_1kg_p3_decode2019.tsv.gz`, built from the 1000 Genomes phase 3 panel with the deCODE 2019 map lifted to hg19. `docs/annotations.md` describes the build, and `linkdatagen annot build` has a new option, `--phase3-deletions`, for that panel (#158, #167).
+- PLINK data. `docs/plink.md` gives the plink2 export that sets the REF allele from a FASTA. When a VCF from PLINK fails the REF check, the error message now names this route (#161).
+- `linkdatagen annot from-manifest` builds an array annotation from Illumina manifest CSV files, such as the public Global Screening Array (GSA) files. One annotation can hold several chip versions (#152, #163).
+- GSA annotations. The release holds `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz` and `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` for GSA v1.0 to v4.0 FinalReports on GRCh37 and on GRCh38 (#179).
+- `linkdatagen run --finalreport` reads version-2 array annotations, from `annot convert-legacy` or `annot from-manifest`. With an annotation from a manifest, it also reads markers whose name is not an rs ID (#139, #152).
+- `--min-maf` and `--max-maf` keep markers by minor allele frequency, as `-minMAF` and `-maxMAF` do in the Perl tool (#148).
+- `--freq` writes the founder allele frequencies to `alleleFreqs.txt`. Every run now writes `plink/plink.frq`, the panel frequencies of the selected markers (#150).
+- `--pop-het-test` and `--best-pop-test` write the population tests of the Perl tool, `popHetTest.txt` and `bestPopTest.txt`. If these tests rest on few called sites, the run warns (#153).
+- `examples/plot_lod.py` draws one genome-wide LOD plot from the MERLIN tables of a run (#164).
+- `scripts/annotation/validate_1kg_trio.sbatch` runs a 1000 Genomes trio on either build and writes a summary table (#162).
 - The repository has issue forms for a bug report and a feature request, and the bug report form asks for the version, the command and the kind of input. The package metadata gains keywords, classifiers and links to the repository, the issues and the changelog (#185).
 - Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
 - The release script `scripts/annotation/release_gsa_annotation.sbatch` takes `BUILD=GRCh38` and then builds the Global Screening Array annotation `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` from the four public GRCh38 manifests. `BUILD=GRCh37` is still the default (#179).
 
 ### Changed
 
+- The tutorial gives the browser download of the annotation first, explains the install from a private repository, and has shorter steps (#169).
+- Each release from this one on holds all the annotations. The GRCh38 file, `grch38_1kg30x_decode2019.tsv.gz`, is the same file as in 0.1.0.
+- `linkdatagen annot convert-legacy` keeps the rs name in the `rsid` column. A file converted with 0.1.0 has the probe ID there, and the run warns about it. Convert the original annotation again with this version (#138).
 - `linkdatagen run` needs less memory to read a version-2 annotation. It parses the file in blocks and keeps the text copies of frequencies only for the chosen population. With the genome-wide GRCh37 annotation and array data of a trio (390,453 VCF records), the peak fell from 34 GB to 15 GB, so the run now fits in 16 GB. Its outputs are identical (#182, closes #171).
 - `linkdatagen run` stops with a message that names the annotation file and the line when a row has the wrong number of columns, which is how a file that was cut short ends. It also stops with a clear message when a compressed annotation ends early, and when a value is not a number (#182).
 - The differences page now says that FinalReports do not work with the universal HapMap annotations (divergence 28 is Planned, not Done), and the README says that PLINK data work through a VCF exported with plink2. `docs/r997.md` lists every option and output format of r997 and says whether the port has it (#176).
@@ -27,34 +44,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - The generated READMEs now say that the folder with `merlin`, `minx` and `pedwipe` must be on the `PATH` by its full name, because the scripts run them from a subfolder, and the genome README advises `bash -e` (#175).
 - `linkdatagen run` with the MERLIN output stops before it writes anything when the pedigree file name has a space, a wildcard or another character outside unaccented (ASCII) letters, digits, `.`, `_` and `-`, because the generated scripts remove and move files by that name. Rename the file and run again. A run with `--prog plink` accepts any name (#175, closes #177, divergence 62).
 
-## 0.2.0 (2026-12-17)
-
-This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.
-
-### Added
-
-- GRCh37 annotation. The release holds `grch37_1kg_p3_decode2019.tsv.gz`, built from the 1000 Genomes phase 3 panel with the deCODE 2019 map lifted to hg19. `docs/annotations.md` describes the build, and `linkdatagen annot build` has a new option, `--phase3-deletions`, for that panel (#158, #167).
-- PLINK data. `docs/plink.md` gives the plink2 export that sets the REF allele from a FASTA. When a VCF from PLINK fails the REF check, the error message now names this route (#161).
-- `linkdatagen annot from-manifest` builds an array annotation from Illumina manifest CSV files, such as the public Global Screening Array (GSA) files. One annotation can hold several chip versions (#152, #163).
-- GSA annotation. The release holds `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz` for GSA v1.0 to v4.0 FinalReports on GRCh37.
-- `linkdatagen run --finalreport` reads version-2 array annotations, from `annot convert-legacy` or `annot from-manifest`. With an annotation from a manifest, it also reads markers whose name is not an rs ID (#139, #152).
-- `--min-maf` and `--max-maf` keep markers by minor allele frequency, as `-minMAF` and `-maxMAF` do in the Perl tool (#148).
-- `--freq` writes the founder allele frequencies to `alleleFreqs.txt`. Every run now writes `plink/plink.frq`, the panel frequencies of the selected markers (#150).
-- `--pop-het-test` and `--best-pop-test` write the population tests of the Perl tool, `popHetTest.txt` and `bestPopTest.txt`. If these tests rest on few called sites, the run warns (#153).
-- `examples/plot_lod.py` draws one genome-wide LOD plot from the MERLIN tables of a run (#164).
-- `scripts/annotation/validate_1kg_trio.sbatch` runs a 1000 Genomes trio on either build and writes a summary table (#162).
-
-### Changed
-
-- The tutorial gives the browser download of the annotation first, explains the install from a private repository, and has shorter steps (#169).
-- Each release from this one on holds all the annotations. The GRCh38 file, `grch38_1kg30x_decode2019.tsv.gz`, is the same file as in 0.1.0.
-- `linkdatagen annot convert-legacy` keeps the rs name in the `rsid` column. A file converted with 0.1.0 has the probe ID there, and the run warns about it. Convert the original annotation again with this version (#138).
-
 ### Known limits
 
-- A run with a release annotation needs a batch job with 64 GB of memory, even for chip data (#171).
 - The GSA annotation has no run on real FinalReports of the full chip, because no public family has such data.
-- The GRCh37 annotation was checked with 1000 Genomes phase 3 genotypes of a trio, and not yet with sequencing calls of a family on GRCh37.
+- The GRCh37 annotation was checked with 1000 Genomes phase 3 genotypes of a trio.
 
 ## 0.1.0 (2026-12-11)
 

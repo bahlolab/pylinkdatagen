@@ -1,6 +1,6 @@
 # Building the annotations
 
-`linkdatagen run` needs an annotation: a table of SNPs with their positions, alleles, genetic positions and population allele frequencies. Each release holds one for GRCh38, one for GRCh37, and one for the Global Screening Array on GRCh37. If you use these files, you do not need to build anything.
+`linkdatagen run` needs an annotation: a table of SNPs with their positions, alleles, genetic positions and population allele frequencies. Each release holds one for GRCh38, one for GRCh37, and one for the Global Screening Array on each build. If you use these files, you do not need to build anything.
 
 This page describes the data behind the annotations, and how to build them again from public data. The build scripts are Slurm jobs. The last section lists the data sources and how to cite them.
 

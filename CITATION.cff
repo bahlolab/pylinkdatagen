@@ -3,7 +3,7 @@ message: "If you use this software, please cite it and also the two LINKDATAGEN 
 title: pylinkdatagen
 abstract: "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 version: 0.2.0
-date-released: 2026-12-17
+date-released: 2026-12-18
 license: GPL-2.0-or-later
 repository-code: "https://github.com/bahlolab/pylinkdatagen"
 authors:

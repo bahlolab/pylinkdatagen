@@ -13,7 +13,8 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
 | --- | --- |
 | A chip that the original LINKDATAGEN covers | The original file, such as `annotIllumina/annot610.txt`, or the same file after [`annot convert-legacy`](cli/annot/convert-legacy.md). Both are on GRCh37. |
 | Global Screening Array (GSA), for results on GRCh37 | `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz` from the [releases page](https://github.com/bahlolab/pylinkdatagen/releases) |
-| Another chip, or GSA for results on GRCh38 | Build one with [`annot from-manifest`](cli/annot/from-manifest.md) |
+| GSA, for results on GRCh38 | `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` from the releases page |
+| Another chip | Build one with [`annot from-manifest`](cli/annot/from-manifest.md) |
 
 `--finalreport` does not read the Affymetrix annotations, the universal annotation (`annotHapMap2U.txt`) or the annotations made for sequencing data. If your array data are PLINK files, see [PLINK data](plink.md).
 
@@ -62,9 +63,9 @@ The positions in the outputs come from the annotation, not from the FinalReport.
 
 ## Chips without an original annotation: the Global Screening Array
 
-The GRCh37 annotation in each release covers the public GSA versions 1.0 to 4.0. It has 390,453 markers, with 1000 Genomes phase 3 frequencies and deCODE 2019 genetic positions. [Step 4 of the tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file.
+Each release holds two annotations that cover the public GSA versions 1.0 to 4.0. The GRCh37 file has 390,453 markers with 1000 Genomes phase 3 frequencies. The GRCh38 file has 384,921 markers with frequencies from the 1000 Genomes 30x panel. Both have deCODE 2019 genetic positions. [Step 4 of the tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file.
 
-For GRCh38 or another chip, download the manifest CSV of the chip from the Illumina support site, and give it to [`annot from-manifest`](cli/annot/from-manifest.md). You also need the sites tables and genetic maps from [Building the annotations](annotations.md).
+For another chip, download the manifest CSV of the chip from the Illumina support site, and give it to [`annot from-manifest`](cli/annot/from-manifest.md). You also need the sites tables and genetic maps from [Building the annotations](annotations.md).
 
 No public family has GSA FinalReports. We tested this route with synthetic FinalReports, not with real data from the full chip.
 

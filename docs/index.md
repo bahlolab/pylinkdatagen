@@ -11,7 +11,7 @@ It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdat
 - `linkdatagen annot convert-legacy` converts an original LINKDATAGEN Illumina annotation (GRCh37) to the version 2 format that this tool uses.
 - `linkdatagen annot from-manifest` builds an array annotation from an Illumina manifest CSV, such as the public Global Screening Array files, on GRCh37 or GRCh38.
 
-On public test data, the readers, the marker selection and the checks match the Perl `r997-tiebreak` exactly, apart from the documented [differences](divergences.md). For GRCh38, we compared LOD scores with hg19 results and ran the tool on multi-generation families. [Testing against the Perl](testing.md) gives the results.
+On public test data, the readers, the marker selection and the checks match the Perl `r997-tiebreak` exactly, apart from the documented [differences](divergences.md). For GRCh38, we compared LOD scores with hg19 results and ran the tool on multi-generation families. [How linkdatagen is tested](testing.md) gives the results.
 
 You install the tool from GitHub at a release tag, as the [tutorial](tutorial.md) shows. Each release from v0.2.0 on holds genome-wide annotations for GRCh38 and GRCh37, and a Global Screening Array annotation for GRCh37.
 

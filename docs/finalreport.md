@@ -78,7 +78,7 @@ The run does the same checks and writes the same files as for VCF data. [Outputs
 
 ## Comparing with r997
 
-We tested this route against the Perl program on the public Smith et al. (2011) families. [Testing against the Perl](testing.md#illumina-finalreports) describes the tests, and [Differences from the Perl](divergences.md) lists the differences.
+We tested this route against the Perl program on the public Smith et al. (2011) families. [How linkdatagen is tested](testing.md#illumina-finalreports) describes the tests, and [Differences from the Perl](divergences.md) lists the differences.
 
 ## Original and converted annotations
 

@@ -91,4 +91,4 @@ The `--absent-as-ref` option of the port has no Perl counterpart and so has no e
 
 ## Reproducing an entry
 
-Every entry marked Done has a test that checks the new behaviour. Entry 28 is also an oracle scenario (`illumina_famT_hapmap2u` in `tests/oracle/scenarios.toml`) that shows the r997 behaviour; the others will gain a small scenario that reproduces the r997 behaviour with the Perl before the first release. See [Testing against the Perl](testing.md) for how to run them.
+Every entry marked Done has a test that checks the new behaviour. Entry 28 is also an oracle scenario (`illumina_famT_hapmap2u` in `tests/oracle/scenarios.toml`) that shows the r997 behaviour; the others will gain a small scenario that reproduces the r997 behaviour with the Perl before the first release. See [How linkdatagen is tested](testing.md) for how to run them.

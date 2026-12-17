@@ -33,7 +33,7 @@ from simulate_family import (
     simulate_inheritance,
 )
 
-pytestmark = pytest.mark.docs
+pytestmark = [pytest.mark.docs, pytest.mark.xdist_group("tutorial")]
 
 ROOT = Path(__file__).parents[1]
 PAGE = ROOT / "docs" / "tutorial.md"

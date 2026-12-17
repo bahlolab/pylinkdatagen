@@ -84,4 +84,4 @@ PATH=~/.local/merlin:$PATH uv run pytest
 
 Each script in `scripts/` describes its options at the top of the file. Each test for an entry in [Differences from the Perl](divergences.md) has the marker `divergence(n)`. `tests/test_divergences.py` makes sure that the page and the tests agree.
 
-Run `uv run pytest -n 4` for the whole suite on four worker processes, and `uv run pytest -m docs` for only the tests that read a page under `docs/`. A push that changes only Markdown files runs the strict docs build and the docs tests. Any other push runs the strict docs build and the whole suite on four workers. When the pre-push hook cannot tell which files changed, it runs the whole suite.
+Run `uv run pytest -n 4` for the whole suite on four worker processes, and `uv run pytest -m docs` for only the tests that read a page under `docs/`. A push that changes only Markdown files outside `src/` and `tests/` runs the strict docs build and the docs tests. Any other push runs the strict docs build and the whole suite on four workers. The pre-push hook also runs the whole suite when it cannot tell which files changed, and when the pushed commit is not the checked-out commit.

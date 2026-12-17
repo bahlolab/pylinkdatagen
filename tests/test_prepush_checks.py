@@ -65,19 +65,24 @@ def mode(repo: Path, refs: dict[str, str]) -> str:
     return done.stdout.strip()
 
 
-def push_refs(repo: Path) -> dict[str, str]:
+def commit_all(repo: Path) -> None:
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "change")
+
+
+def last_commit_refs(repo: Path) -> dict[str, str]:
+    """The variables that pre-commit sets for a push of the last commit."""
     return {
         "PRE_COMMIT_FROM_REF": git(repo, "rev-parse", "HEAD~1"),
-        "PRE_COMMIT_TO_REF": "HEAD",
+        "PRE_COMMIT_TO_REF": git(repo, "rev-parse", "HEAD"),
     }
 
 
 def test_markdown_only_runs_docs(repo: Path) -> None:
     # Arrange
     (repo / "a.md").write_text("b\n")
-    refs = push_refs(repo)
+    commit_all(repo)
+    refs = last_commit_refs(repo)
 
     # Act
     result = mode(repo, refs)
@@ -90,7 +95,8 @@ def test_deleted_python_file_runs_full(repo: Path) -> None:
     # Arrange
     (repo / "a.md").write_text("b\n")
     (repo / "old.py").unlink()
-    refs = push_refs(repo)
+    commit_all(repo)
+    refs = last_commit_refs(repo)
 
     # Act
     result = mode(repo, refs)
@@ -102,7 +108,8 @@ def test_deleted_python_file_runs_full(repo: Path) -> None:
 def test_code_only_runs_full(repo: Path) -> None:
     # Arrange
     (repo / "old.py").write_text("x = 2\n")
-    refs = push_refs(repo)
+    commit_all(repo)
+    refs = last_commit_refs(repo)
 
     # Act
     result = mode(repo, refs)
@@ -114,7 +121,8 @@ def test_code_only_runs_full(repo: Path) -> None:
 def test_file_renamed_to_markdown_runs_full(repo: Path) -> None:
     # Arrange: the old name of a renamed file is a changed path too.
     git(repo, "mv", "old.py", "old.md")
-    refs = push_refs(repo)
+    commit_all(repo)
+    refs = last_commit_refs(repo)
 
     # Act
     result = mode(repo, refs)
@@ -127,7 +135,51 @@ def test_markdown_under_tests_runs_full(repo: Path) -> None:
     # Arrange: a Markdown file under tests/ can be test data.
     (repo / "tests").mkdir()
     (repo / "tests" / "expected.md").write_text("report\n")
-    refs = push_refs(repo)
+    commit_all(repo)
+    refs = last_commit_refs(repo)
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
+def test_markdown_under_src_runs_full(repo: Path) -> None:
+    # Arrange: a Markdown file under src/ can be package data.
+    (repo / "src").mkdir()
+    (repo / "src" / "notes.md").write_text("text\n")
+    commit_all(repo)
+    refs = last_commit_refs(repo)
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "full"
+
+
+def test_markdown_name_with_other_letters_runs_docs(repo: Path) -> None:
+    # Arrange: git prints such a name in quotes unless core.quotePath is off.
+    (repo / "café.md").write_text("text\n")
+    commit_all(repo)
+    refs = last_commit_refs(repo)
+
+    # Act
+    result = mode(repo, refs)
+
+    # Assert
+    assert result == "docs"
+
+
+def test_markdown_push_of_another_commit_runs_full(repo: Path) -> None:
+    # Arrange: the pushed commit changes only Markdown, but the checked-out commit is a
+    # later one, so the checks cannot read the pushed files.
+    (repo / "a.md").write_text("b\n")
+    commit_all(repo)
+    refs = last_commit_refs(repo)
+    (repo / "a.md").write_text("c\n")
+    commit_all(repo)
 
     # Act
     result = mode(repo, refs)

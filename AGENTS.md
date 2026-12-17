@@ -30,7 +30,7 @@ uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
 ```
 
-Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push `scripts/prepush_checks.sh`: the strict docs build, then the `docs`-marked tests when only Markdown files changed or the whole suite in parallel for any other push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push `scripts/prepush_checks.sh`: the strict docs build, then the `docs`-marked tests when only Markdown files outside `src/` and `tests/` changed, or the whole suite in parallel for any other push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
 
 ## Architecture
 
@@ -42,7 +42,7 @@ Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997
 
 ## Workflow
 
-Branch from `origin/main`. Push one branch at a time, because the pre-push checks look at the first branch only. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
+Branch from `origin/main`. Push one branch at a time, from its own checkout, because the pre-push checks read the checked-out files and look at the first pushed branch only. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
 
 `CHANGELOG.md` lists what a user can see, release by release, and is written by hand. A PR that changes what a user sees adds a line under `## Unreleased` at the top, with its PR number. The release preparation PR renames that heading to the version and date. It also sets the version in `pyproject.toml`, sets the version and release date in `CITATION.cff`, and updates the release tags in the README and the tutorial. A person makes the tag and the release.
 

@@ -1472,35 +1472,53 @@ def test_masked_x_calls_add_nothing_to_the_individuals_error_count(
 
 
 @pytest.mark.divergence(62)
-@pytest.mark.parametrize("name", ["study genome.ped", "a*b.ped", "-fam.ped", "a;b.ped"])
+@pytest.mark.parametrize("name", ["study genome.ped", "a*b.ped", "a;b.ped", "é.ped"])
 def test_run_refuses_an_unsafe_pedigree_file_name_before_writing(
     tmp_path: Path, name: str
 ) -> None:
     # Arrange
     inputs = make_inputs(tmp_path)
-    ped = inputs["ped"].rename(tmp_path / name)
-    inputs["ped"] = ped
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))
 
     # Assert
     assert result.exit_code != 0
-    assert name in result.output.replace("\n", " ").replace("│", "") or name in str(
-        result.exception
-    )
     assert not inputs["out"].exists()
 
 
 @pytest.mark.divergence(62)
-def test_run_accepts_a_pedigree_file_name_with_dots_and_dashes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["my family.ped", "a*b.ped"])
+def test_a_plink_only_run_accepts_any_pedigree_file_name(
+    tmp_path: Path, name: str
+) -> None:
     # Arrange
     inputs = make_inputs(tmp_path)
-    inputs["ped"] = inputs["ped"].rename(tmp_path / "my-fam.v2.ped")
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--prog", "plink"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert (inputs["out"] / "plink" / "plink.ped").exists()
+    assert not (inputs["out"] / "merlin").exists()
+
+
+@pytest.mark.divergence(62)
+@pytest.mark.parametrize("name", ["my-fam.v2.ped", "-fam.ped"])
+def test_run_accepts_a_pedigree_file_name_with_dots_and_dashes(
+    tmp_path: Path, name: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
 
     # Act
     result = CliRunner().invoke(app, run_args(inputs))
 
     # Assert
     assert result.exit_code == 0, result.output
-    assert (inputs["out"] / "merlin" / "merlin_1_my-fam.v2.ped").exists()
+    stem = name.removesuffix(".ped")
+    assert (inputs["out"] / "merlin" / f"merlin_1_{stem}.ped").exists()

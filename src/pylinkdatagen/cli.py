@@ -796,7 +796,8 @@ def run(
 
     require_one_genotype_input(vcf, finalreport)
     try:
-        check_output_stem(ped)
+        if Program.MERLIN in parse_programs(prog):
+            check_output_stem(ped)
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--ped") from error
     for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf)):

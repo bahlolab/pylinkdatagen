@@ -818,11 +818,19 @@ def test_exact_runs_match_r997_on_every_chromosome_whose_selection_matches(
 
     # Act
     differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+    kept_scripts = [
+        n
+        for n in scripted_names(theirs, ours)
+        if n.endswith("README.txt") or n.split("_")[1] in unchanged
+    ]
+    script_differences = differing_scripts(kept_scripts, theirs, ours)
 
     # Assert
     assert len(unchanged) >= 20
     assert len(names) > 50
     assert differing == []
+    assert len(kept_scripts) > 20
+    assert script_differences == []
 
 
 @pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)

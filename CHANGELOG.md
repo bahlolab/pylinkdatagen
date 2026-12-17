@@ -4,6 +4,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Added
+
+- Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
+
 ### Changed
 
 - The differences page now says that FinalReports do not work with the universal HapMap annotations (divergence 28 is Planned, not Done), and the README says that PLINK data work through a VCF exported with plink2. `docs/r997.md` lists every option and output format of r997 and says whether the port has it (#176).

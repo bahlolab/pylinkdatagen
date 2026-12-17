@@ -1,6 +1,9 @@
 """Tests for reading genotypes at annotation sites from VCF and gVCF files."""
 
 import gzip
+import os
+import shutil
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -1300,3 +1303,184 @@ def test_annotation_with_some_missing_ref_alleles_is_rejected_with_a_count(
     # Act / Assert
     with pytest.raises(InputError, match="2 of 3 annotation markers"):
         read_vcf([vcf_path], partial, ["S1"], (("F", "S1"),))
+
+
+@pytest.mark.divergence(43)
+def test_single_base_record_with_no_alt_and_a_wrong_ref_is_not_called(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the site at 100 has REF G; the all-sites record says REF T
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t100\t.\tT\t.\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == MISSING
+    assert report.ref_mismatch == 1
+
+
+def test_single_base_record_with_no_alt_and_a_matching_ref_is_called_reference(
+    tmp_path: Path,
+) -> None:
+    # Arrange: lowercase REF, as from a soft-masked reference, still matches
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t100\t.\tg\t.\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+    assert report.ref_mismatch == 0
+
+
+def test_reference_block_with_a_wrong_ref_base_is_still_called(tmp_path: Path) -> None:
+    # Arrange: a block's REF is only its first base, so it is not compared
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t90\t.\tT\t.\t.\tPASS\tEND=110\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+    assert report.ref_mismatch == 0
+
+
+def write_indexed(path: Path, records: list[str], samples: Sequence[str]) -> Path:
+    """Write a bgzipped VCF and its tabix index next to it."""
+    plain = path.with_suffix("")
+    plain.write_text(vcf_header(samples, extra=GVCF_LINES) + "\n".join(records) + "\n")
+    subprocess.run(["bgzip", "-f", str(plain)], check=True)
+    subprocess.run(["tabix", "-f", "-p", "vcf", str(path)], check=True)
+    return path
+
+
+def set_mtimes(path: Path, file_ns: int, index_ns: int) -> None:
+    os.utime(path, ns=(file_ns, file_ns))
+    os.utime(f"{path}.tbi", ns=(index_ns, index_ns))
+
+
+needs_htslib = pytest.mark.skipif(
+    shutil.which("bgzip") is None or shutil.which("tabix") is None,
+    reason="bgzip and tabix are needed to index a VCF",
+)
+SECOND = 1_000_000_000
+
+
+def rewritten_vcf(tmp_path: Path, name: str, samples: list[str]) -> Path:
+    """An indexed file whose content was then replaced, keeping the old index.
+
+    The old content has many chrM records before chr1, so the old index points the
+    chr1 fetch to the wrong place in the new, shorter file.
+    """
+    contigs = "##contig=<ID=chrM,length=100000>\n"
+    columns = "\t".join("0/1:30:99" for _ in samples)
+    old = [
+        f"chrM\t{i}\t.\tA\tC\t50\tPASS\t.\tGT:DP:GQ\t{columns}" for i in range(1, 3000)
+    ]
+    old.append(f"chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t{columns}")
+    path = tmp_path / name
+    plain = path.with_suffix("")
+    header = vcf_header(samples, extra=GVCF_LINES).replace(
+        "##FORMAT=<ID=GT", contigs + "##FORMAT=<ID=GT", 1
+    )
+    plain.write_text(header + "\n".join(old) + "\n")
+    subprocess.run(["bgzip", "-f", str(plain)], check=True)
+    subprocess.run(["tabix", "-f", "-p", "vcf", str(path)], check=True)
+    hom = "\t".join("1/1:30:99" for _ in samples)
+    plain.write_text(header + f"chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t{hom}\n")
+    subprocess.run(["bgzip", "-f", str(plain)], check=True)
+    now = path.stat().st_mtime_ns
+    set_mtimes(path, now, now - 10 * SECOND)
+    return path
+
+
+@needs_htslib
+def test_a_rewritten_multi_sample_vcf_with_its_old_index_stops_the_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = rewritten_vcf(tmp_path, "family.vcf.gz", ["S1", "S2"])
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([path], markers(), ["S1", "S2"], (("F", "S1"), ("F", "S2")))
+
+    # Assert
+    assert "family.vcf.gz" in str(stop.value)
+    assert "Index the file again" in str(stop.value)
+
+
+@needs_htslib
+def test_a_rewritten_per_person_vcf_stops_the_run_even_when_another_is_fine(
+    tmp_path: Path,
+) -> None:
+    # Arrange: S2 has a correct index, S1 has an old one
+    stale = rewritten_vcf(tmp_path, "S1.vcf.gz", ["S1"])
+    good = write_indexed(
+        tmp_path / "S2.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S2"],
+    )
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([good, stale], markers(), ["S1", "S2"], (("F", "S1"), ("F", "S2")))
+
+    # Assert
+    assert "S1.vcf.gz" in str(stop.value)
+
+
+@needs_htslib
+@pytest.mark.parametrize("index_offset_s", [0, 5], ids=["same_time", "newer_index"])
+def test_a_correct_index_with_the_same_or_a_newer_time_does_not_stop_the_run(
+    tmp_path: Path, index_offset_s: int
+) -> None:
+    # Arrange
+    path = write_indexed(
+        tmp_path / "S1.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S1"],
+    )
+    now = path.stat().st_mtime_ns
+    set_mtimes(path, now, now + index_offset_s * SECOND)
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 0
+
+
+class FailingVcf:
+    seqnames = ("chr1",)
+
+    def __call__(self, region: str) -> list[str]:
+        raise OSError("bad index")
+
+
+def test_a_failed_indexed_fetch_stops_the_run_and_names_the_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(vcf_io, "is_indexed", lambda path: True)
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        list(vcf_io.records(FailingVcf(), Path("x.vcf.gz"), {"1"}))  # type: ignore[arg-type]
+
+    # Assert
+    assert "x.vcf.gz" in str(stop.value)
+    assert "Index the file again" in str(stop.value)

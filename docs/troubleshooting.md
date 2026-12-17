@@ -171,6 +171,19 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 **VCFs exported from PLINK.** PLINK does not store the reference allele, so a VCF exported from PLINK usually has the wrong REF base, at a fraction of sites far above the 1% limit, even on the correct build. Do not raise `--max-ref-mismatch` for it, because that gives wrong calls with no message. Export it again with `plink2 --ref-from-fa force --fa <reference.fa>`, from the PLINK files. See [PLINK data](plink.md).
 
+## An index does not belong to its VCF
+
+**Symptom.** The run stops with `<file>: its index <file>.tbi is older than it, so its calls cannot be read reliably. Index the file again ... and rerun.` Or it stops with `<file>: reading <contig> through its index failed ...`. Without this check, such a file gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message.
+
+**Likely causes.**
+
+- The VCF was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content.
+- The VCF was downloaded or copied after its index, so the index has an earlier time although it is correct.
+
+**How to tell them apart.** Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -n file.vcf.gz` for the number of records the index holds on each contig, and compare it with the count from `bcftools view -H file.vcf.gz`.
+
+**What to do.** Index the file again with `tabix -f -p vcf file.vcf.gz` or `bcftools index -f file.vcf.gz`. The new index is newer than the file, which also settles the second cause. The run accepts an index with the same time as its file.
+
 ## `--absent-as-ref` is used with a gVCF
 
 **Symptom.** The run stops with `<file>: this is a gVCF (a record has a <NON_REF> or <*> ALT, or is a reference block with INFO/END), so --absent-as-ref cannot be used with it. A gap between gVCF records means no coverage, so it cannot be filled as reference. Run without --absent-as-ref, which reads the reference blocks.`

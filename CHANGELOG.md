@@ -2,6 +2,13 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
+## Unreleased
+
+### Fixed
+
+- A VCF record of one base with no ALT, as `bcftools call` writes at a covered site, is now compared with the annotation REF base. A mismatch counts in `vcf.ref_mismatch` and the record gives no homozygous reference call. Reference blocks are unchanged (#PR).
+- The run stops, naming the file, when a VCF index is older than its file or an indexed read fails, instead of reading no records (#PR).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

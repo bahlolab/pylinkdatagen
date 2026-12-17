@@ -117,7 +117,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `vcf` | object | Counts gathered while reading the VCFs, described below. `null` in a `--finalreport` run. |
 | `vcf.records` | integer | Records read, on annotation chromosomes when the file is indexed, otherwise all records. |
 | `vcf.failed_filter` | integer | Records at an annotation site that were not used because of their FILTER value. |
-| `vcf.ref_mismatch` | integer | Records at an annotation site whose REF base differs from the annotation's. These give no call. gVCF reference blocks are not compared. |
+| `vcf.ref_mismatch` | integer | Records at an annotation site whose REF base differs from the annotation's. These give no call. A record of one base with no ALT, as `bcftools call` writes at a covered site, is compared like a SNP record. gVCF reference blocks, which span more than one base, are not compared. |
 | `vcf.indel_records` | integer | Records at an annotation site with a REF of more than one base. These give no call at that site. |
 | `vcf.other_allele_records` | integer | Records at an annotation site whose ALT alleles do not include the site's ALT allele. |
 | `vcf.other_allele_calls` | integer | Calls set missing because the sample carries an allele that is neither the site's REF nor its ALT. |

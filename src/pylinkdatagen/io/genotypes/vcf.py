@@ -471,6 +471,32 @@ def ref_block_calls(
     matrix.report.block_sites += rows.size
 
 
+def is_single_base_ref_record(variant: Variant) -> bool:
+    """Whether a record is one base with no ALT, not a gVCF reference block."""
+    return not variant.ALT and len(variant.REF) == 1 and not is_gvcf_record(variant)
+
+
+def ref_only_calls(
+    ref: str,
+    matrix: CallMatrix,
+    sites: SiteIndex,
+    i: int,
+    out: np.ndarray,
+    gt: np.ndarray,
+    passing: np.ndarray,
+) -> None:
+    """Reference calls at site `i` from a one-base record with no ALT, if REF fits.
+
+    A REF base that differs from the annotation counts in `ref_mismatch` and gives no
+    call, as at a SNP record (see `site_calls`).
+    """
+    if ref.upper() != sites.ref[i]:
+        matrix.report.ref_mismatch += 1
+        mark_seen(matrix, sites.row[i : i + 1], out)
+        return
+    ref_block_calls(matrix, sites, slice(i, i + 1), out, gt, passing)
+
+
 def site_calls(
     ref: str,
     alts: list[str],
@@ -538,6 +564,9 @@ def read_record(
     if deletions:
         deletion_calls(matrix, sites, deletions, out, gt, passing)
     match kind:
+        case RecordKind.BLOCK if is_single_base_ref_record(variant):
+            for i in range(span.start, span.stop):
+                ref_only_calls(ref, matrix, sites, i, out, gt, passing)
         case RecordKind.BLOCK:
             ref_block_calls(matrix, sites, span, out, gt, passing)
         case RecordKind.SITE if at_site:
@@ -576,14 +605,49 @@ def gvcf_error(path: Path) -> InputError:
     )
 
 
+def stale_index_error(path: Path, detail: str) -> InputError:
+    """The error for an index that does not belong to its file."""
+    return InputError(
+        f"{path}: {detail}, so its calls cannot be read reliably. Index the file "
+        "again (for example `tabix -f -p vcf FILE` or `bcftools index -f FILE`) and "
+        "rerun."
+    )
+
+
+def require_fresh_index(path: Path) -> None:
+    """Stop when an index is older than its file, as after the file was rewritten.
+
+    Equal times pass, as a copy can give both files the same time. A file that is not
+    on disk has nothing to check.
+    """
+    if not path.exists():
+        return
+    written = path.stat().st_mtime_ns
+    for suffix in INDEX_SUFFIXES:
+        index = Path(f"{path}{suffix}")
+        if index.exists() and index.stat().st_mtime_ns < written:
+            raise stale_index_error(path, f"its index {index.name} is older than it")
+
+
+def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
+    """The records of one contig of an indexed file, stopping if the fetch fails."""
+    try:
+        yield from vcf(name)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise stale_index_error(
+            path, f"reading {name} through its index failed"
+        ) from error
+
+
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
     """The file's records, only on annotation chromosomes when the file is indexed."""
     if not is_indexed(path):
         yield from vcf
         return
+    require_fresh_index(path)
     for name in vcf.seqnames:
         if bare_chrom(name) in chroms:
-            yield from vcf(name)
+            yield from indexed_records(vcf, path, name)
 
 
 def usable_calls(

@@ -1,29 +1,46 @@
 # linkdatagen run
 
-This command reads a pedigree, one or more VCF, BCF or gVCF files and a version-2 annotation, then runs the sex check, the relatedness check, the Mendel checks, marker selection and the MERLIN and PLINK writers.
+This command reads a pedigree, an annotation and genotype calls. The calls are VCF, BCF or gVCF files (`--vcf`), or Illumina FinalReports (`--finalreport`). It checks sex, relatedness and Mendelian consistency, selects markers, and writes MERLIN and PLINK files.
 
 ::: linkdatagen run
 
 ## Matching individuals to VCF samples
 
-An individual is genotyped when its IID is a sample name in any of the VCF files. When names differ, `--sample-names` maps them, one individual per line, as `IID name` or `FID IID name`. A line with a family ID applies only to that family, so two families that both use IID `1` can point at different samples. Two pedigree rows that resolve to the same VCF sample stop the run.
+The run matches each individual ID (IID) in the pedigree to a sample name in the VCF files. If the names differ, give a `--sample-names` file with one line per individual, as `IID name` or `FID IID name`. A line with a family ID (FID) applies only to that family, so two families can both use the IID `1`. If two individuals match the same VCF sample, the run stops.
 
 ## Which calls are used
 
-Each annotation site is genotyped from records at its position whose REF base matches the annotation. A sample's call is the number of copies of the site's ALT allele; a sample carrying any other allele at that position is missing. Records that cannot speak for a site leave it missing: a REF base that differs from the annotation (often a sign of a different reference build), and a multi-base REF (an indel starting at the site).
+At each annotation site, the run uses the VCF records with the same position and the same REF base. It treats the records as follows:
 
-gVCF reference blocks give homozygous reference calls at every annotation site they cover. Haploid calls, as callers write for male X outside the pseudoautosomal regions, count as homozygous, whether a record mixes haploid and diploid samples or holds a single male. Calls with more than two alleles are missing.
+- The genotype is the number of copies of the site's ALT allele.
+- If a sample carries another allele at the site, its genotype is missing.
+- If the REF base differs from the annotation, the run ignores the record. Many such records are a sign of a different genome build.
+- If the REF allele has more than one base (an indel), the run ignores the record.
+- A gVCF reference block gives a homozygous reference call at every annotation site that it covers.
+- A haploid call, as for a male on X, counts as homozygous.
+- A call with more than two alleles is missing.
 
 ## `--absent-as-ref`
 
-A joint-called VCF usually omits sites where every sample matches the reference. `--absent-as-ref` calls such sites homozygous reference for a sample, but only where there is evidence it was callable there: inside its `--callable` BED if it has one, and otherwise within `--absent-window` bp of a record where its own call is usable. Only the samples of a file with records on the chromosome are filled, so a chromosome a file has no records on is left missing, and the run warns about chromosomes no file covers. It also warns about files with more than 100 samples, where absent sites are mostly coverage gaps. Prefer gVCFs, or calling at the annotation sites, where possible. [Linkage from WGS](../wgs.md#joint-called-vcfs) explains when filling is safe and how to make a callable BED; it is not for cohort VCFs.
+A joint-called VCF usually omits the sites where every sample matches the reference. With `--absent-as-ref`, the run calls such a site homozygous reference for a sample, but only with evidence that the sample had coverage there. The evidence is one of these:
+
+- If the sample has a `--callable` BED file, the site is inside one of its intervals.
+- If it has no BED file, the site is within `--absent-window` bp of a usable call for that sample.
+
+The run does not fill a chromosome that has no records in the file. Do not use this option on a cohort VCF, where most absent sites are gaps in coverage. The run warns about files with more than 100 samples. If you can, use gVCFs or call at the annotation sites. [Linkage from WGS](../wgs.md#joint-called-vcfs) explains when the option is safe and how to make a BED file.
 
 ## Relatedness check
 
-The run compares the observed relatedness of every pair of genotyped individuals with their relationship in the pedigree, and writes every pair to `relatedness.txt`. `--relatedness-check` decides whether a pair that disagrees gives a warning (`warn`, the default), stops the run after writing the table (`fail`) or is not checked (`off`). Across families only duplicates are flagged; other relatives there are listed and give one warning. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates, the thresholds and the table.
+The run compares the observed relatedness of every pair of genotyped individuals with the pedigree, and writes each pair to `relatedness.txt`. If a pair does not agree with the pedigree, `--relatedness-check` decides what happens:
+
+- `warn` (the default) prints a warning.
+- `fail` writes the table and then stops the run.
+- `off` skips the check.
+
+Between families, the run flags only duplicate samples. It lists other relatives and gives one warning for them. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates and the thresholds.
 
 ## Pseudoautosomal regions
 
-Markers in the X pseudoautosomal regions are dropped for now. The regions are found from the annotation's `##build` line, which may be GRCh37 or GRCh38 or a common alias such as `hg19`, `hg38` or `GRCh38.p14`. A run with X markers on any other build stops rather than keeping the pseudoautosomal markers.
+The run drops the markers in the X pseudoautosomal regions. It finds the regions from the `##build` line of the annotation, which is GRCh37, GRCh38 or an alias such as `hg19` or `hg38`. If the annotation has X markers on another build, the run stops.
 
 See [Linkage from WGS](../wgs.md) for how to prepare sequencing calls for this command.

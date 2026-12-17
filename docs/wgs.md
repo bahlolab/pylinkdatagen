@@ -7,7 +7,6 @@ This page describes how to prepare whole-genome sequencing (WGS) calls for `link
 
 In order to run `linkdatagen run` on WGS data, the following inputs are required:
 
-
 - A pedigree file in the [PED format](https://gatk.broadinstitute.org/hc/en-us/articles/360035531972-PED-Pedigree-format) with six columns (family ID, individual ID, father, mother, sex, affection status). Sex must be filled and non-missing in for X-linked analysis.
 - One or more VCF, BCF or gVCF files aligned to GRCh38 or GRCh37. Chromosome names with or without the `chr` prefix both work.
 - A version-2 annotation on the same build as the variant calls. You can use either the provided annotations available for the version of linkdatagen, on the [releases page](https://github.com/bahlolab/pylinkdatagen/releases). It is also possible to build your own via `linkdatagen annot build` (see also [annotations](annotations.md)).

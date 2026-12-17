@@ -4,7 +4,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
-- The release script `scripts/annotation/release_gsa_annotation.sbatch` takes `BUILD=GRCh38` and then builds the Global Screening Array annotation `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` from the four public GRCh38 manifests. `BUILD=GRCh37` is still the default (#PR).
+- The release script `scripts/annotation/release_gsa_annotation.sbatch` takes `BUILD=GRCh38` and then builds the Global Screening Array annotation `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` from the four public GRCh38 manifests. `BUILD=GRCh37` is still the default (#179).
 
 ## 0.2.0 (2026-12-17)
 

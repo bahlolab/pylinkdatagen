@@ -1,5 +1,6 @@
 """Shared fixtures."""
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -13,6 +14,15 @@ from pylinkdatagen.io.genotypes import vcf as vcf_io
 # that are not in the code under test. No test fails only because it was slow.
 settings.register_profile("suite", deadline=None)
 settings.load_profile("suite")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Keep the CLI messages plain in every environment.
+
+    Typer colours its messages when ``GITHUB_ACTIONS`` or ``FORCE_COLOR`` is set, and
+    the colour codes split the text that the tests look for.
+    """
+    os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 
 @pytest.fixture(scope="session")

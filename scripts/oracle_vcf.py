@@ -64,7 +64,7 @@ from pylinkdatagen.run.pipeline import (
     match_pedigree,
     read_inputs,
 )
-from pylinkdatagen.writers.merlin import PASTE_NOTE, R997_PASTE_NOTE
+from pylinkdatagen.writers.merlin import analysis_lines, check_lines, r997_readme
 
 ANNOTATION_HEADER = (
     "# LINKDATAGEN annotation file for MPS and Illumina SNP chip data (rs numbers only)\n"
@@ -470,19 +470,36 @@ def differing_lines(perl: Lines, port: Lines) -> Lines:
 
 
 def compare_script(perl_file: Path, other: Path, label: str) -> str:
-    """Divergence 61: the `.in` scripts differ in the check step, not in the analysis."""
-    theirs = perl_file.read_text(errors="replace").splitlines()
-    ours = other.read_text(errors="replace").splitlines()
-    analysis = [line for line in theirs if "--model param.tbl" in line]
-    if analysis and analysis == [ln for ln in ours if "--model param.tbl" in ln]:
-        return f"known divergence: {label} (divergence 61: check step in its own folder; analysis lines same)"
-    return f"DIFF: {label} (analysis lines differ)"
+    """Divergence 61: the `.in` scripts differ in how the check step keeps its files.
+
+    The check lines must be r997's once the folder change is undone, and the analysis
+    lines must be r997's as they are.
+    """
+    theirs = perl_file.read_text(errors="replace")
+    ours = other.read_text(errors="replace")
+    if theirs == ours:
+        return f"same: {label}"
+    analysis = analysis_lines(theirs)
+    if not analysis or analysis_lines(ours) != analysis:
+        return f"DIFF: {label} (analysis lines differ)"
+    if check_lines(ours) != check_lines(theirs):
+        return f"DIFF: {label} (error check lines differ)"
+    return (
+        f"known divergence: {label} (divergence 61: check step in its own folder; "
+        "check and analysis lines same)"
+    )
 
 
 def compare_readme(perl_file: Path, other: Path, label: str) -> str | None:
-    """Divergence 61: the README differs only in its advice on pasting the lines."""
+    """Divergence 61: the README differs only in its advice on running the scripts.
+
+    Returns the report line, or None when the README differs in anything else.
+    """
     theirs = perl_file.read_text(errors="replace")
-    if theirs == other.read_text(errors="replace").replace(PASTE_NOTE, R997_PASTE_NOTE):
+    ours = other.read_text(errors="replace")
+    if theirs == ours:
+        return f"same: {label}"
+    if theirs == r997_readme(ours):
         return (
             f"known divergence: {label} (divergence 61: advice on running the scripts)"
         )

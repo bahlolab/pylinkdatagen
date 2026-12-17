@@ -692,6 +692,7 @@ def run_pipeline(
     `on_matching`, if given, receives the sample matching report as soon as the
     pedigree is matched, before the long stages and whether or not they succeed.
     """
+    ped_io.check_output_stem(config.ped)
     with ExitStack() as stack:
         source, raw = open_source(config, stack)
         inputs = match_pedigree(

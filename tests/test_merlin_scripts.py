@@ -211,31 +211,42 @@ def test_chromosome_scripts_run_at_the_same_time_in_one_folder(
     assert not (merlin / "temp.tbl").exists()
 
 
+SHELLS = [
+    pytest.param(["bash", "-e"], id="bash"),
+    pytest.param(["sh", "-e"], id="sh"),
+    pytest.param(
+        ["tcsh", "-f", "-e"],
+        id="tcsh",
+        marks=pytest.mark.skipif(shutil.which("tcsh") is None, reason="needs tcsh"),
+    ),
+]
+
+
 @needs_merlin
-def test_script_without_param_tbl_stops_and_changes_nothing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("kind", ["chromosome", "genome"])
+def test_script_without_param_tbl_stops_with_a_message_and_changes_nothing(
+    tmp_path: Path, kind: str, shell: list[str]
+) -> None:
     # Arrange
     sim = simulate(tmp_path)
     merlin = prepare(tmp_path, sim, DOMINANT)
-    (merlin / "param.tbl").unlink()
-    script = f"merlin_1_{STEM}.in"
-    files = [merlin / f"merlin_1_{STEM}.{ext}" for ext in ("ped", "dat")]
-    before = [path.read_bytes() for path in files]
-    genome = merlin / "genome"
-    (genome / "param.tbl").unlink()
-    genome_before = (genome / f"merlin_genome_{STEM}.ped").read_bytes()
+    folder = merlin / "genome" if kind == "genome" else merlin
+    script = f"merlin_genome_{STEM}.in" if kind == "genome" else f"merlin_1_{STEM}.in"
+    (folder / "param.tbl").unlink()
+    before = {path: path.read_bytes() for path in folder.iterdir() if path.is_file()}
 
     # Act
-    result = run_script(merlin, script)
-    genome_result = run_script(genome, f"merlin_genome_{STEM}.in")
+    result = subprocess.run(
+        [*shell, script], cwd=folder, capture_output=True, text=True, check=False
+    )
 
     # Assert
     assert result.returncode != 0
-    assert "param.tbl is missing" in result.stdout
-    assert [path.read_bytes() for path in files] == before
-    assert genome_result.returncode != 0
-    assert (genome / f"merlin_genome_{STEM}.ped").read_bytes() == genome_before
-    assert not list(genome.glob("merlin_*_wiped_*")) and not list(genome.glob("wipe_*"))
-    assert not list(merlin.glob("*-parametric.tbl"))
+    assert "param.tbl" in result.stderr
+    after = {path: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+    assert after == before
+    assert not list(folder.glob("wipe_*"))
 
 
 @needs_merlin
@@ -269,7 +280,7 @@ def test_scripts_give_the_same_tables_in_tcsh(
     # Act
     results = [
         subprocess.run(
-            ["tcsh", "-e", f"merlin_{chrom}_{STEM}.in"],
+            ["tcsh", "-f", "-e", f"merlin_{chrom}_{STEM}.in"],
             cwd=merlin,
             capture_output=True,
             text=True,

@@ -16,6 +16,7 @@ from pylinkdatagen.writers.common import (
 from pylinkdatagen.writers.merlin import (
     ANALYSIS_OPTIONS,
     allele_frequencies,
+    check_lines,
     chromosome_script,
     genome_script,
     map_positions,
@@ -227,12 +228,7 @@ def test_merlin_empty_chromosome_still_written(tmp_path):
     )
 
 
-GUARD = [
-    (
-        "test -f param.tbl || "
-        '(echo "param.tbl is missing, create it before you run this script"; exit 1)'
-    )
-]
+GUARD = ["ls param.tbl > /dev/null"]
 CHECK_OPTIONS = "-f ../merlin_1_fam.freq -m ../merlin_1_fam.map"
 
 
@@ -289,7 +285,7 @@ def test_merlin_scripts_never_move_param_tbl_or_share_wiped_files() -> None:
         assert "mv wiped." not in script
         assert "$" not in script
         assert script.splitlines()[0] == GUARD[0]
-        assert script.count("param.tbl") == script.count("--model param.tbl") + 2
+        assert script.count("param.tbl") == script.count("--model param.tbl") + 1
 
 
 @pytest.mark.divergence(61)
@@ -434,3 +430,17 @@ def test_plink_map_names_legacy_illumina_markers_by_rs_name(tmp_path: Path) -> N
 
     # Assert
     assert (tmp_path / "plink.map").read_text().startswith("1 m1 ")
+
+
+def test_check_lines_undo_the_folder_change_to_give_r997_commands() -> None:
+    # Act
+    lines = check_lines(chromosome_script(1, "fam"))
+
+    # Assert
+    assert lines == [
+        (
+            "merlin -d merlin_1_fam.dat -p merlin_1_fam.ped -f merlin_1_fam.freq "
+            "-m merlin_1_fam.map --prefix merlin_1_fam --error"
+        ),
+        "pedwipe -d merlin_1_fam.dat -p merlin_1_fam.ped -e merlin_1_fam.err",
+    ]

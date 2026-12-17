@@ -230,3 +230,26 @@ def test_bad_sample_name_lines_are_errors(tmp_path: Path, text: str) -> None:
     # Act / Assert
     with pytest.raises(InputError, match="line"):
         pedigree.read_sample_names(path)
+
+
+@pytest.mark.parametrize("name", ["fam.ped", "my-fam.v2.ped", "A_1.txt", "fam"])
+def test_check_output_stem_accepts_letters_digits_dots_dashes_and_underscores(name):
+    # Act
+    pedigree.check_output_stem(Path("data") / name)
+
+    # Assert: no exception
+    assert True
+
+
+@pytest.mark.divergence(62)
+@pytest.mark.parametrize(
+    "name", ["study genome.ped", "a*b.ped", "-fam.ped", "a$b.ped", "a;b.ped", "é.ped"]
+)
+def test_check_output_stem_refuses_names_that_are_unsafe_in_scripts(name):
+    # Act
+    with pytest.raises(InputError) as raised:
+        pedigree.check_output_stem(Path("data") / name)
+
+    # Assert
+    assert name in str(raised.value)
+    assert "Rename the file" in str(raised.value)

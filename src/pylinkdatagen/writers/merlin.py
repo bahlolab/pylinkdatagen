@@ -10,6 +10,7 @@ numbers markers at the same genetic position (bug 5). `r997=True` reproduces it 
 the oracle tests; `linkdatagen run` never sets it.
 """
 
+import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -48,8 +49,8 @@ PARAM_FIELDS = (
 )
 
 PASTE_NOTE = (
-    'Run a script as "bash -e merlin_*.in", so that it stops at the first command '
-    'that fails, for example when "param.tbl" is missing.\n'
+    'The "-e" makes a script stop at the first command that fails, for example when "'
+    'param.tbl" is missing.\n'
     "The lines also work when pasted into sh, bash, zsh, csh or tcsh, but then "
     "nothing stops after a failure.\n\n"
 )
@@ -58,6 +59,36 @@ R997_PASTE_NOTE = (
     "Alternatively, you can try copying and pasting the lines of the *.in files to run "
     "MERLIN.\n\n"
 )
+R997_RUN_ADVICE = 'you might try typing "bash merlin_*.in" '
+RUN_ADVICE = 'you might try typing "bash -e merlin_*.in" '
+
+
+def r997_readme(text: str) -> str:
+    """A port README with r997's two sentences on running the scripts put back."""
+    return text.replace(PASTE_NOTE, R997_PASTE_NOTE).replace(
+        RUN_ADVICE, R997_RUN_ADVICE
+    )
+
+
+def check_lines(script: str) -> list[str]:
+    """The error check and pedwipe commands of a script, as r997 writes them.
+
+    The port runs them as `(cd <folder> && <check> && <pedwipe>)` with `../` before
+    each file name. This undoes that, so a port script and an r997 script can be
+    compared (divergence 61).
+    """
+    found: list[str] = []
+    for line in script.splitlines():
+        if "--error" not in line and "pedwipe" not in line:
+            continue
+        plain = re.sub(r"^\(cd \S+ && ", "", line).removesuffix(")")
+        found += plain.replace("../", "").split(" && ")
+    return found
+
+
+def analysis_lines(script: str) -> list[str]:
+    """The lines of a script that run the parametric analysis, in order."""
+    return [line for line in script.splitlines() if "--model param.tbl" in line]
 
 
 README = (
@@ -72,7 +103,7 @@ README = (
     "There is also a set of merlin_genome_*.ped|dat|freq|map|in files in the "
     '"genome" folder.\n\n'
     "The *.in files are scripts that contain all the commands required to run MERLIN.\n"
-    'If you are using a UNIX-based system, you might try typing "bash merlin_*.in" '
+    'If you are using a UNIX-based system, you might try typing "bash -e merlin_*.in" '
     "filling in * as necessary.\n"
     + PASTE_NOTE
     + "To use our *.in scripts, it is necessary for you to create a file called "
@@ -298,6 +329,9 @@ def wipe_folder(name: str) -> str:
 def start_commands(folder: str) -> str:
     """Stop without `param.tbl`, then make an empty private folder for pedwipe.
 
+    `ls` fails with its own message that names the file, and the failure stops a
+    script run with `-e` in every one of those shells.
+
     pedwipe always writes `wiped.*`, and MERLIN reads a `param.tbl` that is in its
     working folder even without `--model`. The error check and pedwipe therefore run
     in a folder of the script's own, where scripts for other chromosomes cannot
@@ -305,12 +339,7 @@ def start_commands(folder: str) -> str:
     folder left by a failed run is removed first. Every line is valid in sh, bash,
     zsh, csh and tcsh.
     """
-    return (
-        "test -f param.tbl || "
-        '(echo "param.tbl is missing, create it before you run this script"; exit 1)\n'
-        f"rm -rf {folder}\n"
-        f"mkdir {folder}\n"
-    )
+    return f"ls param.tbl > /dev/null\nrm -rf {folder}\nmkdir {folder}\n"
 
 
 def check_command(program: str, files: dict[str, str], prefix: str, folder: str) -> str:

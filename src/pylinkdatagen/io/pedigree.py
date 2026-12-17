@@ -217,6 +217,24 @@ def sample_ids(frame: pl.DataFrame, samples: SampleMap) -> tuple[tuple[str, str]
     return tuple(pairs[i] for i in samples.genotyped())
 
 
+SAFE_STEM = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*")
+
+
+def check_output_stem(path: Path) -> None:
+    """Stop before any output if the file stem is unsafe in file names and scripts.
+
+    The stem goes into the names of the output files and into the generated shell
+    scripts, which `rm` and `mv` files by name. A space, a wildcard or a leading dash
+    would change what those commands touch (divergence 62).
+    """
+    if not SAFE_STEM.fullmatch(path.stem):
+        raise InputError(
+            f"the pedigree file name {path.name!r} cannot be used: the output names and "
+            "scripts are built from it, and it may hold only letters, digits, '.', '_' "
+            "and '-', and may not start with '-'. Rename the file and run again"
+        )
+
+
 def output_stem(path: Path, r997: bool = False) -> str:
     """Name used in output files: the file stem.
 

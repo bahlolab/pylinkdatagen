@@ -37,7 +37,12 @@ from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
 )
-from pylinkdatagen.writers.merlin import PASTE_NOTE, R997_PASTE_NOTE, write_merlin
+from pylinkdatagen.writers.merlin import (
+    analysis_lines,
+    check_lines,
+    r997_readme,
+    write_merlin,
+)
 from pylinkdatagen.writers.plink import write_plink
 
 pytestmark = pytest.mark.oracle
@@ -195,43 +200,35 @@ def check_writer(written: WriterRun, program: str) -> None:
 
 
 @pytest.mark.divergence(61)
-def test_merlin_scripts_differ_from_r997_only_in_the_check_step(
+def test_merlin_scripts_differ_from_r997_only_in_the_folder_handling(
     merlin_run: WriterRun,
 ) -> None:
     # Bug 61: r997 moves param.tbl and shares wiped.* between scripts.
     # Arrange
     _, run, out = merlin_run
     expected = sorted((run / "out_merlin").rglob("*.in"))
+    ports = [out / "out_merlin" / p.relative_to(run / "out_merlin") for p in expected]
 
     # Act
-    r997 = [r997_text(p).splitlines() for p in expected]
-    port = [
-        (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
-        for p in expected
-    ]
+    r997 = [r997_text(p) for p in expected]
+    port = [p.read_text() for p in ports]
 
     # Assert
     assert expected
-    for theirs, text in zip(r997, port, strict=True):
-        ours = text.splitlines()
-        analyses = analysis_lines(theirs)
-        assert analyses
+    for theirs, ours in zip(r997, port, strict=True):
         assert "mv param.tbl temp.tbl" in theirs
-        assert "temp.tbl" not in text
-        assert analysis_lines(ours) == analyses
+        assert "temp.tbl" not in ours
+        assert check_lines(ours) == check_lines(theirs)
+        assert analysis_lines(ours) == analysis_lines(theirs)
+        assert analysis_lines(theirs)
         # The analysis follows the last error check, as in r997.
-        last_check = max(i for i, line in enumerate(ours) if "--error" in line)
-        first_analysis = min(i for i, line in enumerate(ours) if line in analyses)
-        assert first_analysis > last_check
-
-
-def analysis_lines(lines: list[str]) -> list[str]:
-    """The lines that run the parametric analysis, in order."""
-    return [line for line in lines if "--model param.tbl" in line]
+        lines = ours.splitlines()
+        last_check = max(i for i, line in enumerate(lines) if "--error" in line)
+        assert lines.index(analysis_lines(ours)[0]) > last_check
 
 
 @pytest.mark.divergence(61)
-def test_merlin_readmes_differ_from_r997_only_in_the_paste_advice(
+def test_merlin_readmes_differ_from_r997_only_in_the_advice_on_running_scripts(
     merlin_run: WriterRun,
 ) -> None:
     # Arrange
@@ -243,9 +240,9 @@ def test_merlin_readmes_differ_from_r997_only_in_the_paste_advice(
         p
         for p in expected
         if r997_text(p)
-        != (out / "out_merlin" / p.relative_to(run / "out_merlin"))
-        .read_text()
-        .replace(PASTE_NOTE, R997_PASTE_NOTE)
+        != r997_readme(
+            (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
+        )
     ]
 
     # Assert

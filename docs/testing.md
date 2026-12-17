@@ -111,6 +111,8 @@ Each PLINK reads the text files, converts them to its binary format and exports 
 - The highest LOD lies inside the planted segment on the planted chromosome, within one site spacing (0.1 cM). Every other chromosome scores at least 0.5 lower.
 - MERLIN's `--error` step flags the planted errors, and pedwipe sets them to missing in the files the analysis reads.
 
+`tests/test_merlin_scripts.py` also checks how the scripts keep their files apart (divergence 61). The three chromosome scripts run at the same time in one folder, and their LOD tables equal those of a run one after the other. Without `param.tbl`, a script run with `bash -e`, `sh -e` or `tcsh -f -e` exits with a non-zero status, prints a message that names the file and leaves every file in the folder unchanged. A script runs again after a failed run left its `wipe_...` folder behind. When `tcsh` is installed, the scripts also run under `tcsh -f -e` and give the same tables.
+
 The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. Where `char` is signed (x86-64, and Apple clang on any machine), modern compilers reject one constant in pedstats' PDF writer, so the script builds with `-Wno-narrowing`. That works with both GCC and clang:
 
 ```sh
@@ -121,8 +123,6 @@ PATH=~/.local/merlin:$PATH uv run pytest tests/test_merlin_scripts.py
 The Ubuntu legs of the CI test job run the same script and keep the binaries in the Actions cache.
 
 `tests/test_tutorial.py` runs the shell blocks of the [tutorial](tutorial.md) as written, in a temporary directory, with the local checkout in place of the remote install and the clone. Blocks that need the network, credentials, somalier or Slurm carry a marker comment on the page and are skipped, and the Slurm scripts are only checked to parse. The install is rebuilt on every run (`--reinstall`, because uv otherwise reuses a cached build of a local folder) and uses the versions pinned in `uv.lock`, exported as constraints. The run needs MERLIN on `PATH` and the network, because uv fetches the tool's dependencies and the scripts' inline dependencies from PyPI. The two end-to-end tests skip without MERLIN, without uv, or when a connection to PyPI cannot be opened, so the same CI step covers them.
-`tests/test_merlin_scripts.py` also checks the folder handling of the scripts (divergence 61). The three chromosome scripts run at the same time in one folder, and their LOD tables equal those of a run one after the other. A script without `param.tbl` exits with a non-zero status and leaves the `.ped` and `.dat` files unchanged. A script runs again after a failed run left its `wipe_...` folder behind. When `tcsh` is installed, the same scripts run under `tcsh -e` and give the same tables.
-
 
 Things MERLIN does that the scripts depend on:
 

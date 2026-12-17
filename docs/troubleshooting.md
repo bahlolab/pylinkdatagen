@@ -28,6 +28,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `<N> of <M> annotation markers have no REF allele, so VCF genotypes cannot be matched to them`: the annotation was made for array data (for example by `annot convert-legacy`), or by hand, and some markers have no REF allele. Use an annotation with a REF allele at every marker for VCF input.
 - `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
 - `--min-maf <x> and --max-maf <y> removed every annotation marker for the selected population; widen the range.` (with one option, only that option is named), or `Allele frequency out of 0 to 1 range: <value>` when `--min-maf` or `--max-maf` is given
+- `the pedigree file name '<name>' cannot be used: ...`, when the file name holds a space or another character outside letters, digits, `.`, `_` and `-`, or starts with `-`.
 
 **Likely causes.**
 
@@ -36,8 +37,9 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
 - The minor allele frequency range given by `--min-maf` and `--max-maf` is too narrow for the `--pop` frequencies in the annotation, so no marker is left. Widen the range or check `--pop`.
 - With `--min-maf` or `--max-maf`, a `--pop` frequency in the annotation is outside 0 to 1 or is not a number. Fix the annotation row.
+- The pedigree file name is used in the names of the output files and in the generated MERLIN scripts, which remove and move files by name. A space, `*`, `;`, `$` or a leading `-` in it would make those commands touch other files, so the run stops before it writes anything. The Perl LINKDATAGEN accepted such names (divergence 62).
 
-**What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
+**What to do.** Rename a pedigree file whose name holds anything but letters, digits, `.`, `_` and `-` (for example `study genome.ped` to `study_genome.ped`), and run again. Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
 
 ## The run stops on Illumina FinalReports
 

@@ -33,7 +33,7 @@ Some things have no Perl equivalent, so they are checked another way:
 - Whole-genome VCFs and gVCFs were checked on public multi-generation families, with planted traits and several calling routes.
 - The relatedness check, the absolute sex check and the population-fit check are new. They are checked with simulations and on the same families, not against the Perl.
 
-Known limits (the [Known limits](limits.md) page covers the limits of the tool itself, such as linkage disequilibrium, memory and the X pseudoautosomal regions):
+Known limits:
 
 - The hg19 checks use three data sources (one Affymetrix 6.0 family and the Smith et al. families A, T and M), and the pedigrees of the Smith families are reconstructions.
 - The public families are small. A family with more meioses would test the linkage results more strongly.

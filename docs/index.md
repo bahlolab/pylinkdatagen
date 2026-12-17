@@ -1,6 +1,6 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency, thins markers to one informative SNP per genetic-map bin which is meant to keep the selected markers close to linkage equilibrium (this is not measured, see [Known limits](limits.md)), and writes input files for MERLIN and PLINK.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency, thins markers to one informative SNP per genetic-map bin which is meant to keep the selected markers close to linkage equilibrium (this is not measured yet, see [issue #77](https://github.com/bahlolab/pylinkdatagen/issues/77)), and writes input files for MERLIN and PLINK.
 
 It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) (Bahlo and Bromhead, 2009; Smith et al., 2011), extended to the GRCh38 reference genome and to calls from whole-genome sequencing. Support for T2T-CHM13 and a direct reader for PLINK 1 and PLINK 2 files are planned but not implemented yet. PLINK data work through a VCF exported with plink2 (see [PLINK data](plink.md)). The inputs are VCF, BCF, gVCF and Illumina FinalReports, and the outputs are MERLIN and PLINK files.
 
@@ -19,7 +19,6 @@ It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdat
 - Whole-genome sequencing data: read [Linkage from whole-genome sequencing](wgs.md).
 - Array data as PLINK files: read [PLINK data](plink.md).
 - Array data as Illumina FinalReports: read [Linkage from Illumina FinalReports](finalreport.md).
-- Before you rely on a result: read the [known limits](limits.md), which say what each can do to a LOD score.
 - After a run: [Outputs of `linkdatagen run`](outputs.md) names every file, and [Troubleshooting](troubleshooting.md) says what to do when a check fails.
 
 ::: linkdatagen

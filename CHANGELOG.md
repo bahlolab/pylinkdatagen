@@ -8,6 +8,12 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 - Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
 
+### Fixed
+
+- A VCF record of one base with no ALT or only a `*` ALT, as `bcftools call` writes at a covered site, is now compared with the annotation REF base. A mismatch counts in `vcf.ref_mismatch` and the record gives no homozygous reference call. Reference blocks are unchanged (#173).
+- A one-base record with no ALT or only a `*` ALT no longer replaces the call of a SNP record of the same file at the same site, as when `bcftools norm -m-` splits a `G A,*` site. A sample that carries the `*` allele is missing there, as in the unsplit record. Before, the reference call replaced the SNP call when the SNP record came first (#173).
+- The run now checks the index of each indexed VCF or BCF. It stops, naming the file, when the index does not return the first record of the file, when it lists a requested contig on which the file has no record, or when it cannot be read. It warns when the index is older than the file. These checks do not catch every wrong index, so index a file again after any change to it (#173).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

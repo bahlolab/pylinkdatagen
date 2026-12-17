@@ -1,6 +1,6 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin which is meant to keep the selected markers close to linkage equilibrium (this is not measured yet, see [issue #77](https://github.com/bahlolab/pylinkdatagen/issues/77)), and writes input files for MERLIN and PLINK.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map. The aim is markers that are close to linkage equilibrium (statistically independent). Finally, it writes input files for MERLIN and PLINK.
 
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, PLINK data through a VCF exported with plink2, and array annotations from chip manifests.
 
@@ -8,24 +8,24 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 
 ## Install
 
-The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
+The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.2.0"
 linkdatagen --help
 ```
 
-A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth login` and then `gh auth setup-git`. After that, use `git+https://github.com/bahlolab/pylinkdatagen@v0.2.0` instead. To try the tool without installing it, run it once with `uvx`:
+To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0" linkdatagen --help
+uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.2.0" linkdatagen --help
 ```
 
-The [tutorial](docs/tutorial.md) explains how to build MERLIN, which pylinkdatagen does not bundle. The script `scripts/build_merlin.sh` builds it.
+The [tutorial](docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.
 
 ## Quick start
 
-You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. For GRCh37 data, use the GRCh37 annotation of the same release. The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+You need a six-column pedigree file and one or more GRCh38 VCF, BCF or gVCF files. You also need an annotation from the [release](https://github.com/bahlolab/pylinkdatagen/releases). The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
 
 ```sh
 linkdatagen run \
@@ -36,11 +36,7 @@ linkdatagen run \
   --out run_family
 ```
 
-A whole-genome trio of gVCFs took about 65 minutes and 46 GB of memory, so run it as a batch job and not on a login node. Cutting the gVCFs down first halves the reading time, as the [gVCF section of docs/wgs.md](docs/wgs.md#per-sample-gvcfs-preferred) explains.
-
 The run writes QC reports and the input files for MERLIN and PLINK to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [PLINK data](docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data that come as FinalReports.
-
-[CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
 
 ## Development
 
@@ -51,11 +47,11 @@ uv run pytest
 uv run linkdatagen --help
 ```
 
-Compatibility with the Perl tool is tested against a containerised copy of it running on public test data; see [docs/testing.md](docs/testing.md).
+Compatibility with the Perl tool is tested against a containerised copy of it running on public test data. See [docs/testing.md](docs/testing.md).
 
 ## Credits
 
-LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself; [docs/credits.md](docs/credits.md) says how.
+LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself. [docs/credits.md](docs/credits.md) says how.
 
 ## References
 

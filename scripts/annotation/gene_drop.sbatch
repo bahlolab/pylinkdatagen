@@ -1,6 +1,6 @@
 #!/bin/bash
 # Gene-drop simulation of false exclusion, false positives and fault detection
-# (scripts/gene_drop.py; docs/testing.md, "Gene-drop simulation"). One script, four
+# (scripts/gene_drop.py; design in scripts/gene_drop.md). One script, four
 # steps chosen with MODE, each submitted separately:
 #
 #   prepare  array 1-23 (23 is X): founder haplotypes and an annotation subset for one

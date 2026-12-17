@@ -12,11 +12,16 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 - `linkdatagen run` needs less memory to read a version-2 annotation. It parses the file in blocks and keeps the text copies of frequencies only for the chosen population. On synthetic data on a laptop (1 million rows, 32 populations) the peak of a chip-density run fell from 3.9 GB to 1.8 GB and its outputs are identical (issue #171).
 - The differences page now says that FinalReports do not work with the universal HapMap annotations (divergence 28 is Planned, not Done), and the README says that PLINK data work through a VCF exported with plink2. `docs/r997.md` lists every option and output format of r997 and says whether the port has it (#176).
+
 ### Fixed
 
 - A VCF record of one base with no ALT or only a `*` ALT, as `bcftools call` writes at a covered site, is now compared with the annotation REF base. A mismatch counts in `vcf.ref_mismatch` and the record gives no homozygous reference call. Reference blocks are unchanged (#173).
 - A one-base record with no ALT or only a `*` ALT no longer replaces the call of a SNP record of the same file at the same site, as when `bcftools norm -m-` splits a `G A,*` site. A sample that carries the `*` allele is missing there, as in the unsplit record. Before, the reference call replaced the SNP call when the SNP record came first (#173).
 - The run now checks the index of each indexed VCF or BCF. It stops, naming the file, when the index does not return the first record of the file, when it lists a requested contig on which the file has no record, or when it cannot be read. It warns when the index is older than the file. These checks do not catch every wrong index, so index a file again after any change to it (#173).
+- The generated MERLIN `.in` scripts no longer move `param.tbl` or share the `wiped.*` files, so scripts for different chromosomes can run at the same time in one folder. Each script stops with a message that names `param.tbl` when the file is missing, and runs its error check and pedwipe in a folder of its own named `wipe_` and the script prefix. The commands work in sh, bash, zsh, csh and tcsh, and the README now says to run a script as `bash -e` (#175, divergence 61).
+- The genome MERLIN script leaves out the autosome or X half when that half has no marker, because MERLIN and MINX stop on a data file with no marker and the script would end before the other analysis (#175, divergence 63).
+- The generated READMEs now say that the folder with `merlin`, `minx` and `pedwipe` must be on the `PATH` by its full name, because the scripts run them from a subfolder, and the genome README advises `bash -e` (#175).
+- `linkdatagen run` with the MERLIN output stops before it writes anything when the pedigree file name has a space, a wildcard or another character outside unaccented (ASCII) letters, digits, `.`, `_` and `-`, because the generated scripts remove and move files by that name. Rename the file and run again. A run with `--prog plink` accepts any name (#175, closes #177, divergence 62).
 
 ## 0.2.0 (2026-12-17)
 

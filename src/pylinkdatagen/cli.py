@@ -780,13 +780,14 @@ def run(
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
+    from pylinkdatagen.errors import InputError
     from pylinkdatagen.io.genotypes.illumina import find_final_reports
     from pylinkdatagen.io.genotypes.vcf import (
         COHORT_SAMPLES,
         VcfFilters,
         unique_files,
     )
-    from pylinkdatagen.io.pedigree import read_sample_names
+    from pylinkdatagen.io.pedigree import check_output_stem, read_sample_names
     from pylinkdatagen.population_fit import fit_warning
     from pylinkdatagen.run.complexity import bit_warnings
     from pylinkdatagen.run.output import write_relatedness_table, write_run
@@ -794,6 +795,11 @@ def run(
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
 
     require_one_genotype_input(vcf, finalreport)
+    try:
+        if Program.MERLIN in parse_programs(prog):
+            check_output_stem(ped)
+    except InputError as error:
+        raise typer.BadParameter(str(error), param_hint="--ped") from error
     for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf)):
         if value is not None and not math.isfinite(value):
             raise typer.BadParameter(f"must be a number; got {value}", param_hint=name)

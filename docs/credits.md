@@ -45,11 +45,11 @@ pylinkdatagen is a modified translation of LINKDATAGEN and is released under GPL
 
 pylinkdatagen is being written with the help of an AI coding assistant, Claude Code (Anthropic's Claude models). It was used to read and summarise the Perl source and the published papers, draft Python code, tests and documentation, and write the scripts that run the Perl for comparison. A maintainer reviews every change before it is merged.
 
-Correctness is not taken on trust from the assistant. Each part of the port is checked against the Perl itself, run in a container on public test data, as described in [Testing against the Perl](testing.md). Tests written with the assistant's help support that comparison but are not counted as evidence that the Perl has a bug; each entry in [Differences from the Perl](divergences.md) is to be reproduced by running the Perl.
+Correctness is not taken on trust from the assistant. Each part of the port is checked against the Perl itself, run in a container on public test data, as described in [How linkdatagen is tested](testing.md). Tests written with the assistant's help support that comparison but are not counted as evidence that the Perl has a bug; each entry in [Differences from the Perl](divergences.md) is to be reproduced by running the Perl.
 
 ## Validation status
 
-The port is checked against `r997-tiebreak`, the Perl with deterministic tie-breaking, run in a container on public data. The pedigree, sex-chromosome SNP, call-rate, Mendel, selection and MERLIN and PLINK tables match it exactly on the scenarios in [Testing against the Perl](testing.md), apart from the documented [differences](divergences.md). The generated MERLIN scripts are run on a simulated family in the tests, and the PLINK files are loaded into PLINK 1.9 and plink2.
+The port is checked against `r997-tiebreak`, the Perl with deterministic tie-breaking, run in a container on public data. The pedigree, sex-chromosome SNP, call-rate, Mendel, selection and MERLIN and PLINK tables match it exactly on the scenarios in [How linkdatagen is tested](testing.md), apart from the documented [differences](divergences.md). The generated MERLIN scripts are run on a simulated family in the tests, and the PLINK files are loaded into PLINK 1.9 and plink2.
 
 Some things have no Perl equivalent, so they are checked another way:
 
@@ -61,6 +61,5 @@ Known limits:
 
 - The hg19 checks use three data sources (one Affymetrix 6.0 family and the Smith et al. families A, T and M), and the pedigrees of the Smith families are reconstructions.
 - The public families are small. A family with more meioses would test the linkage results more strongly.
-- Support for T2T-CHM13 and a direct PLINK 1 and PLINK 2 reader are planned but not implemented yet, so nothing is validated for them. PLINK data work through a VCF exported with plink2 (see [PLINK data](plink.md)).
 
-[Testing against the Perl](testing.md) gives the results, and this section is updated as work lands.
+[How linkdatagen is tested](testing.md) gives the results.

@@ -1469,3 +1469,56 @@ def test_masked_x_calls_add_nothing_to_the_individuals_error_count(
     # rule adds its X heterozygotes
     assert sample_error_count(warned, "C1") == "1"
     assert int(sample_error_count(kept, "C1")) > 1
+
+
+@pytest.mark.divergence(62)
+@pytest.mark.parametrize("name", ["study genome.ped", "a*b.ped", "a;b.ped", "é.ped"])
+def test_run_refuses_an_unsafe_pedigree_file_name_before_writing(
+    tmp_path: Path, name: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code != 0
+    assert not inputs["out"].exists()
+
+
+@pytest.mark.divergence(62)
+@pytest.mark.parametrize("name", ["my family.ped", "a*b.ped"])
+def test_a_plink_only_run_accepts_any_pedigree_file_name(
+    tmp_path: Path, name: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--prog", "plink"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert (inputs["out"] / "plink" / "plink.ped").exists()
+    assert not (inputs["out"] / "merlin").exists()
+
+
+@pytest.mark.divergence(62)
+@pytest.mark.parametrize("name", ["my-fam.v2.ped", "-fam.ped"])
+def test_run_accepts_a_pedigree_file_name_with_dots_and_dashes(
+    tmp_path: Path, name: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    inputs["ped"] = inputs["ped"].rename(tmp_path / name)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    stem = name.removesuffix(".ped")
+    assert (inputs["out"] / "merlin" / f"merlin_1_{stem}.ped").exists()

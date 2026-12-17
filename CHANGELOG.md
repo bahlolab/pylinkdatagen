@@ -6,7 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Changed
 
-- The documentation no longer claims T2T-CHM13 support, a direct PLINK reader or FinalReport support for the universal HapMap annotations (divergence 28 is now Planned). `docs/r997.md` lists every option and output format of r997 and says whether the port has it, and the new `docs/limits.md` lists the known limits (PR number to be added).
+- The documentation no longer claims T2T-CHM13 support, a direct PLINK reader or FinalReport support for the universal HapMap annotations (divergence 28 is now Planned). `docs/r997.md` lists every option and output format of r997 and says whether the port has it, and the new `docs/limits.md` lists the known limits (#176).
 
 ## 0.2.0 (2026-12-17)
 

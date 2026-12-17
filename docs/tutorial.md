@@ -1,8 +1,8 @@
 # Tutorial: from VCF to a MERLIN LOD table
 
-This tutorial takes you from installing `linkdatagen` to a MERLIN LOD table. It is written for someone who knows linkage analysis and MERLIN but has not used this tool. You will install the tool, simulate a small family, run `linkdatagen run`, run the MERLIN scripts that it writes, and find the planted linkage peak. The later sections show how the same steps run on a Slurm cluster with real whole-genome data.
+This tutorial goes from the install of `linkdatagen` to a MERLIN LOD table. It is for readers who know linkage analysis and MERLIN but have not used this tool. You simulate a small family, run `linkdatagen run`, run the MERLIN scripts that it writes, and find the planted linkage peak. Step 7 shows the same steps on a Slurm cluster with real whole-genome data.
 
-The commands on this page are tested. A test runs the shell blocks that are marked as runnable, so they do not drift from the code. Blocks that need GitHub credentials, a download or a cluster are not run.
+An automated test runs the commands on this page. It does not run the blocks that need a download, other software or a cluster.
 
 <details markdown="1">
 <summary>How the test treats each block</summary>
@@ -23,10 +23,8 @@ Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@latest"
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.2.0"
 ```
-
-<!-- alternative clone from source? --->
 
 Check the install. The command prints `linkdatagen` and its version number.
 
@@ -39,16 +37,16 @@ If the shell cannot find the command, add the folder that `uv tool dir --bin` pr
 
 ## Step 2. Build MERLIN
 
-`linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. The MERLIN licence does not allow us to redistribute it, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`.
+`linkdatagen run` writes input files and scripts for MERLIN, but it does not run MERLIN. The MERLIN licence does not let us redistribute it, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`.
 
-First clone the repository. The clone also gives you the example scripts used below.
+First, clone the repository. The later steps also use scripts from this clone.
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 git@github.com:bahlolab/pylinkdatagen.git
+git clone --depth 1 --branch v0.2.0 https://github.com/bahlolab/pylinkdatagen.git
 ```
 
-Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
+Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs network access, `bash`, `curl`, `tar`, `make` and a C++ compiler. The compiler is `c++`, or the one that `CXX` names. On macOS, `xcode-select --install` provides the compiler and `make`.
 
 <!-- tutorial: skip-network -->
 ```sh
@@ -67,16 +65,22 @@ command -v merlin minx pedwipe
 
 A run needs a pedigree, genotype calls and an annotation.
 
-**The pedigree** is a text file using the [PED format](https://gatk.broadinstitute.org/hc/en-us/articles/360035531972-PED-Pedigree-format). It has six whitespace-separated columns and no header. The columns are family ID, individual ID, father's ID, mother's ID, sex, and affection status.
+### Pedigree
+
+The pedigree is a text file in the [PED format](https://gatk.broadinstitute.org/hc/en-us/articles/360035531972-PED-Pedigree-format). It has six whitespace-separated columns and no header. The columns are family ID, individual ID, father's ID, mother's ID, sex, and affection status.
 
 - A founder has `0` for both parents.
-- Sex is `1` for male, `2` for female and `0` for unknown. Fill in the sex of everyone if you want to analyse X, because males are treated as hemizygous there.
+- Sex is `1` for male, `2` for female and `0` for unknown. If you want to analyse X, give the sex of everyone, because males have one copy of X.
 - Affection status is `1` for unaffected, `2` for affected and `0` for unknown.
-- List every family member, also those with no data. Those without a VCF sample stay in the pedigree as untyped individuals.
+- List every family member, including those with no data. Individuals without a VCF sample stay in the pedigree as untyped.
 
-**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38 or GRCh37, the same build as the annotation. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
+### Genotype calls
 
-**The annotation** is a table of panel sites with allele frequencies and genetic map positions.
+The calls are one or more VCF, BCF or gVCF files on the same build as the annotation, GRCh38 or GRCh37. They must include the sites where the whole family matches the reference. Without those records, the run treats the sites as missing. You can get such calls in three ways: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each way, the call filters, and how the run matches VCF sample names to the pedigree.
+
+### Annotation
+
+The annotation is a table of panel sites with allele frequencies and genetic map positions.
 
 ## Step 4. Download the annotation
 
@@ -84,9 +88,9 @@ The annotations are assets of the same GitHub release as the tool. Each release 
 
 Download the annotation in a browser, then check it.
 
-1.Open `https://github.com/bahlolab/pylinkdatagen/releases/`.
-2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
-3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
+1. Open `https://github.com/bahlolab/pylinkdatagen/releases/`.
+2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256` into the same folder.
+3. Compare the file with its `.sha256` file, using the command below for your system. If they match, the command prints `OK`. If they do not match, delete both files before you download them again, because a browser saves a second copy under a new name.
 
 On Linux, use `sha256sum`:
 
@@ -112,7 +116,7 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download latest --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+gh release download v0.2.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
 **Option B. `curl`.** Follow these steps.
@@ -156,12 +160,7 @@ e. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
 
 ## Step 5. Check sex and relatedness
 
-
-`linkdatagen run` checks sex and relatedness itself, but the checks only warn by default (`--sex-check warn`, `--relatedness-check warn`).
-
-The run goes on, and writes the MERLIN files, whatever the checks find.
-
-A wrong sex or a swapped sample gives wrong linkage results, so check both before the run. Use a tool that works on the whole genome. Then read every warning that the run prints and every QC table it writes. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
+A wrong sex or a swapped sample gives wrong linkage results, so check both before the run with a tool that uses the whole genome. For example, [somalier](https://github.com/brentp/somalier) compares the pedigree with the genotypes of all samples:
 
 <!-- tutorial: skip-external -->
 ```sh
@@ -169,15 +168,15 @@ somalier extract -d extracted/ -s sites.GRCh38.vcf.gz -f GRCh38.fa sample.vcf.gz
 somalier relate --ped family.ped -o somalier/family extracted/*.somalier
 ```
 
-Look at the sex predicted for each sample and at each pair's relatedness compared with the pedigree in `somalier/family.samples.tsv` and `somalier/family.pairs.tsv`. Fix the pedigree, or remove the sample, before you go on. Use `--sex-check fail` and `--relatedness-check fail` once you trust your inputs, so that a new problem stops the run.
+In `somalier/family.samples.tsv`, look at the predicted sex of each sample. In `somalier/family.pairs.tsv`, compare the relatedness of each pair with the pedigree. Correct the pedigree or remove the sample before you continue.
+
+`linkdatagen run` also checks sex and relatedness. By default it only warns, and it still writes the MERLIN files. Read every warning. To stop the run when it finds a problem, use `--sex-check fail` and `--relatedness-check fail`.
 
 ## Step 6. Worked example on a simulated family
 
-The repository has a script that simulates a three-generation family of 14 people, 12 of them with calls, over chromosomes 1, 2 and X, using a fixed seed. It writes a VCF, a synthetic annotation on a 1 cM per Mb map, and a pedigree for each of two planted traits.
+The script `scripts/simulate_family.py` simulates a three-generation family of 14 people on chromosomes 1, 2 and X. Twelve of them have calls. It writes a VCF, a synthetic annotation with a map of 1 cM per Mb, and one pedigree for each of two planted traits. One trait is dominant and fully penetrant, at 31 cM on chromosome 1. The other is X-linked recessive. The data are not real, and a fixed seed gives the same family each time.
 
-A fully penetrant dominant trait is planted on chromosome 1 at 31 cM, and an X-linked recessive trait on X. Nothing in the data is real.
-
-The script is `scripts/simulate_family.py` in the clone from Step 2, and it is a uv script, so `uv run` fetches what it needs.
+The script is in the clone from Step 2. `uv run` installs the packages that it needs.
 
 <!-- tutorial: run -->
 ```sh
@@ -219,11 +218,9 @@ The last line is:
 1800 sites called, 1800 after Mendel checks, 600 selected. Outputs in run
 ```
 
-Read the warnings. The first two are expected, because the first-generation founders have no data.
+The first two warnings are expected, because individuals 1 and 2 have no data. The third says that the relatedness check did not run. That check needs markers over at least 1,750 cM of the autosomes, and this family has 130 cM.
 
-The relatedness check needs the called markers to cover at least 1,750 cM of the autosomes, and this toy family has 130 cM, so the check did not run.
-
-The last line gives the markers called, the markers left after the Mendel checks and the markers selected by thinning to one per 0.3 cM bin. Here that is every third site, because the sites are 0.1 cM apart.
+The last line gives three counts: the markers called, the markers left after the Mendel checks, and the markers selected. The run selects one marker per 0.3 cM bin. The sites are 0.1 cM apart, so it selects every third site.
 
 ### Read the QC outputs
 
@@ -237,10 +234,10 @@ cat run/MendelErrorsPerSample.txt
 head -4 run/SNP_SelectedCountPerChromosome.txt
 ```
 
-- In `run.json`, `markers` gives the counts at each step, `vcf.ref_mismatch` should be 0, and `sample_matching.unmatched_individuals` lists individuals with no VCF sample. A `unknown_build_files` entry means that the VCF's contig lengths could not tell the build, so check the build yourself. The toy VCF is listed because its contig lengths match no known build.
-- In `chrX_HetRatioPerSample.txt`, the last column should be `ok` for every genotyped individual. Males have an X heterozygosity ratio near 0 and females near 1. Anything else means a wrong sex code or a mixed sample.
+- In `run.json`, `markers` gives the counts at each step, `vcf.ref_mismatch` must be 0, and `sample_matching.unmatched_individuals` lists individuals with no VCF sample. A `unknown_build_files` entry means that the VCF's contig lengths could not tell the build, so check the build yourself. The toy VCF is listed because its contig lengths match no known build.
+- In `chrX_HetRatioPerSample.txt`, the last column must be `ok` for every genotyped individual. Males have an X heterozygosity ratio near 0 and females near 1. Anything else means a wrong sex code or a mixed sample.
 - In `MendelErrorsPerSample.txt`, one individual with many more errors than the others points to a sample swap or bad calls, and not to bad luck.
-- In `SNP_SelectedCountPerChromosome.txt`, every chromosome that you expect should have markers, and the mean heterozygosity should be near 0.5 for a common-variant panel. The toy family has chromosomes 1, 2 and X, so the other chromosomes show 0 markers.
+- In `SNP_SelectedCountPerChromosome.txt`, every chromosome that you expect must have markers, and the mean heterozygosity is near 0.5 for a common-variant panel. The toy family has chromosomes 1, 2 and X, so the other chromosomes show 0 markers.
 
 For a real run, read the other tables as well. The [troubleshooting page](troubleshooting.md) says what to do when a check looks wrong, and the [sections on checking a run](wgs.md#checking-a-run) in the WGS guide explain the relatedness, population-fit and absolute sex checks.
 
@@ -294,7 +291,15 @@ merlin_2_dominant-parametric.tbl -4.487 61
 merlin_23_dominant-parametric.tbl -2.2077 37.2
 ```
 
-Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM and the LOD is highest from 23.3 to 32.8 cM, so the peak lies inside the planted segment. Chromosomes 2 and X have no positive LOD. The curve is flat at the top, within the planted segment, because there the trait segregates exactly with the disease haplotype and this small family has few meioses to tell positions apart. The `-parametric.tbl` files from the genome scripts in `genome/` are read in the same way. For real data, a peak is a place to look closer, not a result. Look at how many families and meioses support it, whether the markers in the region are called in the whole family, and whether another model fits as well. [Troubleshooting](troubleshooting.md) covers what to do if all LODs are near 0 or MERLIN reports many unlikely genotypes.
+Chromosome 1 has a maximum LOD of 2.41 at 28.1 cM. This is inside the interval from 23.3 to 32.8 cM where the simulation predicts the highest LOD. The curve is flat there, because this small family has too few meioses to separate the positions. Chromosomes 2 and X have no positive LOD.
+
+In real data, a peak is a place to look closer, not a result. Ask these questions:
+
+- How many families and meioses support the peak?
+- Do all family members have calls at the markers in the region?
+- Does another model fit as well?
+
+The scripts in `genome/` write `-parametric.tbl` files that you read in the same way. If all LODs are near 0, or MERLIN reports many unlikely genotypes, read [Troubleshooting](troubleshooting.md).
 
 ### Plot the LOD across the genome
 
@@ -311,9 +316,7 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 A genome-wide whole-genome run is often too large to run locally. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 
-These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory depends mostly on the number of sites in the annotation, and it grows further with the size of the VCF. A small VCF still needs more than 32 GB with a release annotation, as [PLINK data](plink.md) reports for chip data.
-
-A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains.
+We measured genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and takes up to 3 hours. A trio of gVCFs, cut down to the annotation's sites first, used 46 GB and took 65 minutes (see [Linkage from whole-genome sequencing](wgs.md)). Memory depends mostly on the number of sites in the annotation, so a small VCF still needs more than 32 GB.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 
@@ -343,7 +346,7 @@ The MERLIN scripts use much less than the run itself for a small family, but the
 
 The scripts need `param.tbl`, which holds your disease model. Write it beforehand, in a folder of your own, because the run's `merlin/` folder does not exist until the first job has finished. The job copies it in and runs the chromosomes one after the other.
 
-A first request of 8 GB and 4 hours is a guess to adjust for your pedigree after a first run. These figures were not measured.
+For the MERLIN job, start with 8 GB and 4 hours, then adjust for your pedigree. We did not measure these two values.
 
 <!-- tutorial: skip-hpc -->
 ```bash

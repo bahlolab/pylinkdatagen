@@ -1,6 +1,6 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN and PLINK.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map, so that the markers are close to linkage equilibrium (statistically independent). Finally, it writes input files for MERLIN and PLINK.
 
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, array data from PLINK files, and array annotations from chip manifests.
 
@@ -11,21 +11,21 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install "https://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.2.0"
 linkdatagen --help
 ```
 
 To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from "https://git@github.com/bahlolab/pylinkdatagen@v0.2.0" linkdatagen --help
+uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.2.0" linkdatagen --help
 ```
 
 The [tutorial](docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.
 
 ## Quick start
 
-You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the annotation(s) attached to the (release)[https://github.com/bahlolab/pylinkdatagen/releases]. The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+You need a six-column pedigree file and one or more GRCh38 VCF, BCF or gVCF files. You also need an annotation from the [release](https://github.com/bahlolab/pylinkdatagen/releases). The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
 
 ```sh
 linkdatagen run \
@@ -47,11 +47,11 @@ uv run pytest
 uv run linkdatagen --help
 ```
 
-Compatibility with the Perl tool is tested against a containerised copy of it running on public test data; see [docs/testing.md](docs/testing.md).
+Compatibility with the Perl tool is tested against a containerised copy of it running on public test data. See [docs/testing.md](docs/testing.md).
 
 ## Credits
 
-LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself; [docs/credits.md](docs/credits.md) says how.
+LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself. [docs/credits.md](docs/credits.md) says how.
 
 ## References
 

@@ -1,10 +1,7 @@
 r"""Chromosome names and numbers, genome builds and pseudoautosomal regions.
 
-r997 numbers chromosomes in `split_snps_to_chromos` (linkdatagen.pl L3887-3925), and
-its sorting, selection and linkage writers all use that numbering, as
-`chromosome_numbers` does here. Its Mendel and sex checks (`mendelian_errors`,
-L2963-3762) match names with their own patterns (`eq "X"`, `=~ /X\z/`), kept in
-`pylinkdatagen.qc.chromosome_classes`.
+`chromosome_numbers` follows r997's `split_snps_to_chromos`. r997's Mendel and sex
+checks match names with their own patterns, kept in `pylinkdatagen.qc.chromosome_classes`.
 """
 
 import re
@@ -18,16 +15,15 @@ AUTOSOMES = tuple(str(c) for c in range(1, 23))
 AUTOSOMES_AND_X = (*AUTOSOMES, "X")
 
 X_CHROMOSOME = 23
-"""r997 numbers chromosomes 1 to 22, then X as 23."""
 
+# Chromosome number for markers r997 never orders or selects (Y, MT, XY, ...).
 OTHER = 0
-"""Chromosome number for markers r997 never orders or selects (Y, MT, XY, ...)."""
 
+# X pseudoautosomal regions (1-based, inclusive) by build.
 PSEUDOAUTOSOMAL = {
     "GRCh37": ((60_001, 2_699_520), (154_931_044, 155_260_560)),
     "GRCh38": ((10_001, 2_781_479), (155_701_383, 156_030_895)),
 }
-"""X pseudoautosomal regions (1-based, inclusive) by build."""
 
 # Sequence lengths of the assembled chromosomes, as given in the NCBI assembly
 # reports for GRCh37.p13 (GCF_000001405.25) and GRCh38.p14 (GCF_000001405.40).
@@ -50,7 +46,6 @@ CHROMOSOME_LENGTHS = {
         "21": 46_709_983, "22": 50_818_468, "X": 156_040_895,
     },
 }  # fmt: skip
-"""Lengths in bp of chromosomes 1 to 22 and X by build."""
 
 BUILD_ALIASES = {
     "grch37": "GRCh37",
@@ -60,7 +55,6 @@ BUILD_ALIASES = {
     "grch38": "GRCh38",
     "hg38": "GRCh38",
 }
-"""Lower-case build name prefixes and the build they mean."""
 
 
 def canonical_build(name: str) -> str | None:
@@ -82,11 +76,7 @@ def pseudoautosomal_regions(build: str) -> tuple[tuple[int, int], ...]:
 
 
 def contig_build(lengths: Mapping[str, int]) -> str | None:
-    """The known build matching every declared length of chromosomes 1 to 22 and X.
-
-    `lengths` is keyed by bare chromosome name; other contigs are ignored. None when
-    no such chromosome is declared or the lengths match no single known build.
-    """
+    """The known build matching every declared length of chromosomes 1 to 22 and X, or None."""
     declared = {c: n for c, n in lengths.items() if c in AUTOSOMES_AND_X}
     if not declared:
         return None
@@ -108,14 +98,8 @@ def bare_chroms(chrom: pl.Expr) -> pl.Expr:
 
 
 def chromosome_numbers(chrom: pl.Expr) -> pl.Expr:
-    """r997's chromosome number (1-23, or `OTHER`) for annotation chromosome names.
-
-    Names with no digit are X (23) when they end in X and `OTHER` otherwise; names
-    with a digit take the number at their start, as Perl numifies them (so
-    `1_random` is 1), and `OTHER` when that is not 1 to 23.
-    """
+    """r997's chromosome number (1-23, or `OTHER`), numified as Perl does (`1_random` is 1)."""
     lead = chrom.str.extract(r"^\s*(\d+)", 1).cast(pl.Int64, strict=False)
-    # A null name, or one with no digit, has a null `lead` and so falls to OTHER.
     return (
         pl.when(~chrom.str.contains(r"\d") & chrom.str.ends_with("X"))
         .then(pl.lit(X_CHROMOSOME, pl.Int64))

@@ -1,7 +1,6 @@
 """Write output files atomically: to `<name>.part`, then renamed into place.
 
-A run that fails part-way leaves `.part` files rather than complete-looking but
-truncated outputs.
+A run that fails part-way leaves `.part` files rather than truncated outputs.
 """
 
 import gzip
@@ -13,17 +12,12 @@ from typing import TextIO
 
 
 def part_path(path: Path) -> Path:
-    """Where a file is written before it is renamed into place."""
     return path.with_name(f"{path.name}.part")
 
 
 @contextmanager
 def open_text(path: Path, *, compress: bool) -> Generator[TextIO]:
-    """Open `path` for text, as gzip if `compress`.
-
-    The gzip header holds no time stamp and no file name, so the same text always
-    gives the same bytes, and a published checksum can be reproduced.
-    """
+    """Open for text, as gzip with no time stamp or name so checksums reproduce."""
     if not compress:
         with path.open("w") as handle:
             yield handle
@@ -44,10 +38,7 @@ def write_lines(
     terminator: str = "\n",
     compress: bool = False,
 ) -> None:
-    """Write each line followed by `terminator`, after an optional header line.
-
-    With `terminator=""` lines are written as given. `compress` writes gzip.
-    """
+    """Write each line followed by `terminator`, after an optional header line."""
     part = part_path(path)
     with open_text(part, compress=compress) as handle:
         if header is not None:
@@ -57,5 +48,4 @@ def write_lines(
 
 
 def write_text(path: Path, text: str, *, compress: bool = False) -> None:
-    """Write a string as the whole file."""
     write_lines(path, [text], terminator="", compress=compress)

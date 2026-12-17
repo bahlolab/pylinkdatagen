@@ -1,7 +1,6 @@
 """Join genotypes to the annotation and recode Illumina allele calls.
 
-Follows r997 `check_geno_markers` (linkdatagen.pl L2667-2715) and
-`recode_illumina_data` (L2859-2943).
+Follows r997 `check_geno_markers` and `recode_illumina_data`.
 """
 
 import dataclasses
@@ -39,10 +38,7 @@ class MatchReport:
 def intersect[G: MarkerCalls](
     markers: Markers, genotypes: G
 ) -> tuple[Markers, G, MatchReport]:
-    """Keep markers present in both inputs, in annotation order.
-
-    Marker IDs must be unique in both; apply `dedupe_last` to the annotation first.
-    """
+    """Keep markers present in both inputs, in annotation order. IDs must be unique."""
     if (duplicate := markers.duplicate_id()) is not None:
         raise ValueError(
             f"intersect needs unique annotation IDs ({duplicate} repeats); "
@@ -72,7 +68,6 @@ def intersect[G: MarkerCalls](
 
 
 def complement(alleles: pl.Expr) -> pl.Expr:
-    """The complementary base on the other strand."""
     return alleles.replace_strict(COMPLEMENT, default=None)
 
 
@@ -100,9 +95,7 @@ def top_strand_alleles(markers: Markers) -> pl.DataFrame:
 def check_unambiguous(markers: Markers, alleles: pl.DataFrame) -> None:
     """Raise unless each legacy Illumina SNP's first Top-strand allele is A.
 
-    r997 recodes legacy files assuming this, which holds for every unambiguous SNP
-    and fails for C/G SNPs kept with `keep_ambiguous`. SNPs whose `snp_type` could
-    not be parsed are skipped; their calls become missing.
+    r997 assumes this, which fails for C/G SNPs kept with `keep_ambiguous`.
     """
     if markers.format is not AnnotationFormat.ILLUMINA_LEGACY:
         return
@@ -128,11 +121,7 @@ def flip_bottom_strand_frequencies(markers: Markers) -> Markers:
 
 
 def allele_b_frequencies(markers: Markers, populations: tuple[str, ...]) -> Markers:
-    """The markers with each of `populations` giving the frequency of allele B.
-
-    Legacy annotations give allele A; the population fit counts allele B, as the
-    recoded genotypes do. Markers that already hold allele B are returned as they are.
-    """
+    """The markers with each of `populations` giving the frequency of allele B."""
     if markers.freq_allele == "B":
         return markers
     frame = markers.frame.with_columns(
@@ -145,8 +134,8 @@ def allele_b_frequencies(markers: Markers, populations: tuple[str, ...]) -> Mark
     return dataclasses.replace(markers.with_frame(frame), freq_allele="B")
 
 
+# Code of an allele that is not one character. It is no Unicode code point.
 NO_ALLELE = np.uint32(0xFFFF_FFFF)
-"""Code of an allele that is not one character; it is no Unicode code point."""
 
 
 def allele_codes(alleles: pl.Series) -> np.ndarray:
@@ -161,11 +150,9 @@ def allele_codes(alleles: pl.Series) -> np.ndarray:
 def recode_illumina(
     markers: Markers, calls: AlleleCalls
 ) -> tuple[Markers, Genotypes, int]:
-    """Recode matched Top-strand allele pairs to -1/0/1/2.
+    """Recode matched Top-strand allele pairs to -1/0/1/2 (x < y: `xx` 0, `xy` 1, `yy` 2).
 
-    With alleles ordered alphabetically as x < y, `xx` is 0, `xy` is 1, `yy` is 2 and
-    `--` is missing. Any other pair also becomes missing and is counted, as r997
-    reports it. Returns the markers with frequencies flipped where r997 flips them.
+    Any pair other than these and `--` becomes missing and is counted.
     """
     alleles = top_strand_alleles(markers)
     check_unambiguous(markers, alleles)

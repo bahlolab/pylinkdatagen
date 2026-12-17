@@ -1,32 +1,22 @@
 """MERLIN's bit complexity for the pedigree a run writes.
 
-MERLIN works over every pattern of gene flow in a family, and the work grows as 2 to
-the power 2n - f, where n is the number of non-founders and f the number of founders.
-By default it skips a family above `MERLIN_MAX_BITS` bits. In a family with more than
-two generations, MERLIN 1.1.2 prints a count one bit lower for each founder couple, so
-2n - f is an upper bound on what MERLIN uses. MERLIN does not subtract a bit for a
-founder with no children in the family, so such a founder is left out of f. MINX
-counts fewer bits again on X; this module gives the autosomal count.
+Work grows as 2^(2n - f): n non-founders, f founders with children in the family.
+2n - f is an upper bound, because MERLIN 1.1.2 counts one bit less per founder couple
+in families of over two generations. This is the autosomal count (MINX counts fewer).
 """
 
 from collections import Counter
 
 import polars as pl
 
+# The largest bit count MERLIN analyses without `--bits:<n>`.
 MERLIN_MAX_BITS = 24
-"""The largest bit count MERLIN analyses without `--bits:<n>`."""
 
 NO_PARENT = "0"
 
 
 def family_bits(pedigree: pl.DataFrame) -> dict[str, int]:
-    """2n - f of each family in the pedigree, in file order.
-
-    A founder is a row with both parents `0`; every other row is a non-founder. Only a
-    founder who is a parent of someone in the family is subtracted, as MERLIN does not
-    subtract a childless one. Each non-founder has at most two parents, so the count
-    is never below 0.
-    """
+    """2n - f of each family, in file order. Childless founders are not subtracted."""
     founder_ids: dict[str, set[str]] = {}
     parent_ids: dict[str, set[str]] = {}
     non_founders: Counter[str] = Counter()

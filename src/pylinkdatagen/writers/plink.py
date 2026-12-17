@@ -1,10 +1,7 @@
 """PLINK text files: r997's `-prog pl` (linkdatagen.pl L5995-6141).
 
-`plink.map` and `plink.ped` for every chromosome slot written, with X as chromosome
-23. Fields are space-separated and every line ends with a space, as in r997. Allele 1
-is allele A, so a call coded 0 prints as `1 1` and a missing call as `0 0`.
-
-r997's `-plSim` (simulated founders drawn with Perl's `rand`) is not ported.
+X is chromosome 23, every line ends with a space and allele 1 is allele A. r997's
+`-plSim` (Perl `rand` founders) is not ported.
 """
 
 from enum import StrEnum
@@ -19,19 +16,16 @@ from pylinkdatagen.writers.common import (
     individual_calls,
 )
 
+# Printed call by code + 1 (missing, AA, AB, BB).
 CALL_TEXT = np.array(["0 0 ", "1 1 ", "1 2 ", "2 2 "])
-"""Printed call by code + 1 (missing, AA, AB, BB)."""
 
 
 class PlinkSamples(StrEnum):
     """Which pedigree rows `plink.ped` holds: r997's `-plOutput`."""
 
     GENOTYPED = "genotyped"
-    """Genotyped rows only (r997's default)."""
     ALL = "allSamples"
-    """Every row; ungenotyped rows have all calls missing."""
-    FOUNDERS = "makeAllFounders"
-    """Genotyped rows with parents set to 0, so all count as founders."""
+    FOUNDERS = "makeAllFounders"  # genotyped rows with parents set to 0
 
 
 def write_plink(
@@ -83,17 +77,14 @@ def write_ped(
 
 FREQUENCY_FILE = "plink.frq"
 FREQUENCY_HEADER = "CHR SNP A1 A2 MAF NCHROBS"
+# `NCHROBS`: the panel size is unknown and PLINK 1.9 and plink2 accept any value.
 NO_OBSERVATIONS = 0
-"""`NCHROBS` of every marker. The panel's sample size is not known, and PLINK 1.9 and
-plink2 read the file with any value."""
 
 
 def write_plink_frequencies(directory: Path, data: LinkageData) -> None:
-    """`plink.frq`: the panel frequency of allele 1 of each marker in `plink.map`.
+    """`plink.frq` in PLINK 1.9 `--freq` layout (see docs/outputs.md).
 
-    The layout is that of PLINK 1.9 `--freq`, which PLINK 1.9 reads with `--read-freq`
-    and plink2 reads once every marker has both allele codes (see docs/outputs.md). A1 and A2 are the allele codes of `plink.ped` (1 is allele A, 2 is
-    B), and MAF is the frequency of A1, which may be above 0.5.
+    MAF is the panel frequency of A1 (allele A), which may be above 0.5.
     """
     directory.mkdir(parents=True, exist_ok=True)
     markers = data.markers[data.written_rows()]

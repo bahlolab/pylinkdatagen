@@ -1,17 +1,7 @@
-"""The sex check and Mendelian error checks r997 runs before marker selection.
+"""The sex check and Mendelian error checks, after r997 `mendelian_errors` (L2963-3762).
 
-Follows r997 `mendelian_errors` (linkdatagen.pl L2963-3762), which does both in one
-pass. The sex check (L3027-3142) measures each genotyped individual's heterozygosity
-on X and call rate on Y, with a z-score against the mean of the same sex; it also
-sets heterozygous male X calls to missing and counts each as an error. The Mendel
-check (L3282-3401) then compares each genotyped child that has a genotyped parent
-with its parents, on the calls left after that wipe. The action chosen for SNPs with
-errors (L3687-3755) keeps them, removes them, or wipes them in the families that
-show the error.
-
-r997 tests chromosome names with two patterns: the sex check takes names ending in
-X, the male-child Mendel rule and the per-chromosome counts take names equal to X.
-With `chr` prefixes stripped these agree; both are kept so the port follows r997.
+r997 tests chromosome names with two patterns: the sex check takes names ending in X,
+the male-child Mendel rule and per-chromosome counts take names equal to X.
 """
 
 import dataclasses
@@ -38,64 +28,31 @@ from pylinkdatagen.options import MendelAction, SexCheckPolicy, WfhbsMode
 from pylinkdatagen.stats import sequential_mean
 
 SEX_Z_LIMIT = 5.0
-"""r997 stops when a sex-specific z-score is above this in absolute value."""
 
 MALE = 1
 FEMALE = 2
 SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
-"""Pedigree sex codes as the words used in messages and tables."""
+# X-to-autosome heterozygosity ratio limits. Public WGS males had ratios under 0.01,
+# females about 0.6 to 1 (all-sites and variant-only routes).
 MALE_MAX_X_HET_RATIO = 0.2
-"""Below this X-to-autosome heterozygosity ratio, an individual is inferred male.
-
-The ratio is heterozygosity on X (outside the pseudoautosomal regions) over
-heterozygosity on chromosomes 1 to 22, on called genotypes. A male has one X, so
-his X heterozygotes are calling errors: on public WGS families males had X
-heterozygosity of 0.0000 to 0.0007, a ratio well under 0.01 on any calling route.
-The limit leaves room for a noisy male without reaching any female.
-"""
 FEMALE_MIN_X_HET_RATIO = 0.4
-"""Above this X-to-autosome heterozygosity ratio, an individual is inferred female.
-
-On public WGS families females had X heterozygosity of 0.14 to 0.18 when every
-site is called and 0.35 to 0.41 when only variant sites are, which is about 0.6
-to 1 times their autosomal heterozygosity on the same route (X carries less
-diversity than the autosomes). The limit sits well below that range. A ratio
-between the two limits is ambiguous: a contaminated sample, a mixture, a sex
-chromosome aneuploidy or mosaic, or too few X markers.
-"""
+# Fewest calls for the ratio to infer a sex. 500 X calls give a standard error of
+# about 0.07 on the ratio at the lowest female X heterozygosity seen (0.14).
 MIN_X_CALLS = 500
-"""Fewest called X genotypes (outside the PARs) for the ratio to infer a sex.
-
-With fewer, the heterozygosity estimate is too noisy: at the lowest female X
-heterozygosity seen (0.14, all-sites route) 500 calls give a standard error of
-about 0.016, or about 0.07 on the ratio, so a female at a ratio of 0.6 is three
-standard errors above `FEMALE_MIN_X_HET_RATIO`. A run restricted to a short X
-region, or a sample with few X calls, is left unchecked instead of flagged.
-"""
 MIN_AUTOSOME_CALLS = 1_000
-"""Fewest called genotypes on chromosomes 1 to 22 for the ratio to infer a sex.
-
-The autosomal rate is the ratio's denominator; 1,000 calls keep its relative
-standard error near 6% at the lowest autosomal heterozygosity expected (about
-0.2 on an all-sites route).
-"""
+# Inferred sex codes: between the two limits, and no ratio or too few calls.
 AMBIGUOUS = 0
-"""Inferred sex code when the ratio lies between the male and female limits."""
 NOT_INFERRED = -1
-"""Inferred sex code when the ratio cannot be computed or rests on too few calls."""
+# Markers counted at a time, so whole-genome call matrices are never copied.
 CHUNK_ROWS = 1 << 20
-"""Markers counted at a time, so whole-genome call matrices are never copied."""
 INFERRED_LABELS = {
     NOT_INFERRED: "na",
     AMBIGUOUS: "ambiguous",
     MALE: "male",
     FEMALE: "female",
 }
-"""Inferred sex codes as the words used in messages and tables."""
-X_SLOT = 22
-"""Chromosome slot of X; 0 to 21 are chromosomes 1 to 22."""
-NO_SLOT = -1
-"""Slot of chromosomes r997 does not count (Y, MT and others)."""
+X_SLOT = 22  # 0 to 21 are chromosomes 1 to 22
+NO_SLOT = -1  # chromosomes r997 does not count (Y, MT and others)
 
 
 class SexCheckWarning(LinkdatagenWarning):
@@ -107,13 +64,10 @@ class ChromosomeClasses:
     """Per-marker chromosome tests, matching r997's patterns on the name."""
 
     numbered: np.ndarray
-    """The name contains a digit."""
     x_suffix: np.ndarray
     """The name ends in X (r997's sex-check pattern)."""
     x: np.ndarray
-    """The name is exactly `X`."""
     y: np.ndarray
-    """The name is exactly `Y`."""
     slot: np.ndarray
     """0 to 21 for chromosomes 1 to 22, 22 for `X`, -1 otherwise."""
     group: np.ndarray
@@ -137,24 +91,18 @@ class SexCheck:
     sex: np.ndarray
     genotyped: np.ndarray
     x_het_rate: np.ndarray
-    """Heterozygous calls over called genotypes on chromosomes ending in X."""
     z: np.ndarray
     """X heterozygosity standardised against the mean of the same sex."""
     y_call_rate: np.ndarray
-    """Called genotypes over the number of Y SNPs."""
     y_snps: int
     autosome_het_rate: np.ndarray
-    """Heterozygous calls over called genotypes on chromosomes 1 to 22."""
     x_het_ratio: np.ndarray
-    """`x_het_rate` over `autosome_het_rate`: the absolute sex check's statistic."""
     inferred_sex: np.ndarray
-    """Sex inferred from `x_het_ratio`: MALE, FEMALE, AMBIGUOUS or NOT_INFERRED."""
+    """MALE, FEMALE, AMBIGUOUS or NOT_INFERRED."""
     x_snps: int
-    """Markers on chromosomes ending in X."""
     x_calls: np.ndarray
     """Called genotypes on chromosomes ending in X (0 where not genotyped)."""
     autosome_calls: np.ndarray
-    """Called genotypes on chromosomes 1 to 22 (0 where not genotyped)."""
 
     def unchecked(self, row: int) -> str | None:
         """Why a genotyped row's ratio is not used to infer a sex, or None."""
@@ -179,7 +127,6 @@ class SexCall:
     x_het_ratio: float | None
     inferred: str
     flag: str | None
-    """Why the individual is flagged, or None."""
 
 
 @dataclass(frozen=True)
@@ -192,11 +139,9 @@ class MaskedX:
 
 @dataclass(frozen=True)
 class MendelCheck:
-    """Mendelian errors, including heterozygous male X calls, and the wiped calls.
+    """Mendelian errors (markers by genotyped samples) and the male-X-wiped calls.
 
-    `errors` is markers by genotyped samples: True where that sample's call is an
-    error (a male X heterozygote, or a child inconsistent with its parents). The
-    per-row arrays follow pedigree order and are 0 or False where not genotyped.
+    Per-row arrays follow pedigree order and are 0 or False where not genotyped.
     """
 
     errors: np.ndarray
@@ -210,27 +155,20 @@ class MendelCheck:
     called: np.ndarray
     """Called genotypes on chromosomes 1 to 22 and X, before the male X wipe."""
     called_x: np.ndarray
-    """Called genotypes on chromosome X, before the male X wipe."""
     classes: ChromosomeClasses
-    """Chromosome tests of each marker."""
     families: tuple[str, ...]
     """Families with a genotyped member, in pedigree order."""
     member_of: np.ndarray
-    """Index into `families` of each genotyped sample."""
     family_flags: np.ndarray
     """Markers by families: an error in any member of the family."""
 
     @property
     def snp_errors(self) -> np.ndarray:
-        """Number of errors at each marker, over all samples."""
         return self.errors.sum(axis=1)
 
 
 def chromosome_classes(markers: Markers) -> ChromosomeClasses:
-    """Classify each marker's chromosome name as r997's checks do.
-
-    Each distinct name is classified once, then joined back to the markers.
-    """
+    """Classify each marker's chromosome name as r997's checks do."""
     chrom = pl.col("chrom")
     names = markers.frame.select(chrom.unique()).with_columns(
         chrom.str.contains(r"\d").fill_null(False).alias("numbered"),
@@ -271,8 +209,7 @@ def pedigree_sexes(pedigree: Pedigree) -> np.ndarray:
 def sex_z_scores(het_rate: np.ndarray, sex: np.ndarray) -> np.ndarray:
     """Standardise X heterozygosity within each sex; NaN for unknown sex or no X.
 
-    The variance is that of a proportion, mean * (1 - mean) / n. A zero mean gives
-    z = 0, as in r997; a mean of 1 is an error, where r997 dies dividing by zero.
+    A zero mean gives z = 0, as in r997. A mean of 1 is an error, where r997 dies.
     """
     z = np.full(het_rate.shape, np.nan)
     for code in (MALE, FEMALE):
@@ -301,11 +238,7 @@ def per_row(values: np.ndarray, genotyped: np.ndarray, fill: float) -> np.ndarra
 
 
 def masked_counts(calls: np.ndarray, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Called and heterozygous genotypes per sample over the markers in `rows`.
-
-    The matrix is read `CHUNK_ROWS` markers at a time, so at most one chunk is
-    copied however many markers `rows` selects.
-    """
+    """Called and heterozygous genotypes per sample over the markers in `rows`."""
     called = np.zeros(calls.shape[1], dtype=np.int64)
     hets = np.zeros(calls.shape[1], dtype=np.int64)
     for start in range(0, calls.shape[0], CHUNK_ROWS):
@@ -322,11 +255,7 @@ def rate(numerator: np.ndarray, denominator: np.ndarray) -> np.ndarray:
 
 
 def het_ratio(x_rate: np.ndarray, autosome_rate: np.ndarray) -> np.ndarray:
-    """X heterozygosity over autosomal heterozygosity.
-
-    NaN where either rate is NaN or the autosomal rate is 0; 0 where the X rate
-    is 0 and the autosomal rate is not.
-    """
+    """X over autosomal heterozygosity, NaN where the autosomal rate is 0 or NaN."""
     with np.errstate(invalid="ignore", divide="ignore"):
         return np.where(autosome_rate > 0, x_rate / autosome_rate, np.nan)
 
@@ -343,19 +272,13 @@ def infer_sex(ratio: np.ndarray) -> np.ndarray:
 
 
 def enough_calls(x_calls: np.ndarray, autosome_calls: np.ndarray) -> np.ndarray:
-    """Whether each individual has enough X and autosomal calls to infer a sex."""
     return (x_calls >= MIN_X_CALLS) & (autosome_calls >= MIN_AUTOSOME_CALLS)
 
 
 def checked_z_scores(
     het_rate: np.ndarray, sex: np.ndarray, policy: SexCheckPolicy
 ) -> np.ndarray:
-    """The z-scores under `policy`, each sex on its own; NaN where undefined.
-
-    `fail` lets the error stop the run. `warn` and `off` set NaN for a sex whose
-    z-scores cannot be computed and still score the other sex. `warn` also warns,
-    and the message names that sex; `off` is silent.
-    """
+    """The z-scores under `policy`; `warn` and `off` set NaN for a sex that fails."""
     if policy is SexCheckPolicy.FAIL:
         return sex_z_scores(het_rate, sex)
     z = np.full(het_rate.shape, np.nan)
@@ -376,13 +299,7 @@ def checked_z_scores(
 def sex_check(
     inputs: QcInputs, policy: SexCheckPolicy = SexCheckPolicy.FAIL
 ) -> SexCheck:
-    """The sex-check statistics of each individual.
-
-    These are r997's X heterozygosity, sex-specific z-score and Y call rate, and
-    the absolute check's X-to-autosome heterozygosity ratio and inferred sex.
-    `policy` decides what happens when the z-scores cannot be computed (see
-    `checked_z_scores`); the default stops, as r997 does.
-    """
+    """r997's sex-check statistics plus the X-to-autosome ratio and inferred sex."""
     genotypes, classes = inputs.genotypes, inputs.classes
     sex = pedigree_sexes(inputs.pedigree)
     genotyped = inputs.samples.genotyped_mask()
@@ -434,10 +351,7 @@ def inference_phrase(inferred: int) -> str:
 def ratio_flag(recorded: int, inferred: int, has_x: bool) -> str | None:
     """Why one genotyped individual fails the absolute sex check, or None.
 
-    Unknown recorded sex is flagged whenever the run has X markers, since MINX
-    needs a sex; the reason gives the inferred sex, if any. Otherwise an
-    ambiguous ratio, or an inferred sex other than the recorded one, is flagged;
-    a sex that is not inferred (NOT_INFERRED) is not.
+    Unknown recorded sex is flagged whenever there are X markers, as MINX needs a sex.
     """
     if not has_x:
         return None
@@ -473,7 +387,6 @@ def ungenotyped_unknown_sex(check: SexCheck) -> np.ndarray:
 
 
 def finite_or_none(value: float) -> float | None:
-    """A float for JSON, with NaN as None."""
     return None if np.isnan(value) else float(value)
 
 
@@ -503,10 +416,7 @@ def sex_calls(check: SexCheck, frame: pl.DataFrame) -> list[SexCall]:
 def enforce_sex_check(
     check: SexCheck, pedigree: Pedigree, policy: SexCheckPolicy = SexCheckPolicy.WARN
 ) -> None:
-    """Warn about, or stop on, individuals failing r997's z-score sex check.
-
-    r997 always stops; `warn` (the default) reports each one and carries on.
-    """
+    """Warn about, or stop on, individuals failing the z-score check (r997 stops)."""
     if policy is SexCheckPolicy.OFF:
         return
     for row in sex_check_failures(check):
@@ -538,8 +448,7 @@ def mask_unknown_sex_x(
 ) -> Genotypes:
     """`genotypes` with the X calls of genotyped individuals of unknown sex missing.
 
-    A male of unknown sex would otherwise be checked as a female on X, and his
-    hemizygous calls would conflict with his father's.
+    Otherwise a male of unknown sex is checked as a female on X.
     """
     columns = samples.columns_of(unknown_sex_rows(check))
     if columns.size == 0:
@@ -552,11 +461,7 @@ def mask_unknown_sex_x(
 def check_masked_calls(
     genotypes: Genotypes, masked: list[MaskedX], check: SexCheck, samples: SampleMap
 ) -> None:
-    """Stop if masking X left no call at all; warn of masked individuals left bare.
-
-    `genotypes` are the calls after `mask_unknown_sex_x`. Both cases come from
-    individuals of unknown sex whose only calls were on X.
-    """
+    """Stop if masking X left no call at all; warn of masked individuals left bare."""
     if not (genotypes.calls != MISSING).any():
         names = ", ".join(f"{m.fid} {m.iid}" for m in masked)
         raise InputError(
@@ -587,7 +492,6 @@ def masked_individuals(check: SexCheck, pedigree: Pedigree) -> list[MaskedX]:
 
 
 def ratio_clause(ratio: float) -> str:
-    """The ratio in parentheses for a message, or nothing when it is NaN."""
     if np.isnan(ratio):
         return ""
     return f" (X heterozygosity {ratio:.3f} times autosomal)"
@@ -610,10 +514,7 @@ def enforce_absolute_sex_check(
 ) -> None:
     """Apply `policy` to the absolute sex check's flags; `linkdatagen run` only.
 
-    Flagged genotyped individuals stop the run under `fail` and are reported
-    under `warn`, where `mask_unknown_sex_x` then sets the X calls of those of
-    unknown sex missing. Individuals without genotypes and of unknown sex are only
-    warned about, under either policy. `off` skips both.
+    Ungenotyped individuals of unknown sex are only warned about, under either policy.
     """
     if policy is SexCheckPolicy.OFF:
         return
@@ -642,7 +543,6 @@ def parent_columns(pedigree: Pedigree, samples: SampleMap) -> tuple[np.ndarray, 
 def male_x_heterozygotes(
     calls: np.ndarray, x_suffix: np.ndarray, male: np.ndarray
 ) -> np.ndarray:
-    """Heterozygous calls of males on chromosomes ending in X."""
     return (calls == 1) & x_suffix[:, None] & male[None, :]
 
 
@@ -653,13 +553,9 @@ def trio_errors(
     father: np.ndarray,
     mother: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Calls of each child inconsistent with its genotyped parents.
+    """Error mask of each child against its genotyped parents, and whether checked.
 
-    The rules of r997 L3339-3394, on codes shifted so 0 is missing: a parent and
-    child homozygous for opposite alleles, or both parents homozygous for the same
-    allele and the child heterozygous. A son on X is checked against his mother
-    only, for opposite homozygotes. Returns the error mask and, per sample, whether
-    any check was possible.
+    Codes are shifted so 0 is missing. A son on X is checked against his mother only.
     """
     shifted = (calls + 1).astype(np.int8)
     absent = np.zeros(calls.shape[0], dtype=np.int8)
@@ -686,7 +582,6 @@ def wipe_male_x_heterozygotes(
 
 
 def set_missing(calls: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """A copy of `calls` with the masked calls missing."""
     out = calls.copy()
     out[mask] = MISSING
     return out
@@ -695,11 +590,7 @@ def set_missing(calls: np.ndarray, mask: np.ndarray) -> np.ndarray:
 def sample_error_counts(
     trio: np.ndarray, calls: np.ndarray, classes: ChromosomeClasses, sex: np.ndarray
 ) -> np.ndarray:
-    """r997's per-individual error count: trio errors plus X heterozygotes.
-
-    The X heterozygotes of every individual not recorded as female are added, so
-    individuals of unknown sex count theirs although their calls are kept.
-    """
+    """r997's per-individual error count: trio errors plus X hets of non-females."""
     x_hets = (calls[classes.x_suffix] == 1).sum(axis=0)
     return trio.sum(axis=0) + np.where(sex != FEMALE, x_hets, 0)
 
@@ -737,7 +628,6 @@ def reduce_families(
 
 
 def flag_families(errors: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
-    """Markers by families: whether any member of the family has an error there."""
     return reduce_families(errors, member_of, count, np.any)
 
 
@@ -773,12 +663,7 @@ def mendel_errors(inputs: QcInputs) -> MendelCheck:
 
 
 def mendel_action_calls(check: MendelCheck, action: MendelAction) -> Genotypes:
-    """Every marker's calls after r997's `-MendelErrors` action, before any removal.
-
-    Every action starts from the calls with heterozygous male X calls wiped.
-    `removeGPF` also sets to missing every genotyped member of a family with an
-    error at that SNP.
-    """
+    """Calls after the `-MendelErrors` action, before removal (`removeGPF` wipes families)."""
     genotypes = check.genotypes
     if action != MendelAction.REMOVE_GPF:
         return genotypes
@@ -804,11 +689,8 @@ def apply_mendel_action(
 def wfhbs_flags(calls: np.ndarray, member_of: np.ndarray, count: int) -> np.ndarray:
     """Markers by families: whether the family is homozygous by state there.
 
-    As r997 `removeWFHBS` (L2718-2853), a family is homozygous by state at a marker
-    when its genotyped members' calls are all missing or AA, or all missing or BB.
-    A family whose calls are all missing counts. Only families with a genotyped
-    member are tested (`MendelCheck.families`); r997 also counts families without
-    one as homozygous by state everywhere (divergence 36).
+    An all-missing family counts. r997 also counts families with no genotyped member
+    as homozygous by state everywhere (divergence 36).
     """
     missing = calls == MISSING
     no_b = reduce_families(missing | (calls == 0), member_of, count, np.all)
@@ -817,10 +699,7 @@ def wfhbs_flags(calls: np.ndarray, member_of: np.ndarray, count: int) -> np.ndar
 
 
 def wfhbs_markers(flags: np.ndarray, mode: WfhbsMode) -> np.ndarray:
-    """Markers to remove under `mode`, from the markers-by-families flags.
-
-    With no families tested, nothing is removed, as in r997.
-    """
+    """Markers to remove under `mode`; none when no family was tested."""
     if mode == WfhbsMode.OFF or flags.shape[1] == 0:
         return np.zeros(flags.shape[0], dtype=bool)
     if mode == WfhbsMode.UNION:
@@ -831,9 +710,7 @@ def wfhbs_markers(flags: np.ndarray, mode: WfhbsMode) -> np.ndarray:
 def wfhbs_mask(genotypes: Genotypes, check: MendelCheck, mode: WfhbsMode) -> np.ndarray:
     """Within-family homozygous-by-state markers to remove under `mode`.
 
-    r997 runs this after the Mendel action, on the calls that action left, so
-    `genotypes` must be the action's calls. The test is per marker, so the calls
-    may still hold markers that `removeSNPs` drops.
+    `genotypes` must be the Mendel action's calls, as r997 runs this after it.
     """
     if mode == WfhbsMode.OFF:
         return np.zeros(genotypes.calls.shape[0], dtype=bool)

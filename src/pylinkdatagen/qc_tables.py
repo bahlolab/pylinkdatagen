@@ -1,8 +1,4 @@
-"""The sex-check and Mendel tables r997 writes to `<outputDir>_tables/`.
-
-Layouts follow r997 `mendelian_errors` (linkdatagen.pl L2963-3762). The numbers come
-from `pylinkdatagen.qc`; the pedigree frame gives the row order.
-"""
+"""The sex-check and Mendel tables r997 writes to `<outputDir>_tables/`."""
 
 from collections.abc import Collection, Iterable
 from pathlib import Path
@@ -26,8 +22,7 @@ from pylinkdatagen.qc import (
 )
 
 RULE = "=" * 27
-X_HET_RATIOS = "chrX_HetRatioPerSample.txt"
-"""File name of the absolute sex-check table, which r997 does not write."""
+X_HET_RATIOS = "chrX_HetRatioPerSample.txt"  # r997 does not write it
 X_HET_RATIOS_HEADER = (
     "FID\tIID\tSex\tXCalls\tAutoCalls\tProHetX\tProHetAuto\tHetRatioX"
     "\tInferredSex\tFlag"
@@ -35,7 +30,6 @@ X_HET_RATIOS_HEADER = (
 
 
 def fixed4_or_na(value: float) -> str:
-    """`%1.4f`, or `na` for NaN."""
     return "na" if np.isnan(value) else fixed4(value)
 
 
@@ -45,7 +39,6 @@ def included_slots(regions: Collection[str] | None) -> list[int]:
 
 
 def id_rows(frame: pl.DataFrame) -> Iterable[tuple[str, str]]:
-    """(FID, IID) of each pedigree row."""
     return frame.select("fid", "iid").iter_rows()
 
 
@@ -67,11 +60,7 @@ def write_x_het_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
 
 
 def write_x_het_ratios(path: Path, frame: pl.DataFrame, check: SexCheck) -> None:
-    """`chrX_HetRatioPerSample.txt`: the absolute sex check, which r997 lacks.
-
-    Called X and autosomal genotypes, X and autosomal heterozygosity, their ratio,
-    the sex inferred from it and the flag cell (see `ratio_flag_cell`).
-    """
+    """`chrX_HetRatioPerSample.txt`: the absolute sex check, which r997 lacks."""
     flags = sex_ratio_flags(check)
     unknown = set(ungenotyped_unknown_sex(check).tolist())
     rows = (
@@ -135,10 +124,9 @@ def write_y_call_rates(path: Path, frame: pl.DataFrame, check: SexCheck) -> None
 def mendel_error_snps(
     markers: Markers, check: MendelCheck, regions: Collection[str] | None = None
 ) -> pl.DataFrame:
-    """SNPs with errors by chromosome, then position, then ID.
+    """SNPs with errors by chromosome, position, ID; names ending in X go after 22.
 
-    Chromosomes ending in X are listed together after 22; Y and others are not
-    listed. Missing positions and cM sort and print as 0, as Perl treats them.
+    Missing positions and cM sort and print as 0, as Perl treats them.
     """
     return (
         markers.frame.select(
@@ -243,8 +231,7 @@ def write_mendel_errors_per_chromosome(
 def write_wiped_genotypes(path: Path, markers: Markers, check: MendelCheck) -> None:
     """`familySpecificMendelianErrorGenotypesWiped.txt`, written for `removeGPF`.
 
-    Families in pedigree order, then SNPs in marker order; r997 writes both in Perl
-    hash order, so only the set of lines is comparable.
+    r997 writes Perl hash order, so only the set of lines is comparable.
     """
     flagged = np.flatnonzero(check.family_flags.any(axis=1))
     selected = markers.frame[flagged].select("chrom", f"pos{TEXT_SUFFIX}", "id")

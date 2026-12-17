@@ -18,13 +18,11 @@ from pylinkdatagen.io.output import write_text
 from pylinkdatagen.model import TEXT_SUFFIX, AnnotationFormat, Markers
 
 VERSION = "2"
-"""Version written in the `##linkdatagen_annotation` header line."""
 MAGIC = "##linkdatagen_annotation="
 SUPPORTED_VERSIONS = (VERSION,)
+# Fixed columns in file order. Sex-specific maps and population frequencies follow.
 COLUMNS = ("chrom", "pos", "id", "rsid", "ref", "alt", "allele_a", "allele_b", "cm")
-"""Fixed columns, in file order; sex-specific maps and population frequencies follow."""
 SEX_MAP_COLUMNS = ("cm_male", "cm_female")
-"""Optional sex-specific genetic positions, after `cm`."""
 MAP_COLUMNS = ("cm", *SEX_MAP_COLUMNS)
 REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
 MAP_DECIMALS = 6
@@ -38,8 +36,7 @@ class AnnotationHeader:
     meta: dict[str, str]
     columns: tuple[str, ...]
     populations: tuple[str, ...]
-    lines: int
-    """Lines before the data: the `##` lines plus the column line."""
+    lines: int  # lines before the data, including the column line
 
 
 def read_header(path: Path) -> AnnotationHeader:
@@ -77,12 +74,8 @@ def read_annotation_v2(
 ) -> tuple[Markers, AnnotationHeader]:
     """Read a version-2 annotation into `Markers` with allele-B frequencies.
 
-    Positions, the genetic position and the frequencies of `text_populations` are also
-    kept as read (`<column>_text`), for tables that print them exactly. When it is
-    None, every population keeps its text copy. The other populations and the
-    sex-specific maps are kept as numbers only, which is all a run needs of them, and
-    which saves most of the memory of a genome-wide file. The file is parsed in
-    blocks, as `read_tsv_blocks` does.
+    `pos`, `cm` and `text_populations` (None: all) also keep a `_text` copy. Other
+    columns are numbers only, which saves most of the memory of a genome-wide file.
     """
     header = read_header(path)
     maps = tuple(c for c in MAP_COLUMNS if c in header.columns)
@@ -143,12 +136,7 @@ def format_header(meta: Mapping[str, str]) -> str:
 
 
 def complement_text(text: str) -> str:
-    """1 minus a decimal frequency, as plain decimal text without trailing zeros and
-    with no rounding (`0.042` gives `0.958`, and `1.0` gives `0`).
-
-    The complement is taken from the text with decimal arithmetic, so no float
-    rounding enters. The text itself is exact for any number of decimals.
-    """
+    """1 minus a decimal frequency, exact, without trailing zeros (`1.0` gives `0`)."""
     return format((Decimal(1) - Decimal(text)).normalize(), "f")
 
 
@@ -159,11 +147,7 @@ def write_annotation_v2(
     *,
     round_frequencies: bool = True,
 ) -> None:
-    """Write gzipped TSV: the header, `#`-prefixed column names, then the rows.
-
-    Genetic positions are rounded to `MAP_DECIMALS`, and so are frequencies unless
-    `round_frequencies` is false, which writes them at full precision. Nulls are NA.
-    """
+    """Write gzipped TSV with cM (and frequencies if `round_frequencies`) rounded."""
     pops = annotation_populations(annotation)
     maps = [c for c in MAP_COLUMNS if c in annotation.columns]
     rounded = [*maps, *pops] if round_frequencies else maps

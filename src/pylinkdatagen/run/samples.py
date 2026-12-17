@@ -1,8 +1,4 @@
-"""How `linkdatagen run` matched pedigree individuals to VCF samples.
-
-The r997 reading path does not use this module: the affection check and the
-matching report apply to `linkdatagen run` only.
-"""
+"""How `linkdatagen run` matched pedigree individuals to VCF samples."""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -14,15 +10,12 @@ from pylinkdatagen.io.pedigree import SampleNames
 from pylinkdatagen.model import SampleMap
 
 AFFECTION_CODES = frozenset({"0", "1", "2"})
-"""Valid affection codes: unknown, unaffected, affected."""
 AFFECTED = "2"
+# Names shown in one warning before the rest are left to run.json.
 SHOWN = 10
-"""Names shown in one warning before the rest are left to run.json."""
 NO_MATCH_SHOWN = 5
-"""Names of each kind shown when no individual matches a sample."""
 VCF_KIND = "VCF"
 FINAL_REPORT_KIND = "FinalReport"
-"""Kinds of genotype file whose samples are matched, as messages name them."""
 
 
 @dataclass(frozen=True)
@@ -144,8 +137,7 @@ def listing(items: Sequence[object], limit: int = SHOWN) -> str:
 def no_match_message(
     looked_for: Sequence[str], available: Collection[str], kind: str = VCF_KIND
 ) -> str:
-    """The error when no pedigree individual matches a sample of the `kind` of
-    genotype file, with examples."""
+    """The error when no pedigree individual matches a `kind` sample, with examples."""
     return (
         f"no pedigree individual matches a {kind} sample name; looked for "
         f"{listing(looked_for, NO_MATCH_SHOWN)}; the {kind}s have "
@@ -154,7 +146,6 @@ def no_match_message(
 
 
 def counted(n: int, one: str, many: str) -> str:
-    """`n` and the phrase that agrees with it."""
     return f"{n} {one if n == 1 else many}"
 
 
@@ -180,11 +171,7 @@ def list_warning(items: Sequence[object], one: str, many: str) -> list[str]:
 
 
 def matching_warnings(matching: SampleMatching, kind: str = VCF_KIND) -> list[str]:
-    """One line per gap in the matching, for standard error.
-
-    Untyped affected individuals get their own warning, so the general one lists
-    only the other unmatched individuals. `kind` names the genotype files.
-    """
+    """One line per gap in the matching. Untyped affected get their own warning."""
     affected = set(matching.untyped_affected)
     others = [i for i in matching.unmatched_individuals if i not in affected]
     return [

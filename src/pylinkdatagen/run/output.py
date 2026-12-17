@@ -55,7 +55,6 @@ from pylinkdatagen.writers.plink import write_plink, write_plink_frequencies
 
 
 def write_plink_files(directory: Path, data: LinkageData) -> None:
-    """`plink.map` and `plink.ped`, then the panel frequencies beside them."""
     write_plink(directory, data)
     write_plink_frequencies(directory, data)
 
@@ -63,8 +62,7 @@ def write_plink_files(directory: Path, data: LinkageData) -> None:
 WRITERS: dict[Program, Callable[[Path, LinkageData], None]] = {
     Program.MERLIN: write_merlin,
     Program.PLINK: write_plink_files,
-}
-"""Each program's writer, in the order r997 writes them."""
+}  # in the order r997 writes them
 
 
 def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
@@ -117,7 +115,6 @@ def write_founder_frequencies(out: Path, result: RunResult, pop: str) -> None:
 
 
 def fit_value(value: float | None) -> str:
-    """A fit statistic to six decimals, or NA when undefined."""
     return "NA" if value is None else f"{value:.6f}"
 
 
@@ -165,7 +162,6 @@ def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) 
 
 
 def write_relatedness_table(out: Path, check: RelatednessCheck) -> None:
-    """`relatedness.txt` in `out`, which is created if needed."""
     out.mkdir(parents=True, exist_ok=True)
     write_relatedness(out / RELATEDNESS_TABLE, check)
 
@@ -177,7 +173,6 @@ def write_run(
     summary: RunSummary,
     programs: Collection[Program],
 ) -> None:
-    """Write every output of a run into `out`."""
     if Program.MERLIN in programs:
         check_output_stem(config.ped)
     out.mkdir(parents=True, exist_ok=True)

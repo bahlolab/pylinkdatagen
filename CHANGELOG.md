@@ -4,6 +4,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Added
+
+- Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the main methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE` and a `CITATION.cff`, and the wheel and the source archive contain the licence and the notice (#174).
+
 ### Fixed
 
 - The generated MERLIN `.in` scripts no longer move `param.tbl` or share the `wiped.*` files, so scripts for different chromosomes can run at the same time in one folder. Each script stops with a message that names `param.tbl` when the file is missing, and runs its error check and pedwipe in a folder of its own named `wipe_` and the script prefix. The commands work in sh, bash, zsh, csh and tcsh, and the README now says to run a script as `bash -e` (#175, divergence 61).

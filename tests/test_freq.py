@@ -227,6 +227,8 @@ needs_plink = pytest.mark.skipif(
     shutil.which("plink") is None or shutil.which("plink2") is None,
     reason="needs plink (1.9) and plink2 on PATH",
 )
+# The plink2 package of Ubuntu 24.04, as its banner prints the version.
+BAD_PLINK2 = "v2.0.0-a.6.9"
 
 
 def with_unobserved_person(plink: Path, work: Path) -> Path:
@@ -277,8 +279,9 @@ class Plink:
             text=True,
             check=False,
         )
-        log = (self.work / f"{out}.log").read_text()
-        self.said[out] = done.stdout + done.stderr + log
+        log = self.work / f"{out}.log"
+        written = log.read_text() if log.exists() else ""
+        self.said[out] = done.stdout + done.stderr + written
         return done.returncode
 
 
@@ -381,10 +384,11 @@ def test_plink_2_skips_markers_with_one_allele_when_reading_the_ped_directly(
         *("--score", "score.txt", "cols=+scoresums"),
     )
     # The plink2 build of Ubuntu 24.04 (v2.0.0-a.6.9) ends in a segmentation fault
-    # on this input, as the signal or as the exit code of its wrapper script. Such
-    # a build cannot show what the direct read does.
-    if code in (-11, 139):
-        pytest.skip("this plink2 build ends in a segmentation fault on --pedmap")
+    # on --pedmap with --read-freq and --score, as the signal or as the exit code of
+    # its wrapper script. That build cannot show what the direct read does. A crash
+    # of any other build fails the test.
+    if code in (-11, 139) and BAD_PLINK2 in plink.said["direct"]:
+        pytest.skip(f"plink2 {BAD_PLINK2} crashes on --pedmap with --read-freq")
 
     # Assert
     assert code == 0, plink.said["direct"]

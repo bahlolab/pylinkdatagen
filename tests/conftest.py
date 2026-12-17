@@ -22,9 +22,12 @@ def pytest_configure(config: pytest.Config) -> None:
     Typer colours its messages when ``GITHUB_ACTIONS`` or ``FORCE_COLOR`` is set, and
     the colour codes split the text that the tests look for. It also wraps a message
     at 80 columns, so the length of a temporary path decides where a phrase breaks.
+    Typer reads both variables once, when ``typer.rich_utils`` is first imported, and
+    the first name is internal to typer. This hook runs before the tests import the
+    CLI. If a later change imports that module earlier, these tests fail on GitHub.
     """
     os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
-    os.environ["TERMINAL_WIDTH"] = "1000"
+    os.environ["TERMINAL_WIDTH"] = "400"
 
 
 @pytest.fixture(scope="session")

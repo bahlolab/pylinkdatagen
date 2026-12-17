@@ -1,8 +1,0 @@
-Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH JPT LWK MEX MKK TSI YRI
-rs10	rs10	1	*	4e-04	100	T/G	0.1	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-rs11	rs11	1	*	0.1	200	A/G	0.3	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-rs12	rs12	1	*	0.2	300	A/T	0.4	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-rs13	rs13	1	*	0.3	400	I/D	0.4	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-cnv14	cnv14	1	*	0.4	500	A/G	0.4	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-rs15	rs15	X	*	1.2	600	T/C	0.5	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-rs16	rs16	Y	*	-	700	A/G	0.6	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA

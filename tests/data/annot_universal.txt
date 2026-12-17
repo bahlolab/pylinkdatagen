@@ -1,8 +1,0 @@
-# synthetic universal annotation
-# Minimum LINKDATAGEN revision: 788
-Chrom	physical_position_build37	rs_name	Strand	TOPBOT	deCODE_genetic_map_position	A	B	allele_frequencies_CEU	ASW	CHB	CHD	GIH	JPT	LWK	MEX	MKK	TSI	YRI
-chr1	100	rs20	+	T	0.1	A	G	0.2	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-chr1	200	rs21	+	B	0.2	C	T	0.3	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-chr1	300	rs22	+	T	0.3	A	C	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-chrX	400	rs23	+	T	1.0	C	G	0.6	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA
-chrY	500	rs24	+	T	NA	A	G	0.7	NA	NA	NA	NA	NA	NA	NA	NA	NA	NA

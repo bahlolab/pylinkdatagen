@@ -1,3 +1,0 @@
-# linkdatagen annot
-
-::: linkdatagen annot

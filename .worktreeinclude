@@ -1,7 +1,0 @@
-# Git-ignored local files that Claude Code copies into each new worktree.
-# Only files that match a pattern and are git-ignored are copied.
-# docs/tasks.md and docs/design*.md are left out on purpose: copies would
-# diverge, and CLAUDE.local.md imports the notes from the main checkout.
-CLAUDE.local.md
-.claude/settings.local.json
-.claude/skills/

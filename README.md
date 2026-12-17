@@ -1,6 +1,6 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map. The aim is markers that are close to linkage equilibrium (statistically independent). This is not measured yet (see [issue #77](https://github.com/bahlolab/pylinkdatagen/issues/77)). Finally, it writes input files for MERLIN and PLINK.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map. The aim is markers that are close to linkage equilibrium (statistically independent). Finally, it writes input files for MERLIN and PLINK.
 
 This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, PLINK data through a VCF exported with plink2, and array annotations from chip manifests.
 

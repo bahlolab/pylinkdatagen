@@ -26,7 +26,8 @@ This release adds GRCh37 and SNP array data. Array data come as a VCF exported f
 
 ### Changed
 
-- The tutorial gives the browser download of the annotation first, explains the install from a private repository, and has shorter steps (#169).
+- The tutorial gives the browser download of the annotation first and has shorter steps (#169).
+- The README describes the install from the public repository at a release tag.
 - Each release from this one on holds all the annotations. The GRCh38 file, `grch38_1kg30x_decode2019.tsv.gz`, is the same file as in 0.1.0.
 - `linkdatagen annot convert-legacy` keeps the rs name in the `rsid` column. A file converted with 0.1.0 has the probe ID there, and the run warns about it. Convert the original annotation again with this version (#138).
 - `linkdatagen run` needs less memory to read a version-2 annotation. It parses the file in blocks and keeps the text copies of frequencies only for the chosen population. With the genome-wide GRCh37 annotation and array data of a trio (390,453 VCF records), the peak fell from 34 GB to 15 GB, so the run now fits in 16 GB. Its outputs are identical (#182, closes #171).

@@ -255,7 +255,7 @@ grep 'Rare_dominant$' README.txt > param.tbl
 cat param.tbl
 ```
 
-The file has one line: the trait name `Disease`, the disease allele frequency 0.001, the penetrances for 0, 1 and 2 copies of the allele, and the model label. Now run the scripts for chromosomes 1, 2 and X. Run each once per folder. Each script replaces its `.ped` and `.dat` files with the wiped versions, and all of them share `param.tbl` and the names `wiped.*`, so run them one after the other, not at the same time in one folder.
+The file has one line: the trait name `Disease`, the disease allele frequency 0.001, the penetrances for 0, 1 and 2 copies of the allele, and the model label. Now run the scripts for chromosomes 1, 2 and X. Run each once per folder. Each script replaces its `.ped` and `.dat` files with the wiped versions. The scripts can run at the same time in one folder.
 
 <!-- tutorial: run -->
 ```sh

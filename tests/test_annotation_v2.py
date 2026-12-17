@@ -163,12 +163,15 @@ def test_rows_with_a_column_less_than_the_column_line_are_an_input_error(
         handle.writelines(short)
 
     # Act / Assert
-    with pytest.raises(InputError, match="the first data row has"):
+    with pytest.raises(
+        InputError, match=r"line \d+ has 10 columns, but 11 are expected"
+    ):
         read_annotation_v2(annotation_file)
 
 
-def test_bad_number_in_a_population_without_text_copy_is_an_input_error(
-    annotation_file: Path,
+@pytest.mark.parametrize("text_populations", [("ALL",), ("EUR",)])
+def test_bad_number_in_a_population_is_an_input_error_with_or_without_text_copy(
+    annotation_file: Path, text_populations: tuple[str, ...]
 ) -> None:
     # Arrange
     with gzip.open(annotation_file, "rt") as handle:
@@ -179,7 +182,7 @@ def test_bad_number_in_a_population_without_text_copy_is_an_input_error(
 
     # Act / Assert
     with pytest.raises(InputError, match=r"annot\.tsv\.gz: "):
-        read_annotation_v2(annotation_file, text_populations=("ALL",))
+        read_annotation_v2(annotation_file, text_populations=text_populations)
 
 
 def test_null_chromosome_row_is_dropped_by_the_chromosome_filter() -> None:

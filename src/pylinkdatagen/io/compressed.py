@@ -7,6 +7,7 @@ bytes instead, so a compressed file is read whatever its name.
 import bz2
 import gzip
 import io
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, TextIO
@@ -109,12 +110,34 @@ BLOCK_BYTES = 64 * 1024 * 1024
 """About how much decompressed text `read_tsv_blocks` parses at a time."""
 
 
-def first_row_width(lines: Sequence[bytes]) -> int | None:
-    """The field count of the first line that is not blank, or None without one."""
-    for line in lines:
-        if line.strip(b"\r\n"):
-            return line.count(b"\t") + 1
+READ_ERRORS = (EOFError, OSError, zlib.error)
+"""What a read raises when a compressed file is cut short or damaged."""
+
+PARSE_ERRORS = (
+    pl.exceptions.ComputeError,
+    pl.exceptions.InvalidOperationError,
+    pl.exceptions.SchemaError,
+)
+"""What Polars raises for a value or a row that does not fit the schema."""
+
+
+def wrong_width_line(lines: Sequence[bytes], width: int) -> int | None:
+    """The index of the first line that is not blank and lacks `width` fields."""
+    tabs = width - 1
+    for index, line in enumerate(lines):
+        if line.count(b"\t") != tabs and line.strip(b"\r\n"):
+            return index
     return None
+
+
+def read_lines(handle: BinaryReader, size: int, path: Path) -> list[bytes]:
+    """The next whole lines of `handle`, about `size` bytes of them."""
+    try:
+        return handle.readlines(size)
+    except READ_ERRORS as error:
+        raise InputError(
+            f"{path}: the file is cut short or damaged ({error})"
+        ) from error
 
 
 def read_tsv_blocks(
@@ -135,26 +158,31 @@ def read_tsv_blocks(
     genome-wide annotation fit in memory. The blocks are joined without copying them
     into one chunk.
 
-    The first row must have one field for each column of `schema`. A later row that
-    is short gets nulls in its last columns. A value that does not fit the type of
-    its column stops the read with an `InputError`.
+    Every row must have one field for each column of `schema`. Blank lines are
+    skipped. The read stops with an `InputError` that names the file for a row with
+    another field count (a file that was cut short ends with one), for a compressed
+    file that ends early, and for a value that does not fit the type of its column.
+
+    Polars has a streaming scan of its own. This function exists because that scan
+    does not read bzip2 files and cannot name the line of a short row.
     """
     size = BLOCK_BYTES if block_bytes is None else block_bytes
     if size < 1:
         raise ValueError("block_bytes must be at least 1")
     blocks: list[pl.DataFrame] = []
-    width: int | None = None
+    done = skip_lines
     with open_binary(path) as handle:
         for _ in range(skip_lines):
             handle.readline()
-        while lines := handle.readlines(size):
-            if width is None:
-                width = first_row_width(lines)
-                if width is not None and width != len(schema):
-                    raise InputError(
-                        f"{path}: the first data row has {width} columns, "
-                        f"but {len(schema)} are expected"
-                    )
+        while lines := read_lines(handle, size, path):
+            bad = wrong_width_line(lines, len(schema))
+            if bad is not None:
+                raise InputError(
+                    f"{path}: line {done + bad + 1} has "
+                    f"{lines[bad].count(b'\t') + 1} columns, but {len(schema)} are "
+                    "expected. The file may be cut short."
+                )
+            done += len(lines)
             try:
                 block = pl.read_csv(
                     b"".join(lines),
@@ -166,10 +194,10 @@ def read_tsv_blocks(
                     quote_char=None,
                     missing_columns="insert",
                 )
-            except pl.exceptions.ComputeError as error:
+                blocks.append(convert(block))
+            except PARSE_ERRORS as error:
                 reason = str(error).splitlines()[0]
                 raise InputError(f"{path}: {reason}") from error
-            blocks.append(convert(block))
     if not blocks:
         return convert(pl.DataFrame(schema=dict(schema)))
     return pl.concat(blocks, rechunk=False)

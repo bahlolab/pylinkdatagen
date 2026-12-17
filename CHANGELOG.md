@@ -10,7 +10,8 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Changed
 
-- `linkdatagen run` needs less memory to read a version-2 annotation. It parses the file in blocks and keeps the text copies of frequencies only for the chosen population. On synthetic data on a laptop (1 million rows, 32 populations) the peak of a chip-density run fell from 3.9 GB to 1.8 GB and its outputs are identical (#182).
+- `linkdatagen run` needs less memory to read a version-2 annotation. It parses the file in blocks and keeps the text copies of frequencies only for the chosen population. With the genome-wide GRCh37 annotation and array data of a trio (390,453 VCF records), the peak fell from 34 GB to 15 GB, so the run now fits in 16 GB. Its outputs are identical (#182, closes #171).
+- `linkdatagen run` stops with a message that names the annotation file and the line when a row has the wrong number of columns, which is how a file that was cut short ends. It also stops with a clear message when a compressed annotation ends early, and when a value is not a number (#182).
 - The differences page now says that FinalReports do not work with the universal HapMap annotations (divergence 28 is Planned, not Done), and the README says that PLINK data work through a VCF exported with plink2. `docs/r997.md` lists every option and output format of r997 and says whether the port has it (#176).
 
 ### Fixed

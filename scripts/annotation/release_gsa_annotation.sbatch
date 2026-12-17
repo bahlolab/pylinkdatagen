@@ -80,6 +80,13 @@ GRCh38)
     exit 1
     ;;
 esac
+echo "BUILD $BUILD"
+while read -r _ file; do
+    if [ ! -f "$MANIFESTS/$file" ]; then
+        echo "BUILD is $BUILD, which needs $file, but $MANIFESTS has no such file; check BUILD and MANIFESTS" >&2
+        exit 1
+    fi
+done <<< "$MANIFEST_SUMS"
 (cd "$MANIFESTS" && echo "$MANIFEST_SUMS" | sha256sum -c -)
 manifests=()
 while read -r _ file; do

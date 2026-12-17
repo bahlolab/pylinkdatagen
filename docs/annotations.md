@@ -1,6 +1,6 @@
 # Building the annotations
 
-`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. The last section describes the Global Screening Array annotation of the release, which is an array annotation. Both genome-wide annotations use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
+`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. The second to last section describes the Global Screening Array annotation of the release, which is an array annotation, and the last section lists the data sources and how to cite them. Both genome-wide annotations use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
 
 | | GRCh38 | GRCh37 |
 | --- | --- | --- |
@@ -90,13 +90,25 @@ sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFES
   $SRC/scripts/annotation/release_gsa_annotation.sbatch
 ```
 
-For GRCh38, name the build and point `INPUTS` at the GRCh38 folder:
+For GRCh38, name the build, point `INPUTS` at the GRCh38 inputs folder `$G38`, and write to a folder outside the GRCh37 tree. The same `$MANIFESTS` folder can hold the manifests of both builds, because their file names differ:
 
 ```sh
-sbatch --export=ALL,BUILD=GRCh38,OUT=$OUT/release-gsa38,SRC=$SRC,INPUTS=$OUT38,MANIFESTS=$MANIFESTS38 \
+sbatch --export=ALL,BUILD=GRCh38,OUT=$G38/release-gsa,SRC=$SRC,INPUTS=$G38,MANIFESTS=$MANIFESTS \
   $SRC/scripts/annotation/release_gsa_annotation.sbatch
 ```
 
 The GRCh38 build gives the same panel and map labels as the genome-wide GRCh38 annotation, so the two files describe the same inputs.
 
 The job writes the annotation and its SHA-256 to `annot/` under its `OUT`. Beside them it writes `<stem>.report.json`, with the counts of `linkdatagen annot from-manifest`, and `<stem>.compare.txt`, a summary, where `<stem>` is the file name without `.tsv.gz`. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that the annotation keeps.
+
+## Data sources and attribution
+
+The annotation files contain data derived from these sources. If you publish results that use an annotation file, cite the sources for its build.
+
+- Genetic map (both builds): the deCODE 2019 map, from the recombination rate tracks of the UCSC Genome Browser. Halldorsson et al. 2019, Science 363:eaau1043, <https://doi.org/10.1126/science.aau1043>
+- GRCh38 sites and frequencies: the 1000 Genomes 30x panel. Byrska-Bishop et al. 2022, Cell 185:3426-3440, <https://doi.org/10.1016/j.cell.2022.08.004>
+- GRCh37 sites and frequencies: 1000 Genomes phase 3. The 1000 Genomes Project Consortium 2015, Nature 526:68-74, <https://doi.org/10.1038/nature15393>
+
+The GRCh37 map positions were lifted from GRCh38 with the UCSC chain file `hg38ToHg19.over.chain.gz`. UCSC allows its liftOver chain files to be used and redistributed only for non-commercial use: <https://genome.ucsc.edu/license/>. The cM positions of both GRCh37 release files, the genome-wide annotation and the Global Screening Array annotation, were made with this chain. A commercial user should read the UCSC terms first, or use the GRCh38 annotation, whose map needed no chain.
+
+The Global Screening Array annotation also uses marker names, positions and alleles from the public manifest files of the chip, which Illumina publishes. Check the terms that Illumina gives with those files before you redistribute an annotation built from them.

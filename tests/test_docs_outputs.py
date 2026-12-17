@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from test_finalreport_run import (
     OPTIONS,
     PEDIGREE,
@@ -16,6 +17,8 @@ from test_run import make_inputs, run_args
 from typer.testing import CliRunner
 
 from pylinkdatagen.cli import app
+
+pytestmark = pytest.mark.docs
 
 OUTPUTS_PAGE = Path(__file__).parents[1] / "docs" / "outputs.md"
 

@@ -54,10 +54,16 @@ repos:
         entry: uv lock --check
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
-      - id: pytest
-        name: pytest
+      # At pre-push, pre-commit exports PRE_COMMIT_FROM_REF and PRE_COMMIT_TO_REF
+      # for the first pushed branch. For a new branch, FROM is the parent of the
+      # first commit that no remote-tracking ref of the remote holds. The script
+      # reads the changed paths, deletions included, and chooses the checks.
+      - id: prepush
+        name: pre-push checks (docs build, then docs tests or the whole suite)
         language: system
-        entry: uv run pytest -q
-        pass_filenames: false
+        entry: scripts/prepush_checks.sh
         always_run: true
+        pass_filenames: false
         stages: [pre-push]
+        # Show which checks ran and why, also when they pass.
+        verbose: true

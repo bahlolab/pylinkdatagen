@@ -4,9 +4,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 from oracle_support import SCENARIOS, ReaderRun, run_readers
 
 from pylinkdatagen.io.genotypes import vcf as vcf_io
+
+# The suite runs on several workers at once, so one example can be slow for reasons
+# that are not in the code under test. No test fails only because it was slow.
+settings.register_profile("suite", deadline=None)
+settings.load_profile("suite")
 
 
 @pytest.fixture(scope="session")

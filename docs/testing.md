@@ -53,7 +53,7 @@ uv run scripts/oracle_vcf.py compare --perl perl --port port --names in/names.ts
 
 Run the port side with `--sex-check off`. Under the default `warn` the port sets the X calls of genotyped individuals of unknown sex missing, which r997 does not do (divergence 37), so the outputs would differ beyond divergence 4. With no such individual `off` and `warn` give the same outputs.
 
-`inputs` writes a universal-format annotation and a BRLMM call file, with alleles A and B swapped so that r997 reads the same allele-B frequencies as the port. Computing allele-A frequencies as 1 - B would change the last bit of some heterozygosities and flip ties in marker selection. `compare` checks every r997 output against the port's after undoing the swap and the synthetic marker names. Differences that come from documented divergences are reported, not failed. Divergence 4 is the one that shows up: when it changes the last marker chosen on a chromosome, those markers are left out of the MERLIN and PLINK comparisons and the rest is still checked.
+`inputs` writes a universal-format annotation and a BRLMM call file, with alleles A and B swapped so that r997 reads the same allele-B frequencies as the port. Computing allele-A frequencies as 1 - B would change the last bit of some heterozygosities and flip ties in marker selection. `compare` checks every r997 output against the port's after undoing the swap and the synthetic marker names. Differences that come from documented divergences are reported, not failed. The `.in` scripts and READMEs are divergence 61: `compare` reports them as known divergences when the lines that run the analysis are r997's lines and the README differs only in its advice on pasting the lines. Divergence 4 is the one that shows up: when it changes the last marker chosen on a chromosome, those markers are left out of the MERLIN and PLINK comparisons and the rest is still checked.
 
 On Milton, `scripts/annotation/compare_r997_trio.sbatch` runs the whole comparison on the 1000 Genomes CEU trio from `validate_1kg_trio.sbatch`, using the oracle image converted to an apptainer image. Build that image for `linux/amd64`, since Milton cannot run an arm64 image built on a Mac.
 
@@ -71,6 +71,7 @@ The exact comparison uses the scenarios `illumina_famA_610_exact`, `illumina_fam
 - Divergence 50. `selectedSNPs.txt` is compared as a set of lines, because r997 writes it in hash order.
 - Divergence 49. r997's `chrX_SNPs.txt`, `chrY_SNPs.txt` and `chrMT_SNPs.txt` have no counterpart. `MendelErrorsPerSNP.txt` differs by the Y markers that have a call, and `chrY_CallRatePerSample.txt` is empty in the port.
 - Divergence 45. `genotypeCallRateHomHetMiss.txt` counts the rows of the FinalReport in r997 and the called annotation markers in the port.
+- Divergence 61. The `.in` scripts and the `README.txt` files are left out of the byte comparison. `tests/test_writers_oracle.py` checks the scripts: r997 moves `param.tbl`, the port does not, and the lines that run the parametric analysis are equal to r997's, in order, after the last error check. The README must be r997's once the advice on pasting the lines is swapped back. `tests/test_writers.py` pins the full text of the port's scripts without MERLIN, and `tests/test_merlin_scripts.py` runs them (see below).
 - Divergence 47, in the probe ID scenario only. The `.ped` files are left out of the byte comparison. The test compares the port's genotypes with those r997 wrote for the same markers when probe IDs equal the rs names (`illumina_famT_610_exact`).
 
 The port also writes `chrX_HetRatioPerSample.txt`, `populationFit.txt`, `relatedness.txt` and `run.json`, which r997 has no counterpart of. The test requires exactly these files in addition, and exactly the three marker tables of divergence 49 missing.
@@ -110,6 +111,8 @@ Each PLINK reads the text files, converts them to its binary format and exports 
 - The highest LOD lies inside the planted segment on the planted chromosome, within one site spacing (0.1 cM). Every other chromosome scores at least 0.5 lower.
 - MERLIN's `--error` step flags the planted errors, and pedwipe sets them to missing in the files the analysis reads.
 
+`tests/test_merlin_scripts.py` also checks how the scripts keep their files apart (divergence 61). The three chromosome scripts run at the same time in one folder, and their LOD tables equal those of a run one after the other. Without `param.tbl`, a script run with `bash -e`, `sh -e` or `tcsh -f -e` exits with a non-zero status, prints a message that names the file and leaves every file in the folder unchanged. A script runs again after a failed run left its `wipe_...` folder behind, and the genome script runs for a run with autosome markers only and for one with X markers only (divergence 63). The missing-`param.tbl` tests need no MERLIN. When `tcsh` is installed, the scripts also run under `tcsh -f -e` and give the same tables.
+
 The tests skip unless `merlin`, `minx` and `pedwipe` are on `PATH`. MERLIN's licence does not allow it to be redistributed, so `scripts/build_merlin.sh` downloads the MERLIN 1.1.2 source, checks its SHA-256 and builds it. Where `char` is signed (x86-64, and Apple clang on any machine), modern compilers reject one constant in pedstats' PDF writer, so the script builds with `-Wno-narrowing`. That works with both GCC and clang:
 
 ```sh
@@ -124,7 +127,7 @@ The Ubuntu legs of the CI test job run the same script and keep the binaries in 
 Things MERLIN does that the scripts depend on:
 
 - Names in `param.tbl` match the affection status case-insensitively. So the README's `Disease` matches the `A disease` line in the per-chromosome `.dat` files.
-- pedwipe writes `wiped.dat`, `wiped.ped` and `wiped.freq` in the working directory. It moves the affection status after the markers in both files, which MERLIN reads correctly.
+- pedwipe writes `wiped.dat`, `wiped.ped` and `wiped.freq` in the working directory, with no option to rename them, so each script runs it in a folder of its own. It moves the affection status after the markers in both files, which MERLIN reads correctly.
 - MINX labels X as chromosome 999 in its tables, and warns that `--extended` is undefined. The warning does no harm.
 - MINX analyses a person of unknown sex as a female. Its tables still come out, but a male of unknown sex loses information.
 

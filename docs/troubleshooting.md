@@ -28,6 +28,7 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - `<N> of <M> annotation markers have no REF allele, so VCF genotypes cannot be matched to them`: the annotation was made for array data (for example by `annot convert-legacy`), or by hand, and some markers have no REF allele. Use an annotation with a REF allele at every marker for VCF input.
 - `<annotation>: <marker> has no genetic position`, or `<marker> has a smaller genetic position than <marker>; cM values must not decrease along a chromosome`
 - `--min-maf <x> and --max-maf <y> removed every annotation marker for the selected population; widen the range.` (with one option, only that option is named), or `Allele frequency out of 0 to 1 range: <value>` when `--min-maf` or `--max-maf` is given
+- `the pedigree file name '<name>' cannot be used: ...`, when MERLIN output is on and the file name holds a space or another character outside unaccented (ASCII) letters, digits, `.`, `_` and `-`.
 
 **Likely causes.**
 
@@ -36,8 +37,9 @@ With `--finalreport` the same stop and warnings say `FinalReport` in place of `V
 - A hand-made annotation has markers without a cM value, or cM values that are out of order along a chromosome.
 - The minor allele frequency range given by `--min-maf` and `--max-maf` is too narrow for the `--pop` frequencies in the annotation, so no marker is left. Widen the range or check `--pop`.
 - With `--min-maf` or `--max-maf`, a `--pop` frequency in the annotation is outside 0 to 1 or is not a number. Fix the annotation row.
+- The pedigree file name is used in the names of the MERLIN files and in the generated MERLIN scripts, which remove and move files by name. A space, `*`, `;`, `$` or a non-ASCII letter in it would make those commands touch other files, so a run with MERLIN output stops before it writes anything. A run with `--prog plink` does not use the name and accepts any. The Perl LINKDATAGEN accepted such names (divergence 62).
 
-**What to do.** Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
+**What to do.** Rename a pedigree file whose name holds anything but unaccented (ASCII) letters, digits, `.`, `_` and `-` (for example `study genome.ped` to `study_genome.ped`), and run again. Recode the affection column as 0, 1 or 2. Give each sample's calls at a site in one VCF. To combine a family VCF with a sample's gVCF, remove that sample from one of the files with `bcftools view -s ^<name>`. For the annotation, rebuild it with `linkdatagen annot build`, or fill in or correct the cM values.
 
 ## The run stops on Illumina FinalReports
 
@@ -311,9 +313,17 @@ The run prints `Warning: the population tests are not reliable: low call coverag
 1. **Remove individuals who carry no information.** Ungenotyped individuals with no genotyped descendants add bits but no information. Remove them from the pedigree before the run, or use MERLIN's `--trim`.
 2. **Trade memory for time.** The scripts already pass `--megabytes:9999` and `--smallswap`. `--megabytes:<n>` tells MERLIN not to allocate more than *n* megabytes. `--swap` uses a swap file to reduce memory use. `--smallswap` manages the swap files in a way that saves disk space. The manual spells it `--smallSwap`, but MERLIN matches option names without regard to case. Set `--megabytes` to the memory you actually have, so that MERLIN reports the problem instead of being killed by the system.
 3. **Use fewer markers.** A larger `--binsize`, such as 0.5 or 1 cM, reduces memory and time roughly in proportion and loses little information for a large pedigree.
-4. **Run chromosomes separately.** The per-chromosome `.in` scripts can run in parallel, each with its own memory, if each runs in its own copy of the folder. They share `param.tbl` and the `wiped.*` file names, so in one folder they must run one after the other.
+4. **Run chromosomes separately.** The per-chromosome `.in` scripts can run in parallel in one folder, each with its own memory, because each runs its error check in a folder of its own and only reads `param.tbl`. Give each process enough memory for its chromosome.
 5. **Split the pedigree.** Break it into sub-pedigrees that each stay under the limit, for example one branch per group of affected relatives, keeping the genotyped individuals that connect them. Each sub-pedigree must remain a valid pedigree, with both parents of every non-founder present. Run each sub-pedigree as its own family and add up the LOD scores. Do not put the same genotyped individual in two sub-pedigrees, because the sum would then count their data twice.
 6. **Use a sampling method.** For pedigrees that cannot be split, programs that sample inheritance patterns rather than enumerate them, such as MORGAN, handle much larger pedigrees. `linkdatagen run` does not yet write their inputs.
+
+## The error check of a MERLIN script stops with "command not found"
+
+**Symptom.** A generated `.in` script stops at its error check with `merlin: command not found`, `minx: command not found` or `pedwipe: command not found`. In a chromosome script this is the fourth line (the first three are `ls`, `rm -rf` and `mkdir`). In the genome script it is the fourth line for the autosomes, and the X check comes later. Run without `-e`, the script goes on and both `mv` lines fail. A chromosome script then runs its analysis on the genotypes that were not wiped. The genome script runs its analysis on the `merlin_*_wiped_*` files, which are then missing, or are old ones left by an earlier run.
+
+**Likely cause.** Each script runs the error check and pedwipe inside a subfolder of the run folder (`wipe_<prefix>`). A `PATH` entry that is relative, or is `.`, points to another folder from there. This happens, for example, with `PATH=../merlin/executables:$PATH`, or with the MERLIN programs copied into the run folder.
+
+**What to do.** Put the folder with `merlin`, `minx` and `pedwipe` on the `PATH` by its full name, for example `export PATH="$HOME/merlin/executables:$PATH"`, and run the script again as `bash -e merlin_<chr>_<stem>.in`. A leftover `wipe_...` folder from the failed run is removed by the next run.
 
 ## MINX reports errors on X
 

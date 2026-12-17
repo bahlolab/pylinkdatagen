@@ -217,6 +217,25 @@ def sample_ids(frame: pl.DataFrame, samples: SampleMap) -> tuple[tuple[str, str]
     return tuple(pairs[i] for i in samples.genotyped())
 
 
+SAFE_STEM = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def check_output_stem(path: Path) -> None:
+    """Stop before any MERLIN output if the file stem is unsafe in names and scripts.
+
+    Only the MERLIN files and scripts use the stem. The scripts `rm` and `mv` files
+    by name, so a space or a wildcard would change what those commands touch
+    (divergence 62). The stem always follows `merlin_<part>_`, so a leading dash is
+    harmless.
+    """
+    if not SAFE_STEM.fullmatch(path.stem):
+        raise InputError(
+            f"the pedigree file name {path.name!r} cannot be used: the MERLIN files and "
+            "scripts are built from it, and it may hold only unaccented (ASCII) letters, "
+            "digits, '.', '_' and '-'. Rename the file and run again"
+        )
+
+
 def output_stem(path: Path, r997: bool = False) -> str:
     """Name used in output files: the file stem.
 

@@ -22,6 +22,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
 | `holds no individual` | The pedigree file is empty, or it has only a header or blank lines. Give a file with one row of the six pedigree columns for each individual. |
 | `is not a readable VCF or BCF file` | The file is not a VCF or BCF, or it is empty, cut short or not readable. Read its header with `bcftools view -h <file>`. If that fails, write the file again. |
+| `line <n> has <k> columns, but <m> are expected` or `the file is cut short or damaged` | The annotation file is not complete. Download or copy it again, and compare its SHA-256 checksum with the published one. |
 | `the pedigree file name '<name>' cannot be used` | Rename the pedigree file. Use only unaccented letters, digits, `.`, `_` and `-` in its name. |
 
 ## The run stops on Illumina FinalReports

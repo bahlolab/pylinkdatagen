@@ -1,0 +1,44 @@
+name: Bug report
+description: A command stops, gives a wrong result or gives an unclear message.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use only public or synthetic data in an issue. Never paste genotypes, sample names, family names or file paths of real people. Remove them from every message and file before you post.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `linkdatagen --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The full command, with sample names and private paths replaced.
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: The message or the wrong output. The page docs/troubleshooting.md lists the common messages.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: input
+    attributes:
+      label: Input
+      description: The kind of input (VCF, gVCF, FinalReport, PLINK export), the genome build, the annotation file and, for a VCF, the variant caller.
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The operating system and the Python version.

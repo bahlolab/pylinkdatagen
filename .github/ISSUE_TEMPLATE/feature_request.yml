@@ -1,0 +1,25 @@
+name: Feature request
+description: A new input, output, option or check.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use only public or synthetic data in an issue. Never paste genotypes, sample names, family names or file paths of real people.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need to do
+      description: The analysis step that the tool does not cover now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The command, option or output that solves it, if you have one in mind.
+  - type: textarea
+    id: r997
+    attributes:
+      label: LINKDATAGEN r997
+      description: If the Perl LINKDATAGEN does this, name the option. The page docs/r997.md lists the r997 options and what the port has.

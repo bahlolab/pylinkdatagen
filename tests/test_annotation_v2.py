@@ -5,12 +5,14 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from builders import markers_from
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation, sniff_format
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.model import AnnotationFormat
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.run.pipeline import filter_chromosomes
 
 
 @pytest.fixture
@@ -99,3 +101,96 @@ def test_rejects_unknown_version(tmp_path: Path) -> None:
     # Act / Assert
     with pytest.raises(InputError, match="unsupported annotation version"):
         read_annotation_v2(path)
+
+
+def test_text_copies_are_kept_only_for_the_asked_populations(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    path = annotation_file
+
+    # Act
+    markers, _ = read_annotation_v2(path, text_populations=("EUR",))
+
+    # Assert
+    frame = markers.frame
+    assert {"pos_text", "cm_text", "EUR_text"} <= set(frame.columns)
+    assert "ALL_text" not in frame.columns
+    assert frame["ALL"].to_list() == pytest.approx([0.75, 0.4, 0.7])
+
+
+def test_blocks_of_any_size_give_the_same_annotation(
+    annotation_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    whole, _ = read_annotation_v2(annotation_file)
+    monkeypatch.setattr("pylinkdatagen.io.compressed.BLOCK_BYTES", 1)
+
+    # Act
+    blocks, _ = read_annotation_v2(annotation_file)
+
+    # Assert
+    assert blocks.frame.equals(whole.frame)
+
+
+def test_one_population_name_as_a_string_keeps_only_its_text_copy(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    path = annotation_file
+
+    # Act
+    markers, _ = read_annotation_v2(path, text_populations="ALL_EUR")
+    one, _ = read_annotation_v2(path, text_populations="EUR")
+
+    # Assert
+    assert "EUR_text" not in markers.frame.columns
+    assert "ALL_text" not in markers.frame.columns
+    assert "EUR_text" in one.frame.columns
+
+
+def test_rows_with_a_column_less_than_the_column_line_are_an_input_error(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    short = [
+        line if line.startswith("#") else line.rsplit("\t", 1)[0] + "\n"
+        for line in lines
+    ]
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(short)
+
+    # Act / Assert
+    with pytest.raises(
+        InputError, match=r"line \d+ has 10 columns, but 11 are expected"
+    ):
+        read_annotation_v2(annotation_file)
+
+
+@pytest.mark.parametrize("text_populations", [("ALL",), ("EUR",)])
+def test_bad_number_in_a_population_is_an_input_error_with_or_without_text_copy(
+    annotation_file: Path, text_populations: tuple[str, ...]
+) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    lines[-1] = lines[-1].rsplit("\t", 1)[0] + "\t.\n"
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(lines)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"annot\.tsv\.gz: "):
+        read_annotation_v2(annotation_file, text_populations=text_populations)
+
+
+def test_null_chromosome_row_is_dropped_by_the_chromosome_filter() -> None:
+    # Arrange
+    markers = markers_from({"chrom": ["1", None, "2"], "CEU": [0.1, 0.2, 0.3]})
+
+    # Act
+    kept = filter_chromosomes(markers, "CEU", None)
+
+    # Assert
+    assert kept.frame["chrom"].to_list() == ["1", "2"]

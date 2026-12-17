@@ -9,6 +9,10 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.docs
+
 ROOT = Path(__file__).parent.parent
 REGISTER = ROOT / "docs" / "divergences.md"
 STATUSES = {"Done", "Planned"}

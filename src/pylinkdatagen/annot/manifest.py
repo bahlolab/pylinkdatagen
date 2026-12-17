@@ -16,7 +16,6 @@ genetic map for the same build.
 Nothing here writes files or prints.
 """
 
-import hashlib
 import re
 import zlib
 from collections.abc import Callable, Sequence
@@ -30,7 +29,7 @@ from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
-from pylinkdatagen.io.compressed import open_text, read_tsv
+from pylinkdatagen.io.compressed import file_sha256, open_text, read_tsv
 from pylinkdatagen.match import complement
 from pylinkdatagen.options import MIN_SPAN_AF
 from pylinkdatagen.resources.build import (
@@ -160,12 +159,6 @@ class ManifestResult:
     counts: dict[str, ManifestCounts]
     """Counts of each manifest, by file name."""
     union: UnionCounts
-
-
-def file_sha256(path: Path) -> str:
-    """The SHA-256 of a file, as hex."""
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def assay_rows(path: Path) -> tuple[int, int]:

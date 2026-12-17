@@ -6,6 +6,7 @@ bytes instead, so a compressed file is read whatever its name.
 
 import bz2
 import gzip
+import hashlib
 import io
 import zlib
 from collections.abc import Callable, Mapping, Sequence
@@ -201,3 +202,9 @@ def read_tsv_blocks(
     if not blocks:
         return convert(pl.DataFrame(schema=dict(schema)))
     return pl.concat(blocks, rechunk=False)
+
+
+def file_sha256(path: Path) -> str:
+    """The SHA-256 of a file, as hex."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()

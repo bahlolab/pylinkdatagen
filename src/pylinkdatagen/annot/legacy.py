@@ -12,7 +12,6 @@ register).
 `ref` and `alt` are empty, because an array annotation has no reference allele.
 """
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +31,7 @@ from pylinkdatagen.io.annotation import (
     sniff_format,
 )
 from pylinkdatagen.io.annotation_v2 import COLUMNS, complement_text
+from pylinkdatagen.io.compressed import file_sha256
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
 from pylinkdatagen.model import (
@@ -66,12 +66,6 @@ class LegacyConversion:
     annotation: pl.DataFrame
     meta: dict[str, str]
     dropped: Dropped
-
-
-def file_sha256(path: Path) -> str:
-    """The SHA-256 of a file, as hex."""
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def allele_b_frequency(frame: pl.DataFrame, pop: str) -> pl.Series:

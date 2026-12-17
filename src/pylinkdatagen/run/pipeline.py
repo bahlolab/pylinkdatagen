@@ -340,7 +340,7 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
         return array_annotation(
             config.annotation, config.pop, config.min_maf, config.max_maf
         )
-    return read_annotation_v2(config.annotation)
+    return read_annotation_v2(config.annotation, text_populations=(config.pop,))
 
 
 def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
@@ -414,11 +414,19 @@ def check_population(header: AnnotationHeader, pop: str) -> None:
         )
 
 
+def release(markers: Markers) -> Markers:
+    """The markers with no rows, to drop the last reference to a large frame."""
+    return markers.with_frame(markers.frame.clear())
+
+
 def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> Markers:
     """Markers on autosomes and X with a `pop` frequency, inside `regions` if given."""
-    frame = markers.frame.filter(
-        pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()
-    )
+    keep = markers.frame.select(
+        (pl.col("chrom").is_in(AUTOSOMES_AND_X) & pl.col(pop).is_not_null()).alias("k")
+    )["k"]
+    if keep.fill_null(False).all() and not regions:
+        return markers
+    frame = markers.frame.filter(keep)
     if regions:
         frame = in_regions(frame, regions)
     return markers.with_frame(frame)
@@ -715,10 +723,14 @@ def run_pipeline(
             config.pop,
             config,
         )
+        # The annotation is the largest object of a run; let each copy go as soon as
+        # the next one exists.
+        raw = dataclasses.replace(raw, markers=release(raw.markers))
         require_markers(usable.frame)
         markers, dropped_par = drop_pseudoautosomal(
             usable, raw.header.meta.get("build", "")
         )
+        usable = release(usable)
         require_map_order(markers.frame, str(config.annotation))
         if (
             config.pop_het_test is not None

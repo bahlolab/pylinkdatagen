@@ -99,6 +99,29 @@ Do not lift calls over to another build. Raise `--max-ref-mismatch` only if you 
 
 If `run.json` lists a file in `vcf.unknown_build_files`, look at its contig lengths with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 has 248,956,422 bases in GRCh38 and 249,250,621 in GRCh37.
 
+## An index does not belong to its VCF
+
+**Symptom.** The run stops with one of these messages, each ending with `Index the file again (...) and rerun`.
+
+- `<file>: its index does not give the file's first record (<contig>:<pos>), so it probably does not belong to the file`
+- `<file>: its index lists <contig> but the file has no record there, so it probably does not belong to the file`
+- `<file>: its index cannot be loaded`
+- `<file>: reading <contig> through its index failed (<reason>)`
+
+A different message, `<file>: reading <contig> failed (<reason>). A wrong index can be the cause, so try indexing the file again first`, means that the read failed after the first-record check passed. A wrong index can still be the cause, so index the file again first; if the same message comes back, the file itself may be damaged. Without these checks, a VCF with a wrong index gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message. A warning that `its index <file>.tbi is older than the file` may come first, before any file is read.
+
+**What the checks cover.** For every indexed VCF or BCF, the run reads the first record of the file without the index and asks the index for it. It also stops when the index lists a contig that you asked for and the file gives no record on it; this second check needs the contig names, which a tabix index, and a CSI index of a bgzipped VCF, hold and a CSI index of a BCF does not. They do not catch every wrong index. For example, an index that returns the first record but is wrong later in the file, a BCF index of the right first record but the wrong later contigs, or the old index of a file with chr1 records only kept beside a new file with chr1 and chrX records and the same first record, can still lose calls with no message. In the last case the run does not fetch chrX, because the index does not list it, and only the older-index warning can show the problem. The sure fix after any change to a VCF or BCF is to index it again.
+
+**Likely causes.**
+
+- The file was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content, or the index of another file was copied beside it.
+- The index file is damaged, for example cut short by a failed copy.
+- For the warning alone: the file was downloaded or copied after its index, so a correct index has an earlier time.
+
+**How to tell them apart.** The run reads the `.csi` index when both a `.csi` and a `.tbi` sit next to the file, so a fresh `.csi` beside an old `.tbi` gives no message. Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -s file.vcf.gz` to list the records the index holds on each contig, and compare it with `bcftools view -H file.vcf.gz | cut -f1 | uniq -c`. The times alone cannot settle it, because a stale index can be newer than its file.
+
+**What to do.** For a bgzipped VCF, delete the old `.tbi` and `.csi` files and index again with `tabix -f -p vcf file.vcf.gz`, or `bcftools index -f -t file.vcf.gz` for a `.tbi` index. For a BCF, run `bcftools index -f file.bcf`. A warning alone can be ignored when you know the index is correct.
+
 ## `--absent-as-ref` is used with a gVCF
 
 Run again without `--absent-as-ref`. A gVCF already records where the sample matches the reference, so a gap means that there was no coverage. This also applies to merged gVCFs that were not genotyped.

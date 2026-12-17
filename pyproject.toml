@@ -4,6 +4,7 @@ version = "0.2.0"
 description = "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 readme = "README.md"
 license = "GPL-2.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
 authors = [
     { name = "Stuart Lee", email = "lee.st@wehi.edu.au" }
 ]

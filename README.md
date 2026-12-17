@@ -1,8 +1,8 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map, so that the markers are close to linkage equilibrium (statistically independent). Finally, it writes input files for MERLIN and PLINK.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex, relatedness and Mendelian consistency (whether each child's genotypes fit the parents). It then selects one informative SNP per bin of the genetic map. The aim is markers that are close to linkage equilibrium (statistically independent). This is not measured yet (see [issue #77](https://github.com/bahlolab/pylinkdatagen/issues/77)). Finally, it writes input files for MERLIN and PLINK.
 
-This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, array data from PLINK files, and array annotations from chip manifests.
+This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, PLINK data through a VCF exported with plink2, and array annotations from chip manifests.
 
 **Status:** version 0.2.0 runs `linkdatagen run` on whole-genome sequencing data and on SNP array data, on GRCh38 or GRCh37. It reads per-sample gVCFs and joint-called VCFs. Array data come as a VCF exported from PLINK files, or as Illumina FinalReports. FinalReports work with the original LINKDATAGEN build 37 Illumina annotations, as in the Perl tool. They also work with an annotation built from a chip manifest, such as the Global Screening Array. Each release from v0.2.0 on holds a genome-wide annotation for each build and a Global Screening Array annotation for GRCh37.
 

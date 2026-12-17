@@ -1,6 +1,6 @@
 # pylinkdatagen - prepare family SNP genotypes for linkage analysis
 
-pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it to GRCh38, T2T-CHM13 and PLINK 1/2 data.
+pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it with GRCh38, new GRCh37 annotations from 1000 Genomes, and VCF and gVCF input read directly. PLINK 1/2 data work only as a VCF exported with plink2 (see `docs/plink.md`). T2T-CHM13 and a direct PLINK reader are not implemented.
 
 ## Conventions
 
@@ -9,7 +9,7 @@ pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKD
 - Type-hint every function signature. Give each function one job; if its name needs "and", split it.
 - Tests follow Arrange, Act, Assert, with the phases separated by blank lines or comments.
 - Docs, commit bodies and PR descriptions use full sentences and no em-dashes.
-- Licence is GPL-2.0-or-later (the port translates GPL Perl). Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
+- Licence is GPL-2.0-or-later (the port translates GPL Perl); contributions are released under the same licence. Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
 
 ## Data governance
 
@@ -42,7 +42,7 @@ Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997
 
 Branch from `origin/main`. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
 
-`CHANGELOG.md` lists what a user can see, release by release, and is written by hand. A PR that changes what a user sees adds a line under `## Unreleased` at the top, with its PR number. The release preparation PR renames that heading to the version and date. It also sets the version in `pyproject.toml` and updates the release tags in the README and the tutorial. A person makes the tag and the release.
+`CHANGELOG.md` lists what a user can see, release by release, and is written by hand. A PR that changes what a user sees adds a line under `## Unreleased` at the top, with its PR number. The release preparation PR renames that heading to the version and date. It also sets the version in `pyproject.toml`, sets the version and release date in `CITATION.cff`, and updates the release tags in the README and the tutorial. A person makes the tag and the release.
 
 Start parallel work with `claude -w <name>`. The session gets its own worktree with the local files listed in `.worktreeinclude`. Before you push, rename its `worktree-<name>` branch to a `type/scope-summary` name with `git branch -m`.
 

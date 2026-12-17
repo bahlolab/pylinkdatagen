@@ -37,7 +37,15 @@ from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
 )
-from pylinkdatagen.writers.merlin import write_merlin
+from pylinkdatagen.writers.merlin import (
+    analysis_lines,
+    dat_halves,
+    is_genome_script,
+    r997_readme,
+    script_difference,
+    script_stem,
+    write_merlin,
+)
 from pylinkdatagen.writers.plink import write_plink
 
 pytestmark = pytest.mark.oracle
@@ -183,11 +191,65 @@ def check_writer(written: WriterRun, program: str) -> None:
         and r997_bytes(expected_dir / f) != (actual_dir / f).read_bytes()
         # r997 loses the genotypes in these files (divergence 47), tested below.
         and not (name in LOST_GENOTYPES and f.suffix == ".ped")
+        # The run scripts differ by design (divergence 61), tested below.
+        and f.suffix != ".in"
+        and f.name != "README.txt"
     ]
 
     # Assert
     assert expected_files
     assert actual_files == expected_files
+    assert differing == []
+
+
+@pytest.mark.divergence(61)
+def test_merlin_scripts_differ_from_r997_only_in_the_folder_handling(
+    merlin_run: WriterRun,
+) -> None:
+    # Bug 61: r997 moves param.tbl and shares wiped.* between scripts.
+    # Arrange
+    _, run, out = merlin_run
+    expected = sorted((run / "out_merlin").rglob("*.in"))
+    ports = [out / "out_merlin" / p.relative_to(run / "out_merlin") for p in expected]
+
+    # Act
+    r997 = [r997_text(p) for p in expected]
+    port = [p.read_text() for p in ports]
+
+    # Assert
+    assert expected
+    for path, theirs, ours in zip(ports, r997, port, strict=True):
+        assert "mv param.tbl temp.tbl" in theirs
+        assert "temp.tbl" not in ours
+        stem = script_stem(path.name)
+        halves = dat_halves(path.parent, stem) if is_genome_script(path.name) else None
+        assert script_difference(theirs, ours, halves, stem) is None
+        # The analysis follows the last error check, as in r997.
+        lines = ours.splitlines()
+        last_check = max(i for i, line in enumerate(lines) if "--error" in line)
+        assert lines.index(analysis_lines(ours)[0]) > last_check
+
+
+@pytest.mark.divergence(61)
+def test_merlin_readmes_differ_from_r997_only_in_the_advice_on_running_scripts(
+    merlin_run: WriterRun,
+) -> None:
+    # Arrange
+    _, run, out = merlin_run
+    expected = sorted((run / "out_merlin").rglob("README.txt"))
+
+    # Act
+    differing = [
+        p
+        for p in expected
+        if r997_text(p)
+        != r997_readme(
+            (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
+        )
+    ]
+
+    # Assert
+    assert expected
     assert differing == []
 
 

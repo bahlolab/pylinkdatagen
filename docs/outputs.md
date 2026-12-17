@@ -468,7 +468,7 @@ One set for each chromosome that has markers. With `--regions`, only the chromos
 | `merlin_genome_<stem>.freq` | The frequencies of every marker. |
 | `merlin_autosome_<stem>.dat` | `A Disease`, then the autosomal markers as `M` and the X markers as `S2` (skipped), for MERLIN. |
 | `merlin_X_<stem>.dat` | `A Disease`, then the X markers as `M` and the autosomal markers as `S2`, for MINX. |
-| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. The wiped files go to `merlin_autosome_wiped_<stem>.{ped,dat}` and `merlin_X_wiped_<stem>.{ped,dat}`, and the analyses read them. The script writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
+| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. A half with no marker (for example X, when no X marker is selected) is left out, because MERLIN and MINX stop on a data file with no marker. The wiped files go to `merlin_autosome_wiped_<stem>.{ped,dat}` and `merlin_X_wiped_<stem>.{ped,dat}`, and the analyses read them. The script writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
 
 ### The run scripts and `param.tbl`
 
@@ -481,7 +481,13 @@ Disease	0.001	0.0001,0.0001,1.0	Rare_recessive
 
 The fields are the trait name, the disease allele frequency, the penetrances for 0, 1 and 2 copies of the disease allele, and a label. The trait is called `disease` in the per-chromosome `.dat` files and `Disease` in the genome files. MERLIN matches trait names without regard to case, so one `param.tbl` with `Disease` works for both.
 
-The scripts move `param.tbl` aside while the error check runs and put it back for the analysis. The two kinds of script treat the wiped genotypes differently:
+MERLIN reads a `param.tbl` in its working folder even without `--model`, and pedwipe always writes `wiped.dat`, `wiped.ped` and `wiped.freq`. So each script first stops if `param.tbl` is missing, before it changes any file. It then runs its error check and pedwipe in a folder of its own, named `wipe_` followed by the script's file prefix (`wipe_merlin_1_<stem>` for chromosome 1, `wipe_merlin_genome_<stem>` for the genome script). There is no `param.tbl` in that folder. The script moves the wiped files out and removes the folder before the analysis. A script never moves `param.tbl`, and scripts for different chromosomes can run at the same time in one folder. If a script stops during the error check, for example because MERLIN fails or the disk is full, the `wipe_...` folder stays behind. The next run of the same script removes it first, and you can delete it by hand. Each script still replaces its own files.
+
+The scripts run `merlin`, `minx` and `pedwipe` from inside the `wipe_...` folder, so the folder that holds these programs must be on your `PATH` by its full name, not through `.` or a relative name such as `../merlin`. Otherwise the error check stops with `command not found` (see [troubleshooting](troubleshooting.md#the-error-check-of-a-merlin-script-stops-with-command-not-found)). The generated READMEs say so.
+
+The scripts use only commands that sh, bash, zsh, csh and tcsh accept: `ls`, `rm`, `mkdir`, `mv`, and a subshell that changes folder. The first line of each script is `ls param.tbl > /dev/null`. If the file is missing, `ls` prints its own message, which names `param.tbl`, and fails. Run a script as `bash -e merlin_<chr>_<stem>.in` (`tcsh -f -e` for tcsh, because without `-f` tcsh reads `~/.tcshrc`, where an alias such as `rm -i` or a failing line would break the script). With `-e`, the script stops at that failure, and at any later command that fails, before it changes a file. If you paste the lines into a shell instead, or run the script without `-e`, the message is printed but the later lines still run, so check the output of every line. The generated README says the same. Because the scripts name files and folders without quoting, `linkdatagen run` with MERLIN output accepts only a pedigree file stem of unaccented (ASCII) letters, digits, `.`, `_` and `-`. A run with `--prog plink` accepts any name.
+
+The two kinds of script treat the wiped genotypes differently:
 
 - A per-chromosome script replaces its `.ped` and `.dat` files with the wiped versions. Run it only once per directory. If you run it again, it does the error check on genotypes that are already wiped.
 - The genome script writes the wiped genotypes to new `merlin_autosome_wiped_<stem>` and `merlin_X_wiped_<stem>` files. `merlin_genome_<stem>.ped` keeps the calls as the run wrote them.

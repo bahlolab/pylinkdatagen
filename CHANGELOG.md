@@ -4,6 +4,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Changed
+
+- The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
+
 ## 0.2.0 (2026-12-18)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

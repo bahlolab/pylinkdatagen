@@ -119,44 +119,13 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 gh release download v0.2.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
-**Option B. `curl`.** Follow these steps.
-
-a. Make a personal access token on GitHub with read access to the repository. Put it in `GITHUB_TOKEN`. Keep it out of shared files.
+**Option B. `curl`.** The release files have plain links, so `curl` needs no sign-in. Download both files. Then run the checksum command from above.
 
 <!-- tutorial: skip-network -->
 ```sh
-export GITHUB_TOKEN=...
+curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.2.0/grch38_1kg30x_decode2019.tsv.gz
+curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.2.0/grch38_1kg30x_decode2019.tsv.gz.sha256
 ```
-
-b. List the release's assets. In the output, find the `id` next to the `name` of the annotation and of its `.sha256` file.
-
-<!-- tutorial: skip-network -->
-```sh
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.2.0
-```
-
-c. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.
-
-<!-- tutorial: skip-network -->
-```sh
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H "Accept: application/octet-stream" \
-  -o grch38_1kg30x_decode2019.tsv.gz \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/ANNOTATION_ASSET_ID
-```
-
-d. Download the `.sha256` file in the same way, with its own asset ID.
-
-<!-- tutorial: skip-network -->
-```sh
-curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  -H "Accept: application/octet-stream" \
-  -o grch38_1kg30x_decode2019.tsv.gz.sha256 \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/assets/SHA256_ASSET_ID
-```
-
-e. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
 
 ## Step 5. Check sex and relatedness
 

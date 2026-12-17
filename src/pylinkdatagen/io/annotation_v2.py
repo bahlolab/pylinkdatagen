@@ -5,7 +5,7 @@ line, and per-population frequencies of allele B. Markers are keyed by
 `chrom:pos:ref:alt`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.compressed import open_text, read_tsv
+from pylinkdatagen.io.compressed import open_text, read_tsv_blocks
 from pylinkdatagen.io.output import write_text
 from pylinkdatagen.model import TEXT_SUFFIX, AnnotationFormat, Markers
 
@@ -72,26 +72,50 @@ def read_header(path: Path) -> AnnotationHeader:
     return AnnotationHeader(meta=meta, columns=columns, populations=pops, lines=lines)
 
 
-def read_annotation_v2(path: Path) -> tuple[Markers, AnnotationHeader]:
-    """Read a version-2 annotation into `Markers` with allele-B frequencies."""
+def read_annotation_v2(
+    path: Path, text_populations: Collection[str] | None = None
+) -> tuple[Markers, AnnotationHeader]:
+    """Read a version-2 annotation into `Markers` with allele-B frequencies.
+
+    Positions, the genetic position and the frequencies of `text_populations` are also
+    kept as read (`<column>_text`), for tables that print them exactly. Every
+    population when it is None. The other populations and the sex-specific maps are
+    kept as numbers only, which is all a run needs of them, and which saves most of
+    the memory of a genome-wide file. The file is parsed in blocks, as
+    `read_tsv_blocks` does.
+    """
     header = read_header(path)
-    raw = read_tsv(
-        path,
-        has_header=False,
-        new_columns=header.columns,
-        skip_rows=header.lines,
-        null_values=["NA", ""],
-    )
     maps = tuple(c for c in MAP_COLUMNS if c in header.columns)
-    numeric = ("pos", *maps, *header.populations)
-    frame = raw.with_columns(pl.col(numeric).name.suffix(TEXT_SUFFIX)).with_columns(
-        pl.col("pos").cast(pl.Int64),
-        pl.col(*maps, *header.populations).cast(pl.Float64),
-        *(
-            pl.lit(None, pl.String).alias(c)
-            for c in ("rsid", *LEGACY_ONLY_COLUMNS)
-            if c not in raw.columns
-        ),
+    texts = header.populations if text_populations is None else text_populations
+    kept = tuple(p for p in header.populations if p in texts)
+    numbers_only = {
+        *SEX_MAP_COLUMNS,
+        *(p for p in header.populations if p not in kept),
+    } & set(header.columns)
+    schema: dict[str, pl.DataType | type[pl.DataType]] = {
+        c: pl.Float64 if c in numbers_only else pl.String for c in header.columns
+    }
+    numeric = ("pos", "cm", *kept)
+
+    def convert(block: pl.DataFrame) -> pl.DataFrame:
+        return block.with_columns(
+            pl.col(numeric).name.suffix(TEXT_SUFFIX)
+        ).with_columns(
+            pl.col("pos").cast(pl.Int64),
+            pl.col(*maps, *kept).cast(pl.Float64),
+            *(
+                pl.lit(None, pl.String).alias(c)
+                for c in ("rsid", *LEGACY_ONLY_COLUMNS)
+                if c not in header.columns
+            ),
+        )
+
+    frame = read_tsv_blocks(
+        path,
+        skip_lines=header.lines,
+        schema=schema,
+        null_values=["NA", ""],
+        convert=convert,
     )
     if frame["chrom"].null_count() or frame["pos"].null_count():
         raise InputError(f"{path}: rows without a chromosome or position")

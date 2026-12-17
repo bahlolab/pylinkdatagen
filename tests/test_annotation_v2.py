@@ -99,3 +99,19 @@ def test_rejects_unknown_version(tmp_path: Path) -> None:
     # Act / Assert
     with pytest.raises(InputError, match="unsupported annotation version"):
         read_annotation_v2(path)
+
+
+def test_text_copies_are_kept_only_for_the_asked_populations(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    path = annotation_file
+
+    # Act
+    markers, _ = read_annotation_v2(path, text_populations=("EUR",))
+
+    # Assert
+    frame = markers.frame
+    assert {"pos_text", "cm_text", "EUR_text"} <= set(frame.columns)
+    assert "ALL_text" not in frame.columns
+    assert frame["ALL"].to_list() == pytest.approx([0.75, 0.4, 0.7])

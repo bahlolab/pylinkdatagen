@@ -7,7 +7,7 @@ bytes instead, so a compressed file is read whatever its name.
 import bz2
 import gzip
 import io
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
@@ -101,3 +101,44 @@ def read_tsv(
         quote_char=None,
         **options,
     )
+
+
+BLOCK_BYTES = 64 * 1024 * 1024
+"""About how much decompressed text `read_tsv_blocks` parses at a time."""
+
+
+def read_tsv_blocks(
+    path: Path,
+    *,
+    skip_lines: int,
+    schema: Mapping[str, pl.DataType | type[pl.DataType]],
+    null_values: Sequence[str],
+    convert: Callable[[pl.DataFrame], pl.DataFrame],
+    block_bytes: int = BLOCK_BYTES,
+) -> pl.DataFrame:
+    """Read a headerless, possibly compressed TSV in blocks of lines.
+
+    The file is decompressed as a stream and parsed `block_bytes` at a time with the
+    given `schema`, and `convert` turns each block into its final form before the
+    next is read. Neither the whole decompressed text nor a frame of text for every
+    column is ever held, which is what lets a genome-wide annotation fit in memory.
+    The blocks are joined without copying them into one chunk.
+    """
+    blocks: list[pl.DataFrame] = []
+    with open_binary(path) as handle:
+        for _ in range(skip_lines):
+            handle.readline()
+        while lines := handle.readlines(block_bytes):
+            block = pl.read_csv(
+                b"".join(lines),
+                separator="\t",
+                has_header=False,
+                new_columns=list(schema),
+                schema=dict(schema),
+                null_values=list(null_values),
+                quote_char=None,
+            )
+            blocks.append(convert(block))
+    if not blocks:
+        return convert(pl.DataFrame(schema=dict(schema)))
+    return pl.concat(blocks, rechunk=False)

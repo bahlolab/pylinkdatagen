@@ -53,7 +53,7 @@ A PLINK file stores two alleles per variant but not which one is the reference. 
         --annot annotation.tsv.gz --pop EUR --out run
     ```
 
-    The run needs far more memory than the size of the chip data suggests. A trio run of chip-density data (390,453 records) with the GRCh37 release annotation was stopped at a limit of 32 GB. With a limit of 64 GB it completed in a few minutes. The likely cause is that the run reads the whole annotation of 10.7 million sites before it reads any genotype. The true peak between 32 and 64 GB is not measured yet. Run it as a batch job with 64 GB, not on a login node or a laptop. The [tutorial](tutorial.md#step-7-run-on-a-slurm-cluster-optional) has a Slurm script for the run.
+    The run reads the whole annotation of about 10.7 million sites before it reads any genotype, so its memory depends on the annotation more than on the chip data. The run keeps the frequencies of the chosen population as text and the other populations as numbers only. On synthetic data on a laptop (an annotation of 1 million rows with 32 population columns and a trio of 40,000 records) the peak fell from 3.9 GB to 1.8 GB, and the annotation read alone from 1.8 GB to 0.8 GB. These numbers do not come from real data, and the peak for the full annotation is not a multiple of them, so keep the 64 GB limit that the [tutorial](tutorial.md#step-7-run-on-a-slurm-cluster-optional) gives for a batch job, and do not run it on a login node.
 
 ## Other builds
 

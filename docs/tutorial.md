@@ -19,14 +19,14 @@ A comment above each block says how the test treats it.
 
 ## Step 1. Install the tool
 
-The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`, and GitHub must know who you are. The simplest way is an SSH key that is added to your GitHub account. Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
+Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@latest"
 ```
 
-A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.2.0`.
+<!-- alternative clone from source? --->
 
 Check the install. The command prints `linkdatagen` and its version number.
 
@@ -41,14 +41,12 @@ If the shell cannot find the command, add the folder that `uv tool dir --bin` pr
 
 `linkdatagen run` writes input files and scripts for MERLIN, but does not run MERLIN. The MERLIN licence does not allow us to redistribute it, so you build it yourself. The scripts need `merlin`, `minx` and `pedwipe` from MERLIN 1.1.2 on your `PATH`.
 
-First clone the repository at the tag. The clone also gives you the example scripts used below. This command needs the same SSH key as Step 1.
+First clone the repository. The clone also gives you the example scripts used below.
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 --branch v0.2.0 git@github.com:bahlolab/pylinkdatagen.git
+git clone --depth 1 git@github.com:bahlolab/pylinkdatagen.git
 ```
-
-If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.2.0`. You can also clone the `https://` address with a git credential helper.
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
@@ -65,11 +63,11 @@ Add the `export` line to your shell profile, or to your job scripts, so that the
 command -v merlin minx pedwipe
 ```
 
-## Step 3. Know the files you bring
+## Step 3. Required input files
 
 A run needs a pedigree, genotype calls and an annotation.
 
-**The pedigree** is a text file with six whitespace-separated columns and no header. The columns are family ID, individual ID, father's ID, mother's ID, sex, and affection status.
+**The pedigree** is a text file using the [PED format](https://gatk.broadinstitute.org/hc/en-us/articles/360035531972-PED-Pedigree-format). It has six whitespace-separated columns and no header. The columns are family ID, individual ID, father's ID, mother's ID, sex, and affection status.
 
 - A founder has `0` for both parents.
 - Sex is `1` for male, `2` for female and `0` for unknown. Fill in the sex of everyone if you want to analyse X, because males are treated as hemizygous there.
@@ -78,21 +76,17 @@ A run needs a pedigree, genotype calls and an annotation.
 
 **The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38 or GRCh37, the same build as the annotation. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
 
-**The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. The next step downloads it.
+**The annotation** is a table of panel sites with allele frequencies and genetic map positions.
 
 ## Step 4. Download the annotation
 
-The annotations are assets of the same GitHub release as the tool. Each release from v0.2.0 on holds all of them. They are private, like the repository. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+The annotations are assets of the same GitHub release as the tool. Each release from v0.2.0 on holds all of them. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`.
 
 Download the annotation in a browser, then check it.
 
-1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.2.0`. A private repository shows a 404 page if you are not signed in.
+1.Open `https://github.com/bahlolab/pylinkdatagen/releases/`.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
 3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
-
-On macOS, Safari may unpack the `.gz` file after the download. If the check cannot find the `.gz` file, turn off "Open safe files after downloading" in Safari or use another browser. Then download the file again.
-
-Do the next check in the folder that holds both files. Move the files there, or use `cd` to go to your download folder. If the run happens on a cluster, copy the annotation to the cluster first, for example with `scp`, and check it again there.
 
 On Linux, use `sha256sum`:
 
@@ -118,7 +112,7 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download v0.2.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+gh release download latest --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
 **Option B. `curl`.** Follow these steps.
@@ -162,7 +156,6 @@ e. Check the SHA-256 with `sha256sum -c` or `shasum -a 256 -c`, as above.
 
 ## Step 5. Check sex and relatedness
 
-This step is for real data. The simulated family in Step 6 needs no check, so you can skip to Step 6 now.
 
 `linkdatagen run` checks sex and relatedness itself, but the checks only warn by default (`--sex-check warn`, `--relatedness-check warn`).
 
@@ -178,7 +171,7 @@ somalier relate --ped family.ped -o somalier/family extracted/*.somalier
 
 Look at the sex predicted for each sample and at each pair's relatedness compared with the pedigree in `somalier/family.samples.tsv` and `somalier/family.pairs.tsv`. Fix the pedigree, or remove the sample, before you go on. Use `--sex-check fail` and `--relatedness-check fail` once you trust your inputs, so that a new problem stops the run.
 
-## Step 6. Run a worked example on a simulated family
+## Step 6. Worked example on a simulated family
 
 The repository has a script that simulates a three-generation family of 14 people, 12 of them with calls, over chromosomes 1, 2 and X, using a fixed seed. It writes a VCF, a synthetic annotation on a 1 cM per Mb map, and a pedigree for each of two planted traits.
 
@@ -220,7 +213,7 @@ linkdatagen run \
 
 The run takes a few seconds. It prints two warnings that name the untyped individuals 1 and 2, a warning that the relatedness check did not run, and a last line.
 
-Each of linkdatagen's own warnings is a single line that starts with `Warning:`, with no file path or source line after it. Warnings from other packages keep their usual format. The last line is:
+The last line is:
 
 ```text
 1800 sites called, 1800 after Mendel checks, 600 selected. Outputs in run
@@ -228,13 +221,13 @@ Each of linkdatagen's own warnings is a single line that starts with `Warning:`,
 
 Read the warnings. The first two are expected, because the first-generation founders have no data.
 
-The relatedness check needs the called markers to cover at least 1,750 cM of the autosomes, and this toy family has 130 cM, so the check did not run. That is why you check relatedness before the run, as above.
+The relatedness check needs the called markers to cover at least 1,750 cM of the autosomes, and this toy family has 130 cM, so the check did not run.
 
 The last line gives the markers called, the markers left after the Mendel checks and the markers selected by thinning to one per 0.3 cM bin. Here that is every third site, because the sites are 0.1 cM apart.
 
 ### Read the QC outputs
 
-Everything is in `run/`. [Outputs of `linkdatagen run`](outputs.md) names every file and field. That page gives an order for reading them, which starts with the messages on the terminal and then `run.json`. Here, look at `run.json` and the QC tables below.
+Everything is in `run/`. [Outputs of `linkdatagen run`](outputs.md) details every file and field. That page gives an order for reading them, which starts with the messages on the terminal and then `run.json`. Here, look at `run.json` and the QC tables below.
 
 <!-- tutorial: run -->
 ```sh
@@ -316,11 +309,11 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 ## Step 7. Run on a Slurm cluster (optional)
 
-A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
+A genome-wide whole-genome run is often too large to run locally. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 
 These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory depends mostly on the number of sites in the annotation, and it grows further with the size of the VCF. A small VCF still needs more than 32 GB with a release annotation, as [PLINK data](plink.md) reports for chip data.
 
-A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time. After the run, lower the time request to what the run used. Keep the memory request at 64 GB with a release annotation, because the peak is short and the `MaxRSS` that `sacct` reports can miss it.
+A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 

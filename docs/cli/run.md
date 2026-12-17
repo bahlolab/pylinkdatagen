@@ -37,7 +37,7 @@ The run compares the observed relatedness of every pair of genotyped individuals
 - `fail` writes the table and then stops the run.
 - `off` skips the check.
 
-Between families, the run flags only duplicate samples. It lists other relatives and gives one warning for them. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates and the thresholds.
+Between families, the run flags only duplicate samples. It lists other relatives and gives one warning for them. [Linkage from WGS](../wgs.md#relatedness-check) describes the estimates, and [`relatedness.txt`](../outputs.md#relatednesstxt) describes the table and the thresholds.
 
 ## Pseudoautosomal regions
 

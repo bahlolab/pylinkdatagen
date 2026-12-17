@@ -1,31 +1,31 @@
 # pylinkdatagen
 
-`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN, ALLEGRO, MORGAN, PLINK and other linkage programs.
+`linkdatagen` prepares family SNP genotypes for linkage analysis. It checks sex and Mendelian consistency, thins markers to one informative SNP per genetic-map bin so that linkage equilibrium approximately holds, and writes input files for MERLIN and PLINK.
 
-This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI, extended to the GRCh38 reference genome in version 0.1.0.
+This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdatagen/) from the Bahlo lab at WEHI. Version 0.1.0 extended it to the GRCh38 reference genome. Version 0.2.0 added GRCh37 annotations, array data from PLINK files, and array annotations from chip manifests.
 
-**Status:** version 0.1.0 runs `linkdatagen run` on GRCh38 whole-genome sequencing data. It reads per-sample gVCFs and joint-called VCFs. It also reads Illumina FinalReports, as the Perl tool does, with the original LINKDATAGEN build 37 Illumina annotations.
+**Status:** version 0.2.0 runs `linkdatagen run` on whole-genome sequencing data and on SNP array data, on GRCh38 or GRCh37. It reads per-sample gVCFs and joint-called VCFs. Array data come as a VCF exported from PLINK files, or as Illumina FinalReports. FinalReports work with the original LINKDATAGEN build 37 Illumina annotations, as in the Perl tool. They also work with an annotation built from a chip manifest, such as the Global Screening Array. Each release from v0.2.0 on holds a genome-wide annotation for each build and a Global Screening Array annotation for GRCh37.
 
 ## Install
 
 The repository is private. You need collaborator access to `bahlolab/pylinkdatagen`. An SSH key that is added to your GitHub account is the simplest way to authenticate. Install the tool with [uv](https://docs.astral.sh/uv/). This puts `linkdatagen` on your `PATH`:
 
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
 linkdatagen --help
 ```
 
-A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth login` and then `gh auth setup-git`. After that, use `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0` instead. To try the tool without installing it, run it once with `uvx`:
+A plain `https://` URL fails for a private repository, because uv shows no password prompt. Without an SSH key, run `gh auth login` and then `gh auth setup-git`. After that, use `git+https://github.com/bahlolab/pylinkdatagen@v0.2.0` instead. To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0" linkdatagen --help
+uvx --from "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0" linkdatagen --help
 ```
 
 The [tutorial](docs/tutorial.md) explains how to build MERLIN, which pylinkdatagen does not bundle. The script `scripts/build_merlin.sh` builds it.
 
 ## Quick start
 
-You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. The tutorial explains how to download the annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
+You need a six-column pedigree file, one or more GRCh38 VCF, BCF or gVCF files, and the GRCh38 annotation attached to the release. For GRCh37 data, use the GRCh37 annotation of the same release. The tutorial explains how to download an annotation from the Releases page and check its SHA-256. Choose `--pop` from the population names in the annotation's `##populations` header line.
 
 ```sh
 linkdatagen run \
@@ -38,7 +38,9 @@ linkdatagen run \
 
 A whole-genome trio of gVCFs took about 65 minutes and 46 GB of memory, so run it as a batch job and not on a login node. Cutting the gVCFs down first halves the reading time, as the [gVCF section of docs/wgs.md](docs/wgs.md#per-sample-gvcfs-preferred) explains.
 
-The run writes QC reports and the input files for MERLIN and the other programs to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data.
+The run writes QC reports and the input files for MERLIN and PLINK to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [PLINK data](docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data that come as FinalReports.
+
+[CHANGELOG.md](CHANGELOG.md) lists the changes in each release.
 
 ## Development
 

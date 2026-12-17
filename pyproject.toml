@@ -1,6 +1,6 @@
 [project]
 name = "pylinkdatagen"
-version = "0.1.0"
+version = "0.2.0"
 description = "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 readme = "README.md"
 license = "GPL-2.0-or-later"
@@ -44,7 +44,8 @@ name = "cz_conventional_commits"
 tag_format = "v$version"
 version_scheme = "pep440"
 version_provider = "uv"
-update_changelog_on_bump = true
+# CHANGELOG.md is written by hand (see AGENTS.md), so a bump must not rewrite it.
+update_changelog_on_bump = false
 major_version_zero = true
 
 [tool.pytest.ini_options]

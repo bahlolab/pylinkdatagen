@@ -11,7 +11,7 @@ This page describes how to prepare Illumina SNP array genotypes for `linkdatagen
   A version-2 file is taken as an array annotation when none of its markers has a reference or alternate allele (`ref` and `alt` are empty), which is how the converter writes it. A version-2 annotation of a sequenced panel, such as one made by `linkdatagen annot build`, has those alleles and is refused: use it with `--vcf`.
 - A population for the allele frequencies, such as `CEU`. The annotation must have frequencies for it.
 
-For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array). An annotation from `annot from-manifest` has no REF and ALT alleles, so it works only with `--finalreport` input. For PLINK data exported to a VCF, use a panel annotation instead (see [PLINK data](plink.md)).
+For a chip that the original annotations do not cover, such as the Global Screening Array, or for GRCh38, build the version-2 annotation from the chip's manifest with [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md). It is described [below](#chips-without-an-original-annotation-the-global-screening-array). For Global Screening Array data on GRCh37, no build is needed: each release from v0.2.0 on holds `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. An annotation from `annot from-manifest` has no REF and ALT alleles, so it works only with `--finalreport` input. For PLINK data exported to a VCF, use a panel annotation instead (see [PLINK data](plink.md)).
 
 ## Running it
 
@@ -54,6 +54,8 @@ The original Illumina annotations are on build 37, and `run.json` records `annot
 
 Illumina publishes a manifest CSV for each chip version and build. The public Infinium Global Screening Array (GSA) files that need no login are v1.0 (`GSA-24v1-0_C1.csv` on GRCh37 and `_C2.csv` on GRCh38), v2.0 (`_A1.csv` and `_A2.csv`), v3.0 (`_A1.csv` and `_A2.csv`) and v4.0 (`GSA-48v4-0_20085471_D1.csv` and `_D2.csv`), from the chip's product files pages at support.illumina.com. The multi-disease (MD) manifests are not public. [`linkdatagen annot from-manifest`](cli/annot/from-manifest.md) turns one or more such manifests into a version-2 array annotation, and its page says how. Give it the full panel with `--panel-vcf`, as for `annot build`, so that markers at sites inside common deletions or at positions where the panel holds an indel get no frequency (the filter of the panel's multiallelic and structural variants). For a GRCh37 annotation built against the 1000 Genomes phase 3 panel, also give `--phase3-deletions`, so that markers inside `<CN0>` alleles of the panel's copy-number records are removed as well.
 
+Each release from v0.2.0 on holds such an annotation for GRCh37, `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`, so GSA data on GRCh37 need no build step. It is built from the four public GSA manifests against the 1000 Genomes phase 3 panel with the lifted deCODE map, and it has 390,453 markers. Step 4 of the [tutorial](tutorial.md#step-4-download-the-annotation) shows how to download a release file and check it.
+
 ### What the GSA manifests hold
 
 The names are those a GenomeStudio FinalReport reports in `SNP Name`. Counts of probes by kind of name, the same on both builds:
@@ -94,7 +96,18 @@ A marker whose name is not `rs` and digits and has no rs ID behind a prefix (`ex
 
 ### What was and was not tested
 
-The synthetic fixtures in `tests/data/gsa/` (a manifest in the public layout, sites, a map and a FinalReport of a trio with GenomeStudio's columns) check the route, including a Mendel error at a marker with a `kgp` name, a union of two manifests, and a family whose members lack different markers. The eight public manifests were read in full for the counts above. No frequencies were joined for the full chip. A GRCh38 annotation needs the 1000 Genomes sites tables from `grch38_1kg_sites.sbatch` and the deCODE 2019 map, and the sites tables are not in the repository. For GRCh37 the repository has no sites tables and no genetic map, and `annot from-manifest --build GRCh37` needs both from you, for example 1000 Genomes phase 3 sites on GRCh37 and a GRCh37 Eagle map. Nothing was guessed for those. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
+The synthetic fixtures in `tests/data/gsa/` (a manifest in the public layout, sites, a map and a FinalReport of a trio with GenomeStudio's columns) check the route, including a Mendel error at a marker with a `kgp` name, a union of two manifests, and a family whose members lack different markers. The eight public manifests were read in full for the counts above.
+
+The GRCh37 annotation of the release joins the four GRCh37 manifests with the 1000 Genomes phase 3 frequencies and the lifted deCODE map. `scripts/annotation/release_gsa_annotation.sbatch` builds it. Of the 681,007 names in the union, 390,453 markers are kept. The others are left out for these reasons:
+
+- 249,649 have no site at their position in the sites tables, which hold the panel SNVs with a frequency of 0.05 or more.
+- 36,669 are further names for a site that is already kept.
+- 4,091 are at a site that fails the panel's conflict filter.
+- 145 have alleles that differ from the site's alleles.
+
+No public family has GSA FinalReports, so the released annotation has no run on real FinalReports of the full chip. The synthetic fixtures check the route, and the genome-wide GRCh37 annotation, which has the same frequencies and map, was checked on a 1000 Genomes trio.
+
+An annotation for GRCh38, or for another chip, needs the sites tables and the maps of that build. They are not in the repository. [Building the annotations](annotations.md) describes how to make both for each build. A FinalReport that has `Chr` and `Position` columns is compared with the annotation's positions, as for any chip, so a GRCh37 export run with a GRCh38 annotation gives the build warning.
 
 ## Everything after the genotypes
 

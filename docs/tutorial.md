@@ -23,10 +23,10 @@ The repository is private. You need collaborator access to `bahlolab/pylinkdatag
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.1.0"
+uv tool install "git+ssh://git@github.com/bahlolab/pylinkdatagen@v0.2.0"
 ```
 
-A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.1.0`.
+A plain `https://` address fails for a private repository, because uv does not show a password prompt. If you have no SSH key, sign in with `gh auth login` and run `gh auth setup-git`. This lets git use your GitHub login. Then use the same command with `git+https://github.com/bahlolab/pylinkdatagen@v0.2.0`.
 
 Check the install. The command prints `linkdatagen` and its version number.
 
@@ -45,10 +45,10 @@ First clone the repository at the tag. The clone also gives you the example scri
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 --branch v0.1.0 git@github.com:bahlolab/pylinkdatagen.git
+git clone --depth 1 --branch v0.2.0 git@github.com:bahlolab/pylinkdatagen.git
 ```
 
-If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.1.0`. You can also clone the `https://` address with a git credential helper.
+If you have no SSH key, the clone fails with `Permission denied (publickey)`. In that case, sign in with `gh auth login`. Then run `gh config set git_protocol https` first. After that, run `gh repo clone bahlolab/pylinkdatagen -- --depth 1 --branch v0.2.0`. You can also clone the `https://` address with a git credential helper.
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs `bash`, `curl`, `tar`, `make`, a C++ compiler (`c++`, or the one named in `CXX`) and network access. On macOS, `xcode-select --install` provides the compiler and `make`.
 
@@ -76,17 +76,17 @@ A run needs a pedigree, genotype calls and an annotation.
 - Affection status is `1` for unaffected, `2` for affected and `0` for unknown.
 - List every family member, also those with no data. Those without a VCF sample stay in the pedigree as untyped individuals.
 
-**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
+**The genotype calls** are one or more VCF, BCF or gVCF files on GRCh38 or GRCh37, the same build as the annotation. The calls must include sites where the family matches the reference, not only variant sites. Otherwise a missing record is read as a missing call. There are three routes to such calls: per-sample gVCFs, calling at the panel sites, or a joint-called VCF with `--absent-as-ref`. [Linkage from whole-genome sequencing](wgs.md) explains each route, how VCF sample names are matched to pedigree individuals, and the call filters.
 
 **The annotation** is a version-2 table of panel sites with allele frequencies and genetic map positions. The next step downloads it.
 
 ## Step 4. Download the annotation
 
-The GRCh38 annotation is an asset of the same GitHub release as the tool. It is private, like the repository. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
+The annotations are assets of the same GitHub release as the tool. Each release from v0.2.0 on holds all of them. They are private, like the repository. The steps below use the GRCh38 annotation, `grch38_1kg30x_decode2019.tsv.gz`. For GRCh37 data, download `grch37_1kg_p3_decode2019.tsv.gz` in the same way. For Global Screening Array FinalReports on GRCh37, download `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. This step is for real data. The worked example in Step 6 uses a synthetic annotation, so you can skip to Step 6 now and come back later.
 
 Download the annotation in a browser, then check it.
 
-1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.1.0`. A private repository shows a 404 page if you are not signed in.
+1. Sign in to GitHub. Then open `https://github.com/bahlolab/pylinkdatagen/releases/tag/v0.2.0`. A private repository shows a 404 page if you are not signed in.
 2. Download `grch38_1kg30x_decode2019.tsv.gz` and `grch38_1kg30x_decode2019.tsv.gz.sha256`. Save both in the same folder.
 3. Check the file against its `.sha256` file. The check prints `OK` when the two match. If the check fails, delete both files and download them again. A browser saves a second copy under a new name, and the check would read the old copy.
 
@@ -118,7 +118,7 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download v0.1.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+gh release download v0.2.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
 **Option B. `curl`.** Follow these steps.
@@ -135,7 +135,7 @@ b. List the release's assets. In the output, find the `id` next to the `name` of
 <!-- tutorial: skip-network -->
 ```sh
 curl -sSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.1.0
+  https://api.github.com/repos/bahlolab/pylinkdatagen/releases/tags/v0.2.0
 ```
 
 c. Download the annotation by its asset ID. The `Accept: application/octet-stream` header makes the API return the file and not its description.
@@ -305,7 +305,7 @@ Chromosome 1 peaks at a LOD of 2.41, at 28.1 cM. The trait was planted at 31 cM 
 
 ### Plot the LOD across the genome
 
-To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the repository from release v0.2.0 on, so the v0.1.0 clone above does not have it; clone a later release or download the file from the `main` branch. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The script finds the file stem (here `dominant`) on its own when the folder has only one, and otherwise `--stem` names it. The `--label` option picks one MODEL label when a table has several, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
+To see all chromosomes at once, run the plotting script from the folder with the MERLIN outputs, here `run/merlin`. The script is in the `examples` folder of the clone from Step 2. It merges the `merlin_<chr>_dominant-parametric.tbl` tables and draws one genome-wide LOD plot. The script finds the file stem (here `dominant`) on its own when the folder has only one, and otherwise `--stem` names it. The `--label` option picks one MODEL label when a table has several, and `--nonparametric Pairs` overlays the Kong and Cox LOD of the `Pairs` analysis when the nonparametric tables exist:
 
 <!-- tutorial: run -->
 ```sh
@@ -318,9 +318,9 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 A genome-wide whole-genome run is too big for a login node. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 
-These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory grows with the size of the VCF.
+These figures were measured on genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and finishes within about 3 hours. The peak memory depends mostly on the number of sites in the annotation, and it grows further with the size of the VCF. A small VCF still needs more than 32 GB with a release annotation, as [PLINK data](plink.md) reports for chip data.
 
-A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time, then check what the run used and lower the request.
+A trio of gVCFs peaked at about 46 GB and took about 65 minutes after the gVCFs were cut down to the annotation's sites, as the gVCF section of [Linkage from whole-genome sequencing](wgs.md) explains. Ask for 64 GB and 8 hours the first time. After the run, lower the time request to what the run used. Keep the memory request at 64 GB with a release annotation, because the peak is short and the `MaxRSS` that `sacct` reports can miss it.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 

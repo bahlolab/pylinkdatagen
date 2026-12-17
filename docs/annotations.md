@@ -1,6 +1,6 @@
 # Building the annotations
 
-`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. Both use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
+`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. The last section describes the Global Screening Array annotation of the release, which is an array annotation. Both genome-wide annotations use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
 
 | | GRCh38 | GRCh37 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ No point mapped to more than one place, and no two points landed on the same GRC
 
 ### Building it
 
-The person running the build sets `OUT` to a new folder for the GRCh37 inputs, `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`), and `SRC` to a checkout of the release tag. Submit from a folder outside the checkout, so that the Slurm logs do not make the checkout unclean (`release_annotation.sbatch` stops on an unclean checkout):
+The person running the build sets `OUT` to a new folder for the GRCh37 inputs, `G38` to the folder that already holds the GRCh38 inputs (with the deCODE maps in `meta/`), and `SRC` to a checkout of the release tag. Submit from a folder outside the checkout, so that the Slurm logs do not make the checkout unclean (`release_annotation.sbatch` and `release_gsa_annotation.sbatch` stop on an unclean checkout):
 
 ```sh
 # 1. Sites tables, panel copies and checksums, one task per chromosome.
@@ -71,3 +71,14 @@ The annotation is written to `$OUT/release/annot/grch37_1kg_p3_decode2019.tsv.gz
 - The two panels hold different variant sets. Sites in one annotation but not the other, and frequencies that differ at shared sites, are expected.
 - The genetic map is lifted, not native. Interpolated genetic positions closely match the GRCh38 ones at the same SNP, except near the dropped points, where the GRCh37 interpolation runs straight across the gap.
 - Phase 3 has fewer and coarser structural variant calls than the 30x panel, so the conflict filter removes fewer sites inside deletions.
+
+## The Global Screening Array annotation (GRCh37)
+
+The release also holds an array annotation for Global Screening Array FinalReports on GRCh37, `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. It is not a third genome-wide annotation. `linkdatagen annot from-manifest` builds it from the GRCh37 inputs above and the four public GRCh37 manifests of the chip (v1.0 to v4.0). Download the manifests into one folder, `$MANIFESTS`, under the names that Illumina publishes. The job checks their SHA-256 before it reads them.
+
+```sh
+sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFESTS \
+  $SRC/scripts/annotation/release_gsa_annotation.sbatch
+```
+
+The job writes the annotation and its SHA-256 to `$OUT/release-gsa/annot/`. Beside them it writes `grch37_gsa_v1-v4_1kg_p3_decode2019.report.json`, with the counts of `linkdatagen annot from-manifest`, and `grch37_gsa_v1-v4_1kg_p3_decode2019.compare.txt`, a summary. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that the annotation keeps.

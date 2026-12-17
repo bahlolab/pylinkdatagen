@@ -65,7 +65,7 @@ def test_counts_match_oracle_log(reader_run):
     assert {k: counts[k] for k in scenario.log} == scenario.log
 
 
-def test_universal_annotation_works_with_final_reports(tmp_path):
+def test_library_reader_reads_the_universal_annotation_for_final_reports(tmp_path):
     # Bug 28: r997 reads 0 usable SNPs from HapMap2U with -data i -chip 7. The library
     # reader reads them, but `linkdatagen run --finalreport` rejects the file, so
     # entry 28 is Planned and this test carries no divergence mark.

@@ -1,6 +1,6 @@
 # pylinkdatagen - prepare family SNP genotypes for linkage analysis
 
-pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it to GRCh38, GRCh37 and sequencing data. PLINK 1/2 data work only as a VCF exported with plink2 (see `docs/plink.md`). T2T-CHM13 and a direct PLINK reader are not implemented.
+pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it with GRCh38, new GRCh37 annotations from 1000 Genomes, and VCF and gVCF input read directly. PLINK 1/2 data work only as a VCF exported with plink2 (see `docs/plink.md`). T2T-CHM13 and a direct PLINK reader are not implemented.
 
 ## Conventions
 

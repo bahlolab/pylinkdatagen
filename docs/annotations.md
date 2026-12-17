@@ -1,6 +1,6 @@
 # Building the annotations
 
-`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. The last section describes the Global Screening Array annotation of the release, which is an array annotation. Both genome-wide annotations use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
+`linkdatagen run` reads a version-2 annotation: one row per SNP with its position, alleles, genetic positions and allele frequencies in each 1000 Genomes population. This page describes how the two genome-wide annotations are built from public data with `linkdatagen annot build`, and how they differ. The second to last section describes the Global Screening Array annotation of the release, which is an array annotation, and the last section lists the data sources and how to cite them. Both genome-wide annotations use the same rules: biallelic SNVs only, a minor allele frequency of at least 0.05 in at least one continental group, and the panel-conflict filter described under [`linkdatagen annot build`](cli/annot/build.md#which-sites-are-dropped).
 
 | | GRCh38 | GRCh37 |
 | --- | --- | --- |

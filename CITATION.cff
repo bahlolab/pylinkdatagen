@@ -1,8 +1,9 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it and the two LINKDATAGEN papers listed under references."
+message: "If you use this software, please cite it and also the two LINKDATAGEN papers (Bahlo and Bromhead 2009; Smith et al. 2011). The full citations and the other methods and data to cite are in docs/credits.md."
 title: pylinkdatagen
 abstract: "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 version: 0.2.0
+date-released: 2026-12-17
 license: GPL-2.0-or-later
 repository-code: "https://github.com/bahlolab/pylinkdatagen"
 authors:

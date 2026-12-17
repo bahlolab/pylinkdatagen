@@ -1522,3 +1522,28 @@ def test_run_accepts_a_pedigree_file_name_with_dots_and_dashes(
     assert result.exit_code == 0, result.output
     stem = name.removesuffix(".ped")
     assert (inputs["out"] / "merlin" / f"merlin_1_{stem}.ped").exists()
+
+
+@pytest.mark.parametrize("text", ["", "\n\n"])
+def test_run_stops_on_a_pedigree_without_individual(tmp_path: Path, text: str) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=text)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"{inputs['ped']} holds no individual" in str(result.exception)
+
+
+def test_run_stops_on_a_vcf_that_is_not_a_vcf(inputs: dict[str, Path]) -> None:
+    # Arrange
+    inputs["vcf"].write_text("not a vcf\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert f"{inputs['vcf']} is not a readable VCF or BCF file" in str(result.exception)

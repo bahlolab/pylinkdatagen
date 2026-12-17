@@ -59,9 +59,16 @@ def check_row(fields: list[str]) -> None:
         )
 
 
+def check_not_blank(path: Path, lines: list[str]) -> None:
+    """Raise if the pedigree file has no line with text."""
+    if not any(line.strip() for line in lines):
+        raise InputError(f"Pedigree file {path} holds no individual")
+
+
 def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
     """Read the six pedigree columns as strings, in file order."""
     lines = read_text(path).splitlines()
+    check_not_blank(path, lines)
     if lines and has_header(lines[0], header):
         lines = lines[1:]
     rows = [line.split() for line in lines]

@@ -1940,3 +1940,22 @@ def test_a_split_star_site_gives_the_calls_of_the_unsplit_record(
     # Assert
     assert found.calls[0].tolist() == expected.calls[0].tolist()
     assert found.calls[0].tolist() == [1, MISSING, MISSING, MISSING]
+
+
+@pytest.mark.parametrize("kind", ["text", "gzip", "empty"])
+def test_open_vcf_stops_on_a_file_that_is_not_a_vcf(tmp_path: Path, kind: str) -> None:
+    # Arrange
+    path = tmp_path / "other.vcf.gz"
+    content = {
+        "text": b"not a vcf\n",
+        "gzip": gzip.compress(b"other text\n"),
+        "empty": b"",
+    }[kind]
+    path.write_bytes(content)
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        vcf_io.open_vcf(path)
+
+    # Assert
+    assert str(caught.value) == f"{path} is not a readable VCF or BCF file"

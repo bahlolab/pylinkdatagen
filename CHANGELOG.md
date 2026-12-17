@@ -6,7 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
-- Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE`, a `CITATION.cff` and a `CONTRIBUTING.md`, and the wheel and the source archive contain the licence and the notice (#PRNUM).
+- Credits and attribution. `docs/credits.md` names all the copyright holders of LINKDATAGEN and cites the methods and data that the documentation names. `docs/annotations.md` lists the sources of the annotation data. The repository gains a `NOTICE`, a `CITATION.cff` and a `CONTRIBUTING.md`, and the wheel and the source archive contain the licence and the notice (#174).
 
 ## 0.2.0 (2026-12-17)
 

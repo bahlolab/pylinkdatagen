@@ -103,7 +103,14 @@ sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFES
   $SRC/scripts/annotation/release_gsa_annotation.sbatch
 ```
 
-The job writes the annotation, its SHA-256, the marker counts (`.report.json`) and a summary (`.compare.txt`) to `$OUT/release-gsa/annot/`. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers in it.
+The same job builds `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` with `BUILD=GRCh38`, the GRCh38 inputs folder as `INPUTS`, and the four GRCh38 manifests `GSA-24v1-0_C2.csv`, `GSA-24v2-0_A2.csv`, `GSA-24v3-0_A2.csv` and `GSA-48v4-0_20085471_D2.csv`. They can sit in the same `$MANIFESTS` folder as the GRCh37 files. Any other `BUILD` value stops the job.
+
+```sh
+sbatch --export=ALL,BUILD=GRCh38,OUT=$OUT/release-gsa38,SRC=$SRC,INPUTS=$G38,MANIFESTS=$MANIFESTS \
+  $SRC/scripts/annotation/release_gsa_annotation.sbatch
+```
+
+The job writes the annotation, its SHA-256, the marker counts (`.report.json`) and a summary (`.compare.txt`) to `annot/` under its `OUT`. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers in it.
 
 ## Data sources and attribution
 

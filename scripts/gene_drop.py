@@ -12,7 +12,7 @@ Founder haplotypes from a phased panel are dropped through family pedigrees with
 genetic map, written as a VCF with genotype errors and missing calls, and run through
 `linkdatagen run` and the MERLIN scripts it writes. The simulation does not use the
 Perl. Four steps, each a subcommand (the sbatch script `annotation/gene_drop.sbatch`
-runs them on a cluster; `docs/testing.md` explains the design):
+runs them on a cluster; `scripts/gene_drop.md` explains the design):
 
   gene_drop.py prepare --chrom 22 --panel-template '/p/panel.chr{chrom}.vcf.gz' \\
       --samples samples.txt --annotation annot.tsv.gz --out DIR

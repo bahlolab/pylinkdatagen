@@ -1682,9 +1682,8 @@ def make_indexed(
         if index:
             subprocess.run(["bcftools", "index", "-f", str(path)], check=True)
     else:
-        subprocess.run(
-            ["bgzip", "-f", "-c", str(plain)], check=True, stdout=path.open("wb")
-        )
+        with path.open("wb") as out:
+            subprocess.run(["bgzip", "-f", "-c", str(plain)], check=True, stdout=out)
         if index:
             subprocess.run(["tabix", "-f", "-p", "vcf", str(path)], check=True)
     plain.unlink()
@@ -1838,3 +1837,76 @@ def test_a_one_base_record_with_only_a_star_alt_has_its_ref_compared(
     # Assert
     assert genotypes.calls[0, 0] == MISSING
     assert report.ref_mismatch == 1
+
+
+STAR_RECORD = "chr1\t100\t.\tG\t*\t50\tPASS\t.\tGT:DP:GQ\t{gt}:30:99"
+SNP_RECORD = "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t{gt}:30:99"
+
+
+@pytest.mark.parametrize(
+    ("snp_gt", "expected"), [("1/1", 0), ("0/1", 1)], ids=["hom_alt", "het"]
+)
+@pytest.mark.parametrize("snp_first", [True, False], ids=["snp_first", "star_first"])
+def test_a_reference_only_record_does_not_replace_a_snp_call_in_either_order(
+    tmp_path: Path, snp_gt: str, expected: int, snp_first: bool
+) -> None:
+    # Arrange: bcftools norm -m- splits `G A,*` into a SNP and a `*` record
+    snp = SNP_RECORD.format(gt=snp_gt)
+    star = STAR_RECORD.format(gt="0/0")
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "\n".join([snp, star] if snp_first else [star, snp])
+        + "\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert: the call is the SNP record's, as B copies
+    assert genotypes.calls[0, 0] == expected
+
+
+def test_a_reference_block_still_calls_reference_over_a_site_without_a_snp(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the gVCF block covers the site at 100 and no SNP record is there
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t90\t.\tG\t<NON_REF>\t.\tPASS\tEND=110\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+
+
+def test_two_files_with_records_for_one_sample_at_a_site_still_stop(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a reference-only record in one file, a SNP record in another
+    first = tmp_path / "a.vcf"
+    first.write_text(single_sample_header("S1") + STAR_RECORD.format(gt="0/0") + "\n")
+    second = tmp_path / "b.vcf"
+    second.write_text(single_sample_header("S1") + SNP_RECORD.format(gt="1/1") + "\n")
+
+    # Act / Assert
+    with pytest.raises(InputError):
+        read_vcf([first, second], markers(), ["S1"], (("F", "S1"),))
+
+
+@needs_bcftools
+def test_a_contig_the_index_does_not_list_is_not_fetched(tmp_path: Path) -> None:
+    # Arrange: the header lists chrM, chr1 and chrX; the file has chr1 only
+    path = make_indexed(tmp_path / "S1.vcf.gz", [line("chr1", 100)], CONTIGS)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert: no "no intervals found" warning for chrX
+    assert genotypes.calls[0, 0] == 0

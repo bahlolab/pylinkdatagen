@@ -144,7 +144,8 @@ class CallMatrix:
     the site; these end up missing. `fillable` marks calls where there is evidence
     the sample was callable (see `AbsentFill`), the only places absent calls may be
     filled in. `source` holds the index of the file whose records spoke for each call
-    (-1 for none yet), and `file` the index of the file being read.
+    (-1 for none yet), and `file` the index of the file being read. `snp_stored` marks
+    calls a SNP record stored, which a reference-only record must not replace.
     """
 
     alt: np.ndarray
@@ -152,6 +153,7 @@ class CallMatrix:
     unusable: np.ndarray
     fillable: np.ndarray
     source: np.ndarray
+    snp_stored: np.ndarray
     file: int = 0
     report: VcfReport = field(default_factory=VcfReport)
 
@@ -200,6 +202,7 @@ def empty_matrix(sites: int, samples: int, files: int = 1) -> CallMatrix:
         seen=np.zeros(shape, bool),
         unusable=np.zeros(shape, bool),
         fillable=np.zeros(shape, bool),
+        snp_stored=np.zeros(shape, bool),
         source=np.full(
             shape, -1, np.int8 if files <= np.iinfo(np.int8).max else np.int32
         ),
@@ -495,14 +498,21 @@ def ref_only_calls(
     """Reference calls at site `i` from a one-base record with no ALT, if REF fits.
 
     A REF base that differs from the annotation counts in `ref_mismatch` and gives no
-    call, as at a SNP record (see `site_calls`).
+    call, as at a SNP record (see `site_calls`). A call a SNP record of the file already
+    stored at the site is kept, in either record order.
     """
     if ref.upper() != sites.ref[i]:
         matrix.report.ref_mismatch += 1
         mark_seen(matrix, sites.row[i : i + 1], out)
         return
     matrix.report.ref_only_matched += 1
-    ref_block_calls(matrix, sites, slice(i, i + 1), out, gt, passing)
+    rows = sites.row[i : i + 1]
+    cells = np.ix_(rows, out)
+    calls = missing_unless(passing, ref_copies(gt))
+    keep = ~matrix.snp_stored[cells]
+    matrix.alt[cells] = np.where(keep, calls[None, :], matrix.alt[cells])
+    mark_seen(matrix, rows, out)
+    matrix.report.block_sites += 1
 
 
 def site_calls(
@@ -536,6 +546,7 @@ def site_calls(
     calls = missing_unless(passing, alt_copies(gt, alt_index))
     report.failed_calls += int((~passing).sum())
     store(matrix, row, out, calls[None, :])
+    matrix.snp_stored[np.ix_(row, out)] = True
     report.sites_called += 1
 
 
@@ -742,27 +753,25 @@ def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
         raise InputError(f"{path}: reading {name} failed ({error})") from error
 
 
-def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
-    """The file's records, only on annotation chromosomes when the file is indexed.
+def requested_contigs(vcf: VCF, chroms: set[str], listed: set[str] | None) -> list[str]:
+    """Contigs to fetch: annotation chromosomes the index lists, if it is known.
 
-    An indexed file is checked first: its index must return the file's first record,
-    and each requested contig that the index lists must give a record (see
-    `check_index_gives_first_record`). Without contig lines in the header, the
-    contigs come from the index, and without either the file is read in full.
+    The names come from the header, or from the index when the header has no contig
+    lines. Contigs the index does not list are not fetched, as they hold no record.
     """
-    if not is_indexed(path):
-        yield from vcf
-        return
-    check_index_gives_first_record(vcf, path)
-    index = loaded_index(path)
-    listed = index_contigs(index) if index else None
-    contigs = list(vcf.seqnames) or sorted(listed or ())
-    if not contigs:
-        yield from vcf
-        return
-    for name in contigs:
-        if bare_chrom(name) not in chroms:
-            continue
+    names = list(vcf.seqnames) or sorted(listed or ())
+    return [
+        name
+        for name in names
+        if bare_chrom(name) in chroms and (listed is None or name in listed)
+    ]
+
+
+def contig_records(
+    vcf: VCF, path: Path, names: Sequence[str], listed: set[str] | None
+) -> Iterator[Variant]:
+    """The records of each contig; a contig the index lists must give a record."""
+    for name in names:
         count = 0
         for variant in indexed_records(vcf, path, name):
             count += 1
@@ -773,6 +782,27 @@ def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
                 f"its index lists {name} but the file has no record there, so it "
                 "probably does not belong to the file",
             )
+
+
+def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
+    """The file's records, only on annotation chromosomes when the file is indexed.
+
+    An indexed file is checked first: its index must return the file's first record
+    (see `check_index_gives_first_record`), and each requested contig that the index
+    lists must give a record (see `contig_records`). A file with a header with no
+    contig lines and an index with no names is read in full, from a new handle.
+    """
+    if not is_indexed(path):
+        yield from vcf
+        return
+    check_index_gives_first_record(vcf, path)
+    index = loaded_index(path)
+    listed = index_contigs(index) if index else None
+    if not vcf.seqnames and not listed:
+        with closing(open_vcf(path)) as plain:
+            yield from plain
+        return
+    yield from contig_records(vcf, path, requested_contigs(vcf, chroms, listed), listed)
 
 
 def usable_calls(

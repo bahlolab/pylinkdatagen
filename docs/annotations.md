@@ -82,3 +82,15 @@ sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFES
 ```
 
 The job writes the annotation and its SHA-256 to `$OUT/release-gsa/annot/`. Beside them it writes `grch37_gsa_v1-v4_1kg_p3_decode2019.report.json`, with the counts of `linkdatagen annot from-manifest`, and `grch37_gsa_v1-v4_1kg_p3_decode2019.compare.txt`, a summary. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that the annotation keeps.
+
+## Data sources and attribution
+
+The annotation files contain data derived from these sources. If you publish results that use an annotation file, cite the sources for its build.
+
+- Genetic map (both builds): the deCODE 2019 map, from the recombination rate tracks of the UCSC Genome Browser. Halldorsson et al. 2019, Science 363:eaau1043, <https://doi.org/10.1126/science.aau1043>
+- GRCh38 sites and frequencies: the 1000 Genomes 30x panel. Byrska-Bishop et al. 2022, Cell 185:3426-3440, <https://doi.org/10.1016/j.cell.2022.08.004>
+- GRCh37 sites and frequencies: 1000 Genomes phase 3. The 1000 Genomes Project Consortium 2015, Nature 526:68-74, <https://doi.org/10.1038/nature15393>
+
+The GRCh37 map positions were lifted from GRCh38 with the UCSC chain file `hg38ToHg19.over.chain.gz`. UCSC permits use of its chain files for non-commercial purposes only: <https://genome.ucsc.edu/license/>
+
+The Global Screening Array annotation also uses marker names, positions and alleles from the public manifest files of the chip, which Illumina publishes. Check the terms that Illumina gives with those files before you redistribute an annotation built from them.

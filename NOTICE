@@ -1,0 +1,17 @@
+pylinkdatagen
+=============
+
+pylinkdatagen is a modified translation into Python of LINKDATAGEN (r997,
+2016), extended to GRCh38 and to other input formats.
+
+The original LINKDATAGEN is written in Perl and is
+Copyright (C) 2009-2014 Melanie Bahlo, Catherine Bromhead, Thomas Scerri,
+Katherine Smith, Rick Tankard and Luke Gandolfo.
+Source: https://github.com/bahlolab/linkdatagen
+Home page: https://bioinf.wehi.edu.au/software/linkdatagen/
+
+Both programs are free software. You can redistribute and modify
+pylinkdatagen under the terms of the GNU General Public License as published
+by the Free Software Foundation, either version 2 of the License, or (at your
+option) any later version. The full text is in the LICENSE file. The program
+comes with no warranty.

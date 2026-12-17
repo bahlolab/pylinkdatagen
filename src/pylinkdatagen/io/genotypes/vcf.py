@@ -499,7 +499,9 @@ def ref_only_calls(
 
     A REF base that differs from the annotation counts in `ref_mismatch` and gives no
     call, as at a SNP record (see `site_calls`). A call a SNP record of the file already
-    stored at the site is kept, in either record order.
+    stored at the site is kept, in either record order, unless the sample carries a
+    non-reference allele in this record (a `*`): that call is missing, as at a record
+    with another ALT allele.
     """
     if ref.upper() != sites.ref[i]:
         matrix.report.ref_mismatch += 1
@@ -509,6 +511,7 @@ def ref_only_calls(
     rows = sites.row[i : i + 1]
     cells = np.ix_(rows, out)
     calls = missing_unless(passing, ref_copies(gt))
+    matrix.report.other_allele_calls += flag_unusable(matrix, rows, out, carriers(gt))
     keep = ~matrix.snp_stored[cells]
     matrix.alt[cells] = np.where(keep, calls[None, :], matrix.alt[cells])
     mark_seen(matrix, rows, out)

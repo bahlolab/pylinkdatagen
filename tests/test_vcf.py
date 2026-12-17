@@ -1910,3 +1910,33 @@ def test_a_contig_the_index_does_not_list_is_not_fetched(tmp_path: Path) -> None
 
     # Assert: no "no intervals found" warning for chrX
     assert genotypes.calls[0, 0] == 0
+
+
+@pytest.mark.parametrize("snp_first", [True, False], ids=["snp_first", "star_first"])
+def test_a_split_star_site_gives_the_calls_of_the_unsplit_record(
+    tmp_path: Path, snp_first: bool
+) -> None:
+    # Arrange: samples 0/1, 0/2, 1/2 and 2/2 at `G A,*`, whole and split as by
+    # `bcftools norm -m-` into a `G A` record and a `G *` record
+    samples = ["S1", "S2", "S3", "S4"]
+    header = vcf_header(samples, extra=GVCF_LINES)
+
+    def record(alt: str, gts: list[str]) -> str:
+        cols = "\t".join(f"{g}:30:99" for g in gts)
+        return f"chr1\t100\t.\tG\t{alt}\t50\tPASS\t.\tGT:DP:GQ\t{cols}\n"
+
+    whole = tmp_path / "whole.vcf"
+    whole.write_text(header + record("A,*", ["0/1", "0/2", "1/2", "2/2"]))
+    snp = record("A", ["0/1", "0/0", "1/0", "0/0"])
+    star = record("*", ["0/0", "0/1", "0/1", "1/1"])
+    split = tmp_path / "split.vcf"
+    split.write_text(header + (snp + star if snp_first else star + snp))
+    ids = tuple(("F", s) for s in samples)
+
+    # Act
+    expected, _ = read_vcf([whole], markers(), samples, ids)
+    found, _ = read_vcf([split], markers(), samples, ids)
+
+    # Assert
+    assert found.calls[0].tolist() == expected.calls[0].tolist()
+    assert found.calls[0].tolist() == [1, MISSING, MISSING, MISSING]

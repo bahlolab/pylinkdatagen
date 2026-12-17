@@ -2,6 +2,10 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
+## Unreleased
+
+- The release script `scripts/annotation/release_gsa_annotation.sbatch` takes `BUILD=GRCh38` and then builds the Global Screening Array annotation `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` from the four public GRCh38 manifests. `BUILD=GRCh37` is still the default (#PR).
+
 ## 0.2.0 (2026-12-17)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

@@ -72,13 +72,31 @@ The annotation is written to `$OUT/release/annot/grch37_1kg_p3_decode2019.tsv.gz
 - The genetic map is lifted, not native. Interpolated genetic positions closely match the GRCh38 ones at the same SNP, except near the dropped points, where the GRCh37 interpolation runs straight across the gap.
 - Phase 3 has fewer and coarser structural variant calls than the 30x panel, so the conflict filter removes fewer sites inside deletions.
 
-## The Global Screening Array annotation (GRCh37)
+## The Global Screening Array annotation (GRCh37 and GRCh38)
 
-The release also holds an array annotation for Global Screening Array FinalReports on GRCh37, `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz`. It is not a third genome-wide annotation. `linkdatagen annot from-manifest` builds it from the GRCh37 inputs above and the four public GRCh37 manifests of the chip (v1.0 to v4.0). Download the manifests into one folder, `$MANIFESTS`, under the names that Illumina publishes. The job checks their SHA-256 before it reads them.
+The release holds an array annotation for Global Screening Array FinalReports on GRCh37, and the script below also builds one for GRCh38. It is not a third genome-wide annotation. `linkdatagen annot from-manifest` builds it from the genome-wide inputs of the same build and the four public manifests of the chip (v1.0 to v4.0). Download the manifests of the build into one folder, `$MANIFESTS`, under the names that Illumina publishes. The job checks their SHA-256 before it reads them.
+
+| | GRCh37 | GRCh38 |
+| --- | --- | --- |
+| Manifests | `GSA-24v1-0_C1.csv`, `GSA-24v2-0_A1.csv`, `GSA-24v3-0_A1.csv`, `GSA-48v4-0_20085471_D1.csv` | `GSA-24v1-0_C2.csv`, `GSA-24v2-0_A2.csv`, `GSA-24v3-0_A2.csv`, `GSA-48v4-0_20085471_D2.csv` |
+| `INPUTS` | the GRCh37 folder above | the GRCh38 folder (`sites/`, `panel/` and `meta/decode2019_*_hg38`) |
+| Frequencies and map | 1000 Genomes phase 3, lifted deCODE map, `--phase3-deletions` | 1000 Genomes 30x, native deCODE map |
+| File | `grch37_gsa_v1-v4_1kg_p3_decode2019.tsv.gz` | `grch38_gsa_v1-v4_1kg30x_decode2019.tsv.gz` |
+
+The script `release_gsa_annotation.sbatch` takes `BUILD`, which is `GRCh37` (the default) or `GRCh38`. Any other value stops the job. For GRCh37:
 
 ```sh
 sbatch --export=ALL,OUT=$OUT/release-gsa,SRC=$SRC,INPUTS=$OUT,MANIFESTS=$MANIFESTS \
   $SRC/scripts/annotation/release_gsa_annotation.sbatch
 ```
 
-The job writes the annotation and its SHA-256 to `$OUT/release-gsa/annot/`. Beside them it writes `grch37_gsa_v1-v4_1kg_p3_decode2019.report.json`, with the counts of `linkdatagen annot from-manifest`, and `grch37_gsa_v1-v4_1kg_p3_decode2019.compare.txt`, a summary. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that the annotation keeps.
+For GRCh38, name the build and point `INPUTS` at the GRCh38 folder:
+
+```sh
+sbatch --export=ALL,BUILD=GRCh38,OUT=$OUT/release-gsa38,SRC=$SRC,INPUTS=$OUT38,MANIFESTS=$MANIFESTS38 \
+  $SRC/scripts/annotation/release_gsa_annotation.sbatch
+```
+
+The GRCh38 build gives the same panel and map labels as the genome-wide GRCh38 annotation, so the two files describe the same inputs.
+
+The job writes the annotation and its SHA-256 to `annot/` under its `OUT`. Beside them it writes `<stem>.report.json`, with the counts of `linkdatagen annot from-manifest`, and `<stem>.compare.txt`, a summary, where `<stem>` is the file name without `.tsv.gz`. [Linkage from Illumina FinalReports](finalreport.md#chips-without-an-original-annotation-the-global-screening-array) describes the markers that the annotation keeps.

@@ -49,6 +49,7 @@ from pylinkdatagen.writers.merlin import (
     is_genome_script,
     r997_readme,
     script_difference,
+    script_stem,
 )
 
 pytestmark = pytest.mark.oracle
@@ -674,8 +675,11 @@ def differing_scripts(
         if name.endswith("README.txt"):
             same = r997_readme(after) == before
         else:
-            halves = dat_halves(ours[name].parent) if is_genome_script(name) else None
-            same = script_difference(before, after, halves) is None
+            stem = script_stem(name)
+            halves = (
+                dat_halves(ours[name].parent, stem) if is_genome_script(name) else None
+            )
+            same = script_difference(before, after, halves, stem) is None
         if not same:
             differing.append(name)
     return differing

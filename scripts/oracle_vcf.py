@@ -70,6 +70,7 @@ from pylinkdatagen.writers.merlin import (
     left_out_halves,
     r997_readme,
     script_difference,
+    script_stem,
 )
 
 ANNOTATION_HEADER = (
@@ -476,7 +477,11 @@ def differing_lines(perl: Lines, port: Lines) -> Lines:
 
 
 def compare_script(
-    perl_file: Path, other: Path, label: str, halves: tuple[str, ...] | None = None
+    perl_file: Path,
+    other: Path,
+    label: str,
+    halves: tuple[str, ...] | None = None,
+    stem: str = "",
 ) -> str:
     """Divergence 61: the `.in` scripts differ in how the check step keeps its files.
 
@@ -488,9 +493,9 @@ def compare_script(
     ours = other.read_text(errors="replace")
     if theirs == ours:
         return f"same: {label}"
-    if difference := script_difference(theirs, ours, halves):
+    if difference := script_difference(theirs, ours, halves, stem):
         return f"DIFF: {label} ({difference})"
-    if left_out := left_out_halves(theirs, ours):
+    if left_out := left_out_halves(theirs, ours, stem):
         return (
             f"known divergence: {label} (divergences 61 and 63: check step in its own "
             f"folder, and no marker for {', '.join(left_out)}; other lines same)"
@@ -531,8 +536,10 @@ def compare_file(
     if not other.exists():
         return f"r997 only: {label}"
     if perl_file.suffix == ".in":
-        halves = dat_halves(other.parent) if is_genome_script(other.name) else None
-        return compare_script(perl_file, other, label, halves)
+        stem = script_stem(other.name)
+        genome = is_genome_script(other.name)
+        halves = dat_halves(other.parent, stem) if genome else None
+        return compare_script(perl_file, other, label, halves, stem)
     if perl_file.name == "README.txt" and (
         note := compare_readme(perl_file, other, label)
     ):

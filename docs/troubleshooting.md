@@ -296,7 +296,7 @@ The run prints `Warning: the population tests are not reliable: low call coverag
 
 ## The error check of a MERLIN script stops with "command not found"
 
-**Symptom.** A generated `.in` script stops at its second or third line with `merlin: command not found`, `minx: command not found` or `pedwipe: command not found`. Run without `-e`, the script goes on: both `mv` lines then fail, and the analysis reads the genotypes that were not wiped.
+**Symptom.** A generated `.in` script stops at its error check with `merlin: command not found`, `minx: command not found` or `pedwipe: command not found`. In a chromosome script this is the fourth line (the first three are `ls`, `rm -rf` and `mkdir`). In the genome script it is the fourth line for the autosomes, and the X check comes later. Run without `-e`, the script goes on and both `mv` lines fail. A chromosome script then runs its analysis on the genotypes that were not wiped. The genome script runs its analysis on the `merlin_*_wiped_*` files, which are then missing, or are old ones left by an earlier run.
 
 **Likely cause.** Each script runs the error check and pedwipe inside a subfolder of the run folder (`wipe_<prefix>`). A `PATH` entry that is relative, or is `.`, points to another folder from there. This happens, for example, with `PATH=../merlin/executables:$PATH`, or with the MERLIN programs copied into the run folder.
 

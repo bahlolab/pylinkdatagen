@@ -24,6 +24,7 @@ from pylinkdatagen.writers.merlin import (
     genome_script,
     map_positions,
     r997_readme,
+    script_stem,
     write_merlin,
 )
 from pylinkdatagen.writers.plink import PlinkSamples, write_plink
@@ -506,7 +507,7 @@ def test_dat_halves_read_the_marker_lines_of_the_genome_data_files(
     (tmp_path / "merlin_autosome_wiped_fam.dat").write_text("M a\nA Disease\n")
 
     # Act
-    halves = dat_halves(tmp_path)
+    halves = dat_halves(tmp_path, "fam")
 
     # Assert
     assert halves == ("X",)
@@ -538,3 +539,27 @@ def test_r997_readme_puts_back_r997_sentences() -> None:
     assert "PATH" not in chromosome
     assert "PATH" not in genome
     assert 'typing "bash merlin_*.in"' in chromosome
+
+
+def test_dat_halves_use_the_exact_stem_even_when_it_holds_wiped(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_autosome_fam_wiped_v2.dat").write_text("M a\nA Disease\n")
+    (tmp_path / "merlin_X_fam_wiped_v2.dat").write_text("S2 x\nA Disease\n")
+    (tmp_path / "merlin_X_other.dat").write_text("M x\nA Disease\n")
+
+    # Act
+    halves = dat_halves(tmp_path, "fam_wiped_v2")
+
+    # Assert
+    assert halves == ("autosome",)
+
+
+def test_script_stem_reads_the_stem_from_a_script_name() -> None:
+    # Act
+    stems = [
+        script_stem("merlin_genome_fam_wiped_v2.in"),
+        script_stem("merlin/merlin_1_my-fam.v2.in"),
+    ]
+
+    # Assert
+    assert stems == ["fam_wiped_v2", "my-fam.v2"]

@@ -153,7 +153,7 @@ def test_compare_script_accepts_a_genome_script_without_the_x_half(
     port = write(tmp_path / "port.in", port_genome_without_x())
 
     # Act
-    report = compare_script(perl, port, "genome.in", ("autosome",))
+    report = compare_script(perl, port, "genome.in", ("autosome",), "f")
 
     # Assert
     assert report.startswith("known divergence: genome.in (divergences 61 and 63")
@@ -201,7 +201,23 @@ def test_compare_script_fails_when_a_half_with_markers_is_missing(
     port = write(tmp_path / "port.in", port_genome_without_x())
 
     # Act
-    report = compare_script(perl, port, "genome.in", ("autosome", "X"))
+    report = compare_script(perl, port, "genome.in", ("autosome", "X"), "f")
 
     # Assert
     assert report.startswith("DIFF: genome.in (genome halves")
+
+
+@pytest.mark.divergence(63)
+def test_compare_script_handles_a_stem_that_holds_wiped(tmp_path: Path) -> None:
+    # Arrange
+    perl = write(tmp_path / "perl.in", R997_GENOME.replace("_f.", "_fam_wiped_v2."))
+    port = write(
+        tmp_path / "port.in",
+        port_genome_without_x().replace("_f.", "_fam_wiped_v2."),
+    )
+
+    # Act
+    report = compare_script(perl, port, "genome.in", ("autosome",), "fam_wiped_v2")
+
+    # Assert
+    assert report.startswith("known divergence: genome.in (divergences 61 and 63")

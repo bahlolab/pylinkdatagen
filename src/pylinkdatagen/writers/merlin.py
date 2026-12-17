@@ -60,12 +60,12 @@ PASTE_NOTE = (
     "The lines also work when pasted into sh, bash, zsh, csh or tcsh, but then "
     "nothing stops after a failure.\n" + PATH_NOTE + "\n"
 )
+"""Replaces r997's advice to paste the lines of the scripts (divergence 61)."""
 GENOME_NOTE = (
     'Run it as "bash -e merlin_genome_*.in", so that it stops at the first command '
     'that fails, for example when "param.tbl" is missing.\n' + PATH_NOTE
 )
 """Added to the genome README, after its sentence on running the script."""
-"""Replaces r997's advice to paste the lines of the scripts (divergence 61)."""
 R997_PASTE_NOTE = (
     "Alternatively, you can try copying and pasting the lines of the *.in files to run "
     "MERLIN.\n\n"
@@ -109,12 +109,20 @@ def move_lines(script: str) -> list[str]:
     return [line for line in plain if line.startswith("mv wiped.")]
 
 
-def without_missing_parts(r997_script: str, port_script: str) -> str:
+def mentions(text: str, part: str, stem: str) -> bool:
+    """Whether `text` names a file of a genome half: `merlin_<part>_[wiped_]<stem>`."""
+    return any(
+        name in text
+        for name in (f"merlin_{part}_{stem}.", f"merlin_{part}_wiped_{stem}.")
+    )
+
+
+def without_missing_parts(r997_script: str, port_script: str, stem: str) -> str:
     """r997's genome script without the halves that the port left out (divergence 63)."""
     kept = []
     for line in r997_script.splitlines():
-        parts = [p for p in ("autosome", "X") if f"merlin_{p}_" in line]
-        if all(f"merlin_{p}_" in port_script for p in parts):
+        parts = [p for p in HALVES if mentions(line, p, stem)]
+        if all(mentions(port_script, p, stem) for p in parts):
             kept.append(line)
     return "\n".join(kept) + "\n"
 
@@ -132,13 +140,13 @@ def is_genome_script(name: str) -> bool:
 HALVES = ("autosome", "X")
 
 
-def halves_in(script: str) -> tuple[str, ...]:
+def halves_in(script: str, stem: str) -> tuple[str, ...]:
     """The genome halves a script runs, by the data file names it uses."""
-    return tuple(part for part in HALVES if f"merlin_{part}_" in script)
+    return tuple(part for part in HALVES if mentions(script, part, stem))
 
 
 def script_difference(
-    r997_script: str, port_script: str, halves: Sequence[str] | None
+    r997_script: str, port_script: str, halves: Sequence[str] | None, stem: str
 ) -> str | None:
     """What differs between an r997 script and the port's, or None if only divergence 61.
 
@@ -147,9 +155,9 @@ def script_difference(
     lists the halves whose data file holds a marker, and the port's script must run
     exactly those (divergence 63), so a half cannot be dropped when it has markers.
     """
-    if halves is not None and halves_in(port_script) != tuple(halves):
-        return f"genome halves {halves_in(port_script)} but markers in {tuple(halves)}"
-    theirs = without_missing_parts(r997_script, port_script)
+    if halves is not None and halves_in(port_script, stem) != tuple(halves):
+        return f"genome halves {halves_in(port_script, stem)} but markers in {tuple(halves)}"
+    theirs = without_missing_parts(r997_script, port_script, stem)
     if not analysis_lines(theirs) or analysis_lines(port_script) != analysis_lines(
         theirs
     ):
@@ -161,10 +169,10 @@ def script_difference(
     return None
 
 
-def left_out_halves(r997_script: str, port_script: str) -> tuple[str, ...]:
+def left_out_halves(r997_script: str, port_script: str, stem: str) -> tuple[str, ...]:
     """The halves in r997's genome script that the port's script leaves out."""
-    kept = halves_in(port_script)
-    return tuple(part for part in halves_in(r997_script) if part not in kept)
+    kept = halves_in(port_script, stem)
+    return tuple(part for part in halves_in(r997_script, stem) if part not in kept)
 
 
 README = (
@@ -468,17 +476,21 @@ def genome_halves(marked: Sequence[int] | None) -> tuple[str, ...]:
     return tuple(part for part in halves if has_markers(part, marked))
 
 
-def dat_halves(genome_folder: Path) -> tuple[str, ...]:
+def dat_halves(genome_folder: Path, stem: str) -> tuple[str, ...]:
     """The halves whose genome `.dat` file has a marker line, from the files written."""
     found = []
-    for part in ("autosome", "X"):
-        for path in sorted(genome_folder.glob(f"merlin_{part}_*.dat")):
-            if "_wiped_" in path.name:
-                continue
-            if any(line.startswith("M ") for line in path.read_text().splitlines()):
-                found.append(part)
-                break
-    return genome_halves(None) if not found else tuple(found)
+    for part in HALVES:
+        path = genome_folder / f"merlin_{part}_{stem}.dat"
+        if path.exists() and any(
+            line.startswith("M ") for line in path.read_text().splitlines()
+        ):
+            found.append(part)
+    return tuple(found) if found else HALVES
+
+
+def script_stem(name: str) -> str:
+    """The pedigree stem in a script's file name, `merlin_<part>_<stem>.in`."""
+    return Path(name).stem.split("_", 2)[2]
 
 
 def genome_script(stem: str, marked: Sequence[int] | None = None) -> str:

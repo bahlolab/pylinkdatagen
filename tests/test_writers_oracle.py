@@ -43,6 +43,7 @@ from pylinkdatagen.writers.merlin import (
     is_genome_script,
     r997_readme,
     script_difference,
+    script_stem,
     write_merlin,
 )
 from pylinkdatagen.writers.plink import write_plink
@@ -220,8 +221,9 @@ def test_merlin_scripts_differ_from_r997_only_in_the_folder_handling(
     for path, theirs, ours in zip(ports, r997, port, strict=True):
         assert "mv param.tbl temp.tbl" in theirs
         assert "temp.tbl" not in ours
-        halves = dat_halves(path.parent) if is_genome_script(path.name) else None
-        assert script_difference(theirs, ours, halves) is None
+        stem = script_stem(path.name)
+        halves = dat_halves(path.parent, stem) if is_genome_script(path.name) else None
+        assert script_difference(theirs, ours, halves, stem) is None
         # The analysis follows the last error check, as in r997.
         lines = ours.splitlines()
         last_check = max(i for i, line in enumerate(lines) if "--error" in line)

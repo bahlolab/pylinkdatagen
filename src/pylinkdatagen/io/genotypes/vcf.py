@@ -753,7 +753,10 @@ def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
     except AssertionError as error:
         raise index_error(path, "its index cannot be loaded") from error
     except Exception as error:
-        raise InputError(f"{path}: reading {name} failed ({error})") from error
+        raise InputError(
+            f"{path}: reading {name} failed ({error}). A wrong index can be the "
+            "cause, so try indexing the file again first"
+        ) from error
 
 
 def requested_contigs(vcf: VCF, chroms: set[str], listed: set[str] | None) -> list[str]:
@@ -1295,7 +1298,9 @@ def read_vcf(
 
     When `build` (the annotation's) is a known build, each file's contig lengths are
     checked against it just before the file's records are read (see `check_build`).
-    A stream is opened once and a regular file twice (header, then records).
+    A stream is opened once and a regular file twice (header, then records). An
+    indexed file is opened once more for the first-record probe, and once more when
+    the header and the index give no contig names.
     `handles` come from `peek_vcfs`: one per path, in
     order, either a stream already open or `None` for a file opened here. A handle
     is consumed by the read, so do not pass the same handles to `read_vcf` twice.

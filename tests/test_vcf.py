@@ -1489,7 +1489,7 @@ def test_a_failed_indexed_read_is_reported_as_a_failed_read_of_the_file(
     # Assert
     assert "x.vcf.gz" in str(stop.value)
     assert "reading chr1 failed (bad index)" in str(stop.value)
-    assert "Index the file again" not in str(stop.value)
+    assert "A wrong index can be the cause" in str(stop.value)
 
 
 def stale_tbi_fresh_csi(tmp_path: Path) -> Path:

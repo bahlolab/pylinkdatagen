@@ -64,7 +64,13 @@ from pylinkdatagen.run.pipeline import (
     match_pedigree,
     read_inputs,
 )
-from pylinkdatagen.writers.merlin import r997_readme, script_difference
+from pylinkdatagen.writers.merlin import (
+    dat_halves,
+    is_genome_script,
+    left_out_halves,
+    r997_readme,
+    script_difference,
+)
 
 ANNOTATION_HEADER = (
     "# LINKDATAGEN annotation file for MPS and Illumina SNP chip data (rs numbers only)\n"
@@ -469,18 +475,26 @@ def differing_lines(perl: Lines, port: Lines) -> Lines:
     ]
 
 
-def compare_script(perl_file: Path, other: Path, label: str) -> str:
+def compare_script(
+    perl_file: Path, other: Path, label: str, halves: tuple[str, ...] | None = None
+) -> str:
     """Divergence 61: the `.in` scripts differ in how the check step keeps its files.
 
     The check and `mv` lines must be r997's once the folder change is undone, and
-    the analysis lines must be r997's as they are.
+    the analysis lines must be r997's as they are. `halves` is None for a chromosome
+    script, and for a genome script the halves whose data file holds a marker.
     """
     theirs = perl_file.read_text(errors="replace")
     ours = other.read_text(errors="replace")
     if theirs == ours:
         return f"same: {label}"
-    if difference := script_difference(theirs, ours):
+    if difference := script_difference(theirs, ours, halves):
         return f"DIFF: {label} ({difference})"
+    if left_out := left_out_halves(theirs, ours):
+        return (
+            f"known divergence: {label} (divergences 61 and 63: check step in its own "
+            f"folder, and no marker for {', '.join(left_out)}; other lines same)"
+        )
     return (
         f"known divergence: {label} (divergence 61: check step in its own folder; "
         "check, mv and analysis lines same)"
@@ -517,7 +531,8 @@ def compare_file(
     if not other.exists():
         return f"r997 only: {label}"
     if perl_file.suffix == ".in":
-        return compare_script(perl_file, other, label)
+        halves = dat_halves(other.parent) if is_genome_script(other.name) else None
+        return compare_script(perl_file, other, label, halves)
     if perl_file.name == "README.txt" and (
         note := compare_readme(perl_file, other, label)
     ):

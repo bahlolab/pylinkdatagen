@@ -48,12 +48,23 @@ PARAM_FIELDS = (
     "The final value is simply a name for your disease model.\n\n"
 )
 
+PATH_NOTE = (
+    "The scripts run merlin, minx and pedwipe from inside a subfolder, so the folder "
+    "that holds them must be on your PATH by its full name (for example "
+    '/home/you/merlin/executables), not through "." or a relative name such as '
+    '"../merlin". Otherwise the error check stops with "command not found".\n'
+)
 PASTE_NOTE = (
     'The "-e" makes a script stop at the first command that fails, for example when "'
     'param.tbl" is missing.\n'
     "The lines also work when pasted into sh, bash, zsh, csh or tcsh, but then "
-    "nothing stops after a failure.\n\n"
+    "nothing stops after a failure.\n" + PATH_NOTE + "\n"
 )
+GENOME_NOTE = (
+    'Run it as "bash -e merlin_genome_*.in", so that it stops at the first command '
+    'that fails, for example when "param.tbl" is missing.\n' + PATH_NOTE
+)
+"""Added to the genome README, after its sentence on running the script."""
 """Replaces r997's advice to paste the lines of the scripts (divergence 61)."""
 R997_PASTE_NOTE = (
     "Alternatively, you can try copying and pasting the lines of the *.in files to run "
@@ -64,9 +75,11 @@ RUN_ADVICE = 'you might try typing "bash -e merlin_*.in" '
 
 
 def r997_readme(text: str) -> str:
-    """A port README with r997's two sentences on running the scripts put back."""
-    return text.replace(PASTE_NOTE, R997_PASTE_NOTE).replace(
-        RUN_ADVICE, R997_RUN_ADVICE
+    """A port README with r997's sentences on running the scripts put back."""
+    return (
+        text.replace(PASTE_NOTE, R997_PASTE_NOTE)
+        .replace(RUN_ADVICE, R997_RUN_ADVICE)
+        .replace(GENOME_NOTE, "")
     )
 
 
@@ -111,12 +124,31 @@ def analysis_lines(script: str) -> list[str]:
     return [line for line in script.splitlines() if "--model param.tbl" in line]
 
 
-def script_difference(r997_script: str, port_script: str) -> str | None:
+def is_genome_script(name: str) -> bool:
+    """Whether a script's file name is that of a genome `.in` script."""
+    return Path(name).name.startswith("merlin_genome_")
+
+
+HALVES = ("autosome", "X")
+
+
+def halves_in(script: str) -> tuple[str, ...]:
+    """The genome halves a script runs, by the data file names it uses."""
+    return tuple(part for part in HALVES if f"merlin_{part}_" in script)
+
+
+def script_difference(
+    r997_script: str, port_script: str, halves: Sequence[str] | None
+) -> str | None:
     """What differs between an r997 script and the port's, or None if only divergence 61.
 
     The error check, the `mv` and the analysis lines must be r997's, once the folder
-    change is undone. A genome script may lack a half with no markers (divergence 63).
+    change is undone. `halves` is None for a chromosome script. For a genome script it
+    lists the halves whose data file holds a marker, and the port's script must run
+    exactly those (divergence 63), so a half cannot be dropped when it has markers.
     """
+    if halves is not None and halves_in(port_script) != tuple(halves):
+        return f"genome halves {halves_in(port_script)} but markers in {tuple(halves)}"
     theirs = without_missing_parts(r997_script, port_script)
     if not analysis_lines(theirs) or analysis_lines(port_script) != analysis_lines(
         theirs
@@ -127,6 +159,12 @@ def script_difference(r997_script: str, port_script: str) -> str | None:
     if move_lines(port_script) != move_lines(theirs):
         return "mv lines differ"
     return None
+
+
+def left_out_halves(r997_script: str, port_script: str) -> tuple[str, ...]:
+    """The halves in r997's genome script that the port's script leaves out."""
+    kept = halves_in(port_script)
+    return tuple(part for part in halves_in(r997_script) if part not in kept)
 
 
 README = (
@@ -180,7 +218,7 @@ GENOME_README = (
     + "There are two different *.dat files in this folder.  This is because the X "
     "chromosome data is analysed separately with MINX, rather than MERLIN.\n"
     'Once you have created a "param.tbl" file you should be able to run the '
-    "merlin_genome_*.in script.\n\n"
+    "merlin_genome_*.in script.\n" + GENOME_NOTE + "\n"
     "***  If you wish to try different models (dominant, recessive etc...) then do "
     "NOT repeatedly run the *.in file.  ***\n\n"
     "Doing so will re-run the error detection option (--error) of MERLIN which is not "
@@ -422,20 +460,42 @@ def has_markers(part: str, chromosomes: Sequence[int]) -> bool:
     return any(chrom != X_CHROMOSOME for chrom in chromosomes)
 
 
+def genome_halves(marked: Sequence[int] | None) -> tuple[str, ...]:
+    """The halves (`autosome`, `X`) a genome script runs, given the marked chromosomes."""
+    halves = ("autosome", "X")
+    if not marked:
+        return halves
+    return tuple(part for part in halves if has_markers(part, marked))
+
+
+def dat_halves(genome_folder: Path) -> tuple[str, ...]:
+    """The halves whose genome `.dat` file has a marker line, from the files written."""
+    found = []
+    for part in ("autosome", "X"):
+        for path in sorted(genome_folder.glob(f"merlin_{part}_*.dat")):
+            if "_wiped_" in path.name:
+                continue
+            if any(line.startswith("M ") for line in path.read_text().splitlines()):
+                found.append(part)
+                break
+    return genome_halves(None) if not found else tuple(found)
+
+
 def genome_script(stem: str, marked: Sequence[int] | None = None) -> str:
     """The genome `.in` script: MERLIN on the autosomes and MINX on X.
 
     With `marked`, the chromosomes that hold a marker, a program whose data file would
-    hold none is left out,
-    because MERLIN and MINX stop on such a file and `bash -e` would end the script
-    before the other analysis (divergence 63). The default is both, as in r997.
+    hold none is left out, because MERLIN and MINX stop on such a file and `bash -e`
+    would end the script before the other analysis (divergence 63). With no marked
+    chromosome at all, or by default, both are written, as in r997, so that MERLIN
+    stops with its own message about the missing markers.
     """
     genome = merlin_name("genome", stem)
     shared = f"-f {genome}.freq -m {genome}.map"
     folder = wipe_folder(genome)
     checks, analyses = [], []
     for program, part in (("merlin", "autosome"), ("minx", "X")):
-        if marked is not None and not has_markers(part, marked):
+        if part not in genome_halves(marked):
             continue
         base = merlin_name(part, stem)
         wiped = merlin_name(f"{part}_wiped", stem)

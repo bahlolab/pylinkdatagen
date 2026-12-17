@@ -15,11 +15,15 @@ from pylinkdatagen.writers.common import (
 )
 from pylinkdatagen.writers.merlin import (
     ANALYSIS_OPTIONS,
+    GENOME_README,
+    README,
     allele_frequencies,
     check_lines,
     chromosome_script,
+    dat_halves,
     genome_script,
     map_positions,
+    r997_readme,
     write_merlin,
 )
 from pylinkdatagen.writers.plink import PlinkSamples, write_plink
@@ -481,3 +485,56 @@ def test_genome_script_keeps_both_halves_when_both_have_markers() -> None:
 
     # Assert
     assert script == genome_script("fam")
+
+
+@pytest.mark.divergence(63)
+def test_genome_script_keeps_both_halves_when_no_chromosome_has_a_marker() -> None:
+    # Act
+    script = genome_script("fam", ())
+
+    # Assert
+    assert script == genome_script("fam")
+    assert script.count("--error") == 2
+
+
+def test_dat_halves_read_the_marker_lines_of_the_genome_data_files(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    (tmp_path / "merlin_autosome_fam.dat").write_text("S2 a\nA Disease\n")
+    (tmp_path / "merlin_X_fam.dat").write_text("M x\nA Disease\n")
+    (tmp_path / "merlin_autosome_wiped_fam.dat").write_text("M a\nA Disease\n")
+
+    # Act
+    halves = dat_halves(tmp_path)
+
+    # Assert
+    assert halves == ("X",)
+
+
+def test_the_readmes_say_how_to_run_the_scripts_and_where_the_programs_must_be() -> (
+    None
+):
+    # Arrange
+    readmes = [README, GENOME_README]
+
+    # Act
+    texts = [readme.replace("\n", " ") for readme in readmes]
+
+    # Assert
+    for text in texts:
+        assert "bash -e merlin_" in text
+        assert "full name" in text
+        assert "command not found" in text
+    assert r997_readme(GENOME_README).count("bash") == 0
+
+
+def test_r997_readme_puts_back_r997_sentences() -> None:
+    # Act
+    chromosome = r997_readme(README)
+    genome = r997_readme(GENOME_README)
+
+    # Assert
+    assert "PATH" not in chromosome
+    assert "PATH" not in genome
+    assert 'typing "bash merlin_*.in"' in chromosome

@@ -44,7 +44,12 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.run import pipeline
 from pylinkdatagen.run.finalreport import array_annotation
 from pylinkdatagen.selection import select_markers
-from pylinkdatagen.writers.merlin import r997_readme, script_difference
+from pylinkdatagen.writers.merlin import (
+    dat_halves,
+    is_genome_script,
+    r997_readme,
+    script_difference,
+)
 
 pytestmark = pytest.mark.oracle
 
@@ -669,7 +674,8 @@ def differing_scripts(
         if name.endswith("README.txt"):
             same = r997_readme(after) == before
         else:
-            same = script_difference(before, after) is None
+            halves = dat_halves(ours[name].parent) if is_genome_script(name) else None
+            same = script_difference(before, after, halves) is None
         if not same:
             differing.append(name)
     return differing

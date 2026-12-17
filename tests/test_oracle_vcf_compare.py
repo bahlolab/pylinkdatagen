@@ -153,10 +153,10 @@ def test_compare_script_accepts_a_genome_script_without_the_x_half(
     port = write(tmp_path / "port.in", port_genome_without_x())
 
     # Act
-    report = compare_script(perl, port, "genome.in")
+    report = compare_script(perl, port, "genome.in", ("autosome",))
 
     # Assert
-    assert report.startswith("known divergence: genome.in (divergence 61")
+    assert report.startswith("known divergence: genome.in (divergences 61 and 63")
 
 
 R997_GENOME = (
@@ -191,3 +191,17 @@ def port_genome_without_x() -> str:
         "merlin -d merlin_autosome_wiped_f.dat --model param.tbl "
         "--prefix merlin_autosome_f\n"
     )
+
+
+def test_compare_script_fails_when_a_half_with_markers_is_missing(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    perl = write(tmp_path / "perl.in", R997_GENOME)
+    port = write(tmp_path / "port.in", port_genome_without_x())
+
+    # Act
+    report = compare_script(perl, port, "genome.in", ("autosome", "X"))
+
+    # Assert
+    assert report.startswith("DIFF: genome.in (genome halves")

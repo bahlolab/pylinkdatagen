@@ -294,6 +294,14 @@ The run prints `Warning: the population tests are not reliable: low call coverag
 5. **Split the pedigree.** Break it into sub-pedigrees that each stay under the limit, for example one branch per group of affected relatives, keeping the genotyped individuals that connect them. Each sub-pedigree must remain a valid pedigree, with both parents of every non-founder present. Run each sub-pedigree as its own family and add up the LOD scores. Do not put the same genotyped individual in two sub-pedigrees, because the sum would then count their data twice.
 6. **Use a sampling method.** For pedigrees that cannot be split, programs that sample inheritance patterns rather than enumerate them, such as MORGAN, handle much larger pedigrees. `linkdatagen run` does not yet write their inputs.
 
+## The error check of a MERLIN script stops with "command not found"
+
+**Symptom.** A generated `.in` script stops at its second or third line with `merlin: command not found`, `minx: command not found` or `pedwipe: command not found`. Run without `-e`, the script goes on: both `mv` lines then fail, and the analysis reads the genotypes that were not wiped.
+
+**Likely cause.** Each script runs the error check and pedwipe inside a subfolder of the run folder (`wipe_<prefix>`). A `PATH` entry that is relative, or is `.`, points to another folder from there. This happens, for example, with `PATH=../merlin/executables:$PATH`, or with the MERLIN programs copied into the run folder.
+
+**What to do.** Put the folder with `merlin`, `minx` and `pedwipe` on the `PATH` by its full name, for example `export PATH="$HOME/merlin/executables:$PATH"`, and run the script again as `bash -e merlin_<chr>_<stem>.in`. A leftover `wipe_...` folder from the failed run is removed by the next run.
+
 ## MINX reports errors on X
 
 **Symptom.** MINX, run on `merlin_23_<stem>.*` or on the genome script's X files, stops with an error or reports many unlikely genotypes, while MERLIN runs cleanly on the autosomes.

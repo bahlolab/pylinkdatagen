@@ -44,7 +44,7 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.run import pipeline
 from pylinkdatagen.run.finalreport import array_annotation
 from pylinkdatagen.selection import select_markers
-from pylinkdatagen.writers.merlin import analysis_lines, check_lines, r997_readme
+from pylinkdatagen.writers.merlin import r997_readme, script_difference
 
 pytestmark = pytest.mark.oracle
 
@@ -660,7 +660,7 @@ def differing_scripts(
     """Scripts whose check or analysis lines, or READMEs, differ from r997's.
 
     The scripts differ from r997's only in how they keep pedwipe's files apart, so
-    the check lines are compared after undoing that, and the analysis lines as
+    the check and `mv` lines are compared after undoing that, and the analysis lines as
     they are. A README differs only in its advice on running the scripts.
     """
     differing = []
@@ -669,11 +669,7 @@ def differing_scripts(
         if name.endswith("README.txt"):
             same = r997_readme(after) == before
         else:
-            same = (
-                check_lines(after) == check_lines(before)
-                and analysis_lines(after) == analysis_lines(before)
-                and bool(analysis_lines(before))
-            )
+            same = script_difference(before, after) is None
         if not same:
             differing.append(name)
     return differing

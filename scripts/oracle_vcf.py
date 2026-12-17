@@ -64,7 +64,7 @@ from pylinkdatagen.run.pipeline import (
     match_pedigree,
     read_inputs,
 )
-from pylinkdatagen.writers.merlin import analysis_lines, check_lines, r997_readme
+from pylinkdatagen.writers.merlin import r997_readme, script_difference
 
 ANNOTATION_HEADER = (
     "# LINKDATAGEN annotation file for MPS and Illumina SNP chip data (rs numbers only)\n"
@@ -472,21 +472,18 @@ def differing_lines(perl: Lines, port: Lines) -> Lines:
 def compare_script(perl_file: Path, other: Path, label: str) -> str:
     """Divergence 61: the `.in` scripts differ in how the check step keeps its files.
 
-    The check lines must be r997's once the folder change is undone, and the analysis
-    lines must be r997's as they are.
+    The check and `mv` lines must be r997's once the folder change is undone, and
+    the analysis lines must be r997's as they are.
     """
     theirs = perl_file.read_text(errors="replace")
     ours = other.read_text(errors="replace")
     if theirs == ours:
         return f"same: {label}"
-    analysis = analysis_lines(theirs)
-    if not analysis or analysis_lines(ours) != analysis:
-        return f"DIFF: {label} (analysis lines differ)"
-    if check_lines(ours) != check_lines(theirs):
-        return f"DIFF: {label} (error check lines differ)"
+    if difference := script_difference(theirs, ours):
+        return f"DIFF: {label} ({difference})"
     return (
         f"known divergence: {label} (divergence 61: check step in its own folder; "
-        "check and analysis lines same)"
+        "check, mv and analysis lines same)"
     )
 
 

@@ -128,3 +128,66 @@ def test_compare_readme_reports_an_equal_readme_as_the_same(tmp_path: Path) -> N
 
     # Assert
     assert report == "same: genome/README.txt"
+
+
+def test_compare_script_fails_when_a_mv_line_differs(tmp_path: Path) -> None:
+    # Arrange
+    perl = write(tmp_path / "perl.in", R997_SCRIPT)
+    port = write(
+        tmp_path / "port.in", port_text().replace("wiped.ped m.ped", "wiped.ped x")
+    )
+
+    # Act
+    report = compare_script(perl, port, "m.in")
+
+    # Assert
+    assert report == "DIFF: m.in (mv lines differ)"
+
+
+@pytest.mark.divergence(63)
+def test_compare_script_accepts_a_genome_script_without_the_x_half(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    perl = write(tmp_path / "perl.in", R997_GENOME)
+    port = write(tmp_path / "port.in", port_genome_without_x())
+
+    # Act
+    report = compare_script(perl, port, "genome.in")
+
+    # Assert
+    assert report.startswith("known divergence: genome.in (divergence 61")
+
+
+R997_GENOME = (
+    "mv param.tbl temp.tbl\n"
+    "merlin -d merlin_autosome_f.dat -p g.ped --prefix merlin_autosome_f --error\n"
+    "pedwipe -d merlin_autosome_f.dat -p g.ped -e merlin_autosome_f.err\n"
+    "mv wiped.dat merlin_autosome_wiped_f.dat\n"
+    "mv wiped.ped merlin_autosome_wiped_f.ped\n"
+    "minx -d merlin_X_f.dat -p g.ped --prefix merlin_X_f --error\n"
+    "pedwipe -d merlin_X_f.dat -p g.ped -e merlin_X_f.err\n"
+    "mv wiped.dat merlin_X_wiped_f.dat\n"
+    "mv wiped.ped merlin_X_wiped_f.ped\n"
+    "rm wiped.freq\n"
+    "mv temp.tbl param.tbl\n"
+    "merlin -d merlin_autosome_wiped_f.dat --model param.tbl --prefix merlin_autosome_f\n"
+    "minx -d merlin_X_wiped_f.dat --model param.tbl --prefix merlin_X_f\n"
+)
+
+
+def port_genome_without_x() -> str:
+    """A port genome script for a run with autosome markers only."""
+    return (
+        "ls param.tbl > /dev/null\n"
+        "rm -rf wipe_g\n"
+        "mkdir wipe_g\n"
+        "(cd wipe_g && merlin -d ../merlin_autosome_f.dat -p ../g.ped "
+        "--prefix ../merlin_autosome_f --error && pedwipe -d ../merlin_autosome_f.dat "
+        "-p ../g.ped -e ../merlin_autosome_f.err)\n"
+        "mv wipe_g/wiped.dat merlin_autosome_wiped_f.dat\n"
+        "mv wipe_g/wiped.ped merlin_autosome_wiped_f.ped\n"
+        "rm -r wipe_g\n"
+        "merlin -d merlin_autosome_wiped_f.dat --model param.tbl "
+        "--prefix merlin_autosome_f\n"
+    )

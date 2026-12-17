@@ -467,7 +467,7 @@ One set for each chromosome that has markers. With `--regions`, only the chromos
 | `merlin_genome_<stem>.freq` | The frequencies of every marker. |
 | `merlin_autosome_<stem>.dat` | `A Disease`, then the autosomal markers as `M` and the X markers as `S2` (skipped), for MERLIN. |
 | `merlin_X_<stem>.dat` | `A Disease`, then the X markers as `M` and the autosomal markers as `S2`, for MINX. |
-| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. The wiped files go to `merlin_autosome_wiped_<stem>.{ped,dat}` and `merlin_X_wiped_<stem>.{ped,dat}`, and the analyses read them. The script writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
+| `merlin_genome_<stem>.in` | A shell script that runs the error check and `pedwipe` with MERLIN on the autosomes and MINX on X, then both analyses. A half with no marker (for example X, when no X marker is selected) is left out, because MERLIN and MINX stop on a data file with no marker. The wiped files go to `merlin_autosome_wiped_<stem>.{ped,dat}` and `merlin_X_wiped_<stem>.{ped,dat}`, and the analyses read them. The script writes `merlin_autosome_<stem>.out` and `merlin_X_<stem>.out`. |
 
 ### The run scripts and `param.tbl`
 

@@ -136,7 +136,9 @@ def write_param_tables(merlin: Path, model: str) -> None:
         (folder / "param.tbl").write_text(param)
 
 
-def prepare(directory: Path, sim: Simulation, trait: Trait) -> Path:
+def prepare(
+    directory: Path, sim: Simulation, trait: Trait, regions: str | None = None
+) -> Path:
     """Run `linkdatagen run` for one trait and return its `merlin` folder."""
     ped = directory / trait.name / f"{STEM}.ped"
     ped.parent.mkdir()
@@ -150,6 +152,8 @@ def prepare(directory: Path, sim: Simulation, trait: Trait) -> Path:
         "--pop", "ALL",
         "--out", str(out),
     ]  # fmt: skip
+    if regions:
+        args += ["--regions", regions]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
 
@@ -222,7 +226,6 @@ SHELLS = [
 ]
 
 
-@needs_merlin
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("kind", ["chromosome", "genome"])
 def test_script_without_param_tbl_stops_with_a_message_and_changes_nothing(
@@ -620,3 +623,23 @@ def test_pipeline_warns_for_a_female_of_unknown_sex(
 
     # Assert
     assert any("suggests female" in str(w.message) for w in caught)
+
+
+@needs_merlin
+@pytest.mark.parametrize(
+    ("regions", "part"), [("1,2", "autosome"), ("X", "X")], ids=["autosomes", "x_only"]
+)
+def test_genome_script_runs_when_only_autosomes_or_only_x_have_markers(
+    tmp_path: Path, regions: str, part: str
+) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT, regions)
+    genome = merlin / "genome"
+
+    # Act
+    result = run_script(genome, f"merlin_genome_{STEM}.in")
+
+    # Assert
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert (genome / f"merlin_{part}_{STEM}-parametric.tbl").exists()

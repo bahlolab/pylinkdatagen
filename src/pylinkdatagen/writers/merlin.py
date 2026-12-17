@@ -75,20 +75,58 @@ def check_lines(script: str) -> list[str]:
 
     The port runs them as `(cd <folder> && <check> && <pedwipe>)` with `../` before
     each file name. This undoes that, so a port script and an r997 script can be
-    compared (divergence 61).
+    compared (divergence 61). A line counts by the command it starts with, so a file
+    name that holds `pedwipe` or `--error` does not make other lines count.
     """
     found: list[str] = []
     for line in script.splitlines():
-        if "--error" not in line and "pedwipe" not in line:
-            continue
-        plain = re.sub(r"^\(cd \S+ && ", "", line).removesuffix(")")
-        found += plain.replace("../", "").split(" && ")
+        if line.startswith("(cd "):
+            plain = re.sub(r"^\(cd \S+ && ", "", line).removesuffix(")")
+            found += plain.replace("../", "").split(" && ")
+        elif line.startswith("pedwipe ") or (
+            line.startswith(("merlin ", "minx ")) and line.endswith(" --error")
+        ):
+            found.append(line)
     return found
+
+
+def move_lines(script: str) -> list[str]:
+    """The commands that move pedwipe's output into place, as r997 writes them."""
+    plain = (re.sub(r"wipe_[^/\s]+/", "", line) for line in script.splitlines())
+    return [line for line in plain if line.startswith("mv wiped.")]
+
+
+def without_missing_parts(r997_script: str, port_script: str) -> str:
+    """r997's genome script without the halves that the port left out (divergence 63)."""
+    kept = []
+    for line in r997_script.splitlines():
+        parts = [p for p in ("autosome", "X") if f"merlin_{p}_" in line]
+        if all(f"merlin_{p}_" in port_script for p in parts):
+            kept.append(line)
+    return "\n".join(kept) + "\n"
 
 
 def analysis_lines(script: str) -> list[str]:
     """The lines of a script that run the parametric analysis, in order."""
     return [line for line in script.splitlines() if "--model param.tbl" in line]
+
+
+def script_difference(r997_script: str, port_script: str) -> str | None:
+    """What differs between an r997 script and the port's, or None if only divergence 61.
+
+    The error check, the `mv` and the analysis lines must be r997's, once the folder
+    change is undone. A genome script may lack a half with no markers (divergence 63).
+    """
+    theirs = without_missing_parts(r997_script, port_script)
+    if not analysis_lines(theirs) or analysis_lines(port_script) != analysis_lines(
+        theirs
+    ):
+        return "analysis lines differ"
+    if check_lines(port_script) != check_lines(theirs):
+        return "error check lines differ"
+    if move_lines(port_script) != move_lines(theirs):
+        return "mv lines differ"
+    return None
 
 
 README = (
@@ -159,7 +197,8 @@ def write_merlin(directory: Path, data: LinkageData, r997: bool = False) -> None
     write_maps(directory, data, r997)
     write_frequencies(directory, data)
     write_data_files(directory, data)
-    write_run_scripts(directory, data.chromosomes, data.stem)
+    marked = tuple(c for c in data.chromosomes if len(data.slot_rows(c)))
+    write_run_scripts(directory, data.chromosomes, data.stem, marked)
     write_text(directory / "README.txt", README)
     write_text(genome / "README.txt", GENOME_README)
 
@@ -376,13 +415,28 @@ def chromosome_script(chrom: int, stem: str) -> str:
     )
 
 
-def genome_script(stem: str) -> str:
-    """The genome `.in` script: MERLIN on the autosomes and MINX on X."""
+def has_markers(part: str, chromosomes: Sequence[int]) -> bool:
+    """Whether a genome data file (`autosome` or `X`) holds a marker."""
+    if part == "X":
+        return X_CHROMOSOME in chromosomes
+    return any(chrom != X_CHROMOSOME for chrom in chromosomes)
+
+
+def genome_script(stem: str, marked: Sequence[int] | None = None) -> str:
+    """The genome `.in` script: MERLIN on the autosomes and MINX on X.
+
+    With `marked`, the chromosomes that hold a marker, a program whose data file would
+    hold none is left out,
+    because MERLIN and MINX stop on such a file and `bash -e` would end the script
+    before the other analysis (divergence 63). The default is both, as in r997.
+    """
     genome = merlin_name("genome", stem)
     shared = f"-f {genome}.freq -m {genome}.map"
     folder = wipe_folder(genome)
     checks, analyses = [], []
     for program, part in (("merlin", "autosome"), ("minx", "X")):
+        if marked is not None and not has_markers(part, marked):
+            continue
         base = merlin_name(part, stem)
         wiped = merlin_name(f"{part}_wiped", stem)
         files = {
@@ -403,10 +457,14 @@ def genome_script(stem: str) -> str:
     return "".join([start_commands(folder), *checks, f"rm -r {folder}\n", *analyses])
 
 
-def write_run_scripts(directory: Path, chromosomes: tuple[int, ...], stem: str) -> None:
+def write_run_scripts(
+    directory: Path, chromosomes: tuple[int, ...], stem: str, marked: tuple[int, ...]
+) -> None:
     """`.in` scripts per chromosome and for the genome."""
     for chrom in chromosomes:
         write_text(
             merlin_path(directory, chrom, stem, "in"), chromosome_script(chrom, stem)
         )
-    write_text(merlin_path(directory, "genome", stem, "in"), genome_script(stem))
+    write_text(
+        merlin_path(directory, "genome", stem, "in"), genome_script(stem, marked)
+    )

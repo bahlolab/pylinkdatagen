@@ -39,8 +39,8 @@ from pylinkdatagen.writers.common import (
 )
 from pylinkdatagen.writers.merlin import (
     analysis_lines,
-    check_lines,
     r997_readme,
+    script_difference,
     write_merlin,
 )
 from pylinkdatagen.writers.plink import write_plink
@@ -218,9 +218,7 @@ def test_merlin_scripts_differ_from_r997_only_in_the_folder_handling(
     for theirs, ours in zip(r997, port, strict=True):
         assert "mv param.tbl temp.tbl" in theirs
         assert "temp.tbl" not in ours
-        assert check_lines(ours) == check_lines(theirs)
-        assert analysis_lines(ours) == analysis_lines(theirs)
-        assert analysis_lines(theirs)
+        assert script_difference(theirs, ours) is None
         # The analysis follows the last error check, as in r997.
         lines = ours.splitlines()
         last_check = max(i for i, line in enumerate(lines) if "--error" in line)

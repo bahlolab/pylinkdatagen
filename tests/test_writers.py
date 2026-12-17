@@ -444,3 +444,40 @@ def test_check_lines_undo_the_folder_change_to_give_r997_commands() -> None:
         ),
         "pedwipe -d merlin_1_fam.dat -p merlin_1_fam.ped -e merlin_1_fam.err",
     ]
+
+
+def test_check_lines_ignore_a_stem_that_holds_a_command_name() -> None:
+    # Act
+    lines = check_lines(chromosome_script(1, "pedwipe_test"))
+
+    # Assert
+    assert len(lines) == 2
+    assert lines[0].startswith("merlin -d merlin_1_pedwipe_test.dat")
+    assert lines[1].startswith("pedwipe -d merlin_1_pedwipe_test.dat")
+
+
+@pytest.mark.divergence(63)
+@pytest.mark.parametrize(
+    ("marked", "kept", "left_out"),
+    [((1, 2), "autosome", "X"), ((23,), "X", "autosome")],
+    ids=["autosomes_only", "x_only"],
+)
+def test_genome_script_leaves_out_the_half_without_markers(
+    marked: tuple[int, ...], kept: str, left_out: str
+) -> None:
+    # Act
+    script = genome_script("fam", marked)
+
+    # Assert
+    assert f"merlin_{kept}_fam" in script
+    assert f"merlin_{left_out}_" not in script
+    assert script.count("--model param.tbl") == 1
+    assert script.count("--error") == 1
+
+
+def test_genome_script_keeps_both_halves_when_both_have_markers() -> None:
+    # Act
+    script = genome_script("fam", (1, 23))
+
+    # Assert
+    assert script == genome_script("fam")

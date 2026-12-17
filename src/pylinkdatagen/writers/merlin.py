@@ -47,6 +47,19 @@ PARAM_FIELDS = (
     "The final value is simply a name for your disease model.\n\n"
 )
 
+PASTE_NOTE = (
+    'Run a script as "bash -e merlin_*.in", so that it stops at the first command '
+    'that fails, for example when "param.tbl" is missing.\n'
+    "The lines also work when pasted into sh, bash, zsh, csh or tcsh, but then "
+    "nothing stops after a failure.\n\n"
+)
+"""Replaces r997's advice to paste the lines of the scripts (divergence 61)."""
+R997_PASTE_NOTE = (
+    "Alternatively, you can try copying and pasting the lines of the *.in files to run "
+    "MERLIN.\n\n"
+)
+
+
 README = (
     "This folder contains most of the files required to run MERLIN.\n"
     "Please refer to the MERLIN tutorial if you are not familiar with using MERLIN or "
@@ -61,9 +74,8 @@ README = (
     "The *.in files are scripts that contain all the commands required to run MERLIN.\n"
     'If you are using a UNIX-based system, you might try typing "bash merlin_*.in" '
     "filling in * as necessary.\n"
-    "Alternatively, you can try copying and pasting the lines of the *.in files to run "
-    "MERLIN.\n\n"
-    "To use our *.in scripts, it is necessary for you to create a file called "
+    + PASTE_NOTE
+    + "To use our *.in scripts, it is necessary for you to create a file called "
     '"param.tbl" that is required by MERLIN.\n'
     "This file describes the disease model (dominant, recessive etc...) that you are "
     "testing for linkage in your dataset.\n"
@@ -278,20 +290,37 @@ def write_data_files(directory: Path, data: LinkageData) -> None:
     write_lines(merlin_path(directory, "X", data.stem, "dat"), x, terminator="")
 
 
-WIPE_DIR = "wipe_dir=$(mktemp -d wipe.XXXXXX)\n"
+def wipe_folder(name: str) -> str:
+    """The folder a script runs its error check in, named for the script's files."""
+    return f"wipe_{name}"
 
 
-def check_command(program: str, files: dict[str, str], prefix: str) -> str:
-    """The error check and pedwipe, in a folder that only this script uses.
+def start_commands(folder: str) -> str:
+    """Stop without `param.tbl`, then make an empty private folder for pedwipe.
 
     pedwipe always writes `wiped.*`, and MERLIN reads a `param.tbl` that is in its
-    working folder even without `--model`. Running both in a private folder keeps
-    scripts that run at the same time apart, and the script never moves `param.tbl`.
+    working folder even without `--model`. The error check and pedwipe therefore run
+    in a folder of the script's own, where scripts for other chromosomes cannot
+    reach them and no `param.tbl` is found. The script never moves `param.tbl`. A
+    folder left by a failed run is removed first. Every line is valid in sh, bash,
+    zsh, csh and tcsh.
+    """
+    return (
+        "test -f param.tbl || "
+        '(echo "param.tbl is missing, create it before you run this script"; exit 1)\n'
+        f"rm -rf {folder}\n"
+        f"mkdir {folder}\n"
+    )
+
+
+def check_command(program: str, files: dict[str, str], prefix: str, folder: str) -> str:
+    """The error check and pedwipe, run inside `folder`.
+
     `files` maps the options `d`, `p`, `f` and `m` to file names.
     """
     inputs = " ".join(f"-{option} ../{name}" for option, name in files.items())
     return (
-        f'(cd "$wipe_dir" && {program} {inputs} --prefix ../{prefix} --error '
+        f"(cd {folder} && {program} {inputs} --prefix ../{prefix} --error "
         f"&& pedwipe -d ../{files['d']} -p ../{files['p']} -e ../{prefix}.err)\n"
     )
 
@@ -307,12 +336,13 @@ def chromosome_script(chrom: int, stem: str) -> str:
         "m": f"{base}.map",
     }
     inputs = f"-d {base}.dat -p {base}.ped -f {base}.freq -m {base}.map"
+    folder = wipe_folder(base)
     return (
-        WIPE_DIR
-        + check_command(program, files, base)
-        + f'mv "$wipe_dir/wiped.dat" {base}.dat\n'
-        + f'mv "$wipe_dir/wiped.ped" {base}.ped\n'
-        + 'rm -r "$wipe_dir"\n'
+        start_commands(folder)
+        + check_command(program, files, base, folder)
+        + f"mv {folder}/wiped.dat {base}.dat\n"
+        + f"mv {folder}/wiped.ped {base}.ped\n"
+        + f"rm -r {folder}\n"
         + f"{program} {inputs}{ANALYSIS_OPTIONS} --prefix {base}> {base}.out\n"
     )
 
@@ -321,6 +351,7 @@ def genome_script(stem: str) -> str:
     """The genome `.in` script: MERLIN on the autosomes and MINX on X."""
     genome = merlin_name("genome", stem)
     shared = f"-f {genome}.freq -m {genome}.map"
+    folder = wipe_folder(genome)
     checks, analyses = [], []
     for program, part in (("merlin", "autosome"), ("minx", "X")):
         base = merlin_name(part, stem)
@@ -332,15 +363,15 @@ def genome_script(stem: str) -> str:
             "m": f"{genome}.map",
         }
         checks += [
-            check_command(program, files, base),
-            f'mv "$wipe_dir/wiped.dat" {wiped}.dat\n',
-            f'mv "$wipe_dir/wiped.ped" {wiped}.ped\n',
+            check_command(program, files, base, folder),
+            f"mv {folder}/wiped.dat {wiped}.dat\n",
+            f"mv {folder}/wiped.ped {wiped}.ped\n",
         ]
         analyses.append(
             f"{program} -d {wiped}.dat -p {wiped}.ped {shared}{ANALYSIS_OPTIONS} "
             f"--prefix {base} > {base}.out\n"
         )
-    return "".join([WIPE_DIR, *checks, 'rm -r "$wipe_dir"\n', *analyses])
+    return "".join([start_commands(folder), *checks, f"rm -r {folder}\n", *analyses])
 
 
 def write_run_scripts(directory: Path, chromosomes: tuple[int, ...], stem: str) -> None:

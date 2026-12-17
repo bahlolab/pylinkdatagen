@@ -652,7 +652,7 @@ def exempt_from_bytes(family: Family, name: str) -> bool:
     """Whether an output is checked by its own test: entries 45, 47, 49, 50 and 61."""
     if name in ENTRY_45_FILES + ENTRY_49_FILES + ENTRY_50_FILES:
         return True
-    if name.endswith(".in"):  # the run scripts differ by design (divergence 61)
+    if name.endswith((".in", "README.txt")):  # differ by design (divergence 61)
         return True
     return family.genotypes_lost and name.endswith(".ped")
 

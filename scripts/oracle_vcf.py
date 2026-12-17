@@ -64,6 +64,7 @@ from pylinkdatagen.run.pipeline import (
     match_pedigree,
     read_inputs,
 )
+from pylinkdatagen.writers.merlin import PASTE_NOTE, R997_PASTE_NOTE
 
 ANNOTATION_HEADER = (
     "# LINKDATAGEN annotation file for MPS and Illumina SNP chip data (rs numbers only)\n"
@@ -468,6 +469,26 @@ def differing_lines(perl: Lines, port: Lines) -> Lines:
     ]
 
 
+def compare_script(perl_file: Path, other: Path, label: str) -> str:
+    """Divergence 61: the `.in` scripts differ in the check step, not in the analysis."""
+    theirs = perl_file.read_text(errors="replace").splitlines()
+    ours = other.read_text(errors="replace").splitlines()
+    analysis = [line for line in theirs if "--model param.tbl" in line]
+    if analysis and analysis == [ln for ln in ours if "--model param.tbl" in ln]:
+        return f"known divergence: {label} (divergence 61: check step in its own folder; analysis lines same)"
+    return f"DIFF: {label} (analysis lines differ)"
+
+
+def compare_readme(perl_file: Path, other: Path, label: str) -> str | None:
+    """Divergence 61: the README differs only in its advice on pasting the lines."""
+    theirs = perl_file.read_text(errors="replace")
+    if theirs == other.read_text(errors="replace").replace(PASTE_NOTE, R997_PASTE_NOTE):
+        return (
+            f"known divergence: {label} (divergence 61: advice on running the scripts)"
+        )
+    return None
+
+
 def compare_file(
     perl_file: Path,
     perl: Path,
@@ -481,6 +502,12 @@ def compare_file(
     other = port_file(perl_file, perl, port)
     if not other.exists():
         return f"r997 only: {label}"
+    if perl_file.suffix == ".in":
+        return compare_script(perl_file, other, label)
+    if perl_file.name == "README.txt" and (
+        note := compare_readme(perl_file, other, label)
+    ):
+        return note
     perl_lines, port_lines = fields(perl_file, names), fields(other, {})
     if perl_lines == port_lines:
         return f"same: {label}"

@@ -203,12 +203,86 @@ def test_chromosome_scripts_run_at_the_same_time_in_one_folder(
 
     # Assert
     assert [r.returncode for r in results] == [0, 0, 0]
-    assert not list(merlin.glob("wipe.*"))
+    assert not list(merlin.glob("wipe_*"))
     for chrom in CHROMOSOME_PARTS:
         name = f"merlin_{chrom}_{STEM}-parametric.tbl"
         assert (merlin / name).read_text() == (sequential.merlin / name).read_text()
     assert (merlin / "param.tbl").exists()
     assert not (merlin / "temp.tbl").exists()
+
+
+@needs_merlin
+def test_script_without_param_tbl_stops_and_changes_nothing(tmp_path: Path) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    (merlin / "param.tbl").unlink()
+    script = f"merlin_1_{STEM}.in"
+    files = [merlin / f"merlin_1_{STEM}.{ext}" for ext in ("ped", "dat")]
+    before = [path.read_bytes() for path in files]
+    genome = merlin / "genome"
+    (genome / "param.tbl").unlink()
+    genome_before = (genome / f"merlin_genome_{STEM}.ped").read_bytes()
+
+    # Act
+    result = run_script(merlin, script)
+    genome_result = run_script(genome, f"merlin_genome_{STEM}.in")
+
+    # Assert
+    assert result.returncode != 0
+    assert "param.tbl is missing" in result.stdout
+    assert [path.read_bytes() for path in files] == before
+    assert genome_result.returncode != 0
+    assert (genome / f"merlin_genome_{STEM}.ped").read_bytes() == genome_before
+    assert not list(genome.glob("merlin_*_wiped_*")) and not list(genome.glob("wipe_*"))
+    assert not list(merlin.glob("*-parametric.tbl"))
+
+
+@needs_merlin
+def test_a_script_can_run_again_after_a_failed_error_check(tmp_path: Path) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    leftover = merlin / f"wipe_merlin_1_{STEM}"
+    leftover.mkdir()
+    (leftover / "wiped.dat").write_text("stale")
+
+    # Act
+    result = run_script(merlin, f"merlin_1_{STEM}.in")
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert not leftover.exists()
+    assert (merlin / f"merlin_1_{STEM}-parametric.tbl").exists()
+
+
+@pytest.mark.skipif(shutil.which("tcsh") is None, reason="needs tcsh")
+@needs_merlin
+def test_scripts_give_the_same_tables_in_tcsh(
+    analyses: dict[str, Analysis], tmp_path: Path
+) -> None:
+    # Arrange
+    sequential = analyses[DOMINANT.name]
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+
+    # Act
+    results = [
+        subprocess.run(
+            ["tcsh", "-e", f"merlin_{chrom}_{STEM}.in"],
+            cwd=merlin,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for chrom in CHROMOSOME_PARTS
+    ]
+
+    # Assert
+    assert [r.returncode for r in results] == [0, 0, 0], [r.stderr for r in results]
+    for chrom in CHROMOSOME_PARTS:
+        name = f"merlin_{chrom}_{STEM}-parametric.tbl"
+        assert (merlin / name).read_text() == (sequential.merlin / name).read_text()
 
 
 def test_simulation_plants_the_traits_as_designed() -> None:

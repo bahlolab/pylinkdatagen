@@ -91,7 +91,7 @@ cut -f4 models-parametric.tbl | sort -u
 
 The last command lists the header `MODEL` and the label of every model that is in the table, so you can check that each of your labels is there. This command reads the wiped `.ped` and `.dat` files. A generated `.in` script, when it runs, runs the error check, then `pedwipe`, then its analysis.
 
-The generated scripts run the error check in a temporary folder that holds no `param.tbl`. The reason is that MERLIN reads a file called `param.tbl` in its working folder whenever the file exists, even if the command line has no `--model`. Keep this in mind when you run MERLIN by hand in a folder that holds a `param.tbl`.
+The generated scripts run the error check in a folder of their own (`wipe_` followed by the script prefix) that holds no `param.tbl`. The reason is that MERLIN reads a file called `param.tbl` in its working folder whenever the file exists, even if the command line has no `--model`. Keep this in mind when you run MERLIN by hand in a folder that holds a `param.tbl`.
 
 ## Affected-only analysis
 

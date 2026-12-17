@@ -227,18 +227,51 @@ def test_merlin_empty_chromosome_still_written(tmp_path):
     )
 
 
-def test_merlin_x_script_uses_minx():
+GUARD = [
+    (
+        "test -f param.tbl || "
+        '(echo "param.tbl is missing, create it before you run this script"; exit 1)'
+    )
+]
+CHECK_OPTIONS = "-f ../merlin_1_fam.freq -m ../merlin_1_fam.map"
+
+
+@pytest.mark.divergence(61)
+def test_merlin_chromosome_script_has_the_expected_lines() -> None:
+    # Arrange
+    options = "-f merlin_1_fam.freq -m merlin_1_fam.map"
+
     # Act
-    autosome = chromosome_script(1, "fam")
-    x = chromosome_script(23, "fam")
+    lines = chromosome_script(1, "fam").splitlines()
 
     # Assert
-    assert autosome.splitlines()[1].startswith(
-        '(cd "$wipe_dir" && merlin -d ../merlin_1_fam.dat'
-    )
-    assert x.splitlines()[1].startswith(
-        '(cd "$wipe_dir" && minx -d ../merlin_23_fam.dat'
-    )
+    assert lines == [
+        *GUARD,
+        "rm -rf wipe_merlin_1_fam",
+        "mkdir wipe_merlin_1_fam",
+        (
+            "(cd wipe_merlin_1_fam && merlin -d ../merlin_1_fam.dat "
+            f"-p ../merlin_1_fam.ped {CHECK_OPTIONS} --prefix ../merlin_1_fam "
+            "--error && pedwipe -d ../merlin_1_fam.dat -p ../merlin_1_fam.ped "
+            "-e ../merlin_1_fam.err)"
+        ),
+        "mv wipe_merlin_1_fam/wiped.dat merlin_1_fam.dat",
+        "mv wipe_merlin_1_fam/wiped.ped merlin_1_fam.ped",
+        "rm -r wipe_merlin_1_fam",
+        (
+            "merlin -d merlin_1_fam.dat -p merlin_1_fam.ped "
+            f"{options}{ANALYSIS_OPTIONS} --prefix merlin_1_fam> merlin_1_fam.out"
+        ),
+    ]
+
+
+def test_merlin_x_script_uses_minx() -> None:
+    # Act
+    lines = chromosome_script(23, "fam").splitlines()
+
+    # Assert
+    assert lines[3].startswith("(cd wipe_merlin_23_fam && minx -d ../merlin_23_fam.dat")
+    assert lines[-1].startswith("minx -d merlin_23_fam.dat")
 
 
 @pytest.mark.divergence(61)
@@ -252,43 +285,47 @@ def test_merlin_scripts_never_move_param_tbl_or_share_wiped_files() -> None:
 
     # Assert
     for script in scripts:
-        assert "param.tbl" not in script.replace("--model param.tbl", "")
         assert "temp.tbl" not in script
-        assert "mktemp -d" in script
         assert "mv wiped." not in script
-        assert 'mv "$wipe_dir/wiped.dat"' in script
+        assert "$" not in script
+        assert script.splitlines()[0] == GUARD[0]
+        assert script.count("param.tbl") == script.count("--model param.tbl") + 2
 
 
-def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
+@pytest.mark.divergence(61)
+def test_merlin_genome_script_has_the_expected_lines() -> None:
     # Arrange
     shared = "-f ../merlin_genome_fam.freq -m ../merlin_genome_fam.map"
     wiped_shared = "-f merlin_genome_fam.freq -m merlin_genome_fam.map"
+    folder = "wipe_merlin_genome_fam"
 
     # Act
     lines = genome_script("fam").splitlines()
 
     # Assert
     assert lines == [
-        "wipe_dir=$(mktemp -d wipe.XXXXXX)",
+        *GUARD,
+        f"rm -rf {folder}",
+        f"mkdir {folder}",
         (
-            '(cd "$wipe_dir" && merlin -d ../merlin_autosome_fam.dat '
+            f"(cd {folder} && merlin -d ../merlin_autosome_fam.dat "
             f"-p ../merlin_genome_fam.ped {shared} "
             "--prefix ../merlin_autosome_fam --error "
             "&& pedwipe -d ../merlin_autosome_fam.dat -p ../merlin_genome_fam.ped "
             "-e ../merlin_autosome_fam.err)"
         ),
-        'mv "$wipe_dir/wiped.dat" merlin_autosome_wiped_fam.dat',
-        'mv "$wipe_dir/wiped.ped" merlin_autosome_wiped_fam.ped',
+        f"mv {folder}/wiped.dat merlin_autosome_wiped_fam.dat",
+        f"mv {folder}/wiped.ped merlin_autosome_wiped_fam.ped",
         (
-            '(cd "$wipe_dir" && minx -d ../merlin_X_fam.dat '
+            f"(cd {folder} && minx -d ../merlin_X_fam.dat "
             f"-p ../merlin_genome_fam.ped {shared} "
             "--prefix ../merlin_X_fam --error "
             "&& pedwipe -d ../merlin_X_fam.dat -p ../merlin_genome_fam.ped "
             "-e ../merlin_X_fam.err)"
         ),
-        'mv "$wipe_dir/wiped.dat" merlin_X_wiped_fam.dat',
-        'mv "$wipe_dir/wiped.ped" merlin_X_wiped_fam.ped',
-        'rm -r "$wipe_dir"',
+        f"mv {folder}/wiped.dat merlin_X_wiped_fam.dat",
+        f"mv {folder}/wiped.ped merlin_X_wiped_fam.ped",
+        f"rm -r {folder}",
         (
             "merlin -d merlin_autosome_wiped_fam.dat -p merlin_autosome_wiped_fam.ped "
             f"{wiped_shared}{ANALYSIS_OPTIONS} --prefix merlin_autosome_fam "
@@ -299,6 +336,24 @@ def test_merlin_genome_script_checks_both_programs_before_analysing() -> None:
             f"{wiped_shared}{ANALYSIS_OPTIONS} --prefix merlin_X_fam > merlin_X_fam.out"
         ),
     ]
+
+
+def test_merlin_scripts_have_distinct_folders_per_chromosome_and_stem() -> None:
+    # Act
+    folders = {
+        line.split()[1]
+        for script in (
+            chromosome_script(1, "a"),
+            chromosome_script(2, "a"),
+            chromosome_script(1, "b"),
+            genome_script("a"),
+        )
+        for line in script.splitlines()
+        if line.startswith("mkdir ")
+    }
+
+    # Assert
+    assert len(folders) == 4
 
 
 @pytest.mark.divergence(48)

@@ -37,7 +37,7 @@ from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
 )
-from pylinkdatagen.writers.merlin import write_merlin
+from pylinkdatagen.writers.merlin import PASTE_NOTE, R997_PASTE_NOTE, write_merlin
 from pylinkdatagen.writers.plink import write_plink
 
 pytestmark = pytest.mark.oracle
@@ -185,6 +185,7 @@ def check_writer(written: WriterRun, program: str) -> None:
         and not (name in LOST_GENOTYPES and f.suffix == ".ped")
         # The run scripts differ by design (divergence 61), tested below.
         and f.suffix != ".in"
+        and f.name != "README.txt"
     ]
 
     # Assert
@@ -203,23 +204,53 @@ def test_merlin_scripts_differ_from_r997_only_in_the_check_step(
     expected = sorted((run / "out_merlin").rglob("*.in"))
 
     # Act
-    r997 = {p: r997_text(p).splitlines() for p in expected}
-    port = {
-        p: (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
+    r997 = [r997_text(p).splitlines() for p in expected]
+    port = [
+        (out / "out_merlin" / p.relative_to(run / "out_merlin")).read_text()
         for p in expected
-    }
-    analyses = {
-        p: [line for line in lines if "--model param.tbl" in line]
-        for p, lines in r997.items()
-    }
+    ]
 
     # Assert
     assert expected
-    for path in expected:
-        assert "mv param.tbl temp.tbl" in r997[path]
-        assert "temp.tbl" not in port[path]
-        for line in analyses[path]:
-            assert line + "\n" in port[path]
+    for theirs, text in zip(r997, port, strict=True):
+        ours = text.splitlines()
+        analyses = analysis_lines(theirs)
+        assert analyses
+        assert "mv param.tbl temp.tbl" in theirs
+        assert "temp.tbl" not in text
+        assert analysis_lines(ours) == analyses
+        # The analysis follows the last error check, as in r997.
+        last_check = max(i for i, line in enumerate(ours) if "--error" in line)
+        first_analysis = min(i for i, line in enumerate(ours) if line in analyses)
+        assert first_analysis > last_check
+
+
+def analysis_lines(lines: list[str]) -> list[str]:
+    """The lines that run the parametric analysis, in order."""
+    return [line for line in lines if "--model param.tbl" in line]
+
+
+@pytest.mark.divergence(61)
+def test_merlin_readmes_differ_from_r997_only_in_the_paste_advice(
+    merlin_run: WriterRun,
+) -> None:
+    # Arrange
+    _, run, out = merlin_run
+    expected = sorted((run / "out_merlin").rglob("README.txt"))
+
+    # Act
+    differing = [
+        p
+        for p in expected
+        if r997_text(p)
+        != (out / "out_merlin" / p.relative_to(run / "out_merlin"))
+        .read_text()
+        .replace(PASTE_NOTE, R997_PASTE_NOTE)
+    ]
+
+    # Assert
+    assert expected
+    assert differing == []
 
 
 def has_allele_b(path: Path) -> bool:

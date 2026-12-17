@@ -9,7 +9,7 @@ pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKD
 - Type-hint every function signature. Give each function one job; if its name needs "and", split it.
 - Tests follow Arrange, Act, Assert, with the phases separated by blank lines or comments.
 - Docs, commit bodies and PR descriptions use full sentences and no em-dashes.
-- Licence is GPL-2.0-or-later (the port translates GPL Perl). Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
+- Licence is GPL-2.0-or-later (the port translates GPL Perl); contributions are released under the same licence. Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
 
 ## Data governance
 

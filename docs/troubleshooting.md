@@ -20,8 +20,8 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `has no genetic position` or `has a smaller genetic position than` | Correct the `cm` column, or build the annotation again. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
-| `holds no individual` | The pedigree file is empty or has only blank lines. Give the file with the six pedigree columns. |
-| `is not a readable VCF or BCF file` | The file named is not a VCF or BCF, or it is empty or damaged. Check it with `bcftools view -h <file>`, and write it again if that fails. |
+| `holds no individual` | The pedigree file is empty, or it has only a header or blank lines. Give a file with one row of the six pedigree columns for each individual. |
+| `is not a readable VCF or BCF file` | The file is not a VCF or BCF, or it is empty or damaged. Read its header with `bcftools view -h <file>`. If that fails, write the file again. |
 | `the pedigree file name '<name>' cannot be used` | Rename the pedigree file. Use only unaccented letters, digits, `.`, `_` and `-` in its name. |
 
 ## The run stops on Illumina FinalReports

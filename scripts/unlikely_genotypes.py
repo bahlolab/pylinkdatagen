@@ -16,7 +16,7 @@ provisional cause from fixed rules. It needs `bcftools` on PATH for `evidence`.
   uv run scripts/unlikely_genotypes.py classify --out O
   uv run scripts/unlikely_genotypes.py report --out O
 
-Layout read under `--families`: `<case>/merlin_<subped>/merlin_<chr>_<subped>.{check.err,
+Layout read under `--families`: `<case>/merlin_<subped>/merlin_<chr>_<stem>.{check.err,
 ped,dat,map}`, `kg/<case>.bcf` for the 1000 Genomes cases and `data/CEPH1463.GRCh38.*.oa.vcf.gz`
 for the Platinum Pedigree cases. Chromosome 23 is X. Markers are named
 `chrom:pos:ref:alt`. `--raw-url` is a template with `{chrom}`, for the public NYGC raw
@@ -29,6 +29,9 @@ Classification (first rule that fires gives the cause; all rules that fire are l
   pipeline_deletion       the person carries a deletion or SV that spans the marker position
                           while the marker genotype was kept
   pipeline_selection      another record at the same position has an ALT carried by a member
+  panel_differs_from_raw  (1000 Genomes, with the raw call set) an unlikely person's raw
+                          genotype is missing or differs from the family BCF's, compared
+                          as unphased allele bases
   low_depth               the person's DP is below MIN_DP or GQ below MIN_GQ (raw call set
                           first, then the family VCF)
   allele_imbalance        a het call with minor AD fraction below MIN_HET_FRACTION, or a hom
@@ -39,9 +42,18 @@ Classification (first rule that fires gives the cause; all rules that fire are l
                           neighbours in the selected marker order (a real recombination
                           pattern or a cell-line artefact; the data cannot tell which)
   unexplained             no rule fired
+  evidence_failed         the family VCF read failed, or the raw read failed and no rule
+                          fired; the error text is in the evidence and the report counts
+                          these items. They are never called unexplained.
+
+`evidence` and `classify` cover every distinct (case, marker) item. `sample` marks the
+subset to read by hand: all Platinum Pedigree items and at least `--n` 1000 Genomes items.
+MERLIN files are `<case>/merlin_<subped>/merlin_<chr>_<stem>.*`; the stem is the case's
+pedigree name and need not equal the folder's sub-pedigree.
 """
 
 import argparse
+import functools
 import json
 import re
 import subprocess
@@ -58,7 +70,10 @@ INDEL_WINDOW = 50
 CLUSTER_MIN = 3
 NEIGHBOURS = 2
 RECORD_WINDOW = 100
-CHECK_ERR = re.compile(r"merlin_(\w+)_(\w+)\.check\.err$")
+MERLIN_STEM = r"merlin_(\d+)_(.+)\."
+CHECK_ERR = re.compile(MERLIN_STEM + r"check\.err$")
+MAP_FILE = re.compile(MERLIN_STEM + r"map$")
+KG = "1000 Genomes"
 PIPELINE_FAULTS = ("pipeline_allele_coding", "pipeline_deletion", "pipeline_selection")
 PP_VCF = {
     "pp_dv": "CEPH1463.GRCh38.deepvariant.glnexus.oa.vcf.gz",
@@ -72,6 +87,7 @@ RAW_URL = (
 UNLIKELY_SCHEMA = {
     "case": pl.String,
     "subped": pl.String,
+    "stem": pl.String,
     "family": pl.String,
     "person": pl.String,
     "chrom": pl.String,
@@ -91,7 +107,7 @@ def chrom_label(code: str) -> str:
 
 def group_of(case: str) -> str:
     """`1000 Genomes` for the `kg_*` cases, `Platinum Pedigree` for the others."""
-    return "1000 Genomes" if case.startswith("kg_") else "Platinum Pedigree"
+    return KG if case.startswith("kg_") else "Platinum Pedigree"
 
 
 def parse_marker(marker: str) -> tuple[str, int, str, str]:
@@ -117,8 +133,13 @@ def md_table(frame: pl.DataFrame) -> str:
 # --- list ---------------------------------------------------------------------------
 
 
-def read_check_err(path: Path, case: str, subped: str, chrom: str) -> pl.DataFrame:
-    """The rows of one MERLIN `.check.err` file as an unlikely-genotype table."""
+def read_check_err(
+    path: Path, case: str, subped: str, stem: str, chrom: str
+) -> pl.DataFrame:
+    """The rows of one MERLIN `.check.err` file as an unlikely-genotype table.
+
+    `subped` is the folder's sub-pedigree and `stem` the pedigree name in the file name.
+    """
     rows = []
     for line in path.read_text().splitlines()[1:]:
         fields = line.split()
@@ -129,6 +150,7 @@ def read_check_err(path: Path, case: str, subped: str, chrom: str) -> pl.DataFra
             (
                 case,
                 subped,
+                stem,
                 family,
                 person,
                 chrom,
@@ -147,8 +169,9 @@ def read_all_unlikely(families: Path, cases: list[str]) -> pl.DataFrame:
         for path in sorted((families / case).glob("merlin_*/merlin_*.check.err")):
             found = CHECK_ERR.search(path.name)
             if found:
-                chrom, subped = chrom_label(found.group(1)), found.group(2)
-                frames.append(read_check_err(path, case, subped, chrom))
+                chrom, stem = chrom_label(found.group(1)), found.group(2)
+                subped = path.parent.name.removeprefix("merlin_")
+                frames.append(read_check_err(path, case, subped, stem, chrom))
     return pl.concat(frames)
 
 
@@ -202,9 +225,10 @@ def selected_orders(
     orders: dict[tuple[str, str, str], list[str]] = {}
     for case in cases:
         for path in sorted((families / case).glob("merlin_*/merlin_*.map")):
-            found = re.search(r"merlin_(\w+)_(\w+)\.map$", path.name)
+            found = MAP_FILE.search(path.name)
             if found:
-                key = (case, found.group(2), chrom_label(found.group(1)))
+                subped = path.parent.name.removeprefix("merlin_")
+                key = (case, subped, chrom_label(found.group(1)))
                 orders[key] = read_map(path)["marker"].to_list()
     return orders
 
@@ -277,17 +301,17 @@ def cmd_list(args: argparse.Namespace) -> None:
 # --- sample -------------------------------------------------------------------------
 
 
-def draw_sample(unlikely: pl.DataFrame, n: int, seed: int) -> pl.DataFrame:
-    """At least `n` distinct (case, marker) items, spread evenly over the cases.
+def distinct_items(unlikely: pl.DataFrame) -> pl.DataFrame:
+    """One row per distinct (case, marker), numbered as `item`; persons are joined.
 
-    Each case gives ceil(n / cases) items or all it has; the shortfall is filled from the
-    items that remain. Item rows keep the first person listed and all persons in `persons`.
+    The sub-pedigree, stem and cluster are those of the first row of the item.
     """
     items = (
         unlikely.sort("case", "subped", "chrom", "pos", "person")
         .group_by("case", "marker", maintain_order=True)
         .agg(
             pl.col("subped").first(),
+            pl.col("stem").first(),
             pl.col("chrom").first(),
             pl.col("pos").first(),
             pl.col("person").unique(maintain_order=True).str.join(","),
@@ -296,37 +320,40 @@ def draw_sample(unlikely: pl.DataFrame, n: int, seed: int) -> pl.DataFrame:
         )
         .rename({"person": "persons"})
     )
-    n_cases = max(items["case"].n_unique(), 1)
-    per_case = -(-n // n_cases)
-    parts = [
-        group.sample(min(per_case, group.height), seed=seed)
-        for _, group in items.group_by("case", maintain_order=True)
+    return items.sort("case", "chrom", "pos").with_row_index("item", offset=1)
+
+
+def mark_items(items: pl.DataFrame, n: int, seed: int) -> pl.DataFrame:
+    """Add `marked`: every Platinum Pedigree item and at least `n` 1000 Genomes items.
+
+    The 1000 Genomes items are spread over the kg cases (ceil(n / cases) each, or all a
+    case has); a shortfall is filled from the kg items that remain. The draw uses `seed`.
+    """
+    kg = items.filter(
+        pl.col("case").map_elements(group_of, return_dtype=pl.String) == KG
+    )
+    per_case = -(-n // max(kg["case"].n_unique(), 1))
+    picked = [
+        g["item"].sample(min(per_case, g.height), seed=seed).to_list()
+        for _, g in kg.group_by("case", maintain_order=True)
     ]
-    chosen = pl.concat(parts) if parts else items.clear()
-    short = min(n - chosen.height, items.height - chosen.height)
+    chosen = {i for part in picked for i in part}
+    rest = kg.filter(~pl.col("item").is_in(chosen))["item"]
+    short = min(n - len(chosen), rest.len())
     if short > 0:
-        rest = items.join(
-            chosen.select("case", "marker"), on=["case", "marker"], how="anti"
-        )
-        chosen = pl.concat([chosen, rest.sample(short, seed=seed)])
-    return chosen.sort("case", "chrom", "pos").with_row_index("item", offset=1)
+        chosen |= set(rest.sample(short, seed=seed).to_list())
+    is_pp = pl.col("case").map_elements(group_of, return_dtype=pl.String) != KG
+    return items.with_columns((is_pp | pl.col("item").is_in(chosen)).alias("marked"))
 
 
 def cmd_sample(args: argparse.Namespace) -> None:
     out = Path(args.out)
     unlikely = pl.read_csv(
-        out / "unlikely.tsv", separator="\t", schema_overrides=UNLIKELY_SCHEMA
+        out / "unlikely.tsv", separator="\t", schema_overrides={"chrom": pl.String}
     )
-    unlikely = unlikely.join(
-        pl.read_csv(out / "unlikely.tsv", separator="\t")
-        .select("case", "marker", "cluster")
-        .unique(),
-        on=["case", "marker"],
-        how="left",
-    )
-    chosen = draw_sample(unlikely, args.n, args.seed)
-    chosen.write_csv(out / "sample.tsv", separator="\t")
-    print(f"{chosen.height} items sampled")
+    items = mark_items(distinct_items(unlikely), args.n, args.seed)
+    items.write_csv(out / "sample.tsv", separator="\t")
+    print(f"{items.height} items, {items['marked'].sum()} marked for reading by hand")
 
 
 # --- evidence -----------------------------------------------------------------------
@@ -347,8 +374,8 @@ def read_dat_layout(path: Path) -> list[str]:
 def read_ped_genotypes(ped: Path, dat: Path) -> dict[str, dict[str, str]]:
     """Genotypes by marker then person from a MERLIN `.ped` and `.dat`, as `a/b`.
 
-    Fields after the five pedigree columns follow the `.dat`: one column for each A, T, C
-    or Z line and two for each M line.
+    Fields after the five pedigree columns follow the `.dat`: one `a/b` token for each
+    M line, and one token for each A, T, C or Z line.
     """
     layout = read_dat_layout(dat)
     genotypes: dict[str, dict[str, str]] = {m: {} for m in layout if m != "-"}
@@ -356,13 +383,9 @@ def read_ped_genotypes(ped: Path, dat: Path) -> dict[str, dict[str, str]]:
         fields = line.split()
         if len(fields) < 5:
             continue
-        person, values, at = fields[1], fields[5:], 0
-        for name in layout:
-            if name == "-":
-                at += 1
-                continue
-            genotypes[name][person] = "/".join(values[at : at + 2])
-            at += 2
+        for name, value in zip(layout, fields[5:], strict=False):
+            if name != "-":
+                genotypes[name][fields[1]] = value
     return genotypes
 
 
@@ -392,12 +415,24 @@ def contig_names(header: list[str]) -> dict[str, str]:
     return names
 
 
-def run_bcftools(args: list[str]) -> list[str]:
-    """Run bcftools and return its output lines; an unreadable region gives no lines."""
-    done = subprocess.run(
-        ["bcftools", *args], capture_output=True, text=True, check=False
-    )
-    return done.stdout.splitlines() if done.returncode == 0 else []
+def run_bcftools(args: list[str]) -> tuple[list[str], str | None]:
+    """Run bcftools; return its output lines and None, or no lines and the first stderr line."""
+    try:
+        done = subprocess.run(
+            ["bcftools", *args], capture_output=True, text=True, check=False
+        )
+    except OSError as error:
+        return [], f"bcftools: {error}"
+    if done.returncode == 0:
+        return done.stdout.splitlines(), None
+    return [], (done.stderr.splitlines() or [f"exit {done.returncode}"])[0]
+
+
+@functools.cache
+def read_header(source: str) -> tuple[tuple[str, ...], str | None]:
+    """The header lines of a VCF, BCF or URL, read once, with an error text if it failed."""
+    lines, error = run_bcftools(["view", "-h", source])
+    return tuple(lines), error
 
 
 def format_tags(header: list[str]) -> list[str]:
@@ -426,20 +461,47 @@ def parse_record_line(line: str, tags: list[str]) -> dict[str, object]:
 
 def query_records(
     source: str, chrom: str, pos: int, window: int, members: list[str]
-) -> list[dict[str, object]]:
-    """Records of a VCF, BCF or URL within `window` bp of `pos`, for the given members."""
-    header = run_bcftools(["view", "-h", source])
-    names = contig_names(header)
-    if chrom not in names or not header:
-        return []
-    tags = format_tags(header)
+) -> tuple[list[dict[str, object]], str | None]:
+    """Records of a VCF, BCF or URL within `window` bp of `pos`, for the given members.
+
+    The second value is None on success, else the first line of the error. A contig that
+    the file lacks is an error, not an empty result.
+    """
+    header, error = read_header(source)
+    if error:
+        return [], error
+    names = contig_names(list(header))
+    if chrom not in names:
+        return [], f"contig {chrom} not in the header"
+    tags = format_tags(list(header))
     cells = "[\\t%SAMPLE|" + "|".join(f"%{t}" for t in tags) + "]"
     fmt = f"%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO{cells}\\n"
     region = f"{names[chrom]}:{max(pos - window, 1)}-{pos + window}"
-    lines = run_bcftools(
+    lines, error = run_bcftools(
         ["query", "-s", ",".join(members), "-r", region, "-f", fmt, source]
     )
-    return [parse_record_line(line, tags) for line in lines]
+    return [parse_record_line(line, tags) for line in lines], error
+
+
+def marker_genotypes(
+    records: list[dict[str, object]], pos: int, ref: str, alt: str, persons: list[str]
+) -> dict[str, str]:
+    """Each person's genotype at the marker as sorted allele bases (`A/C`), `.` if none.
+
+    Only the record at `pos` with the marker's REF and ALT counts. The comparison of two
+    sources is on these strings, so phase and allele numbering do not matter.
+    """
+    out = {p: "." for p in persons}
+    for rec in records:
+        alleles = [str(rec["ref"]), *str(rec["alt"]).split(",")]
+        if int(rec["pos"]) != pos or alleles[0] != ref or alt not in alleles:  # type: ignore[call-overload]
+            continue
+        for person in persons:
+            gt = str(rec["samples"].get(person, {}).get("GT", "."))  # type: ignore[attr-defined]
+            parts = re.split(r"[/|]", gt)
+            if all(a.isdigit() and int(a) < len(alleles) for a in parts):
+                out[person] = "/".join(sorted(alleles[int(a)] for a in parts))
+    return out
 
 
 def overlaps_any(chrom: str, pos: int, intervals: pl.DataFrame) -> bool:
@@ -493,38 +555,60 @@ def family_vcf(families: Path, case: str) -> Path:
     return families / "data" / PP_VCF[case.removesuffix("_absent")]
 
 
-def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, object]:
-    """Evidence for one sampled item as a flat dict of scalars and JSON strings."""
-    families = Path(str(ctx["families"]))
-    case, subped, chrom = str(item["case"]), str(item["subped"]), str(item["chrom"])
-    marker, pos = str(item["marker"]), int(item["pos"])  # type: ignore[call-overload]
+def merlin_stem(families: Path, item: dict[str, object]) -> Path:
+    """The path of an item's MERLIN files without suffix: folder, chromosome and stem."""
+    chrom = str(item["chrom"])
     label = "23" if chrom == "X" else chrom
-    stem = families / case / f"merlin_{subped}" / f"merlin_{label}_{subped}"
-    cms = dict(read_map(stem.with_suffix(".map")).iter_rows())
-    genotypes = read_ped_genotypes(stem.with_suffix(".ped"), stem.with_suffix(".dat"))
+    folder = families / str(item["case"]) / f"merlin_{item['subped']}"
+    return folder / f"merlin_{label}_{item['stem']}"
+
+
+def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, object]:
+    """Evidence for one item as a flat dict of scalars and JSON strings.
+
+    `family_error` and `raw_error` hold the first line of the error when a read failed,
+    and `raw_status` is `skipped`, `ok` or `failed`.
+    """
+    families = Path(str(ctx["families"]))
+    case, chrom = str(item["case"]), str(item["chrom"])
+    marker, pos = str(item["marker"]), int(item["pos"])  # type: ignore[call-overload]
+    _, _, ref, alt = parse_marker(marker)
+    files = merlin_stem(families, item)
+    cms = dict(read_map(files.with_suffix(".map")).iter_rows())
+    genotypes = read_ped_genotypes(files.with_suffix(".ped"), files.with_suffix(".dat"))
     nbrs = neighbour_table(list(cms), cms, marker)
     members = sorted(genotypes[marker])
+    persons = str(item["persons"]).split(",")
     shown = [marker, *nbrs["neighbours"]]  # type: ignore[misc]
+    records, family_error = query_records(
+        str(family_vcf(families, case)), chrom, pos, RECORD_WINDOW, members
+    )
     out: dict[str, object] = {
         **item,
         "neighbour_genotypes": json.dumps({m: genotypes.get(m, {}) for m in shown}),
         **{k: v for k, v in nbrs.items() if k != "neighbours"},
-        "family_records": json.dumps(
-            query_records(
-                str(family_vcf(families, case)), chrom, pos, RECORD_WINDOW, members
-            )
-        ),
+        "family_records": json.dumps(records),
+        "family_error": family_error or "",
+        "family_gt": json.dumps(marker_genotypes(records, pos, ref, alt, persons)),
         "raw_records": "[]",
+        "raw_gt": "{}",
+        "raw_status": "skipped",
+        "raw_error": "",
     }
     if ctx.get("raw_url") and case.startswith("kg_"):
         raw = str(ctx["raw_url"]).format(chrom=f"chr{chrom}")
-        out["raw_records"] = json.dumps(query_records(raw, chrom, pos, 0, members))
+        raw_records, raw_error = query_records(raw, chrom, pos, 0, members)
+        out["raw_records"] = json.dumps(raw_records)
+        out["raw_gt"] = json.dumps(
+            marker_genotypes(raw_records, pos, ref, alt, persons)
+        )
+        out["raw_status"] = "failed" if raw_error else "ok"
+        out["raw_error"] = raw_error or ""
     segdup = ctx.get("segdup")
     out["segdup"] = (
         overlaps_any(chrom, pos, segdup) if isinstance(segdup, pl.DataFrame) else None
     )
     annot = ctx.get("annot_positions", {}).get(chrom)  # type: ignore[union-attr]
-    records = json.loads(str(out["family_records"]))
     if annot is None:
         out["annot_has_marker"], out["removed_near"] = None, None
     else:
@@ -536,7 +620,7 @@ def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, o
 
 def cmd_evidence(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    sample = pl.read_csv(
+    items = pl.read_csv(
         out / "sample.tsv", separator="\t", schema_overrides={"chrom": pl.String}
     )
     ctx: dict[str, object] = {"families": args.families, "raw_url": args.raw_url}
@@ -545,13 +629,14 @@ def cmd_evidence(args: argparse.Namespace) -> None:
     if args.annot:
         ctx["annot_positions"] = {
             c: read_annot_positions(Path(args.annot), c)
-            for c in sample["chrom"].unique().to_list()
+            for c in items["chrom"].unique().to_list()
         }
-    rows = [collect_item(item, ctx) for item in sample.iter_rows(named=True)]
+    rows = [collect_item(item, ctx) for item in items.iter_rows(named=True)]
     pl.DataFrame(rows, infer_schema_length=None).write_csv(
         out / "evidence.tsv", separator="\t"
     )
-    print(f"evidence for {len(rows)} items")
+    failed = sum(1 for r in rows if r["family_error"] or r["raw_status"] == "failed")
+    print(f"evidence for {len(rows)} items, {failed} with a failed read")
 
 
 # --- classify -----------------------------------------------------------------------
@@ -665,6 +750,7 @@ def classify_item(
         "pipeline_deletion": spanning_deletion(family, pos, persons),
         "pipeline_selection": other_allele_at_position(family, pos, ref, alt, members),
     }
+    fired["panel_differs_from_raw"] = differs_from_raw(row, persons)
     low, imbalance = depth_flags(raw or family, pos, persons)
     fired["low_depth"] = low
     fired["allele_imbalance"] = imbalance
@@ -672,7 +758,25 @@ def classify_item(
     fired["segmental_duplication"] = bool(row.get("segdup"))
     fired["person_cluster"] = cluster_sizes.get(str(row["cluster"]), 1) >= CLUSTER_MIN
     flags = [name for name, hit in fired.items() if hit]
-    return (flags[0] if flags else "unexplained"), flags
+    if row.get("family_error"):
+        return "evidence_failed", ["evidence_failed", *flags]
+    if flags:
+        return flags[0], flags
+    return (
+        "evidence_failed" if row.get("raw_status") == "failed" else "unexplained"
+    ), []
+
+
+def differs_from_raw(row: dict[str, object], persons: list[str]) -> bool:
+    """Whether a person's raw genotype is missing or differs from the family BCF's.
+
+    Only when the raw read worked. Genotypes are compared as sorted allele bases.
+    """
+    if row.get("raw_status") != "ok":
+        return False
+    family = json.loads(str(row.get("family_gt") or "{}"))
+    raw = json.loads(str(row.get("raw_gt") or "{}"))
+    return any(raw.get(p, ".") == "." or raw.get(p) != family.get(p) for p in persons)
 
 
 def cmd_classify(args: argparse.Namespace) -> None:
@@ -744,10 +848,17 @@ def cmd_report(args: argparse.Namespace) -> None:
     )
     faults = classified.filter(pl.col("cause").is_in(PIPELINE_FAULTS))
     pairs = unlikely.select("case", "marker").unique().height
+    marked = classified.filter(pl.col("marked"))
+    failed = classified.filter(
+        pl.col("family_error").is_not_null() | (pl.col("raw_status") == "failed")
+    )
     summary = (
         f"{unlikely.height} unlikely genotypes at {pairs} distinct (case, marker) pairs; "
-        f"{classified.height} sampled and classified.\n"
+        f"all {classified.height} were classified, {marked.height} are marked for reading "
+        f"by hand, and {failed.height} had a failed read (cause `evidence_failed` unless "
+        "another rule fired).\n"
     )
+    show = ["item", "case", "chrom", "pos", "marker", "persons", "cause", "flags"]
     lines = [
         "# Unlikely genotypes\n",
         summary,
@@ -755,27 +866,23 @@ def cmd_report(args: argparse.Namespace) -> None:
         md_table(groups.sort("group")),
         "## By case and sub-pedigree\n",
         md_table(by_case),
-        "## Sampled items by cause and group\n",
+        "## All items by cause and group\n",
         "The first rule that fires gives the cause; see the script's module text.\n",
         md_table(cause_table(classified)),
-        "## Sampled items by case and cause\n",
+        "## All items by case and cause\n",
         md_table(classified.group_by("case", "cause").len().sort("case", "cause")),
         "## Pipeline faults in the sample\n",
-        md_table(
-            faults.select(
-                "item", "case", "chrom", "pos", "marker", "persons", "cause", "flags"
-            )
-        )
+        md_table(faults.select(*show))
         if faults.height
-        else "None of the sampled items fired a pipeline-fault rule.\n",
+        else "No item fired a pipeline-fault rule.\n",
         "## Largest clusters\n",
         md_table(pl.read_csv(out / "counts_clusters.tsv", separator="\t").head(15)),
-        "## Items\n",
-        md_table(
-            classified.select(
-                "item", "case", "chrom", "pos", "marker", "persons", "cause", "flags"
-            )
-        ),
+        "## Items with a failed read\n",
+        md_table(failed.select(*show, "family_error", "raw_error"))
+        if failed.height
+        else "No read failed.\n",
+        "## Items marked for reading by hand\n",
+        md_table(marked.select(*show)),
     ]
     (out / "report.md").write_text("\n".join(lines))
     print(f"wrote {out / 'report.md'}")

@@ -10,29 +10,50 @@ import polars as pl
 import unlikely_genotypes as ug
 
 
-def write_case(root: Path) -> None:
-    """One case `kg_x` with a sub-pedigree `fam`, chromosome 1: five selected markers."""
-    folder = root / "kg_x" / "merlin_fam"
+def write_case(
+    root: Path, case: str = "kg_x", subped: str = "fam", stem: str = "fam"
+) -> Path:
+    """One case with MERLIN files for chromosome 1 (five selected markers); returns the stem."""
+    folder = root / case / f"merlin_{subped}"
     folder.mkdir(parents=True)
+    files = folder / f"merlin_1_{stem}"
     markers = [f"1:{p}:A:C" for p in (1000, 2000, 3000, 4000, 5000)]
-    (folder / "merlin_1_fam.map").write_text(
-        "CHROMOSOME MARKER POSITION\n"
-        + "".join(f"1 {m} {i * 0.5}\n" for i, m in enumerate(markers))
+    files.with_suffix(".map").write_text(
+        "CHROMOSOME\tMARKER\tPOSITION\n"
+        + "".join(f"1\t{m}\t{i * 0.5}\n" for i, m in enumerate(markers))
     )
-    (folder / "merlin_1_fam.dat").write_text(
-        "A disease\n" + "".join(f"M {m}\n" for m in markers)
+    files.with_suffix(".dat").write_text("".join(f"M {m}\n" for m in markers))
+    files.with_suffix(".ped").write_text(
+        "F kid dad mom 1 2 " + " ".join("1/2" for _ in markers) + "\n"
+        "F dad 0 0 1 1 " + " ".join("1/1" for _ in markers) + "\n"
     )
-    (folder / "merlin_1_fam.ped").write_text(
-        "F kid dad mom 1 1 " + " ".join("1 2" for _ in markers) + "\n"
-        "F dad 0 0 1 1 " + " ".join("1 1" for _ in markers) + "\n"
-    )
-    (folder / "merlin_1_fam.check.err").write_text(
+    files.with_suffix(".check.err").write_text(
         "FAMILY PERSON MARKER RATIO\n"
         "F kid 1:2000:A:C 0.001\n"
         "F dad 1:2000:A:C 0.002\n"
         "F kid 1:3000:A:C 0.01\n"
         "F kid 1:5000:A:C 0.02\n"
     )
+    return files
+
+
+def test_platinum_layout_takes_subped_from_folder_and_stem_from_file(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    write_case(tmp_path, case="pp_dv", subped="pp_core", stem="pp_dv")
+
+    # Act
+    table = ug.read_all_unlikely(tmp_path, ["pp_dv"])
+    orders = ug.selected_orders(tmp_path, ["pp_dv"])
+    item = ug.distinct_items(ug.add_clusters(table, orders)).row(0, named=True)
+
+    # Assert
+    assert set(table["subped"]) == {"pp_core"}
+    assert set(table["stem"]) == {"pp_dv"}
+    assert set(table["chrom"]) == {"1"}
+    assert ("pp_dv", "pp_core", "1") in orders
+    assert ug.merlin_stem(tmp_path, item).with_suffix(".ped").exists()
 
 
 def test_list_reads_rows_and_clusters_neighbours(tmp_path: Path) -> None:
@@ -66,31 +87,46 @@ def test_counts_per_10k_uses_selected_markers(tmp_path: Path) -> None:
     assert row["per_10k_selected"] == 8000.0
 
 
-def test_sample_is_distinct_seeded_and_spread() -> None:
+def test_marked_items_are_all_platinum_and_spread_kg() -> None:
     # Arrange
+    cases = ("kg_a", "kg_b", "kg_c", "pp_b")
     rows = [
-        (c, "s", "s", f"P{i % 3}", "1", 1000 + i, f"1:{1000 + i}:A:C", 0.01, f"{c}.{i}")
-        for c in ("kg_a", "pp_b")
+        (
+            c,
+            "s",
+            "s",
+            "s",
+            f"P{i % 3}",
+            "1",
+            1000 + i,
+            f"1:{1000 + i}:A:C",
+            0.01,
+            f"{c}.{i}",
+        )
+        for c in cases
         for i in range(40)
     ]
     schema = {**ug.UNLIKELY_SCHEMA, "cluster": pl.String}
     table = pl.DataFrame(rows, schema=schema, orient="row")
 
     # Act
-    first = ug.draw_sample(table, 50, seed=1)
-    second = ug.draw_sample(table, 50, seed=1)
+    items = ug.distinct_items(table)
+    first = ug.mark_items(items, 50, seed=1)
+    second = ug.mark_items(items, 50, seed=1)
 
     # Assert
-    assert first.height == 50
-    assert first.select("case", "marker").unique().height == 50
+    marked = first.filter(pl.col("marked"))
+    assert first.height == 160
     assert first.equals(second)
-    assert first["case"].value_counts()["count"].to_list() == [25, 25]
+    assert marked.filter(pl.col("case") == "pp_b").height == 40
+    kg = marked.filter(pl.col("case").str.starts_with("kg_"))
+    assert kg.height >= 50
+    assert set(kg["case"].value_counts()["count"]) == {17}
 
 
 def test_ped_genotypes_and_neighbours(tmp_path: Path) -> None:
     # Arrange
-    write_case(tmp_path)
-    stem = tmp_path / "kg_x" / "merlin_fam" / "merlin_1_fam"
+    stem = write_case(tmp_path)
     cms = dict(ug.read_map(stem.with_suffix(".map")).iter_rows())
 
     # Act
@@ -275,3 +311,64 @@ def test_cause_table_compares_groups_in_markdown() -> None:
     assert "1000 Genomes" in text
     assert "Platinum Pedigree" in text
     assert "1 (50.0%)" in text
+
+
+def test_panel_differs_from_raw_compares_unphased_alleles() -> None:
+    # Arrange
+    row, sizes = item([record(100, "A", "C", {"kid": {"GT": "0/1"}})])
+    same = {
+        **row,
+        "raw_status": "ok",
+        "family_gt": '{"kid": "A/C"}',
+        "raw_gt": '{"kid": "A/C"}',
+    }
+    differs = {**same, "raw_gt": '{"kid": "A/A"}'}
+    missing = {**same, "raw_gt": '{"kid": "."}'}
+    skipped = {**differs, "raw_status": "skipped"}
+
+    # Act
+    results = [ug.classify_item(r, sizes)[0] for r in (same, differs, missing, skipped)]
+
+    # Assert
+    assert results == [
+        "unexplained",
+        "panel_differs_from_raw",
+        "panel_differs_from_raw",
+        "unexplained",
+    ]
+
+
+def test_marker_genotypes_use_bases_not_indices() -> None:
+    # Arrange
+    rec = record(100, "A", "G,C", {"kid": {"GT": "2|1"}, "dad": {"GT": "./."}})
+
+    # Act
+    genotypes = ug.marker_genotypes([rec], 100, "A", "C", ["kid", "dad", "mom"])
+
+    # Assert
+    assert genotypes == {"kid": "C/G", "dad": ".", "mom": "."}
+
+
+def test_failed_reads_are_not_called_unexplained() -> None:
+    # Arrange
+    row, sizes = item([])
+
+    # Act
+    family_failed = ug.classify_item({**row, "family_error": "no such file"}, sizes)
+    raw_failed = ug.classify_item({**row, "raw_status": "failed"}, sizes)
+
+    # Assert
+    assert family_failed[0] == "evidence_failed"
+    assert raw_failed == ("evidence_failed", [])
+
+
+def test_run_bcftools_reports_the_first_error_line(tmp_path: Path) -> None:
+    # Arrange
+    missing = str(tmp_path / "absent.vcf.gz")
+
+    # Act
+    lines, error = ug.run_bcftools(["view", "-h", missing])
+
+    # Assert
+    assert lines == []
+    assert error

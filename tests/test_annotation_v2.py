@@ -133,6 +133,55 @@ def test_blocks_of_any_size_give_the_same_annotation(
     assert blocks.frame.equals(whole.frame)
 
 
+def test_one_population_name_as_a_string_keeps_only_its_text_copy(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    path = annotation_file
+
+    # Act
+    markers, _ = read_annotation_v2(path, text_populations="ALL_EUR")
+    one, _ = read_annotation_v2(path, text_populations="EUR")
+
+    # Assert
+    assert "EUR_text" not in markers.frame.columns
+    assert "ALL_text" not in markers.frame.columns
+    assert "EUR_text" in one.frame.columns
+
+
+def test_rows_with_a_column_less_than_the_column_line_are_an_input_error(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    short = [
+        line if line.startswith("#") else line.rsplit("\t", 1)[0] + "\n"
+        for line in lines
+    ]
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(short)
+
+    # Act / Assert
+    with pytest.raises(InputError, match="the first data row has"):
+        read_annotation_v2(annotation_file)
+
+
+def test_bad_number_in_a_population_without_text_copy_is_an_input_error(
+    annotation_file: Path,
+) -> None:
+    # Arrange
+    with gzip.open(annotation_file, "rt") as handle:
+        lines = handle.readlines()
+    lines[-1] = lines[-1].rsplit("\t", 1)[0] + "\t.\n"
+    with gzip.open(annotation_file, "wt") as handle:
+        handle.writelines(lines)
+
+    # Act / Assert
+    with pytest.raises(InputError, match=r"annot\.tsv\.gz: "):
+        read_annotation_v2(annotation_file, text_populations=("ALL",))
+
+
 def test_null_chromosome_row_is_dropped_by_the_chromosome_filter() -> None:
     # Arrange
     markers = markers_from({"chrom": ["1", None, "2"], "CEU": [0.1, 0.2, 0.3]})

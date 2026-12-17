@@ -13,6 +13,8 @@ from typing import Any, Literal, TextIO
 
 import polars as pl
 
+from pylinkdatagen.errors import InputError
+
 GZIP_MAGIC = b"\x1f\x8b"
 BZIP2_MAGIC = b"BZh"
 
@@ -107,6 +109,14 @@ BLOCK_BYTES = 64 * 1024 * 1024
 """About how much decompressed text `read_tsv_blocks` parses at a time."""
 
 
+def first_row_width(lines: Sequence[bytes]) -> int | None:
+    """The field count of the first line that is not blank, or None without one."""
+    for line in lines:
+        if line.strip(b"\r\n"):
+            return line.count(b"\t") + 1
+    return None
+
+
 def read_tsv_blocks(
     path: Path,
     *,
@@ -118,27 +128,47 @@ def read_tsv_blocks(
 ) -> pl.DataFrame:
     """Read a headerless, possibly compressed TSV in blocks of lines.
 
-    The file is decompressed as a stream and parsed `block_bytes` (default `BLOCK_BYTES`) at a time with the
-    given `schema`, and `convert` turns each block into its final form before the
-    next is read. Neither the whole decompressed text nor a frame of text for every
-    column is ever held, which is what lets a genome-wide annotation fit in memory.
-    The blocks are joined without copying them into one chunk.
+    The file is decompressed as a stream and parsed `block_bytes` (default
+    `BLOCK_BYTES`) at a time with the given `schema`, and `convert` turns each block
+    into its final form before the next is read. Neither the whole decompressed text
+    nor a frame of text for every column is ever held, which is what lets a
+    genome-wide annotation fit in memory. The blocks are joined without copying them
+    into one chunk.
+
+    The first row must have one field for each column of `schema`. A later row that
+    is short gets nulls in its last columns. A value that does not fit the type of
+    its column stops the read with an `InputError`.
     """
+    size = BLOCK_BYTES if block_bytes is None else block_bytes
+    if size < 1:
+        raise ValueError("block_bytes must be at least 1")
     blocks: list[pl.DataFrame] = []
+    width: int | None = None
     with open_binary(path) as handle:
         for _ in range(skip_lines):
             handle.readline()
-        while lines := handle.readlines(block_bytes or BLOCK_BYTES):
-            block = pl.read_csv(
-                b"".join(lines),
-                separator="\t",
-                has_header=False,
-                new_columns=list(schema),
-                schema=dict(schema),
-                null_values=list(null_values),
-                quote_char=None,
-                missing_columns="insert",
-            )
+        while lines := handle.readlines(size):
+            if width is None:
+                width = first_row_width(lines)
+                if width is not None and width != len(schema):
+                    raise InputError(
+                        f"{path}: the first data row has {width} columns, "
+                        f"but {len(schema)} are expected"
+                    )
+            try:
+                block = pl.read_csv(
+                    b"".join(lines),
+                    separator="\t",
+                    has_header=False,
+                    new_columns=list(schema),
+                    schema=dict(schema),
+                    null_values=list(null_values),
+                    quote_char=None,
+                    missing_columns="insert",
+                )
+            except pl.exceptions.ComputeError as error:
+                reason = str(error).splitlines()[0]
+                raise InputError(f"{path}: {reason}") from error
             blocks.append(convert(block))
     if not blocks:
         return convert(pl.DataFrame(schema=dict(schema)))

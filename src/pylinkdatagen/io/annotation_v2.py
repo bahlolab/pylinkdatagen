@@ -78,15 +78,20 @@ def read_annotation_v2(
     """Read a version-2 annotation into `Markers` with allele-B frequencies.
 
     Positions, the genetic position and the frequencies of `text_populations` are also
-    kept as read (`<column>_text`), for tables that print them exactly. Every
-    population when it is None. The other populations and the sex-specific maps are
-    kept as numbers only, which is all a run needs of them, and which saves most of
-    the memory of a genome-wide file. The file is parsed in blocks, as
-    `read_tsv_blocks` does.
+    kept as read (`<column>_text`), for tables that print them exactly. When it is
+    None, every population keeps its text copy. The other populations and the
+    sex-specific maps are kept as numbers only, which is all a run needs of them, and
+    which saves most of the memory of a genome-wide file. The file is parsed in
+    blocks, as `read_tsv_blocks` does.
     """
     header = read_header(path)
     maps = tuple(c for c in MAP_COLUMNS if c in header.columns)
-    texts = header.populations if text_populations is None else text_populations
+    if text_populations is None:
+        texts = frozenset(header.populations)
+    elif isinstance(text_populations, str):
+        texts = frozenset((text_populations,))
+    else:
+        texts = frozenset(text_populations)
     kept = tuple(p for p in header.populations if p in texts)
     numbers_only = {
         *SEX_MAP_COLUMNS,

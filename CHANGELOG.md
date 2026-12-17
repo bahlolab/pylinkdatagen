@@ -7,7 +7,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 ### Fixed
 
 - A VCF record of one base with no ALT, as `bcftools call` writes at a covered site, is now compared with the annotation REF base. A mismatch counts in `vcf.ref_mismatch` and the record gives no homozygous reference call. Reference blocks are unchanged (#173).
-- The run stops, naming the file, when a VCF index is older than its file or an indexed read fails, instead of reading no records (#173).
+- The run warns, naming the file and its index, when the index is older than the VCF. It stops, naming the file, when the index lists a requested contig but the file gives no record there, or when an indexed read fails, instead of reading no records (#173).
 
 ## 0.2.0 (2026-12-17)
 

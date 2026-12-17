@@ -4,6 +4,7 @@ import gzip
 import os
 import shutil
 import subprocess
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import pytest
 from builders import markers_from, vcf_header
 from cyvcf2 import VCF
 
-from pylinkdatagen.errors import InputError
+from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.io.genotypes.vcf import (
     AbsentFill,
@@ -1484,3 +1485,165 @@ def test_a_failed_indexed_fetch_stops_the_run_and_names_the_file(
     # Assert
     assert "x.vcf.gz" in str(stop.value)
     assert "Index the file again" in str(stop.value)
+
+
+def stale_tbi_fresh_csi(tmp_path: Path) -> Path:
+    """A file with a correct `.csi` index beside an older, wrong `.tbi`."""
+    path = write_indexed(
+        tmp_path / "S1.vcf.gz",
+        ["chrX\t50\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t1:30:99"],
+        ["S1"],
+    )
+    old = f"{path}.tbi"
+    shutil.copy(old, tmp_path / "keep.tbi")
+    other = write_indexed(
+        tmp_path / "other.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S1"],
+    )
+    shutil.copy(f"{other}.tbi", old)  # a wrong .tbi: it lists chr1 only
+    subprocess.run(["tabix", "-f", "-C", "-p", "vcf", str(path)], check=True)
+    now = path.stat().st_mtime_ns
+    os.utime(old, ns=(now - 10 * SECOND, now - 10 * SECOND))
+    return path
+
+
+@needs_htslib
+def test_a_fresh_csi_beside_an_old_tbi_gives_no_warning_and_is_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = stale_tbi_fresh_csi(tmp_path)
+
+    # Act
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LinkdatagenWarning)
+        genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert: the chrX record is found through the .csi
+    assert genotypes.calls[4, 0] == 0
+
+
+@needs_htslib
+def test_an_index_older_than_its_file_warns_before_any_file_is_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the first file stops the run, the second has a correct, older index
+    stale = rewritten_vcf(tmp_path, "S1.vcf.gz", ["S1"])
+    older = write_indexed(
+        tmp_path / "S2.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S2"],
+    )
+    now = older.stat().st_mtime_ns
+    set_mtimes(older, now, now - 5 * SECOND)
+
+    # Act
+    with (
+        pytest.warns(LinkdatagenWarning, match=r"S2.vcf.gz: its index S2.vcf.gz.tbi"),
+        pytest.raises(InputError),
+    ):
+        read_vcf([stale, older], markers(), ["S1", "S2"], (("F", "S1"), ("F", "S2")))
+
+    # Assert: the warning for the second file came although the first file stopped
+
+
+@needs_htslib
+def test_a_correct_but_older_index_still_reads_the_file(tmp_path: Path) -> None:
+    # Arrange
+    path = write_indexed(
+        tmp_path / "S1.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S1"],
+    )
+    now = path.stat().st_mtime_ns
+    set_mtimes(path, now, now - 5 * SECOND)
+
+    # Act
+    with pytest.warns(LinkdatagenWarning, match="older than the file"):
+        genotypes, _ = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 0
+
+
+@needs_htslib
+def test_a_file_with_no_requested_contig_does_not_stop_the_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a chrX-only file read in a run that also has chr1 sites in another
+    only_x = write_indexed(
+        tmp_path / "S1.vcf.gz",
+        ["chrX\t50\t.\tT\tC\t50\tPASS\t.\tGT:DP:GQ\t1:30:99"],
+        ["S1"],
+    )
+    only_chr1 = write_indexed(
+        tmp_path / "S2.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S2"],
+    )
+    chr1_only = markers().frame.filter(markers().frame["chrom"] == "1")
+    sub = markers_from({c: chr1_only[c].to_list() for c in chr1_only.columns})
+
+    # Act
+    genotypes, _ = read_vcf(
+        [only_x, only_chr1], sub, ["S1", "S2"], (("F", "S1"), ("F", "S2"))
+    )
+
+    # Assert
+    assert genotypes.calls[0, 1] == 0
+
+
+@needs_htslib
+@pytest.mark.parametrize("keep", [0.5, 0.0], ids=["truncated", "zero_bytes"])
+def test_a_damaged_index_stops_the_run_and_names_the_file(
+    tmp_path: Path, keep: float
+) -> None:
+    # Arrange
+    path = write_indexed(
+        tmp_path / "S1.vcf.gz",
+        ["chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t1/1:30:99"],
+        ["S1"],
+    )
+    index = Path(f"{path}.tbi")
+    index.write_bytes(index.read_bytes()[: int(index.stat().st_size * keep)])
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert "S1.vcf.gz" in str(stop.value)
+    assert "Index the file again" in str(stop.value)
+
+
+def test_many_matching_one_base_records_keep_a_few_mismatches_under_the_limit(
+    tmp_path: Path,
+) -> None:
+    # Arrange: 990 SNP calls, 2,000 matching and 20 differing one-base records
+    n = 3010
+    frame = {
+        "id": [f"1:{i}:G:A" for i in range(1, n + 1)],
+        "chrom": ["1"] * n,
+        "pos": list(range(1, n + 1)),
+        "ref": ["G"] * n,
+        "alt": ["A"] * n,
+        "allele_a": ["A"] * n,
+        "allele_b": ["G"] * n,
+    }
+    lines = []
+    for pos in range(1, n + 1):
+        if pos <= 990:
+            lines.append(f"chr1\t{pos}\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99")
+        else:
+            base = "T" if pos > n - 20 else "G"
+            lines.append(f"chr1\t{pos}\t.\t{base}\t.\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99")
+    path = tmp_path / "S1.vcf"
+    path.write_text(single_sample_header("S1") + "\n".join(lines) + "\n")
+
+    # Act
+    _, report = read_vcf([path], markers_from(frame), ["S1"], (("F", "S1"),))
+
+    # Assert: 20 of 3,010 compared is 0.7%, under the 1% limit
+    assert report.ref_mismatch == 20
+    assert report.ref_only_matched == 2000

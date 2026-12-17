@@ -17,6 +17,7 @@ Sites a file has no record at stay missing unless absent calls are filled (see
 the sample was callable: inside its callable BED, or else near its own usable calls.
 """
 
+import gzip
 import os
 import warnings
 from collections.abc import Iterator, Sequence
@@ -50,7 +51,8 @@ DEPTH_FIELDS = ("DP", "MIN_DP")
 """FORMAT fields `--min-dp` tests, in order of preference within a record."""
 HAPLOID_PAD = -2
 """cyvcf2's marker for the absent second allele of a haploid call."""
-INDEX_SUFFIXES = (".tbi", ".csi")
+INDEX_SUFFIXES = (".csi", ".tbi")
+"""Index suffixes in the order htslib tries them."""
 UNKNOWN_GT = 2
 """cyvcf2's `gt_types` code for a missing genotype (with `gts012=False`)."""
 COHORT_SAMPLES = 100
@@ -105,6 +107,7 @@ class VcfReport:
     records: int = 0
     failed_filter: int = 0
     ref_mismatch: int = 0
+    ref_only_matched: int = 0
     indel_records: int = 0
     other_allele_records: int = 0
     other_allele_calls: int = 0
@@ -494,6 +497,7 @@ def ref_only_calls(
         matrix.report.ref_mismatch += 1
         mark_seen(matrix, sites.row[i : i + 1], out)
         return
+    matrix.report.ref_only_matched += 1
     ref_block_calls(matrix, sites, slice(i, i + 1), out, gt, passing)
 
 
@@ -609,45 +613,106 @@ def stale_index_error(path: Path, detail: str) -> InputError:
     """The error for an index that does not belong to its file."""
     return InputError(
         f"{path}: {detail}, so its calls cannot be read reliably. Index the file "
-        "again (for example `tabix -f -p vcf FILE` or `bcftools index -f FILE`) and "
+        "again (for example `tabix -f -p vcf FILE`, after deleting any .csi beside it) and "
         "rerun."
     )
 
 
-def require_fresh_index(path: Path) -> None:
-    """Stop when an index is older than its file, as after the file was rewritten.
-
-    Equal times pass, as a copy can give both files the same time. A file that is not
-    on disk has nothing to check.
-    """
-    if not path.exists():
-        return
-    written = path.stat().st_mtime_ns
+def loaded_index(path: Path) -> Path | None:
+    """The index htslib loads for `path`: `.csi` if present, else `.tbi`."""
     for suffix in INDEX_SUFFIXES:
         index = Path(f"{path}{suffix}")
-        if index.exists() and index.stat().st_mtime_ns < written:
-            raise stale_index_error(path, f"its index {index.name} is older than it")
+        if index.exists():
+            return index
+    return None
+
+
+def warn_if_index_older(path: Path) -> None:
+    """Warn when the index htslib loads is older than its file.
+
+    This often means the file was rewritten and the index is stale, but a correct
+    index can be older too (a download that fetched it first), and a stale index can
+    be newer, so it is a warning only. `records` stops when the index gives no data.
+    """
+    index = loaded_index(path)
+    if index is None or not path.is_file():
+        return
+    if index.stat().st_mtime_ns < path.stat().st_mtime_ns:
+        warnings.warn(
+            f"{path}: its index {index.name} is older than the file. If the file "
+            f"was rewritten, the index may not belong to it; index it again with "
+            f"`tabix -f -p vcf {path}` (or `bcftools index -f -t {path}`) after "
+            "deleting any .csi beside it",
+            LinkdatagenWarning,
+            stacklevel=2,
+        )
+
+
+def index_contigs(index: Path) -> set[str] | None:
+    """Contig names an index lists (as in the file's records), or None if unread.
+
+    Reads the name block of a tabix index, or of a CSI index that carries one.
+    """
+    try:
+        with gzip.open(index, "rb") as handle:
+            magic = handle.read(4)
+            if magic == b"TBI\x01":
+                handle.read(4)
+            elif magic == b"CSI\x01":
+                head = handle.read(12)
+                if int.from_bytes(head[8:12], "little") < 28:
+                    return None
+            else:
+                return None
+            handle.read(24)
+            length = int.from_bytes(handle.read(4), "little")
+            names = handle.read(length).decode().split("\0")
+    except (OSError, EOFError, ValueError):
+        return None
+    return {name for name in names if name}
 
 
 def indexed_records(vcf: VCF, path: Path, name: str) -> Iterator[Variant]:
-    """The records of one contig of an indexed file, stopping if the fetch fails."""
+    """The records of one contig of an indexed file, stopping if the fetch fails.
+
+    cyvcf2 raises AssertionError for an index it cannot load and a bare Exception
+    for a line it cannot parse, so any exception stops the run.
+    """
     try:
         yield from vcf(name)
-    except (OSError, ValueError, RuntimeError) as error:
+    except Exception as error:
         raise stale_index_error(
             path, f"reading {name} through its index failed"
         ) from error
 
 
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
-    """The file's records, only on annotation chromosomes when the file is indexed."""
+    """The file's records, only on annotation chromosomes when the file is indexed.
+
+    Stops when the index lists a requested contig but no record comes from any such
+    contig, as when the file was rewritten and the old index kept.
+    """
     if not is_indexed(path):
         yield from vcf
         return
-    require_fresh_index(path)
-    for name in vcf.seqnames:
-        if bare_chrom(name) in chroms:
-            yield from indexed_records(vcf, path, name)
+    index = loaded_index(path)
+    listed = index_contigs(index) if index else None
+    names = [
+        name
+        for name in vcf.seqnames
+        if bare_chrom(name) in chroms and (listed is None or name in listed)
+    ]
+    count = 0
+    for name in names:
+        for variant in indexed_records(vcf, path, name):
+            count += 1
+            yield variant
+    if names and listed is not None and count == 0:
+        raise stale_index_error(
+            path,
+            f"its index lists {', '.join(names)} but the file has no record there, "
+            "so the index probably does not belong to it",
+        )
 
 
 def usable_calls(
@@ -928,10 +993,11 @@ class RefMismatchWarning(LinkdatagenWarning):
 
 @dataclass(frozen=True)
 class RefCounts:
-    """SNP records at annotation sites whose REF was compared, and how many differed.
+    """Records at annotation sites whose REF was compared, and how many differed.
 
-    The records compared are those called at a site, those carrying another ALT
-    (their REF matched) and those whose REF differed.
+    The records compared are SNP records called at a site, those carrying another ALT
+    (their REF matched), one-base records with no ALT whose REF matched, and every
+    record whose REF differed.
     """
 
     compared: int
@@ -951,7 +1017,12 @@ class RefCounts:
 
 def ref_counts(report: VcfReport) -> RefCounts:
     """The REF comparisons counted in a report so far."""
-    compared = report.sites_called + report.other_allele_records + report.ref_mismatch
+    compared = (
+        report.sites_called
+        + report.other_allele_records
+        + report.ref_only_matched
+        + report.ref_mismatch
+    )
     return RefCounts(compared, report.ref_mismatch)
 
 
@@ -963,7 +1034,7 @@ def ref_mismatch_message(
     `limit_note` goes right after the limit, before the advice.
     """
     return (
-        f"{source}: {counts.mismatched} of {counts.compared} SNP records at "
+        f"{source}: {counts.mismatched} of {counts.compared} SNP and one-base reference records at "
         f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
         f"the annotation, more than {max_fraction:.1%}{limit_note}. If the VCF was "
         "exported from PLINK, its REF base is usually wrong, and raising "
@@ -1140,6 +1211,8 @@ def read_vcf(
     `RefGuard`).
     """
     filters = filters or VcfFilters()
+    for path in paths:
+        warn_if_index_older(path)
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
     require_reference_alleles(markers)

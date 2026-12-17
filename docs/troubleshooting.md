@@ -153,7 +153,7 @@ Masking can leave nothing to analyse. If every call in the run was an X call of 
 
 ## The VCFs and the annotation are on different builds
 
-**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%. If the VCF was exported from PLINK, its REF base is usually wrong, and raising --max-ref-mismatch would give wrong calls; see the PLINK data page in the documentation. Otherwise check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
+**Symptom.** The run stops with `<file>: its contig lengths match GRCh37, but the annotation is GRCh38; use VCFs and an annotation on the same build`. Or it stops with `<file>: <n> of <m> SNP and one-base reference records at annotation sites (<x>%) have a REF base differing from the annotation, more than 1.0%. If the VCF was exported from PLINK, its REF base is usually wrong, and raising --max-ref-mismatch would give wrong calls; see the PLINK data page in the documentation. Otherwise check that the VCFs and the annotation are on the same build, or raise --max-ref-mismatch`. A milder form: the same REF message as a warning, because fewer than 1,000 records were compared, or a `vcf.ref_mismatch` in `run.json` above a handful.
 
 **Likely causes.**
 
@@ -173,16 +173,17 @@ A wrong build is more serious for gVCFs than the mismatch count suggests. A refe
 
 ## An index does not belong to its VCF
 
-**Symptom.** The run stops with `<file>: its index <file>.tbi is older than it, so its calls cannot be read reliably. Index the file again ... and rerun.` Or it stops with `<file>: reading <contig> through its index failed ...`. Without this check, such a file gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message.
+**Symptom.** The run stops with `<file>: its index lists <contigs> but the file has no record there, so the index probably does not belong to it. Index the file again ...`. Or it stops with `<file>: reading <contig> through its index failed ...`. Before this check, such a file gave no records, and the run ended with `no annotation site has a genotype call in the VCFs`. With one VCF per person, the calls of that person were lost with no message. A warning that `its index <file>.tbi is older than the file` may come first, before any file is read.
 
 **Likely causes.**
 
 - The VCF was rewritten, for example sorted, filtered or compressed again, and its `.tbi` or `.csi` index was kept from the old content.
-- The VCF was downloaded or copied after its index, so the index has an earlier time although it is correct.
+- The index file is damaged, for example cut short by a failed copy.
+- For the warning alone: the VCF was downloaded or copied after its index, so a correct index has an earlier time.
 
-**How to tell them apart.** Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -n file.vcf.gz` for the number of records the index holds on each contig, and compare it with the count from `bcftools view -H file.vcf.gz`.
+**How to tell them apart.** The run reads the `.csi` index when both a `.csi` and a `.tbi` sit next to the file, so a fresh `.csi` beside an old `.tbi` gives no message. Compare the times with `ls -l file.vcf.gz*`. Run `bcftools index -s file.vcf.gz` to list the records the index holds on each contig, and compare it with `bcftools view -H file.vcf.gz | cut -f1 | uniq -c`. The times alone cannot settle it, because a stale index can be newer than its file.
 
-**What to do.** Index the file again with `tabix -f -p vcf file.vcf.gz` or `bcftools index -f file.vcf.gz`. The new index is newer than the file, which also settles the second cause. The run accepts an index with the same time as its file.
+**What to do.** Delete the old index files and index the file again, with `tabix -f -p vcf file.vcf.gz` or `bcftools index -f -t file.vcf.gz` for a `.tbi` index. Then the index is the one the run reads. A warning alone, with the content check passed, can be ignored when you know the index is correct.
 
 ## `--absent-as-ref` is used with a gVCF
 

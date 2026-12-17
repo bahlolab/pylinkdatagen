@@ -1942,16 +1942,34 @@ def test_a_split_star_site_gives_the_calls_of_the_unsplit_record(
     assert found.calls[0].tolist() == [1, MISSING, MISSING, MISSING]
 
 
-@pytest.mark.parametrize("kind", ["text", "gzip", "empty"])
+@pytest.mark.parametrize(
+    "kind", ["text", "gzip", "empty", "no-column-line", "cut-gzip"]
+)
 def test_open_vcf_stops_on_a_file_that_is_not_a_vcf(tmp_path: Path, kind: str) -> None:
     # Arrange
     path = tmp_path / "other.vcf.gz"
+    header = b"##fileformat=VCFv4.2\n##contig=<ID=1>\n" * 50
     content = {
         "text": b"not a vcf\n",
         "gzip": gzip.compress(b"other text\n"),
         "empty": b"",
+        "no-column-line": b"##fileformat=VCFv4.2\n",
+        "cut-gzip": gzip.compress(header)[:40],
     }[kind]
     path.write_bytes(content)
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        vcf_io.open_vcf(path)
+
+    # Assert
+    assert str(caught.value) == f"{path} is not a readable VCF or BCF file"
+
+
+def test_open_vcf_stops_on_a_folder(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "folder.vcf"
+    path.mkdir()
 
     # Act
     with pytest.raises(InputError) as caught:

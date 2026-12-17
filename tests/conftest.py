@@ -20,9 +20,11 @@ def pytest_configure(config: pytest.Config) -> None:
     """Keep the CLI messages plain in every environment.
 
     Typer colours its messages when ``GITHUB_ACTIONS`` or ``FORCE_COLOR`` is set, and
-    the colour codes split the text that the tests look for.
+    the colour codes split the text that the tests look for. It also wraps a message
+    at 80 columns, so the length of a temporary path decides where a phrase breaks.
     """
     os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
+    os.environ["TERMINAL_WIDTH"] = "1000"
 
 
 @pytest.fixture(scope="session")

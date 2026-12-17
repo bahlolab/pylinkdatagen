@@ -6,7 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
-- The generated MERLIN `.in` scripts no longer move `param.tbl` or share the `wiped.*` files, so scripts for different chromosomes can run at the same time in one folder. Each script runs its error check and pedwipe in a private temporary folder (#173, divergence 61).
+- The generated MERLIN `.in` scripts no longer move `param.tbl` or share the `wiped.*` files, so scripts for different chromosomes can run at the same time in one folder. Each script runs its error check and pedwipe in a private temporary folder (#175, divergence 61).
 
 ## 0.2.0 (2026-12-17)
 

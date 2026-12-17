@@ -1,10 +1,13 @@
 # How to run the MERLIN scripts under your own model
 
-`linkdatagen run` prepares data for MERLIN and writes scripts to run it. It does not choose a linkage model, and this page does not either. The page shows the mechanics of putting a model of your own choice into the generated files: where the numbers go, how to run several models, how to code affection status for an affected-only analysis, how to run a non-parametric analysis, and how to simulate under no linkage.
+`linkdatagen run` prepares data for MERLIN and writes the scripts that run it. It does not choose a linkage model, and this page does not recommend one. This page shows how to put your own model into the generated files. It covers several models in one run, affected-only analysis, non-parametric analysis, and simulation under no linkage.
 
-Every number in an example on this page is a placeholder. The examples exist so that you can see the file formats and the commands working on the simulated family from the [tutorial](tutorial.md). Replace each value with your own, and justify your own choices elsewhere.
+Every number in the examples is a placeholder. Replace each value with your own, and justify your choices.
 
-The commands on this page are tested. A test runs the shell blocks marked `<!-- models: run -->` with MERLIN 1.1.2 on the simulated family, in order, in one bash shell. The blocks are bash, not zsh: they use bash arrays, because zsh does not split an unquoted variable into words. MERLIN matches option names and trait names without regard to case. It does not reject an option name that it does not know. It prints `Command line parameter --x is undefined`, ignores the option, runs the analysis without it, and exits with status 0. After every run, look in the output for the words "is undefined"; a misspelt option is easy to miss otherwise. The options are described in the [MERLIN reference](https://csg.sph.umich.edu/abecasis/merlin/reference.html), with the pages for [parametric analysis](https://csg.sph.umich.edu/abecasis/merlin/reference/parametric.html), [simulation](https://csg.sph.umich.edu/abecasis/merlin/reference/simulation.html) and the [linkage tutorial](https://csg.sph.umich.edu/abecasis/merlin/tour/linkage.html). Each section below links the pages for the options it uses.
+An automated test runs the commands on this page with MERLIN 1.1.2 on the simulated family from the [tutorial](tutorial.md). Run them in bash, not zsh, because they use bash arrays. The [MERLIN reference](https://csg.sph.umich.edu/abecasis/merlin/reference.html) describes every option.
+
+!!! warning "MERLIN ignores options that it does not know"
+    If you misspell an option, MERLIN prints `Command line parameter --x is undefined`, runs without the option, and exits with status 0. After every run, search the output for "is undefined".
 
 ## Start from the generated folder
 
@@ -17,9 +20,15 @@ grep 'Rare_dominant$' README.txt > param.tbl
 bash -e merlin_1_dominant.in > /dev/null
 ```
 
-The script does three things in order. It runs MERLIN with `--error` (the [simulation tutorial](https://csg.sph.umich.edu/abecasis/merlin/tour/simulation.html) shows the option in use) to list unlikely genotypes in `merlin_1_dominant.err`. It runs `pedwipe` to set those genotypes to missing, and moves the files `wiped.dat` and `wiped.ped` over the originals. Then it runs the analysis with your `param.tbl`. After this step, `merlin_1_dominant.ped` and `merlin_1_dominant.dat` are the wiped files. The commands below read those two files and the `.freq` and `.map` files. They call `merlin` and nothing else.
+The script does these steps in order:
 
-Write the input files and the analysis options that the script uses into two bash arrays, so that the later commands are short. `INPUT` holds the `-d`, `-p`, `-f` and `-m` arguments of the last `merlin` line of `merlin_1_dominant.in`. `OPTIONS` keeps `--smallswap`, `--megabytes:9999`, `--founders` and `--grid 0.3` from that line. It leaves out `--ibd`, `--extended`, `--best`, `--pdf`, `--pairs`, `--exp`, `--model param.tbl`, `--tabulate` and `--prefix`, and each example adds the ones it needs:
+1. It runs MERLIN with `--error`, which lists unlikely genotypes in `merlin_1_dominant.err`.
+2. It runs `pedwipe`, which sets those genotypes to missing, and replaces the original `.ped` and `.dat` files with the wiped ones.
+3. It runs the analysis with your `param.tbl`.
+
+The commands below read the wiped `.ped` and `.dat` files, and the `.freq` and `.map` files.
+
+To keep the later commands short, put the input files and the common options into two bash arrays. Both come from the last `merlin` line of `merlin_1_dominant.in`. Each example adds the other options that it needs.
 
 <!-- models: run -->
 ```sh
@@ -27,7 +36,7 @@ INPUT=(-d merlin_1_dominant.dat -p merlin_1_dominant.ped -f merlin_1_dominant.fr
 OPTIONS=(--smallswap --megabytes:9999 --founders --grid 0.3)
 ```
 
-The options are listed in the [MERLIN reference](https://csg.sph.umich.edu/abecasis/merlin/reference.html). `--grid 0.3` makes MERLIN evaluate a position every 0.3 cM, as the `LABEL` column of the tables shows. `--founders`, `--smallswap` and `--megabytes` are the generated script's settings, and you can change any of them.
+`--grid 0.3` makes MERLIN calculate a LOD every 0.3 cM. The other options are the defaults of the generated script, and you can change them.
 
 ## The `param.tbl` format
 
@@ -48,11 +57,19 @@ grep 'models recognized' model1.out
 head -3 model1-parametric.tbl
 ```
 
-The table has the columns `CHR`, `POS`, `LABEL`, `MODEL`, `LOD`, `ALPHA` and `HLOD`. In this table `POS` is in Morgans, so a position of 0.0110 has the `LABEL` 1.100, which is in cM. MERLIN exits with status 0 even when it cannot read a line of the model file. It skips each line it cannot read. In the output, MERLIN indents the `Error:` line, and the line it rejected is the `Input:` line just before it, so `grep -B1 'Error:' model1.out` shows both. If it accepts no line, it writes no table. If it accepts some lines, it writes a table with only those models. The line `Table processed. N models recognized` in the output reports the result, as above. N counts the lines that start with the trait name. It does not count class lines (see the next section) or blank lines.
+The table has the columns `CHR`, `POS`, `LABEL`, `MODEL`, `LOD`, `ALPHA` and `HLOD`. `POS` is in Morgans and `LABEL` is in cM, so a `POS` of 0.0110 has the `LABEL` 1.100.
+
+If MERLIN cannot read a line of the model file, it skips the line and still exits with status 0. Make sure that the number in `Table processed. N models recognized` is the number of models that you wrote. To see the rejected lines, run `grep -B1 'Error:' model1.out`. If MERLIN accepts no line, it writes no table.
 
 ### Liability classes
 
-A model can give different penetrances to different groups of people. In `param.tbl`, put `*` in the penetrance field of the first line. Then add one class line per class. MERLIN splits each line on whitespace. A class line has the condition in its first three tokens, written `NAME = VALUE`, and the penetrances for that class in the next token. The spaces around `=` are required: MERLIN reads `SEX=FEMALE` as one token and prints `Can't condition on 'SEX=FEMALE'`. MERLIN checks the conditions in order, and the last class line has `OTHERWISE` (or `ELSE`) in place of the three condition tokens. A model with class lines is still one model, so the example below reports `1 models recognized`. The [parametric reference](https://csg.sph.umich.edu/abecasis/merlin/reference/parametric.html) describes the format.
+A model can give different penetrances to different groups of people, called liability classes. Write the model in `param.tbl` as follows:
+
+- In the first line, put `*` in the penetrance field.
+- Below it, add one line per class, with a condition such as `SEX = FEMALE` and then the penetrances. The spaces around `=` are required.
+- In the last class line, write `OTHERWISE` (or `ELSE`) in place of the condition.
+
+MERLIN uses the first condition that is true for a person. A model with class lines counts as one model, so this example reports `1 models recognized`. The [parametric reference](https://csg.sph.umich.edu/abecasis/merlin/reference/parametric.html) describes the format.
 
 A condition can use the sex of the individual, which MERLIN already has from the pedigree:
 
@@ -64,7 +81,7 @@ merlin "${INPUT[@]}" "${OPTIONS[@]}" --model sexclasses.tbl --tabulate --prefix 
 grep 'models recognized' sexclasses.out
 ```
 
-A condition can also use a covariate that you add to the data. A covariate is a column in the `.ped` file that is declared with a `C` line in the `.dat` file. The `C` line goes after the `A` (affection) line and before the `E` line, in the same order as the columns of the `.ped` file. The `E` line (`E  END-OF-DATA`) is written by `pedwipe`, so only the wiped `.dat` has one. The `awk` command below inserts the `C` line before the `E` line, and leaves a `.dat` file without an `E` line unchanged. This example adds a covariate called `liability`, with a placeholder value (1 or 2) for each person, to copies of the wiped files. Do not edit the originals:
+A condition can also use a covariate, which is an extra column in the `.ped` file. Declare it with a `C` line in the `.dat` file, after the `A` line and before the `E` line. This example adds a covariate called `liability`, with a placeholder value of 1 or 2 for each person. It writes new files, so the originals do not change.
 
 <!-- models: run -->
 ```sh
@@ -75,7 +92,11 @@ merlin -d covariate.dat -p covariate.ped -f merlin_1_dominant.freq -m merlin_1_d
 grep 'models recognized' liability.out
 ```
 
-If MERLIN prints `Can't condition on` followed by a name, one of three things is true. The covariate in the condition is not in the `.dat` file, its name is spelt differently, or the spaces around `=` are missing. In the third case the name in the message includes the `=` and the value.
+If MERLIN prints `Can't condition on` and a name, look for one of these causes:
+
+- The covariate is not in the `.dat` file.
+- The name in the condition has a different spelling.
+- The spaces around `=` are missing. In this case, the name in the message includes the `=` and the value.
 
 ## Several models in one run
 
@@ -89,13 +110,13 @@ grep 'models recognized' models.out
 cut -f4 models-parametric.tbl | sort -u
 ```
 
-The last command lists the header `MODEL` and the label of every model that is in the table, so you can check that each of your labels is there. This command reads the wiped `.ped` and `.dat` files. A generated `.in` script, when it runs, runs the error check, then `pedwipe`, then its analysis.
+The last command prints the header `MODEL` and the label of each model in the table. Make sure that all your labels are there.
 
-The generated scripts move `param.tbl` out of the way while the error check runs, and then put it back. The reason is that MERLIN reads a file called `param.tbl` in its working folder whenever the file exists, even if the command line has no `--model`. Keep this in mind when you run MERLIN by hand in a folder that holds a `param.tbl`.
+If a file called `param.tbl` is in the working folder, MERLIN reads it even without `--model`. The generated scripts run the error check in a separate folder for this reason. Remember this when you run MERLIN by hand.
 
 ## Affected-only analysis
 
-An affected-only analysis ignores the unaffected individuals' phenotypes. In a pedigree file, affection status `0` means unknown. To code the unaffected individuals as unknown, copy the `.ped` file and change every `1` in the affection column to `0`. In the generated per-chromosome files the affection status is the last column, after the genotypes. The `A` line in the `.dat` file comes after the markers, which tells you the same thing:
+An affected-only analysis ignores the phenotypes of unaffected people. To do this, copy the `.ped` file and change each affection status of `1` (unaffected) to `0` (unknown). In the per-chromosome files, the affection status is the last column.
 
 <!-- models: run -->
 ```sh
@@ -130,7 +151,12 @@ In this table `POS` is in cM, unlike the parametric table. The table has the col
 
 [`--simulate`](https://csg.sph.umich.edu/abecasis/merlin/reference/simulation.html) replaces the genotypes with gene-dropping simulations. MERLIN draws founder genotypes from the allele frequencies, passes them down the pedigree using the map, and keeps the phenotypes, the pedigree structure, the marker spacing and the pattern of missing genotypes. The simulated genotypes carry no information about the trait. Run with a model, the simulation therefore shows what the LOD tables look like for this family, these markers and this model when there is no linkage. [`--reruns`](https://csg.sph.umich.edu/abecasis/merlin/tour/simulation.html) repeats the simulation, and `-r` sets the random seed. A different seed gives different replicates.
 
-In MERLIN 1.1.2 the table name depends on `--reruns`. With `--reruns 2` or more, the replicate tables are named after the seed and the replicate number, `merlin-<seed>-<replicate>-parametric.tbl`, with the seed padded to 8 digits and the replicate to 5, and `--prefix` does not rename them. With `--reruns 1`, or with no `--reruns`, the table is `<prefix>-parametric.tbl`, the same name that a run on the real genotypes gets from the same `--prefix`. A single simulation that reuses the prefix of a real-data run therefore overwrites the real-data table. This example uses five replicates and seed 77, then prints the number of lines in each replicate's table next to the number in the table from the real genotypes:
+With `--reruns 2` or more, MERLIN names each table `merlin-<seed>-<replicate>-parametric.tbl` and ignores `--prefix`. The seed has 8 digits and the replicate has 5.
+
+!!! warning "A single simulation can overwrite your real results"
+    With `--reruns 1`, or without `--reruns`, the table is `<prefix>-parametric.tbl`. If you use the prefix of a real run, MERLIN replaces the real table.
+
+This example uses five replicates and seed 77, then prints the number of lines in each replicate's table next to the number in the table from the real genotypes:
 
 <!-- models: run -->
 ```sh
@@ -143,8 +169,8 @@ done
 
 The first line of output is the real data, and the rest are the five replicates. Each table has the same number of lines, because the simulation keeps the markers and the grid.
 
-Two limits are worth knowing. First, `--simulate` is documented as a simulation under no linkage, so it does not simulate data that carry a linked disease locus. MERLIN has a `--trait` option for simulating a quantitative trait that depends on a marker (see the [simulation reference](https://csg.sph.umich.edu/abecasis/merlin/reference/simulation.html)). It is not used here, because the simulated family has an affection status, and we did not run `--trait` on it. Second, the example uses five replicates, and you choose the number for your own purpose.
+`--simulate` does not simulate a linked disease locus. The five replicates are only an example, so choose a number that fits your purpose.
 
 ## Where the files go
 
-The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts share the names `wiped.*` and `param.tbl`, so do not run a generated `.in` script and one of these commands at the same moment in one folder.
+The examples write their tables and output files next to the generated files in `run/merlin/`. The generated scripts replace the wiped `.ped` and `.dat` files of their own chromosome, so do not run a generated `.in` script and one of these commands on the same chromosome at the same moment.

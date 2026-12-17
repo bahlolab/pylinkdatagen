@@ -15,6 +15,7 @@ import json
 import shutil
 import subprocess
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -135,8 +136,10 @@ def write_param_tables(merlin: Path, model: str) -> None:
         (folder / "param.tbl").write_text(param)
 
 
-def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
-    """Run `linkdatagen run` and every generated MERLIN script for one trait."""
+def prepare(
+    directory: Path, sim: Simulation, trait: Trait, regions: str | None = None
+) -> Path:
+    """Run `linkdatagen run` for one trait and return its `merlin` folder."""
     ped = directory / trait.name / f"{STEM}.ped"
     ped.parent.mkdir()
     ped.write_text(pedigree_text(sim.status[trait.name]))
@@ -149,12 +152,20 @@ def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
         "--pop", "ALL",
         "--out", str(out),
     ]  # fmt: skip
+    if regions:
+        args += ["--regions", regions]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
 
     merlin = out / "merlin"
-    genome = merlin / "genome"
     write_param_tables(merlin, trait.model)
+    return merlin
+
+
+def analyse(directory: Path, sim: Simulation, trait: Trait) -> Analysis:
+    """Run `linkdatagen run` and every generated MERLIN script for one trait."""
+    merlin = prepare(directory, sim, trait)
+    genome = merlin / "genome"
     scripts, tables = {}, {}
     for chrom in CHROMOSOME_PARTS:
         base = f"merlin_{chrom}_{STEM}"
@@ -178,6 +189,114 @@ def analyses(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Analysis]:
     directory = tmp_path_factory.mktemp("merlin_scripts")
     sim = simulate(directory)
     return {trait.name: analyse(directory, sim, trait) for trait in TRAITS}
+
+
+@needs_merlin
+def test_chromosome_scripts_run_at_the_same_time_in_one_folder(
+    analyses: dict[str, Analysis], tmp_path: Path
+) -> None:
+    # Arrange
+    sequential = analyses[DOMINANT.name]
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    scripts = [f"merlin_{chrom}_{STEM}.in" for chrom in CHROMOSOME_PARTS]
+
+    # Act
+    with ThreadPoolExecutor(len(scripts)) as pool:
+        results = list(pool.map(lambda script: run_script(merlin, script), scripts))
+
+    # Assert
+    assert [r.returncode for r in results] == [0, 0, 0]
+    assert not list(merlin.glob("wipe_*"))
+    for chrom in CHROMOSOME_PARTS:
+        name = f"merlin_{chrom}_{STEM}-parametric.tbl"
+        assert (merlin / name).read_text() == (sequential.merlin / name).read_text()
+    assert (merlin / "param.tbl").exists()
+    assert not (merlin / "temp.tbl").exists()
+
+
+SHELLS = [
+    pytest.param(["bash", "-e"], id="bash"),
+    pytest.param(["sh", "-e"], id="sh"),
+    pytest.param(
+        ["tcsh", "-f", "-e"],
+        id="tcsh",
+        marks=pytest.mark.skipif(shutil.which("tcsh") is None, reason="needs tcsh"),
+    ),
+]
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("kind", ["chromosome", "genome"])
+def test_script_without_param_tbl_stops_with_a_message_and_changes_nothing(
+    tmp_path: Path, kind: str, shell: list[str]
+) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    folder = merlin / "genome" if kind == "genome" else merlin
+    script = f"merlin_genome_{STEM}.in" if kind == "genome" else f"merlin_1_{STEM}.in"
+    (folder / "param.tbl").unlink()
+    before = {path: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+
+    # Act
+    result = subprocess.run(
+        [*shell, script], cwd=folder, capture_output=True, text=True, check=False
+    )
+
+    # Assert
+    assert result.returncode != 0
+    assert "param.tbl" in result.stderr
+    after = {path: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+    assert after == before
+    assert not list(folder.glob("wipe_*"))
+
+
+@needs_merlin
+def test_a_script_can_run_again_after_a_failed_error_check(tmp_path: Path) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+    leftover = merlin / f"wipe_merlin_1_{STEM}"
+    leftover.mkdir()
+    (leftover / "wiped.dat").write_text("stale")
+
+    # Act
+    result = run_script(merlin, f"merlin_1_{STEM}.in")
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+    assert not leftover.exists()
+    assert (merlin / f"merlin_1_{STEM}-parametric.tbl").exists()
+
+
+@pytest.mark.skipif(shutil.which("tcsh") is None, reason="needs tcsh")
+@needs_merlin
+def test_scripts_give_the_same_tables_in_tcsh(
+    analyses: dict[str, Analysis], tmp_path: Path
+) -> None:
+    # Arrange
+    sequential = analyses[DOMINANT.name]
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT)
+
+    # Act
+    results = [
+        subprocess.run(
+            ["tcsh", "-f", "-e", f"merlin_{chrom}_{STEM}.in"],
+            cwd=merlin,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for chrom in CHROMOSOME_PARTS
+    ]
+
+    # Assert
+    assert [r.returncode for r in results] == [0, 0, 0], [r.stderr for r in results]
+    for chrom in CHROMOSOME_PARTS:
+        name = f"merlin_{chrom}_{STEM}-parametric.tbl"
+        assert (merlin / name).read_text() == (sequential.merlin / name).read_text()
 
 
 def test_simulation_plants_the_traits_as_designed() -> None:
@@ -504,3 +623,23 @@ def test_pipeline_warns_for_a_female_of_unknown_sex(
 
     # Assert
     assert any("suggests female" in str(w.message) for w in caught)
+
+
+@needs_merlin
+@pytest.mark.parametrize(
+    ("regions", "part"), [("1,2", "autosome"), ("X", "X")], ids=["autosomes", "x_only"]
+)
+def test_genome_script_runs_when_only_autosomes_or_only_x_have_markers(
+    tmp_path: Path, regions: str, part: str
+) -> None:
+    # Arrange
+    sim = simulate(tmp_path)
+    merlin = prepare(tmp_path, sim, DOMINANT, regions)
+    genome = merlin / "genome"
+
+    # Act
+    result = run_script(genome, f"merlin_genome_{STEM}.in")
+
+    # Assert
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert (genome / f"merlin_{part}_{STEM}-parametric.tbl").exists()

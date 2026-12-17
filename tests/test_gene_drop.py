@@ -597,7 +597,7 @@ def test_plan_overrides_and_new_scenarios_keep_earlier_rows(tmp_path: Path) -> N
 
 
 def test_default_cost_is_under_the_budget() -> None:
-    # Arrange: minutes per unit from the Cost section of docs/testing.md. A dom4g
+    # Arrange: minutes per unit from the Cost section of scripts/gene_drop.md. A dom4g
     # null unit is one chromosome of a 5 hour genome-wide replicate.
     minutes = {"alt": 10.0, "null": 3.5, "fault": 20.0}
     dom4g = {"alt": 13.0, "null": 5 * 60 / 23}

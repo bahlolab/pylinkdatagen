@@ -19,6 +19,7 @@ from pylinkdatagen.io.annotation import (
     Regions,
     check_frequency_range,
     dedupe_last,
+    drop_indels_and_ambiguous,
     filter_annotation,
     filter_maf,
     has_rs_id,
@@ -185,16 +186,18 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    positions = position_table(frame)
     # r997 drops rows by chromosome only through `--regions`, so rows on Y or MT stay
     # for the dedupe, as in the Perl; the checks below look at the used rows only.
     stop_if_regions_match_nothing(frame, regions)
-    if regions:
-        frame = in_regions(frame, regions)
+    in_run = in_regions(frame, regions) if regions else frame
     # The range check reads the stored frequencies of every row a run can use, so its
     # message quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(on_chromosomes(frame, AUTOSOMES_AND_X), pop)
-    markers = allele_a_frequencies(markers.with_frame(frame), header)
+    check_frequency_range(on_chromosomes(in_run, AUTOSOMES_AND_X), pop)
+    converted = allele_a_frequencies(markers.with_frame(frame), header)
+    positions = position_table(filter_maf(converted.frame, pop, min_maf, max_maf))
+    if regions:
+        converted = allele_a_frequencies(markers.with_frame(in_run), header)
+    markers = converted
     before = on_chromosomes(markers.frame, AUTOSOMES_AND_X).height
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
     stop_if_maf_emptied(
@@ -279,7 +282,9 @@ def legacy_array_annotation(
     markers, _ = read_annotation(path)
     usable_rows = usable(markers, pop).frame
     stop_if_regions_match_nothing(usable_rows, regions)
-    positions = position_table(usable_rows)
+    positions = position_table(
+        filter_maf(drop_indels_and_ambiguous(usable_rows), pop, min_maf, max_maf)
+    )
     del usable_rows
     filtered = filter_annotation(
         markers,

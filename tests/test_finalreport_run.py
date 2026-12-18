@@ -2014,3 +2014,50 @@ def test_regions_that_hold_only_unused_chromosomes_stop_the_reader(
 
     # Assert
     assert "no annotation markers left after filtering" in str(refused.value)
+
+
+def test_a_run_with_regions_keeps_the_last_row_inside_them_and_the_full_reference(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs7 is repeated far outside the region, which holds rs1 to rs20
+    positioned(inputs, shift=0)
+    na = "\t".join(["NA"] * 10)
+    with inputs["annot"].open("a") as annot:
+        annot.write(f"rs7\trs7\t1\t*\t6.00\t500000\tA/C\t0.38\t{na}\n")
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, *OPTIONS, "--regions", "1:1-20000")
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    kept = [
+        line.split("\t")
+        for line in (inputs["out"] / "orderedSNPs.txt").read_text().splitlines()
+    ]
+    assert [row[8] for row in kept if row[1:2] == ["rs7"]] == ["7000"]
+    assert run_json(inputs)["finalreport"]["positions_compared"] == SNPS
+
+
+def test_without_regions_the_position_reference_is_that_of_the_kept_markers(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 fails --min-maf, so the first one is kept
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 710, ("A", "C"), ceu=0.01),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _, positions = read_array_annotation(path, "CEU", min_maf=0.1)
+
+    # Assert
+    kept = dict(
+        zip(markers.frame["id"], zip(markers.frame["chrom"], markers.frame["pos"]))
+    )
+    assert positions == kept

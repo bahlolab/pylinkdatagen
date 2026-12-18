@@ -17,7 +17,12 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    MANIFEST_KEY,
+    MANIFEST_SHA256_KEY,
+    SEX_MAP_COLUMNS,
+)
 from pylinkdatagen.io.compressed import file_sha256, open_text, read_tsv
 from pylinkdatagen.match import complement
 from pylinkdatagen.options import MIN_SPAN_AF
@@ -51,7 +56,6 @@ REQUIRED_COLUMNS = (
     "MapInfo",
     "TopGenomicSeq",
 )
-MANIFEST_KEYS = ("manifest", "manifest_sha256")  # header lines that name the manifests
 BUILD_NUMBERS = {"GRCh37": "37", "GRCh38": "38"}
 # `rs123`, `GSA-rs123`, `rs123.1`, `ilmnseq_rs123`, `exm123`, `kgp123`,
 # `1kg_6_30053363`, `1:103380393`, everything else.
@@ -645,8 +649,8 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     )
     meta = {
         **metadata(info, pops),
-        MANIFEST_KEYS[0]: ",".join(names),
-        MANIFEST_KEYS[1]: ",".join(file_sha256(p) for p in config.manifests),
+        MANIFEST_KEY: ",".join(names),
+        MANIFEST_SHA256_KEY: ",".join(file_sha256(p) for p in config.manifests),
     }
     union = UnionCounts(in_manifests, conflicting, repeated, reduced, left_out)
     return ManifestResult(annotation, meta, counts, union)

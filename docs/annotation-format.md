@@ -6,19 +6,20 @@ An annotation (version 2) is a gzipped, tab-separated text file with three parts
 
 ## An example
 
-The first lines of a GRCh38 annotation look like this. The values on the right of each `=` are an example, and the columns are cut short here.
+These are the first lines of the GRCh38 release annotation, `grch38_1kg30x_decode2019.tsv.gz`. The file has 32 population columns. Only the first three are shown here.
 
 ```text
 ##linkdatagen_annotation=2
 ##build=GRCh38
-##panel=1000 Genomes 30x (NYGC), 3202 samples
+##panel=1000G_30x_biallelic_snv_maf0.05
 ##panel_filter=conflicts_removed; min_span_af=0.01
-##genetic_map=deCODE 2019, sex-averaged
-##frequencies=ALT allele frequency in all panel samples; allele=B
-##populations=AFR,AMR,EAS,EUR,SAS
-##created=2026-12-18; tool=linkdatagen 0.2.0
-#chrom	pos	id	rsid	ref	alt	allele_a	allele_b	cm	cm_male	cm_female	AFR	AMR	EAS	EUR	SAS
-1	10583	1:10583:G:A	rs58108140	G	A	A	G	0.0	NA	NA	0.119	0.2	0.18	0.3	0.25
+##genetic_map=decode2019_avg_hg38 (interpolated; X is female)
+##frequencies=1000G_30x; allele=B
+##populations=ALL,AFR,AMR,...
+##created=2026-12-11; tool=linkdatagen 0.1.0
+#chrom	pos	id	rsid	ref	alt	allele_a	allele_b	cm	cm_male	cm_female	ALL	AFR	AMR	...
+1	13649	1:13649:G:C	NA	G	C	C	G	0.0	0.0	0.0	0.918176	0.978164	0.814286	...
+1	13868	1:13868:A:G	NA	A	G	A	G	0.0	0.0	0.0	0.268582	0.099104	0.260204	...
 ```
 
 ## Header lines

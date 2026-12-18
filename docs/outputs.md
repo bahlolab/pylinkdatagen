@@ -145,7 +145,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.duplicate_files` | list of text | `--finalreport` paths that name a file already found, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |
-| `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
+| `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. With `--vcf` the count is taken before `--min-maf` and `--max-maf` act; with `--finalreport` it is taken after them, because the annotation reader applies them. |
 | `markers.called` | integer | Annotation markers with a call in at least one sample. Markers no one was called at are dropped here. |
 | `markers.after_mendel` | integer | Markers left after the `--mendel` action. Equal to `markers.called` unless the action is `removeSNPs`. |
 | `markers.after_wfhbs` | integer | Markers left after `--wfhbs` removal. Equal to `markers.after_mendel` when `--wfhbs` is `off`. |

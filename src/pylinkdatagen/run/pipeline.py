@@ -103,8 +103,9 @@ from pylinkdatagen.run.complexity import family_bits
 from pylinkdatagen.run.finalreport import (
     FinalReportFiles,
     FinalReportReport,
-    array_annotation,
+    Positions,
     check_left_out_files,
+    read_array_annotation,
     read_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -190,6 +191,22 @@ class RunConfig:
     def region_chromosomes(self) -> tuple[str, ...] | None:
         return tuple(self.regions) if self.regions else None
 
+    def __post_init__(self) -> None:
+        """Stop on a `min_maf` or `max_maf` outside 0 to 0.5, or `min_maf` above
+        `max_maf`, whichever caller built the config."""
+        for name, value in (("min_maf", self.min_maf), ("max_maf", self.max_maf)):
+            if value is not None and not 0.0 <= value <= 0.5:
+                raise InputError(f"{name} must be a number from 0 to 0.5; got {value}")
+        if (
+            self.min_maf is not None
+            and self.max_maf is not None
+            and self.min_maf > self.max_maf
+        ):
+            raise InputError(
+                f"min_maf must be at most max_maf; got {self.min_maf} and "
+                f"{self.max_maf}"
+            )
+
     @property
     def resolved_min_dist(self) -> float:
         """`min_dist`, or r997's default for `binsize` when not given (0 is valid)."""
@@ -212,6 +229,8 @@ class RawInputs:
     markers: Markers
     header: AnnotationHeader
     vcf_samples: set[str]
+    positions: Positions | None = None
+    """Position reference of the FinalReport build check, dropped once they are read."""
 
 
 @dataclass(frozen=True)
@@ -308,22 +327,32 @@ class RunSummary:
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
-def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
+def read_run_annotation(
+    config: RunConfig,
+) -> tuple[Markers, AnnotationHeader, Positions | None]:
     """The annotation: version-2 for VCFs, an array annotation for FinalReports."""
     if config.final_reports:
-        return array_annotation(
-            config.annotation, config.pop, config.min_maf, config.max_maf
+        return read_array_annotation(
+            config.annotation,
+            config.pop,
+            config.min_maf,
+            config.max_maf,
+            config.regions,
         )
-    return read_annotation_v2(config.annotation, text_populations=(config.pop,))
+    markers, header = read_annotation_v2(
+        config.annotation, text_populations=(config.pop,)
+    )
+    return markers, header, None
 
 
 def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
-    markers, header = read_run_annotation(config)
+    markers, header, positions = read_run_annotation(config)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
         vcf_samples=file_samples,
+        positions=positions,
     )
 
 
@@ -584,9 +613,12 @@ def open_source(
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
         build = raw.header.meta.get("build") or "unknown"
-        found = read_files(config.final_reports, names, raw.markers, build)
+        found = read_files(
+            config.final_reports, names, raw.markers, build, raw.positions
+        )
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
-        return source, dataclasses.replace(raw, vcf_samples=source.samples)
+        raw = dataclasses.replace(raw, vcf_samples=source.samples, positions=None)
+        return source, raw
     names, handles = peek_vcfs(config.vcfs, stack)
     return GenotypeSource(VCF_KIND, names, handles), read_inputs(config, names)
 
@@ -653,19 +685,17 @@ def run_pipeline(
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
-        usable = apply_maf_options(
-            filter_chromosomes(raw.markers, config.pop, config.regions),
-            config.pop,
-            config,
-        )
+        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         # The annotation is the largest object of a run; let each copy go as soon as
         # the next one exists.
         raw = dataclasses.replace(raw, markers=release(raw.markers))
         require_markers(usable.frame)
-        markers, dropped_par = drop_pseudoautosomal(
+        kept, dropped_par = drop_pseudoautosomal(
             usable, raw.header.meta.get("build", "")
         )
         usable = release(usable)
+        markers = apply_maf_options(kept, config.pop, config)
+        kept = release(kept)
         require_map_order(markers.frame, str(config.annotation))
         if (
             config.pop_het_test is not None

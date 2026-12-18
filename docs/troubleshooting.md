@@ -27,6 +27,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `annotation markers have no REF allele` | The annotation is for array data. Use one for sequencing data. |
 | `has no genetic position` or `has a smaller genetic position than` | Correct the `cm` column, or build the annotation again. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
+| `min_maf must be a number from 0 to 0.5`, `max_maf must be a number from 0 to 0.5` or `min_maf must be at most max_maf` | Give `--min-maf` and `--max-maf` values from 0 to 0.5, with the minimum not above the maximum. The message comes from a caller that builds the run settings in code. The command line reports the same mistakes as an option error. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
 | `<file> line <n> has <k> entries instead of 6` | Line `<n>` of the pedigree file does not have the six columns FID, IID, PID, MID, sex and affection. Separate the columns with white space. Blank lines are skipped, and the line number counts newlines only. |
 | `<file> line <n>: the 5th column of your pedfile` | Line `<n>` has a sex code other than 0 (unknown), 1 (male) or 2 (female). |

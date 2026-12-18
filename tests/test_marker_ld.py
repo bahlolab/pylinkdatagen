@@ -249,14 +249,17 @@ def test_unrelated_list_reads_the_sample_name_column_and_checks_the_total(
     # Arrange
     index = tmp_path / "unrelated.index"
     row = "ftp://x/{0}.cram\tmd5\trun\tstudy\tname\tctr\tsub\tdate\tsrs\t{0}\tGBR\n"
-    index.write_text("##comment\n#ENA_FILE_PATH\tMD5SUM\n" + row.format("A1") * 2)
+    padded = row.replace("\t{0}\tGBR", "\t{0} \tGBR").format("A3")
+    index.write_text(
+        "##comment\n#ENA_FILE_PATH\tMD5SUM\n" + row.format("A1") * 2 + padded
+    )
     table = pl.DataFrame({"sample": ["A1", "A2"]})
 
     # Act
     names = ml.read_unrelated_list(index)
 
     # Assert
-    assert names == {"A1"}
+    assert names == {"A1", "A3"}
     with pytest.raises(SystemExit, match="expected 2504"):
         ml.check_unrelated_total(table, names)
 

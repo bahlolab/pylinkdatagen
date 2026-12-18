@@ -215,13 +215,14 @@ def read_unrelated_list(path: Path) -> set[str]:
     """Sample names of the 2,504 unrelated samples, from the 30x sequence index.
 
     The file is `1000G_2504_high_coverage.sequence.index`; `SAMPLE_NAME` is its tenth
-    tab-separated column and a sample can appear on more than one line.
+    tab-separated column and a sample can appear on more than one line. Three names in
+    the public file end with a space, so each name is stripped.
     """
     names = set()
     for line in path.read_text().splitlines():
         fields = line.split("\t")
         if not line.startswith("#") and len(fields) > SAMPLE_NAME_COLUMN:
-            names.add(fields[SAMPLE_NAME_COLUMN])
+            names.add(fields[SAMPLE_NAME_COLUMN].strip())
     return names
 
 

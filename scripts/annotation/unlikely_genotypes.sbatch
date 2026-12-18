@@ -8,6 +8,9 @@
 # FAMILIES is the `families/` folder of validate_families.sbatch (the cases' `merlin_*`
 # folders must hold the `.check.err` files). The job writes tables and `report.md` to
 # $OUT/unlikely. Optional variables:
+#   MODE     full (default), or classify to run only `classify` and `report` on the
+#            existing unlikely/evidence.tsv, with no network; the evidence must come from
+#            the same version of the script, because the rules read what `evidence` stored
 #   CASES    cases to read (default: all seven)
 #   N, SEED  sample size (default 60) and seed (default 79)
 #   SEGDUP   BED or UCSC genomicSuperDups table; by default the public GRCh38 table is
@@ -35,6 +38,12 @@ export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 mkdir -p "$OUT/unlikely"
 cd "$OUT"
 ug() { uv run "$SRC/scripts/unlikely_genotypes.py" "$@"; }
+
+if [ "${MODE:-full}" = classify ]; then
+    ug classify --out unlikely
+    ug report --out unlikely
+    exit 0
+fi
 
 if [ -z "$SEGDUP" ]; then
     SEGDUP="$OUT/genomicSuperDups.hg38.txt.gz"

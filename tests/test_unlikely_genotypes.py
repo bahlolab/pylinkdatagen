@@ -148,7 +148,7 @@ def test_ped_genotypes_and_neighbours(tmp_path: Path) -> None:
 
 def test_parse_record_line_keeps_member_cells() -> None:
     # Arrange
-    line = "chr1\t100\tA\tC\tPASS\tAC=2\tkid|0/1|30|99|12,11\tdad|0/0|8|20|8,0"
+    line = "chr1\t100\tA\tC\tPASS\tAC=2\tkid~0|1~30~99~12,11\tdad~0/0~8~20~8,0"
 
     # Act
     rec = ug.parse_record_line(line, ["GT", "DP", "GQ", "AD"])
@@ -156,7 +156,7 @@ def test_parse_record_line_keeps_member_cells() -> None:
     # Assert
     assert rec["pos"] == 100
     samples: dict = json.loads(json.dumps(rec["samples"]))
-    assert samples["kid"] == {"GT": "0/1", "DP": "30", "GQ": "99", "AD": "12,11"}
+    assert samples["kid"] == {"GT": "0|1", "DP": "30", "GQ": "99", "AD": "12,11"}
 
 
 def record(
@@ -333,7 +333,7 @@ def test_panel_differs_from_raw_compares_unphased_alleles() -> None:
     assert results == [
         "unexplained",
         "panel_differs_from_raw",
-        "panel_differs_from_raw",
+        "raw_call_missing",
         "unexplained",
     ]
 
@@ -372,3 +372,80 @@ def test_run_bcftools_reports_the_first_error_line(tmp_path: Path) -> None:
     # Assert
     assert lines == []
     assert error
+
+
+def test_phased_and_missing_genotypes_give_the_same_alleles() -> None:
+    # Arrange
+    cells = {
+        "a": {"GT": "0|1"},
+        "b": {"GT": "1|0"},
+        "c": {"GT": "0/1"},
+        "d": {"GT": "./."},
+        "e": {"GT": ".|."},
+    }
+    rec = record(100, "A", "C", cells)
+
+    # Act
+    genotypes = ug.marker_genotypes([rec], 100, "A", "C", list(cells))
+
+    # Assert
+    assert genotypes == {"a": "A/C", "b": "A/C", "c": "A/C", "d": ".", "e": "."}
+    assert ug.carried("0|1") == ug.carried("1|0") == ug.carried("0/1") == {1}
+    assert ug.carried("./.") == ug.carried(".|.") == set()
+
+
+def test_phased_panel_genotype_does_not_differ_from_unphased_raw() -> None:
+    # Arrange
+    line = "chr1\t100\tA\tC\tPASS\t.\tkid~1|0~30~99~15,15"
+    panel = ug.parse_record_line(line, ["GT", "DP", "GQ", "AD"])
+    family = ug.marker_genotypes([panel], 100, "A", "C", ["kid"])
+    row, sizes = item([record(100, "A", "C", {"kid": {"GT": "0/1"}})])
+    row = {**row, "raw_status": "ok", "family_gt": json.dumps(family)}
+
+    # Act
+    result = ug.classify_item({**row, "raw_gt": '{"kid": "A/C"}'}, sizes)[0]
+
+    # Assert
+    assert family == {"kid": "A/C"}
+    assert result == "unexplained"
+
+
+def test_all_typed_heterozygous_needs_enough_typed_members() -> None:
+    # Arrange
+    row, sizes = item([record(100, "A", "C", {"kid": {"GT": "0/1"}})])
+    counts = ug.het_counts({"a": "1/2", "b": "2/1", "c": "1/2", "d": "0/0", "e": "1/1"})
+
+    # Act
+    three = ug.classify_item({**row, "n_typed": 3, "n_het": 3}, sizes)[0]
+    two = ug.classify_item({**row, "n_typed": 2, "n_het": 2}, sizes)[0]
+    mixed = ug.classify_item({**row, "n_typed": 4, "n_het": 3}, sizes)[0]
+
+    # Assert
+    assert counts == (4, 3)
+    assert (three, two, mixed) == (
+        "all_typed_heterozygous",
+        "unexplained",
+        "unexplained",
+    )
+
+
+def test_person_detail_shows_panel_raw_and_depth() -> None:
+    # Arrange
+    row, _ = item([])
+    raw = [
+        record(
+            100, "A", "C", {"kid": {"GT": "0/1", "DP": "7", "GQ": "12", "AD": "3,4"}}
+        )
+    ]
+    row = {
+        **row,
+        "family_gt": '{"kid": "A/C"}',
+        "raw_gt": '{"kid": "A/C"}',
+        "raw_records": json.dumps(raw),
+    }
+
+    # Act
+    text = ug.person_detail(row)
+
+    # Assert
+    assert text == "kid: panel A/C, raw A/C, DP 7, GQ 12, AD 3,4"

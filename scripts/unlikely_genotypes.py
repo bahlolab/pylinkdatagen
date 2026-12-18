@@ -29,13 +29,16 @@ Classification (first rule that fires gives the cause; all rules that fire are l
   pipeline_deletion       the person carries a deletion or SV that spans the marker position
                           while the marker genotype was kept
   pipeline_selection      another record at the same position has an ALT carried by a member
-  panel_differs_from_raw  (1000 Genomes, with the raw call set) an unlikely person's raw
-                          genotype is missing or differs from the family BCF's, compared
-                          as unphased allele bases
+  raw_call_missing        (1000 Genomes, with the raw call set) an unlikely person's raw
+                          genotype is missing while the family BCF has one
+  panel_differs_from_raw  both are present and differ, as unphased allele bases
   low_depth               the person's DP is below MIN_DP or GQ below MIN_GQ (raw call set
                           first, then the family VCF)
   allele_imbalance        a het call with minor AD fraction below MIN_HET_FRACTION, or a hom
                           call with other-allele AD fraction of MAX_HOM_OTHER or more
+  all_typed_heterozygous  at least MIN_TYPED_HET members are typed in the sub-pedigree and
+                          all are heterozygous (the MERLIN ped), a pattern of a collapsed
+                          duplication
   nearby_indel            an indel, deletion or symbolic record within INDEL_WINDOW bp
   segmental_duplication   the position lies in a segmental duplication interval
   person_cluster          the person has CLUSTER_MIN or more unlikely markers that are
@@ -70,6 +73,15 @@ INDEL_WINDOW = 50
 CLUSTER_MIN = 3
 NEIGHBOURS = 2
 RECORD_WINDOW = 100
+MIN_TYPED_HET = 3
+RAW_CAUSES = (
+    "raw_call_missing",
+    "panel_differs_from_raw",
+    "low_depth",
+    "allele_imbalance",
+)
+CELL_SEP = "~"
+"""Separates the fields of a sample cell in the bcftools format. Not `|`: phased GT has one."""
 MERLIN_STEM = r"merlin_(\d+)_(.+)\."
 CHECK_ERR = re.compile(MERLIN_STEM + r"check\.err$")
 MAP_FILE = re.compile(MERLIN_STEM + r"map$")
@@ -447,7 +459,7 @@ def parse_record_line(line: str, tags: list[str]) -> dict[str, object]:
     fields = line.split("\t")
     samples = {}
     for cell in fields[6:]:
-        parts = cell.split("|")
+        parts = cell.split(CELL_SEP)
         samples[parts[0]] = dict(zip(tags, parts[1:], strict=False))
     return {
         "pos": int(fields[1]),
@@ -474,7 +486,7 @@ def query_records(
     if chrom not in names:
         return [], f"contig {chrom} not in the header"
     tags = format_tags(list(header))
-    cells = "[\\t%SAMPLE|" + "|".join(f"%{t}" for t in tags) + "]"
+    cells = f"[\\t%SAMPLE{CELL_SEP}" + CELL_SEP.join(f"%{t}" for t in tags) + "]"
     fmt = f"%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO{cells}\\n"
     region = f"{names[chrom]}:{max(pos - window, 1)}-{pos + window}"
     lines, error = run_bcftools(
@@ -583,8 +595,11 @@ def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, o
     records, family_error = query_records(
         str(family_vcf(families, case)), chrom, pos, RECORD_WINDOW, members
     )
+    n_typed, n_het = het_counts(genotypes[marker])
     out: dict[str, object] = {
         **item,
+        "n_typed": n_typed,
+        "n_het": n_het,
         "neighbour_genotypes": json.dumps({m: genotypes.get(m, {}) for m in shown}),
         **{k: v for k, v in nbrs.items() if k != "neighbours"},
         "family_records": json.dumps(records),
@@ -750,10 +765,14 @@ def classify_item(
         "pipeline_deletion": spanning_deletion(family, pos, persons),
         "pipeline_selection": other_allele_at_position(family, pos, ref, alt, members),
     }
-    fired["panel_differs_from_raw"] = differs_from_raw(row, persons)
+    fired["raw_call_missing"], fired["panel_differs_from_raw"] = raw_comparison(
+        row, persons
+    )
     low, imbalance = depth_flags(raw or family, pos, persons)
     fired["low_depth"] = low
     fired["allele_imbalance"] = imbalance
+    typed, het = int(row.get("n_typed") or 0), int(row.get("n_het") or 0)
+    fired["all_typed_heterozygous"] = typed >= MIN_TYPED_HET and het == typed
     fired["nearby_indel"] = nearby_indel(family, pos)
     fired["segmental_duplication"] = bool(row.get("segdup"))
     fired["person_cluster"] = cluster_sizes.get(str(row["cluster"]), 1) >= CLUSTER_MIN
@@ -767,16 +786,46 @@ def classify_item(
     ), []
 
 
-def differs_from_raw(row: dict[str, object], persons: list[str]) -> bool:
-    """Whether a person's raw genotype is missing or differs from the family BCF's.
+def raw_comparison(row: dict[str, object], persons: list[str]) -> tuple[bool, bool]:
+    """(raw_call_missing, panel_differs_from_raw) for the unlikely persons.
 
-    Only when the raw read worked. Genotypes are compared as sorted allele bases.
+    Only when the raw read worked. Genotypes are compared as sorted allele bases, so
+    phase and allele numbering do not matter. Missing means the raw genotype is absent
+    while the panel has one; differs means both are present and not equal.
     """
     if row.get("raw_status") != "ok":
-        return False
+        return False, False
     family = json.loads(str(row.get("family_gt") or "{}"))
     raw = json.loads(str(row.get("raw_gt") or "{}"))
-    return any(raw.get(p, ".") == "." or raw.get(p) != family.get(p) for p in persons)
+    pairs = [(family.get(p, "."), raw.get(p, ".")) for p in persons]
+    missing = any(r == "." and f != "." for f, r in pairs)
+    differs = any(r != "." and f != "." and r != f for f, r in pairs)
+    return missing, differs
+
+
+def het_counts(genotypes: dict[str, str]) -> tuple[int, int]:
+    """(typed members, heterozygous members) from MERLIN `a/b` genotypes; 0 is untyped."""
+    typed = [g.split("/") for g in genotypes.values() if "0" not in g.split("/")]
+    return len(typed), sum(1 for a in typed if len(a) == 2 and a[0] != a[1])
+
+
+def person_detail(row: dict[str, object]) -> str:
+    """Per unlikely person: panel and raw genotype, with DP, GQ and AD of the raw call."""
+    family = json.loads(str(row.get("family_gt") or "{}"))
+    raw = json.loads(str(row.get("raw_gt") or "{}"))
+    _, pos, ref, _ = parse_marker(str(row["marker"]))
+    cells = {}
+    for rec in json.loads(str(row.get("raw_records") or "[]")):
+        if int(rec["pos"]) == pos and rec["ref"] == ref:
+            cells = rec["samples"]
+    parts = []
+    for person in str(row["persons"]).split(","):
+        c = cells.get(person, {})
+        parts.append(
+            f"{person}: panel {family.get(person, '.')}, raw {raw.get(person, '.')}, "
+            f"DP {c.get('DP', '.')}, GQ {c.get('GQ', '.')}, AD {c.get('AD', '.')}"
+        )
+    return "; ".join(parts)
 
 
 def cmd_classify(args: argparse.Namespace) -> None:
@@ -850,7 +899,12 @@ def cmd_report(args: argparse.Namespace) -> None:
     pairs = unlikely.select("case", "marker").unique().height
     marked = classified.filter(pl.col("marked"))
     failed = classified.filter(
-        pl.col("family_error").is_not_null() | (pl.col("raw_status") == "failed")
+        (pl.col("family_error").fill_null("") != "")
+        | (pl.col("raw_status") == "failed")
+    )
+    raw_based = classified.filter(pl.col("marked") & pl.col("cause").is_in(RAW_CAUSES))
+    detail = pl.Series(
+        "per_person", [person_detail(r) for r in raw_based.iter_rows(named=True)]
     )
     summary = (
         f"{unlikely.height} unlikely genotypes at {pairs} distinct (case, marker) pairs; "
@@ -881,6 +935,11 @@ def cmd_report(args: argparse.Namespace) -> None:
         md_table(failed.select(*show, "family_error", "raw_error"))
         if failed.height
         else "No read failed.\n",
+        "## Marked items that rest on the raw call\n",
+        "Causes: " + ", ".join(RAW_CAUSES) + ". Panel is the family BCF.\n",
+        md_table(
+            raw_based.select("item", "case", "marker", "cause").with_columns(detail)
+        ),
         "## Items marked for reading by hand\n",
         md_table(marked.select(*show)),
     ]

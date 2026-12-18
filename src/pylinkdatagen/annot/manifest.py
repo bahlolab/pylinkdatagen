@@ -1,22 +1,10 @@
 """Build a version-2 array annotation from an Illumina Infinium manifest.
 
-Illumina publishes each chip's manifest as a CSV with an `[Assay]` section (one row
-per probe) and a `[Controls]` section. A GenomeStudio FinalReport names a probe by the
-manifest's `Name` column, which is why `Name` becomes the annotation's `id`.
-
-The Top-strand alleles that a FinalReport reports come from `IlmnStrand` and `SNP`: a
-`TOP` probe's `SNP` alleles are the Top alleles, and a `BOT` probe's are their
-complement. `TopGenomicSeq` carries the Top alleles in its `[A/G]` bracket, which
-checks them. The reference build and the position are those the manifest holds in
-`GenomeBuild` and `MapInfo`. Frequencies are those of 1000 Genomes sites tables at the
-same chromosome and position, matched by allele (the site's alleles are forward-strand,
-so they equal the Top alleles or their complement), and genetic positions come from a
-genetic map for the same build.
-
-Nothing here writes files or prints.
+A FinalReport names a probe by `Name`, so it becomes `id`. Top alleles come from
+`IlmnStrand` and `SNP`, checked against the `TopGenomicSeq` bracket. Frequencies come
+from sites tables at the same position, matched on the Top alleles or their complement.
 """
 
-import hashlib
 import re
 import zlib
 from collections.abc import Callable, Sequence
@@ -30,7 +18,7 @@ from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
-from pylinkdatagen.io.compressed import open_text, read_tsv
+from pylinkdatagen.io.compressed import file_sha256, open_text, read_tsv
 from pylinkdatagen.match import complement
 from pylinkdatagen.options import MIN_SPAN_AF
 from pylinkdatagen.resources.build import (
@@ -46,8 +34,7 @@ from pylinkdatagen.resources.build import (
 
 
 class ManifestError(InputError):
-    """A problem with the manifests or the build; `param_hint` names the command line
-    parameter that the message is about."""
+    """A problem with the manifests or build; `param_hint` names the CLI parameter."""
 
     def __init__(self, message: str, param_hint: str = "--manifest") -> None:
         super().__init__(message)
@@ -65,7 +52,8 @@ REQUIRED_COLUMNS = (
     "TopGenomicSeq",
 )
 BUILD_NUMBERS = {"GRCh37": "37", "GRCh38": "38"}
-"""The `GenomeBuild` value of a manifest, by canonical build."""
+# `rs123`, `GSA-rs123`, `rs123.1`, `ilmnseq_rs123`, `exm123`, `kgp123`,
+# `1kg_6_30053363`, `1:103380393`, everything else.
 NAME_KINDS = (
     "rs",
     "prefixed_rs",
@@ -77,39 +65,26 @@ NAME_KINDS = (
     "position",
     "other",
 )
-"""Classes of marker name: `rs123`, `GSA-rs123`, `rs123.1`, `ilmnseq_rs123`, `exm123`, `kgp123`,
-`1kg_6_30053363`, a chromosome and position such as `1:103380393`, and everything else."""
 BRACKET = re.compile(r"\[([ACGT])/([ACGT])\]")
 BASES = ("A", "C", "G", "T")
 
 
 @dataclass(frozen=True)
 class ManifestCounts:
-    """What a manifest holds and what building an annotation left out, by reason.
+    """What a manifest holds and what building left out.
 
-    The counts of names, indels and ambiguous SNPs are over every probe of the
-    manifest. The drop counts follow the order of the steps, so each marker is counted
-    once, at the first step that left it out.
+    Each drop is counted once, at the first step that left the marker out.
     """
 
     probes: int
     names: dict[str, int]
-    """Probes by kind of name, one of `NAME_KINDS`."""
     with_rs: int
-    """Probes whose name holds an rs ID (`rs`, `prefixed_rs`, `rs_probe` and `rs_other`)."""
     indels: int
     ambiguous: int
-    """Strand-ambiguous A/T and C/G SNPs."""
     duplicate_names: int
-    """Probes whose `Name` another probe has too."""
-    duplicate_positions: int
-    """Kept markers (autosomes and X, two different bases) that share a chromosome and
-    position with another kept marker."""
+    duplicate_positions: int  # among kept markers
     dropped: dict[str, int]
-    """Probes left out of the annotation, by reason."""
-    top_mismatch: int
-    """SNPs whose Top alleles from `IlmnStrand` and `SNP` differ from the bracket of
-    `TopGenomicSeq`. They are left out (counted in `dropped`)."""
+    top_mismatch: int  # also counted in `dropped`
 
 
 @dataclass(frozen=True)
@@ -126,29 +101,19 @@ class ManifestConfig:
     male_map: Path | None = None
     female_map: Path | None = None
     panel_vcfs: tuple[Path, ...] = ()
-    """Full panel files; a site that conflicts with them gets no frequency."""
     min_span_af: float = MIN_SPAN_AF
     phase3_deletions: bool = False
-    """Read panel deletions as 1000 Genomes phase 3 writes them."""
 
 
 @dataclass(frozen=True)
 class UnionCounts:
     """What combining the manifests and joining the sites left out or kept."""
 
-    in_manifests: dict[int, int]
-    """Markers by the number of manifests that kept them, over the union. A manifest
-    that holds a name but left its probe out (an unsupported strand, say) does not count."""
+    in_manifests: dict[int, int]  # markers by the number of manifests that kept them
     conflicting_names: int
-    """Names whose position or alleles differ between manifests, left out."""
-    repeated_names: int
-    """Names left out because a manifest holds them more than once (a FinalReport could
-    not tell the probes apart), not counted in `conflicting_names`."""
+    repeated_names: int  # not counted in `conflicting_names`
     reduced_markers: int
-    """Markers left out because another marker has the same chromosome, position and
-    alleles and was preferred (see `reduce_shared_positions`)."""
     dropped: dict[str, int]
-    """Markers left out when frequencies were joined, by reason."""
 
 
 @dataclass(frozen=True)
@@ -157,22 +122,12 @@ class ManifestResult:
 
     annotation: pl.DataFrame
     meta: dict[str, str]
-    counts: dict[str, ManifestCounts]
-    """Counts of each manifest, by file name."""
+    counts: dict[str, ManifestCounts]  # by file name
     union: UnionCounts
 
 
-def file_sha256(path: Path) -> str:
-    """The SHA-256 of a file, as hex."""
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
-
-
 def assay_rows(path: Path) -> tuple[int, int]:
-    """The line of the `[Assay]` column header and the number of probe rows after it.
-
-    The rows end at the `[Controls]` heading, or at the end of the file.
-    """
+    """The `[Assay]` header line and the number of probe rows up to `[Controls]`."""
     start = None
     count = 0
     with open_text(path) as handle:
@@ -183,8 +138,7 @@ def assay_rows(path: Path) -> tuple[int, int]:
                 continue
             if line.startswith("["):
                 break
-            # Blank lines and lines of commas are counted: the reader returns them as
-            # rows of nulls, which `read_manifest` drops.
+            # Blank lines are counted: they read as null rows that `read_manifest` drops.
             count += 1
     if start is None:
         raise ManifestError(f"{path}: no [Assay] section with an IlmnID column line")
@@ -211,7 +165,6 @@ def read_manifest(path: Path) -> pl.DataFrame:
 
 
 def name_kind() -> pl.Expr:
-    """The kind of each marker name, one of `NAME_KINDS`."""
     name = pl.col("Name")
     return (
         pl.when(name.str.contains(r"^rs\d+$"))
@@ -235,12 +188,9 @@ def name_kind() -> pl.Expr:
 
 
 def rs_id() -> pl.Expr:
-    """The `rsid` of a marker: its manifest `Name` when that is `rs123` or holds an rs
-    ID behind a prefix (`GSA-rs123`), and null otherwise.
+    """The whole `Name` when it is `rs123` or `GSA-rs123`, else null.
 
-    The `rsid` is the whole name, not the rs ID inside it. A chip can hold both `rs123`
-    and `GSA-rs123`, and `plink.map` prints `rsid`, so the inner ID would repeat and
-    would name the marker differently from the MERLIN files.
+    Not the inner rs ID, because `plink.map` prints `rsid` and it would then repeat.
     """
     name = pl.col("Name")
     return (
@@ -254,11 +204,9 @@ def rs_id() -> pl.Expr:
 
 
 def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
-    """Add `first` and `second`, the Top-strand alleles in alphabetical order, from
-    `IlmnStrand` and `SNP`, and `bracket_first`, `bracket_second` from `TopGenomicSeq`.
+    """Add sorted Top alleles `first`, `second` and `bracket_first`, `bracket_second`.
 
-    A probe with no pair of bases in `SNP` (an insertion or deletion), or with a strand
-    other than `TOP` and `BOT`, has null alleles.
+    Indels and strands other than `TOP` and `BOT` get null alleles.
     """
     snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
     bracket = pl.col("TopGenomicSeq").str.extract_groups(BRACKET.pattern)
@@ -281,7 +229,6 @@ def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
 
 
 def ambiguous() -> pl.Expr:
-    """SNPs whose Top alleles are each other's complement (A/T and C/G)."""
     return pl.col("second") == complement(pl.col("first"))
 
 
@@ -306,12 +253,7 @@ def count_manifest(frame: pl.DataFrame) -> dict[str, int]:
 def select_markers(
     frame: pl.DataFrame, build: str
 ) -> tuple[pl.DataFrame, dict[str, int], int]:
-    """Markers that can be in a version-2 array annotation, with counts of the probes
-    left out by reason, and the SNPs whose Top alleles disagree with `TopGenomicSeq`.
-
-    Each probe is counted once, for the first step that drops it. The result has
-    `id`, `rsid`, `chrom`, `pos`, `allele_a` and `allele_b`.
-    """
+    """Usable markers, drop counts by reason, and the `TopGenomicSeq` mismatch count."""
     wanted = BUILD_NUMBERS[build]
     dropped: dict[str, int] = {}
 
@@ -320,11 +262,9 @@ def select_markers(
         dropped[reason] = current.height - kept.height
         return kept
 
-    # Some rows of the v2.0 manifest say `37.2`, a patch of the same build.
     # Repeated names are found over every probe, as `union_markers` does.
     unique = keep(frame, "duplicate_name", ~pl.col("Name").is_duplicated())
-    # The build is decided from the placed probes (`Chr` is not 0) that have one. A
-    # probe with a null or empty `GenomeBuild` is left out and counted.
+    # The build is decided from placed probes (`Chr` is not 0) that have one.
     build_text = pl.col("GenomeBuild").fill_null("").str.strip_chars()
     placed_probes = unique.filter(bare_chroms(pl.col("Chr")) != "0")
     with_build = placed_probes.filter(build_text != "")
@@ -401,14 +341,9 @@ def select_markers(
 
 
 def forward_frequencies(markers: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFrame:
-    """Join the sites' frequencies to the markers by chromosome and position and
-    return them as frequencies of Top allele B.
+    """Join site frequencies by position as frequencies of Top allele B.
 
-    A site's `ref` and `alt` are forward-strand bases. They equal the marker's Top
-    alleles, or their complement when the Top strand is the reverse strand. A marker
-    whose site has other alleles gets no frequency. The result has the boolean columns
-    `has_site`, `matched` and `multiallelic_site` (several site records at the position,
-    so none is used) besides the markers and their frequencies.
+    Adds boolean `has_site`, `matched` and `multiallelic_site` (no record is used).
     """
     pops = population_columns(sites)
     bare = sites.with_columns(bare_chroms(pl.col("chrom")))
@@ -450,15 +385,11 @@ def forward_frequencies(markers: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFr
 
 
 def duplicate_positions(markers: pl.DataFrame) -> int:
-    """Markers that share a chromosome and position with another marker."""
     return markers.select((pl.len().over("chrom", "pos") > 1).sum()).item()
 
 
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
-    """The place of every probe, before any filtering: `id`, `chrom` and `pos` as the
-    manifest gives them, the Top alleles (null for a probe that has none), and
-    `repeated`, whether the manifest holds the name more than once, and `snv`, whether
-    the probe is a SNV (`[A/G]` and the like) rather than an insertion or deletion."""
+    """Place, Top alleles, `repeated` and `snv` of every probe, before any filtering."""
     return top_alleles(probes).select(
         pl.col("Name").alias("id"),
         bare_chroms(pl.col("Chr")).alias("chrom"),
@@ -478,18 +409,9 @@ def union_markers(
 ) -> tuple[pl.DataFrame, dict[int, int], int, int]:
     """The markers of several manifests as one table, one row per marker name.
 
-    `places` holds `probe_places` of every manifest. A name that every manifest
-    holding it agrees on (the same chromosome, position and Top alleles, whether or
-    not that manifest kept it) is one marker. Top alleles are compared only where
-    both probes have them, since a PLUS or MINUS strand probe has none. A name that is
-    an insertion or deletion in one manifest and a SNV in another is left out too. A name whose
-    place or alleles differ between manifests is left out, even when only one manifest
-    kept it, since another placed it elsewhere (on Y, XY or 0, say). So is a name
-    that any manifest repeats. The markers have the extra column `manifests`, the
-    number of manifests that hold the name in any probe, kept or not, which is how many
-    FinalReports can report it. Returns the markers, the number of markers by how many
-    manifests kept them, the number of kept names left out for a different place or
-    alleles, and the number left out because a manifest repeats them.
+    A name whose place, alleles or kind differ in any manifest holding it (kept or not)
+    is left out, as is a repeated name. Adds `manifests`, the number holding the name.
+    Returns markers, counts by manifests kept, conflicting and repeated counts.
     """
     conflicting = (
         pl.concat(places, how="vertical")
@@ -540,12 +462,8 @@ def union_markers(
 def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
     """One marker for each chromosome, position and pair of Top alleles.
 
-    A chip can hold a SNP under two names, such as `rs123` and `GSA-rs123`, or as a
-    second `_ilmndup` probe, and the run would treat the copies as independent markers
-    at one position. The kept name is, in order, the name that the most manifests hold,
-    then a plain `rs123` name, and the first by name. Markers at one position with
-    different alleles are all kept. `markers` needs the column `manifests`. Returns
-    the markers in their order and the number left out.
+    Otherwise the run treats copies as independent markers. Prefers the name most
+    manifests hold, then plain `rs123`, then the first by name. Returns the count dropped.
     """
     plain = pl.col("id").str.contains(r"^rs\d+$")
     kept = (
@@ -572,8 +490,6 @@ def manifest_counts(
     dropped: dict[str, int],
     mismatch: int,
 ) -> ManifestCounts:
-    """The counts of one manifest, from its probes and the markers `select_markers`
-    kept."""
     overall = count_manifest(probes)
     return ManifestCounts(
         probes=probes.height,
@@ -593,9 +509,7 @@ def manifest_counts(
 def at_stage[**P, T](
     param_hint: str, step: Callable[P, T], *args: P.args, **kwargs: P.kwargs
 ) -> T:
-    """Call `step`. A problem with the input it reads (an `InputError` that names no
-    parameter, or an unreadable or malformed file) becomes a `ManifestError` with
-    `param_hint`."""
+    """Call `step`, turning an input problem into a `ManifestError` with `param_hint`."""
     try:
         return step(*args, **kwargs)
     except ManifestError:
@@ -614,11 +528,8 @@ def at_stage[**P, T](
 def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     """Read manifests, sites tables and maps and build the array annotation.
 
-    With several manifests, such as the versions of one chip, the annotation holds
-    the union of their markers, so one file serves FinalReports of any of them.
-    Only chromosomes that the sites tables cover are kept, so a build from one
-    chromosome's sites gives an annotation of that chromosome. Markers with no
-    frequency in any population are left out, since the run needs one.
+    Several manifests give the union of their markers. Only chromosomes the sites
+    cover are kept, and markers with no frequency are left out, since the run needs one.
     """
     build = canonical_build(config.build)
     if build not in BUILD_NUMBERS:
@@ -675,9 +586,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
             config.min_span_af,
             config.phase3_deletions,
         )
-        # A site that conflicts with the full panel may sit on an indel or inside a
-        # common deletion that the biallelic sites table lacks, so its marker gets
-        # no frequency.
+        # A conflicting site may sit on an indel or deletion the sites table lacks.
         excluded = inside.join(
             exclusions.select("chrom", "pos").unique(), on=["chrom", "pos"], how="semi"
         )

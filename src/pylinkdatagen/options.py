@@ -1,19 +1,13 @@
 """Option values shared by the command line and the library.
 
-This module imports nothing heavy, so `cli.py` can use it without loading NumPy or
-Polars.
+Imports nothing heavy, so `cli.py` can use it without loading NumPy or Polars.
 """
 
 from enum import StrEnum
 
-ABSENT_WINDOW = 10_000
-"""Default of `--absent-window` and `RunConfig.absent_window`, in bp."""
-
-MAX_REF_MISMATCH = 0.01
-"""Default of `--max-ref-mismatch` and `VcfFilters.max_ref_mismatch`, a fraction."""
-
+ABSENT_WINDOW = 10_000  # bp
+MAX_REF_MISMATCH = 0.01  # a fraction
 MIN_SPAN_AF = 0.01
-"""Default of `--min-span-af` and `AnnotConfig.min_span_af`."""
 
 
 class SexCheckPolicy(StrEnum):
@@ -33,13 +27,7 @@ class MendelAction(StrEnum):
 
 
 class PopHetMode(StrEnum):
-    """How much `--pop-het-test` reports (r997 `-popHetTest`).
-
-    `summary` writes the genome and autosome chi-square of each individual. The other modes also write
-    `popHetTestDetails.txt`: `verbose` adds the observed and expected genotype counts
-    of the autosomes and of the genome, `per-chr` the observed counts of each
-    chromosome, and `per-chr-verbose` both.
-    """
+    """How much `--pop-het-test` reports (r997 `-popHetTest`)."""
 
     SUMMARY = "summary"
     VERBOSE = "verbose"
@@ -55,11 +43,7 @@ class Program(StrEnum):
 
 
 class WfhbsMode(StrEnum):
-    """Which within-family homozygous-by-state markers to remove (r997 `-removeWFHBS`).
-
-    `union` removes a marker that is homozygous by state in any family, `intersection`
-    only one that is homozygous by state in every family.
-    """
+    """Which within-family homozygous-by-state markers to remove (r997 `-removeWFHBS`)."""
 
     OFF = "off"
     UNION = "union"
@@ -67,4 +51,3 @@ class WfhbsMode(StrEnum):
 
 
 RelatednessCheckPolicy = SexCheckPolicy
-"""What to do when a pair's relatedness disagrees with the pedigree (same values)."""

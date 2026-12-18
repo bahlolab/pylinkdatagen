@@ -1,13 +1,12 @@
 """Pedigree files and the mapping of pedigree rows to genotype samples.
 
-Follows r997 `read_in_ped` (linkdatagen.pl L2054-2197) and the whichsamples readers
-(L1598-1622), keeping r997's checks and messages. Differences: the header rule is
-explicit unless `header="legacy"`, any line ending is accepted, a pedigree loop is an
-error, CR is stripped from whichSamplesList entries, and checks run one at a time over
-every row, where r997 runs all of them on each row in turn, so a pedigree with several
-errors may report a different one first.
+Follows r997 `read_in_ped` and the whichsamples readers, with these differences. A
+header line follows an explicit rule, and any line ending is read. A pedigree loop is
+an error. A whichSamplesList has its CR characters removed. Each check runs over every
+row in turn, so the first error reported can differ from r997.
 """
 
+import itertools
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -23,16 +22,11 @@ from pylinkdatagen.model import Pedigree, SampleMap
 
 COLUMNS = ("fid", "iid", "pid", "mid", "sex", "affection")
 SEXES = frozenset({"0", "1", "2"})
-"""Valid sex codes: unknown, male, female."""
 HeaderRule = Literal["auto", "legacy", "yes", "no"]
 
 
 def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
-    """Whether the first pedigree line is a header.
-
-    `auto` recognises a line starting with `#` or `FID`; `legacy` is r997's rule,
-    which treats any first line without a digit as a header (bug 19).
-    """
+    """Whether the first pedigree line is a header (`legacy`: no digit, bug 19)."""
     match rule:
         case "yes":
             return True
@@ -60,7 +54,6 @@ def check_row(fields: list[str]) -> None:
 
 
 def check_not_blank(path: Path, lines: list[str]) -> None:
-    """Raise if no pedigree line, after the header, has text."""
     if not any(line.strip() for line in lines):
         raise InputError(f"Pedigree file {path} holds no individual")
 
@@ -103,7 +96,6 @@ def check_parents(frame: pl.DataFrame) -> None:
 
 
 def check_duplicates(frame: pl.DataFrame) -> None:
-    """Raise if any (FID, IID) appears twice."""
     duplicated = frame.filter(pl.struct("fid", "iid").is_duplicated())
     if duplicated.height:
         fid, iid = duplicated.row(0)[:2]
@@ -114,10 +106,7 @@ def check_duplicates(frame: pl.DataFrame) -> None:
 
 
 def parent_indices(frame: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """Row index of each individual's father and mother (-1 for founders).
-
-    Raises r997's errors for a parent missing from the family or of the wrong sex.
-    """
+    """Row index of each individual's father and mother (-1 for founders)."""
     rows = {
         (fid, iid): i
         for i, (fid, iid) in enumerate(frame.select("fid", "iid").iter_rows())
@@ -197,19 +186,12 @@ def read_which_samples_file(path: Path) -> SampleMap:
 def read_which_samples_list(path: Path) -> SampleMap:
     """Read a whichSamplesList: one call file per pedigree row, 0 for ungenotyped."""
     entries = tuple(read_text(path).splitlines())
-    columns = []
-    n = 0
-    for entry in entries:
-        if entry == "0":
-            columns.append(0)
-        else:
-            n += 1
-            columns.append(n)
-    return SampleMap(columns=tuple(columns), files=entries)
+    n = itertools.count(1)
+    columns = tuple(0 if entry == "0" else next(n) for entry in entries)
+    return SampleMap(columns=columns, files=entries)
 
 
 def check_sample_count(frame: pl.DataFrame, samples: SampleMap) -> None:
-    """Raise if the pedigree and whichsamples input have different lengths."""
     if frame.height != len(samples.columns):
         raise InputError(
             "The number of lines in you whichsamples file and your pedigree file "
@@ -228,12 +210,9 @@ SAFE_STEM = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def check_output_stem(path: Path) -> None:
-    """Stop before any MERLIN output if the file stem is unsafe in names and scripts.
+    """Stop if the stem is unsafe in the MERLIN scripts' `rm` and `mv` (divergence 62).
 
-    Only the MERLIN files and scripts use the stem. The scripts `rm` and `mv` files
-    by name, so a space or a wildcard would change what those commands touch
-    (divergence 62). The stem always follows `merlin_<part>_`, so a leading dash is
-    harmless.
+    The stem always follows `merlin_<part>_`, so a leading dash is harmless.
     """
     if not SAFE_STEM.fullmatch(path.stem):
         raise InputError(
@@ -244,11 +223,7 @@ def check_output_stem(path: Path) -> None:
 
 
 def output_stem(path: Path, r997: bool = False) -> str:
-    """Name used in output files: the file stem.
-
-    With `r997`, r997's text before the path's first dot (bug 13), for the oracle
-    tests. The two agree for a bare file name with one dot.
-    """
+    """The file stem, or with `r997` the text before the path's first dot (bug 13)."""
     if r997:
         return str(path).split(".")[0]
     return path.stem

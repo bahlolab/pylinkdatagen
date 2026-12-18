@@ -34,13 +34,9 @@ class Uniform(Protocol):
 
 @dataclass(frozen=True)
 class OrderedMarkers:
-    """Markers sorted by chromosome number, position and ID.
+    """Markers sorted by chromosome number (1 to 23, or `OTHER`), position and ID.
 
-    `chromosome[i]` is the r997 chromosome number of row i of `markers.frame`: 1 to
-    22, 23 for X, or `OTHER`. `included` lists the chromosomes from 1 to 23 that
-    regions leave in the output, in order. `source_rows[i]` is the row of the
-    unsorted markers that became row i. `starts[c - 1]` is the first row of
-    chromosome c (1 to 23), and `starts[23]` is the first row of other chromosomes.
+    `starts[c - 1]` is the first row of chromosome c, `starts[23]` of other ones.
     """
 
     markers: Markers
@@ -54,7 +50,6 @@ class OrderedMarkers:
         return genotypes.take(self.source_rows)
 
     def rows(self, chrom: int) -> range:
-        """The rows of chromosome 1 to 23, or of `OTHER`, which are contiguous."""
         if chrom == OTHER:
             return range(int(self.starts[X_CHROMOSOME]), len(self.chromosome))
         if not 1 <= chrom <= X_CHROMOSOME:
@@ -62,19 +57,14 @@ class OrderedMarkers:
         return range(int(self.starts[chrom - 1]), int(self.starts[chrom]))
 
     def present(self) -> set[int]:
-        """The chromosomes from 1 to 23 that have at least one marker."""
         return {chrom for chrom in range(1, X_CHROMOSOME + 1) if self.rows(chrom)}
 
 
 @dataclass(frozen=True)
 class Bin:
-    """One bin of the r997 bin walk.
+    """One bin of the r997 bin walk. `chosen` is None when no candidate qualifies.
 
-    `rows` are the candidate rows of the ordered markers. `upper` is r997's running
-    bin end after the bin closes; r997 labels the bin `(upper - binsize, upper)`,
-    one bin width beyond the interval its candidates come from. `chosen` is the
-    selected row, or None when the bin is empty or no candidate is far enough from
-    the previous selection.
+    r997 labels the bin `(upper - binsize, upper)`, one bin width beyond its rows.
     """
 
     chrom: int
@@ -85,10 +75,9 @@ class Bin:
 
 @dataclass(frozen=True)
 class Selection:
-    """Markers chosen from the ordered markers, with the bins they came from.
+    """Rows chosen from the ordered markers, with the bins they came from.
 
-    `rows` index `OrderedMarkers.markers.frame` in selection order, and `het` holds
-    their heterozygosity. With `binsize` 0 every marker is kept and `bins` is empty.
+    With `binsize` 0 every marker is kept and `bins` is empty.
     """
 
     rows: np.ndarray
@@ -101,11 +90,7 @@ class Selection:
 
 
 def marker_order(frame: pl.DataFrame) -> pl.DataFrame:
-    """Rows in r997's output order: chromosome number, position, then ID.
-
-    Other chromosomes come after X. A missing position sorts as 0, as Perl compares
-    it, and ties keep their input order.
-    """
+    """Rows by chromosome number, position (missing as 0), then ID, ties stable."""
     return frame.sort(
         chromosome_rank(pl.col("chrom")),
         pl.col("pos").fill_null(0),
@@ -117,11 +102,7 @@ def marker_order(frame: pl.DataFrame) -> pl.DataFrame:
 def sort_markers(
     markers: Markers, regions: Collection[str] | None = None
 ) -> OrderedMarkers:
-    """Order markers by chromosome number, then position, then ID.
-
-    Markers on other chromosomes come last. A missing position sorts as 0, as Perl
-    compares it.
-    """
+    """Order markers as `marker_order` does, keeping the source rows."""
     frame = marker_order(
         markers.frame.with_columns(
             pl.int_range(pl.len(), dtype=pl.Int64).alias("_source")
@@ -145,7 +126,6 @@ def sort_markers(
 
 
 def heterozygosity(markers: Markers, pop: str) -> np.ndarray:
-    """`2p(1 - p)` from population `pop`'s allele frequency."""
     p = pl.col(pop)
     return markers.frame.select(stats.heterozygosity(p).alias("het"))["het"].to_numpy()
 
@@ -160,10 +140,7 @@ def bin_walk(
 ) -> Iterator[tuple[float, int, int]]:
     """r997's walk over one chromosome's bins, as `(upper, start, stop)` row spans.
 
-    Markers are added while their cM is below the running bin end, which grows by
-    `binsize` each time a bin closes, so a gap yields empty bins. With
-    `last_marker_alone` (bug 4) a bin closes on reaching the last marker, which then
-    forms a bin of its own.
+    A gap yields empty bins. `last_marker_alone` reproduces bug 4.
     """
     if binsize <= 0:
         raise ValueError(f"bin size must be positive, not {binsize}")
@@ -184,10 +161,9 @@ def bin_walk(
 def best_candidate(
     rows: range, het: list[float], cm: list[float], last_cm: float, min_dist: float
 ) -> int | None:
-    """The most heterozygous row at least `min_dist` cM past `last_cm`.
+    """The most heterozygous row (earliest on ties) `min_dist` cM past `last_cm`.
 
-    Ties go to the earlier row. With `min_dist` 0 the most heterozygous row is taken
-    whatever its position (bug 1 fixed).
+    With `min_dist` 0 any position qualifies (bug 1 fixed).
     """
     ranked = sorted(rows, key=lambda j: (-het[j], j))
     if min_dist <= 0:
@@ -200,8 +176,7 @@ def random_candidate(
 ) -> int | None:
     """A uniform choice among rows from the first one `min_dist` past `last_cm` on.
 
-    Draws `int(rng.rand(k))` for k eligible rows, as r997 does, and draws nothing
-    when no row is eligible.
+    Draws `int(rng.rand(k))` for k eligible rows, and nothing when none is eligible.
     """
     first = next((j for j in rows if cm[j] - last_cm >= min_dist), None)
     if first is None:
@@ -219,7 +194,6 @@ def select_chromosome(
     rng: Uniform | None,
     last_marker_alone: bool,
 ) -> list[Bin]:
-    """Walk one chromosome's bins and choose a marker from each."""
     bins = []
     last_cm = 0.0
     walk = bin_walk(cm[span.start : span.stop], binsize, last_marker_alone)
@@ -255,10 +229,8 @@ def select_markers(
 ) -> Selection:
     """Choose one marker per bin of `binsize` cM on each included chromosome.
 
-    By default the most heterozygous marker at least `min_dist` cM past the previous
-    selection on its chromosome is chosen; with `random` a uniform choice is made
-    among the markers past that distance. `binsize` 0 keeps every marker, including
-    those on other chromosomes, as r997 does.
+    The most heterozygous one, or with `random` a uniform choice. `binsize` 0 keeps
+    every marker, including those on other chromosomes.
     """
     if binsize < 0 or min_dist < 0:
         raise InputError("bin size and minimum distance must not be negative")

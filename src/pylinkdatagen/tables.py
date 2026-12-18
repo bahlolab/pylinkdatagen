@@ -1,9 +1,6 @@
 """The QC tables r997 writes to `<outputDir>_tables/` while reading inputs.
 
-Layouts follow r997: `pedigree.txt` from `read_in_ped` (linkdatagen.pl L2054-2197),
-`chr{X,Y,MT}_SNPs.txt` from the annotation readers, and
-`genotypeCallRateHomHetMiss.txt` from `read_in_brlmm` (L2013-2049). Annotation values
-are printed as read; only the heterozygosity r997 computes is formatted from a float.
+Annotation values are printed as read; only the computed heterozygosity is formatted.
 """
 
 from collections.abc import Iterable
@@ -26,8 +23,6 @@ from pylinkdatagen.stats import heterozygosity
 
 
 class Table(StrEnum):
-    """File names of the tables r997 writes."""
-
     PEDIGREE = "pedigree.txt"
     CALL_RATES = "genotypeCallRateHomHetMiss.txt"
     X_SNPS = "chrX_SNPs.txt"
@@ -54,8 +49,10 @@ SEX_CHROMOSOME_TABLES = {"X": Table.X_SNPS, "Y": Table.Y_SNPS, "M": Table.MT_SNP
 def write_pedigree_table(path: Path, frame: pl.DataFrame, samples: SampleMap) -> None:
     """`pedigree.txt`: the six pedigree columns and whether each row is genotyped."""
     rows = (
-        "".join(f"{field}\t" for field in fields) + ("Yes" if column > 0 else "No")
-        for fields, column in zip(frame.iter_rows(), samples.columns, strict=True)
+        "".join(f"{field}\t" for field in fields) + ("Yes" if typed else "No")
+        for fields, typed in zip(
+            frame.iter_rows(), samples.genotyped_mask(), strict=True
+        )
     )
     write_lines(path, rows, header="FID\tIID\tPID\tMID\tSex\tAffStat\tGenotyped?")
 
@@ -99,11 +96,7 @@ def tab_terminated(values: Iterable[object]) -> str:
 
 
 def write_sex_chromosome_tables(directory: Path, markers: Markers, pop: str) -> None:
-    """`chrX_SNPs.txt`, `chrY_SNPs.txt`, `chrMT_SNPs.txt` in annotation order.
-
-    A chromosome name ending in X, Y or M goes to that table, as in r997, so `XY`
-    goes to the Y table and `MT` to none.
-    """
+    """Sex-chromosome tables by name suffix, so `XY` goes to Y and `MT` to none."""
     chrom = pl.col("chrom").cast(pl.String)
     for suffix, name in SEX_CHROMOSOME_TABLES.items():
         subset = markers.with_frame(markers.frame.filter(chrom.str.ends_with(suffix)))

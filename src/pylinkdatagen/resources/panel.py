@@ -1,26 +1,9 @@
 """Find annotation sites that conflict with other records of the full panel.
 
-The sites table keeps biallelic SNVs that pass a frequency filter, so a position
-whose other allele is rare, or that shares its position with or lies inside an
-indel or structural variant, looks biallelic there. This module reads the whole
-panel (sites only, no genotypes) and lists the sites to drop:
-
-1. another SNV record at the same position, at any frequency (`same_pos_snv`);
-2. an indel, MNP or structural variant record at the same position, at any
-   frequency (`same_pos_other`);
-3. a record whose span covers the site from upstream with allele frequency at
-   least `min_af` (`inside_deletion`). A short deletion, MNP or complex record
-   covers POS+1 to POS+len(REF)-1; a symbolic allele of a record with SVTYPE=DEL
-   covers POS+1 to END. Other structural variants (duplications, inversions,
-   insertions, copy-number records) never cover a site.
-
-With `phase3_deletions`, rule 3 also follows the conventions of 1000 Genomes phase 3,
-where an ALT allele's copy number is per haplotype: a `<CN0>` allele (no copy on that
-haplotype) is a deletion whatever the record's SVTYPE, so are `<DEL>` alleles and
-their subtypes, and a deletion without END covers POS+1 to POS+|SVLEN|. Other callers
-write `<CN0>` as a sample's total copy number, so these rules are off by default.
-
-Records are keyed on chromosome, position, REF and ALT; IDs are ignored.
+Rules: (1) another SNV at the same position, (2) an indel, MNP or SV there, (3) a
+short deletion, MNP or SVTYPE=DEL span with AF >= `min_af` covering the site. With
+`phase3_deletions`, `<CN0>` and `<DEL*>` alleles are deletions and SVLEN stands in for
+END; off by default because other callers write `<CN0>` as total copy number.
 """
 
 from collections.abc import Sequence
@@ -37,7 +20,6 @@ CAUSES = SAME_POS_SNV, SAME_POS_OTHER, INSIDE_DELETION = (
     "same_pos_other",
     "inside_deletion",
 )
-"""Exclusion causes (rules 1 to 3), in the order they are reported."""
 
 RECORD_SCHEMA = {
     "chrom": pl.String,
@@ -64,12 +46,7 @@ def allele_frequency(value: object, index: int) -> float | None:
 
 
 def allele_length(value: object, index: int, n_alts: int) -> int | None:
-    """The |SVLEN| of the `index`-th of `n_alts` ALTs from an INFO value.
-
-    A per-ALT tuple gives each ALT its own value, and ALTs beyond it get None. A
-    scalar is used only when the record has one ALT, since it cannot say which ALT
-    it belongs to. A value that is not an integer is None.
-    """
+    """|SVLEN| of the `index`-th ALT. A scalar counts only for a single-ALT record."""
     if isinstance(value, tuple):
         value = value[index] if index < len(value) else None
     elif n_alts > 1:
@@ -81,11 +58,7 @@ def allele_length(value: object, index: int, n_alts: int) -> int | None:
 
 
 def read_panel_file(path: Path, read_svlen: bool = False) -> pl.DataFrame:
-    """One panel VCF/BCF as one row per ALT allele (see `RECORD_SCHEMA`).
-
-    `svlen` is read only when `read_svlen` is set (the phase 3 rules use it), and is
-    null otherwise.
-    """
+    """One panel VCF/BCF as one row per ALT, `svlen` null unless `read_svlen`."""
     columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
     with closing(VCF(str(path), lazy=True, threads=2)) as vcf:
         for variant in vcf:
@@ -112,7 +85,6 @@ def read_panel_records(paths: Sequence[Path], read_svlen: bool = False) -> pl.Da
 
 
 def is_snv() -> pl.Expr:
-    """Records whose REF and ALT are single bases."""
     return (pl.col("ref").str.len_bytes() == 1) & pl.col("alt").is_in(list(BASES))
 
 
@@ -135,10 +107,7 @@ def same_position_conflicts(sites: pl.DataFrame, records: pl.DataFrame) -> pl.Da
 def deletion_spans(
     records: pl.DataFrame, min_af: float, phase3_deletions: bool = False
 ) -> pl.DataFrame:
-    """Covered intervals (chrom, start, stop) of records with AF >= `min_af`.
-
-    `phase3_deletions` adds the 1000 Genomes phase 3 rules (see the module notes).
-    """
+    """Covered intervals (chrom, start, stop) of records with AF >= `min_af`."""
     symbolic = pl.col("alt").str.starts_with("<")
     deletion = pl.col("svtype") == "DEL"
     end = pl.col("end")
@@ -170,9 +139,7 @@ def spanning_conflicts(
 ) -> pl.DataFrame:
     """Sites inside a deletion, MNP or `<DEL>` with AF >= `min_af` (rule 3).
 
-    `phase3_deletions` adds the 1000 Genomes phase 3 deletion rules (`<CN0>` alleles,
-    and SVLEN when END is missing); see the module notes. Each site joins the last span starting at or before it on its chromosome. It is
-    covered when the furthest stop of the spans so far reaches it.
+    A site is covered when the furthest stop of spans starting at or before it reaches it.
     """
     reach = (
         deletion_spans(records, min_af, phase3_deletions)

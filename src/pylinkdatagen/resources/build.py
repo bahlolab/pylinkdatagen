@@ -1,12 +1,8 @@
 """Build a linkdatagen annotation from a sites table and a genetic map.
 
-The sites table comes from `scripts/annotation/grch38_1kg_sites.sbatch`: one row per
-biallelic SNV with the ALT allele frequency in each population. This step removes
-sites that conflict with other panel records (when given, see `resources.panel`) and
-split multiallelic positions, orders alleles alphabetically (allele A before allele
-B, the legacy convention behind 1/2 coding), turns ALT frequencies into allele B
-frequencies, interpolates genetic positions from a build-native map and writes the
-annotation format of design section 5.3.
+The sites table (`scripts/annotation/grch38_1kg_sites.sbatch`) has one row per biallelic
+SNV. Panel conflicts and multiallelic positions are dropped, alleles ordered
+alphabetically with allele B frequencies, and cM interpolated from a build-native map.
 """
 
 import os
@@ -41,10 +37,8 @@ class BuildInfo:
     genetic_map: str
     frequencies: str
     tool: str
-    created: date | None = None
-    """Build date for the header; defaults to `SOURCE_DATE_EPOCH`, else today."""
+    created: date | None = None  # default `SOURCE_DATE_EPOCH`, else today
     panel_filter: str | None = None
-    """Filters applied against the full panel, written as `##panel_filter` if set."""
 
 
 def read_eagle_map(path: Path) -> pl.DataFrame:
@@ -75,7 +69,6 @@ def read_sites(paths: Sequence[Path]) -> pl.DataFrame:
 
 
 def population_columns(sites: pl.DataFrame) -> list[str]:
-    """Frequency columns: every column after the site columns."""
     return [c for c in sites.columns if c not in SITE_COLUMNS]
 
 
@@ -85,7 +78,6 @@ def drop_multiallelic(sites: pl.DataFrame) -> pl.DataFrame:
 
 
 def drop_positions(sites: pl.DataFrame, exclusions: pl.DataFrame) -> pl.DataFrame:
-    """Remove sites at the (chrom, pos) pairs of `exclusions`."""
     keys = exclusions.select(
         bare_chroms(pl.col("chrom")), pl.col("pos").cast(pl.Int64)
     ).unique()
@@ -106,11 +98,7 @@ def orient_alleles(sites: pl.DataFrame, pops: Sequence[str]) -> pl.DataFrame:
 
 
 def interpolate(pos: np.ndarray, map_pos: np.ndarray, map_cm: np.ndarray) -> np.ndarray:
-    """Genetic positions at `pos`, linear between map points.
-
-    Beyond either end of the map, positions continue at the rate of the terminal
-    map interval, never going below 0 cM.
-    """
+    """Linear cM at `pos`, extrapolated at the end-interval rate, never below 0."""
     if map_pos.size < 2:
         raise InputError("a genetic map needs at least two points per chromosome")
     cm = np.interp(pos, map_pos, map_cm)
@@ -130,10 +118,9 @@ def add_genetic_positions(
     *,
     required: bool = True,
 ) -> pl.DataFrame:
-    """Add `column` interpolated from the map, sorting by chromosome and position.
+    """Add `column` from the map, sorted. A missing chromosome errors if `required`.
 
-    A chromosome the map lacks is an error when `required`, and null otherwise (the
-    paternal X of a male map).
+    Otherwise it is null (the paternal X of a male map).
     """
     points_by_chrom = genetic_map.partition_by("chrom", as_dict=True)
     parts = []
@@ -169,11 +156,7 @@ def build_annotation(
     sex_maps: Mapping[str, pl.DataFrame] | None = None,
     exclusions: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
-    """Turn a sites table into annotation rows (section 5.3 columns).
-
-    `sex_maps` optionally gives maps for `cm_male` and `cm_female`. `exclusions`
-    (chrom, pos) lists positions to drop, such as panel conflicts.
-    """
+    """Turn a sites table into annotation rows, dropping `exclusions` (chrom, pos)."""
     sex_maps = sex_maps or {}
     unknown = set(sex_maps) - set(SEX_MAP_COLUMNS)
     if unknown:
@@ -223,6 +206,5 @@ def metadata(info: BuildInfo, pops: Sequence[str]) -> dict[str, str]:
 
 
 def write_annotation(path: Path, annotation: pl.DataFrame, info: BuildInfo) -> None:
-    """Write a built annotation with its provenance header."""
     meta = metadata(info, annotation_populations(annotation))
     write_annotation_v2(path, annotation, meta)

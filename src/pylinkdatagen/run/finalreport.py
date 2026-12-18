@@ -1,10 +1,7 @@
 """Illumina FinalReports as the genotype input of `linkdatagen run`.
 
-The file reader and the recode are r997's (`io.genotypes.illumina`, `match`); this
-module adds what a run needs around them: finding each sample's file by the sample
-ID inside it (a file may hold several samples), the legacy Illumina annotation as a
-run annotation, and the checks that stop a run on the wrong build or on files that
-do not belong together.
+Around r997's reader and recode, this finds each sample's file by the sample ID inside
+it, reads array annotations, and stops on the wrong build or mismatched files.
 """
 
 import dataclasses
@@ -47,14 +44,12 @@ from pylinkdatagen.model import (
 )
 from pylinkdatagen.run.samples import counted
 
+# Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`).
 ARRAY_BUILD = "GRCh37"
-"""Build of the original LINKDATAGEN Illumina annotations (`physical_position_build37`)."""
 BASES = ("A", "C", "G", "T")
-"""Alleles of an array SNP; anything else (`D`, `I`, `-`) is an indel or no call."""
+# Fewest comparable SNP positions before the build check can warn.
 MIN_POSITIONS_COMPARED = 100
-"""Fewest SNPs whose positions must be comparable before the build check can warn."""
 MIN_POSITION_AGREEMENT = 0.5
-"""Smallest share of compared SNPs at the annotation's position."""
 
 
 class FinalReportWarning(LinkdatagenWarning):
@@ -72,15 +67,11 @@ class FinalReportReport:
     unrecoded_calls: int
     """Calls whose alleles are not the annotation SNP's two (not `--`); set missing."""
     positions_compared: int
-    """SNPs compared in the file with the lowest `position_agreement`, or 0 when no
-    file has `Chr` and `Position` columns with enough comparable SNPs."""
+    """In the file with the lowest `position_agreement`, or 0 when none compared."""
     position_agreement: float | None
-    """Lowest share, over the files, of compared SNPs at the annotation's position."""
     indel_snps: int = 0
-    """SNPs left out because a sample has an insertion or deletion call at them."""
     skipped_names: int = 0
-    """SNP names in the first sample of each file that are neither `rs` and digits nor
-    an annotation marker; their rows are not read."""
+    """Names neither `rs` and digits nor an annotation marker; rows not read."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
     duplicate_files: list[str] = field(default_factory=list)
@@ -90,13 +81,7 @@ class FinalReportReport:
 def array_annotation(
     path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
 ) -> tuple[Markers, AnnotationHeader]:
-    """An array annotation as the markers of a run, in either form.
-
-    The original LINKDATAGEN Illumina annotation (`annotIllumina/annot610.txt`) is
-    read by `legacy_array_annotation`. A version-2 array annotation, such as
-    `linkdatagen annot convert-legacy` writes, is read by `v2_array_annotation`. Both
-    give the same markers for the same chip and population.
-    """
+    """A legacy Illumina or version-2 array annotation as the markers of a run."""
     fmt = sniff_format(path)
     if fmt is AnnotationFormat.LINKDATAGEN:
         return v2_array_annotation(path, pop, min_maf, max_maf)
@@ -122,36 +107,23 @@ def check_array_population(pop: str, populations: Collection[str]) -> None:
 
 
 def is_array_annotation(markers: Markers) -> bool:
-    """Whether a version-2 annotation is for an array: no row has a reference or
-    alternate allele, since a chip annotation gives only the Top-strand pair.
-
-    Panel annotations (`annot build`) always fill `ref` and `alt`.
-    """
+    """Whether no row has `ref` or `alt` (panel annotations always fill both)."""
     frame = markers.frame
     return frame["ref"].null_count() == frame.height == frame["alt"].null_count()
 
 
 def is_native_array(header: AnnotationHeader) -> bool:
-    """Whether a version-2 array annotation was written by `annot from-manifest`, which
-    records the manifests in `##manifest`."""
+    """Whether `annot from-manifest` wrote the file (it has `##manifest`)."""
     return "manifest" in header.meta
 
 
 def v2_array_annotation(
     path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
 ) -> tuple[Markers, AnnotationHeader]:
-    """A version-2 array annotation as the markers of a run.
+    """A version-2 array annotation as markers, frequencies of allele A.
 
-    The alleles are the Top-strand pair, alphabetical, and the frequencies are
-    returned as those of allele A, as the original annotation gives them (see
-    `allele_a_frequencies`). Rows are filtered as r997 does for `-data i`: only
-    markers with a frequency for `pop`, with two different bases as alleles (no indels), not
-    strand-ambiguous (A/T or C/G), and duplicates reduced to the last. `min_maf` and
-    `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A frequency
-    after `allele_a_frequencies` and before the duplicates are reduced, so a marker is
-    kept or dropped exactly as r997 does for the same text. Names other than `rs123`
-    are kept only in a file that `annot from-manifest` wrote (see `is_native_array`),
-    such as `GSA-rs123`. The header is the file's own.
+    Filtered as r997 does for `-data i`, with the MAF filter on the allele-A frequency
+    before dedupe, so a marker is kept or dropped exactly as r997 does for the same text.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -196,12 +168,9 @@ def v2_array_annotation(
 def warn_if_rsid_differs(
     frame: pl.DataFrame, path: Path, header: AnnotationHeader
 ) -> None:
-    """Warn once when a file from `annot convert-legacy` has an `rsid` that differs
-    from the `id` of a kept marker.
+    """Warn once when a `convert-legacy` file (`##source_sha256`) has `rsid` != `id`.
 
-    The converter writes `##source_sha256`, which marks the file. Version 0.1.0 kept
-    the probe ID in `rsid`, and `plink.map` prints `rsid` while the MERLIN files print
-    `id`, so the names would differ between them.
+    Version 0.1.0 kept the probe ID in `rsid`, so plink.map and MERLIN names differ.
     """
     differing = frame.filter(
         pl.col("rsid").is_not_null() & (pl.col("rsid") != pl.col("id"))
@@ -220,12 +189,7 @@ def warn_if_rsid_differs(
 
 
 def require_a_first(frame: pl.DataFrame) -> None:
-    """Stop on a kept SNP whose Top-strand alleles do not have A first.
-
-    A chip's Top strand puts A first for A/C and A/G SNPs (the rule that
-    `annot convert-legacy` enforces), and the frequencies are of allele A. A file
-    that breaks the rule would give swapped frequencies or calls that never match.
-    """
+    """Stop on a SNP without A first, else frequencies swap or calls never match."""
     broken = frame.filter(pl.col("allele_a") != "A")
     if broken.height:
         snp, first, second = broken.select("id", "allele_a", "allele_b").row(0)
@@ -240,13 +204,8 @@ def require_a_first(frame: pl.DataFrame) -> None:
 def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
     """The markers with each population giving the frequency of allele A.
 
-    A version-2 file stores allele B, which for an array annotation is 1 minus the
-    original frequency of allele A, written as decimal text. Computing `1 - p` on the
-    float would differ from the original float in the last bit, and that bit breaks
-    exact ties in marker selection, so the complement is taken from the text. The
-    markers then match what the original annotation gives, and the run treats them as
-    it treats those. The `<pop>_text` columns, which tables print, become the text of
-    the complement too, so that a table pairs allele A with its own frequency.
+    The complement is taken from the text, because `1 - p` on the float differs in the
+    last bit, which breaks exact ties in marker selection.
     """
     columns = []
     for pop in header.populations:
@@ -262,14 +221,9 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
 def legacy_array_annotation(
     path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
 ) -> tuple[Markers, AnnotationHeader]:
-    """The original LINKDATAGEN Illumina annotation as the markers of a run.
+    """The original Illumina annotation, filtered as r997 does for `-data i`.
 
-    Filtered as r997 does for `-data i` (no indels, no strand-ambiguous SNPs and
-    only markers with a frequency for `pop`), with duplicate rows reduced to the last.
-    `min_maf` and `max_maf` are r997's `-minMAF` and `-maxMAF`, applied to the allele-A
-    frequency before the duplicates are reduced (see `filter_annotation`).
-    The header lists every HapMap population and names the build, which the
-    annotation files do not state (see `ARRAY_BUILD`).
+    The header names the build, which the annotation files do not state.
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
@@ -290,42 +244,30 @@ class FinalReportFiles:
     """The FinalReports given to a run, read once each."""
 
     files: dict[str, list[Path]] = field(default_factory=dict)
-    """Files that hold each sample, by sample name, in the order given."""
     reports: dict[tuple[str, Path], FinalReport] = field(default_factory=dict)
-    """Calls of each wanted sample in each file that holds it."""
     positions_compared: int = 0
     position_agreement: float | None = None
     skipped_names: int = 0
-    """Distinct SNP names in the first sample of each file, over the files, that are
-    neither `rs` and digits nor an
-    annotation marker, so their rows were not read."""
 
     def left_out(self) -> set[str]:
-        """Samples that several files hold, which the run reports itself."""
+        """Samples that several files hold."""
         return {name for name, paths in self.files.items() if len(paths) > 1}
 
 
 def position_share(compared: int, agreeing: int) -> float | None:
-    """The share of compared SNPs at the annotation's position, or None when fewer
-    than `MIN_POSITIONS_COMPARED` could be compared.
-
-    Calls join the annotation by SNP name and positions come from the annotation,
-    so a low share never changes the result.
-    """
+    """Share at the annotation's position, None below `MIN_POSITIONS_COMPARED`."""
     if compared < MIN_POSITIONS_COMPARED:
         return None
     return agreeing / compared
 
 
 def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
-    """Chromosome and position of each annotation marker, by SNP name."""
     frame = markers.frame
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
 
 
 def warn_of_build(off_build: dict[Path, tuple[int, float]], build: str) -> None:
-    """Warn once of the files whose positions mostly differ from the annotation's,
-    with the lowest share."""
+    """Warn once of files whose positions mostly differ from the annotation's."""
     if not off_build:
         return
     path, (compared, share) = min(off_build.items(), key=lambda item: item[1][1])
@@ -354,11 +296,9 @@ def read_files(
     markers: Markers,
     build: str = ARRAY_BUILD,
 ) -> FinalReportFiles:
-    """Read each FinalReport once, in full, and sort its samples.
+    """Read each FinalReport once, keeping calls of `wanted` samples only.
 
-    Calls are kept for the `wanted` samples only; the names of the others are kept
-    for the matching report. Files that cannot be read are collected with their
-    reasons, and the run stops after the last file, so that one message names them all.
+    Unreadable files are collected so that one message names them all.
     """
     reference = reference_positions(markers)
     files: dict[str, list[Path]] = {}
@@ -398,11 +338,7 @@ def read_files(
 
 
 def stop_on_unreadable(unreadable: dict[Path, str]) -> None:
-    """Stop when any FinalReport cannot be read, naming every such file and why.
-
-    A truncated project export may hold the individuals that matter, so the run does
-    not go on without it.
-    """
+    """Stop on unreadable files, because they may hold individuals that matter."""
     if unreadable:
         listed = "; ".join(f"{path}: {reason}" for path, reason in unreadable.items())
         raise InputError(
@@ -412,8 +348,7 @@ def stop_on_unreadable(unreadable: dict[Path, str]) -> None:
 
 
 def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
-    """Stop when the pedigree uses a sample that several files hold, and warn of
-    each other file the run leaves out."""
+    """Stop when a used sample is in several files, warn of unused repeated samples."""
     left_out = found.left_out()
     for sample in used:
         if sample in left_out:
@@ -432,7 +367,6 @@ def check_left_out_files(found: FinalReportFiles, used: Sequence[str]) -> None:
 def left_out_record(
     found: FinalReportFiles, used: Collection[str]
 ) -> dict[str, list[str]]:
-    """The unused repeated samples with their files, as run.json records them."""
     return {
         sample: [str(p) for p in found.files[sample]]
         for sample in sorted(found.left_out() - set(used))
@@ -440,8 +374,7 @@ def left_out_record(
 
 
 def indel_snps(reports: Sequence[FinalReport], markers: Markers) -> int:
-    """Annotation markers left out because some report has an insertion or deletion
-    call at them."""
+    """Annotation markers where some report has an indel call."""
     indels = set().union(*(r.indels for r in reports))
     return len(indels.intersection(markers.frame["id"].to_list()))
 
@@ -453,13 +386,10 @@ def read_genotypes(
     markers: Markers,
     common_snps: bool = False,
 ) -> tuple[Markers, Genotypes, FinalReportReport]:
-    """Genotypes of `sample_ids` from their FinalReports, at the annotation SNPs
-    they report, in annotation order.
+    """Genotypes (copies of allele B) at reported SNPs, in annotation order.
 
-    `names` are the FinalReport sample names, in the order of `sample_ids`. Calls
-    are recoded to copies of allele B; the returned markers are those present in the
-    reports. Samples must report the same SNPs, unless `common_snps` keeps the SNPs
-    that every sample reports and warns of the rest.
+    `names` are the FinalReport names in `sample_ids` order. `common_snps` keeps the
+    SNPs every sample reports instead of stopping.
     """
     reports = [found.reports[(name, found.files[name][0])] for name in names]
     for name, report in zip(names, reports, strict=True):

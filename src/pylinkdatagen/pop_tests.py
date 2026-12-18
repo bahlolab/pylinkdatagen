@@ -1,21 +1,7 @@
-"""Goodness-of-fit of the genotypes to a population's allele frequencies.
-
-This is r997's `-popHetTest` and `-bestPopTest`. For each individual the test compares
-the observed counts of AA, AB and BB genotypes with the counts expected from the
-population's frequencies under Hardy-Weinberg proportions, at the markers whose
-frequency of allele A is from 0.4 to 0.6, and sums the chi-square terms. A better
-fitting population gives a smaller value. The test runs on the genotypes as called,
-after the sex check and before the X masking, the Mendel action and marker selection
-change anything, so it sees every marker in the window (divergences 2 and 14). It never changes the data a
-run goes on to use.
-
-The expected counts of a male on the X chromosome follow r997: his hemizygous calls
-are expected as AA with probability p and BB with probability 1 - p, and a
-heterozygous male X call is an error, which counts as missing.
-
-`population_fit` is a different test. It scores every population's frequencies by
-likelihood over the founders at all autosomal markers, and warns when the chosen
-population fits clearly worse than another.
+"""r997's `-popHetTest` and `-bestPopTest`: per-individual chi-square of genotype
+counts against a population's Hardy-Weinberg expectation at markers in `WINDOW`.
+Runs on the genotypes as called, before X masking, Mendel and selection change
+anything (divergences 2 and 14). `population_fit` is a separate likelihood test.
 """
 
 from dataclasses import dataclass
@@ -30,10 +16,9 @@ from pylinkdatagen.model import MISSING, Genotypes, Markers
 AUTOSOME = "autosome"
 GENOME = "genome"
 X_CODE = X_CHROMOSOME
-"""The chromosome number r997 gives X."""
 
+# Printed for a chi-square that cannot be computed, or a mean het with no marker.
 R997_MISSING = -9.0
-"""What r997 prints for a chromosome's chi-square that cannot be computed, and for the mean heterozygosity of a chromosome with no marker."""
 
 SEXES = {"1": "Male", "2": "Female"}
 UNKNOWN_SEX = "Unknown"
@@ -46,13 +31,10 @@ class Individual:
     fid: str
     iid: str
     sex: str
-    """`Male`, `Female` or `Unknown`."""
     column: int
-    """The individual's column in the genotype matrix."""
 
     @property
     def male(self) -> bool:
-        """Whether the pedigree records the individual as male."""
         return self.sex == SEXES["1"]
 
 
@@ -66,7 +48,6 @@ class Tally:
     """One individual's observed and expected genotype counts over a set of markers."""
 
     geno: int
-    """Markers with a call."""
     miss: int
     hom_aa: int
     het: int
@@ -77,7 +58,6 @@ class Tally:
     chi2: float | None
     """None when an expected count is 0. r997 prints -9 for a chromosome."""
     hemizygous: bool = False
-    """Whether this is a male's X chromosome, which has no heterozygous genotype."""
 
 
 @dataclass(frozen=True)
@@ -127,9 +107,8 @@ class BestPopTest:
     def best(self, row: int) -> str:
         """The population with the smallest autosomal chi-square for individual `row`.
 
-        The first population wins a tie. Populations with no value are skipped, so
-        `N/A` is returned when none has one. r997 names the first population whenever
-        the first has no value (divergence 54).
+        First wins a tie, `N/A` when none has a value. r997 names the first population
+        whenever the first has no value (divergence 54).
         """
         best: int | None = None
         best_value: float | None = None
@@ -141,7 +120,6 @@ class BestPopTest:
 
 
 def window_rows(markers: Markers, population: str) -> np.ndarray:
-    """Which markers have a frequency of `population` inside `WINDOW`."""
     low, high = WINDOW
     inside = markers.frame[population].is_between(low, high).fill_null(False)
     return inside.to_numpy()
@@ -165,10 +143,7 @@ def chromosome_codes(markers: Markers) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Counts:
-    """Observed and expected genotype counts for each individual over some markers.
-
-    Every array has one entry for each individual.
-    """
+    """Observed and expected genotype counts, one entry per individual."""
 
     geno: np.ndarray
     miss: np.ndarray
@@ -187,7 +162,6 @@ class Counts:
 
     @property
     def arrays(self) -> tuple[np.ndarray, ...]:
-        """The eight arrays, in field order."""
         return (
             self.geno,
             self.miss,
@@ -227,7 +201,6 @@ class Frequencies:
 
 
 def expected_frequencies(p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Hardy-Weinberg AA, AB and BB probabilities at each frequency `p` of A."""
     hom_aa, hom_bb = p**2, (1 - p) ** 2
     return hom_aa, 1 - (hom_aa + hom_bb), hom_bb
 
@@ -235,11 +208,9 @@ def expected_frequencies(p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndar
 def chromosome_counts(
     calls: np.ndarray, p: np.ndarray, males: np.ndarray, on_x: bool
 ) -> Counts:
-    """Each individual's counts at the markers of one chromosome.
+    """Each individual's counts at one chromosome's markers (`calls` is marker x ind).
 
-    `calls` has a row for each marker and a column for each individual, `p` is the
-    frequency of allele A at each marker and `males` flags the male individuals. A
-    male on X is expected AA with probability p and BB with 1 - p, and his
+    A male on X is expected AA with probability p and BB with 1 - p, and his
     heterozygous calls count as missing.
     """
     hom_aa, het, hom_bb = expected_frequencies(p)
@@ -263,11 +234,7 @@ def chromosome_counts(
 def tallies(
     counts: Counts, males: np.ndarray, *, hemizygous: bool = False
 ) -> tuple[Tally, ...]:
-    """Each individual's `Tally`, with its chi-square.
-
-    A chi-square that cannot be computed is `None`; a male's on X uses the AA and BB
-    counts alone.
-    """
+    """Each individual's `Tally`. A male's chi-square on X uses AA and BB alone."""
     result = []
     for k in range(counts.geno.size):
         observed = (int(counts.hom_aa[k]), int(counts.het[k]), int(counts.hom_bb[k]))
@@ -308,7 +275,6 @@ def block(
     *,
     hemizygous: bool = False,
 ) -> Block:
-    """A `Block` from its counts and the population's expectation."""
     mean = expected.het / expected.snps if expected.snps else R997_MISSING
     return Block(
         label,
@@ -330,10 +296,8 @@ def pop_het_test(
 ) -> PopHetTest | None:
     """Test every individual's genotypes against `population`'s frequencies.
 
-    `markers` and `genotypes` are row-aligned. Only markers with a frequency of A
-    inside `WINDOW` count. Returns None when there are none. `codes` is
-    `chromosome_codes(markers)`, which a caller testing several populations can
-    compute once.
+    None when no marker is inside `WINDOW`. `codes` is `chromosome_codes(markers)`,
+    which a caller testing several populations can compute once.
     """
     inside = window_rows(markers, population)
     if not inside.any():
@@ -390,10 +354,7 @@ def best_pop_test(
     populations: tuple[str, ...],
     done: dict[str, PopHetTest | None] | None = None,
 ) -> BestPopTest:
-    """Test every individual against each of `populations`.
-
-    `done` holds tests that are already made, by population, and are reused.
-    """
+    """Test every individual against each of `populations`, reusing tests in `done`."""
     done = done or {}
     codes = chromosome_codes(markers)
     tests = tuple(

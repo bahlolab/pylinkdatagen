@@ -1,11 +1,7 @@
 """Legacy LINKDATAGEN annotation files, read into `Markers`.
 
-Three layouts, each from an r997 reader in linkdatagen.pl: Affymetrix
-(`read_in_annot_affy`, L2528-2629), legacy Illumina (`read_in_annot_illumina_legacy`,
-L2202-2331) and the universal MPS/Illumina format (`read_in_annot_mps_illuminaSNP`,
-L2343-2518). Files are read whole; r997's per-line keep rules and filters are separate
-functions applied afterwards. The layout is detected from the file content rather than
-from `-chip`, so the reader does not repeat bug 28 (r997 reads no SNPs from a universal file given as `-chip 7` with `-data i`; `linkdatagen run --finalreport` still rejects such a file), and an empty result is an error for every layout
+Affymetrix, legacy Illumina and universal MPS/Illumina layouts, detected from content
+rather than `-chip` (avoids bug 28). An empty result is an error for every layout
 (bug 8).
 """
 
@@ -28,7 +24,6 @@ from pylinkdatagen.model import (
 )
 
 REVISION = 997
-"""The r997 revision number, checked against a universal file's minimum revision."""
 
 CHIPS = {
     "a": ("50KXba", "50KHind", "250KSty", "250KNsp", "5", "6", "500KNspSty"),
@@ -171,11 +166,7 @@ def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
 
 
 def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
-    """Give raw string columns the `Markers` schema; unparsable numbers become null.
-
-    Numeric columns are also kept as read, with frequencies as categoricals since
-    they take few distinct values.
-    """
+    """Give raw string columns the `Markers` schema; unparsable numbers become null."""
     numbers = [
         pl.col("pos").cast(pl.Int64, strict=False),
         pl.col("cm", *HAPMAP_POPULATIONS).cast(pl.Float64, strict=False),
@@ -202,14 +193,12 @@ def to_markers(frame: pl.DataFrame, fmt: AnnotationFormat) -> Markers:
 
 
 def read_fixed(path: Path, fmt: AnnotationFormat) -> tuple[Markers, AnnotationReport]:
-    """Read an Affymetrix or legacy Illumina `annot*.txt` file (r997
-    `read_in_annot_affy` and `read_in_annot_illumina_legacy`)."""
+    """Read an Affymetrix or legacy Illumina `annot*.txt` file."""
     frame = read_fixed_columns(path, FIXED_COLUMNS[fmt])
     return to_markers(frame, fmt), AnnotationReport(total_lines=frame.height)
 
 
 def read_comment_block(path: Path) -> list[str]:
-    """The leading `#` lines of a universal annotation file."""
     comments = []
     with open_text(path) as handle:
         for line in handle:
@@ -249,7 +238,7 @@ def universal_columns(header: list[str]) -> dict[str, str]:
 
 
 def read_universal(path: Path) -> tuple[Markers, AnnotationReport]:
-    """Read a universal MPS/Illumina file (r997 `read_in_annot_mps_illuminaSNP`)."""
+    """Read a universal MPS/Illumina file."""
     comments = read_comment_block(path)
     check_revision(comments)
     frame = read_tsv(path, skip_rows=len(comments))
@@ -292,12 +281,7 @@ def has_rs_id() -> pl.Expr:
 
 
 def usable(markers: Markers, pop: str) -> Markers:
-    """Keep rows r997 accepts for population `pop`, by its per-layout rule.
-
-    Every layout needs a frequency. Affymetrix also needs chromosome, cM and
-    position; legacy Illumina needs an rs-like ID; universal rows on the reverse
-    strand are dropped with a warning.
-    """
+    """Keep rows r997 accepts for population `pop`, by its per-layout rule."""
     frame = markers.frame
     keep = pl.col(pop).is_not_null()
     match markers.format:
@@ -334,12 +318,7 @@ def stop_if_maf_emptied(
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
-    """Raise on a frequency outside [0, 1] or not a number.
-
-    Callers pass the usable rows (those with a `pop` frequency, inside the regions)
-    before the MAF filter, so a bad annotation stops even when `--min-maf` or
-    `--max-maf` would drop the row (divergence 55).
-    """
+    """Raise on a frequency outside [0, 1]. Run before the MAF filter (divergence 55)."""
     out_of_range = frame.filter(~pl.col(pop).is_between(0, 1))
     if out_of_range.height:
         raise InputError(
@@ -393,7 +372,6 @@ def region_mask(regions: Regions) -> pl.Expr:
 
 
 def in_regions(frame: pl.DataFrame, regions: Regions) -> pl.DataFrame:
-    """Keep rows inside any region."""
     return frame.filter(region_mask(regions))
 
 
@@ -438,12 +416,10 @@ def filter_minor_allele(
 
 
 WINDOW = (0.4, 0.6)
-"""Frequencies of the `--pop` population inside this closed interval are tested by
-`--pop-het-test`."""
 
 
 def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
-    """Keep the frequencies inside `WINDOW`, which r997's `-popHetTest` uses."""
+    """Keep the frequencies inside `WINDOW` (closed), which `-popHetTest` uses."""
     return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 

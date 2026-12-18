@@ -1,13 +1,8 @@
 """Illumina GenomeStudio FinalReport files.
 
-Follows r997 `read_in_brlmm` for `-data i` (linkdatagen.pl L1680-1762, L1904-1937).
-Calls are kept as allele pairs (`AG`, `--`) on the Top strand until `match` recodes
-them against the annotation. Differences from r997: `-callDir` may be a directory or a
-file-name prefix (bug 18), and samples must report the same set of SNPs (r997 compares
-row counts only); `remove_ais` keeps the SNPs common to every sample.
-
-`linkdatagen run` identifies samples by the `Sample ID` column instead, so a file can
-hold several samples and file names do not matter there (see `parse_final_report`).
+Calls stay Top-strand allele pairs until `match` recodes them. Unlike r997, `-callDir`
+may be a directory or a prefix (bug 18), and samples must report the same SNP set
+(r997 compares row counts only).
 """
 
 import dataclasses
@@ -46,14 +41,11 @@ class FinalReport:
     hom: int
     het: int
     miss: int
-    indels: frozenset[str] = frozenset()
-    """SNPs with an insertion or deletion call in this sample (left out of `calls`)."""
+    indels: frozenset[str] = frozenset()  # left out of `calls`
 
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
-    """A sample's FinalReport: a file named in a whichSamplesList, or r997's
-    `_FinalReport<n>.txt` for a whichSamplesFile column number, inside `call_dir`
-    if it is a directory and after it as a prefix otherwise."""
+    """A sample's FinalReport, inside `call_dir` if a directory, else after it as prefix."""
     name = f"_FinalReport{entry}.txt" if isinstance(entry, int) else entry
     if Path(call_dir).is_dir():
         return Path(call_dir) / name
@@ -77,26 +69,19 @@ def column_indices(header: list[str]) -> tuple[int, int, int]:
 
 @dataclass
 class ParsedFinalReport:
-    """What one pass over a FinalReport gives: its samples, in file order, the calls
-    of the wanted ones, and how its positions compare with a reference."""
+    """One pass over a FinalReport: wanted samples' calls and a position comparison."""
 
     samples: dict[str, FinalReport]
-    """Calls of each sample that was wanted."""
-    names: tuple[str, ...]
-    """Every sample in the file, wanted or not."""
+    names: tuple[str, ...]  # every sample in the file, wanted or not
+    # Rows of the first sample at a reference SNP on its chromosome, and of those,
+    # rows at the reference position.
     compared: int = 0
-    """Rows of the file's first sample at a SNP of the reference, on its chromosome."""
     agreeing: int = 0
-    """Of those, rows at the reference position."""
-    skipped: set[str] = field(default_factory=set)
-    """Names of rows left out because the name is neither `rs` and digits nor a marker
-    of the reference."""
+    skipped: set[str] = field(default_factory=set)  # names neither rs-like nor passed
 
 
 @dataclass
 class _Calls:
-    """The calls of one sample while its file is being read."""
-
     calls: dict[str, str] = field(default_factory=dict)
     indels: set[str] = field(default_factory=set)
     rows: int = 0
@@ -105,12 +90,7 @@ class _Calls:
     miss: int = 0
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
-        """Add one row; False when the SNP was already seen for this sample, as a
-        call or an indel.
-
-        As in r997, a call row replaces an earlier call, and an indel row after a call
-        leaves the call in place. The run stops on any repeat, so it never uses that.
-        """
+        """Add one row. False when the SNP was already seen (call or indel)."""
         pair = a1 + a2
         repeated = snp in self.calls or snp in self.indels
         if "I" in pair or "D" in pair:
@@ -136,11 +116,7 @@ def compare_position(
     fields: list[str],
     place: list[int],
 ) -> None:
-    """Count one row in `parsed.compared`, and in `parsed.agreeing` when its position
-    is the reference's, if the SNP is in `reference` on the same chromosome.
-
-    `place` holds the `Chr` and `Position` column numbers.
-    """
+    """Count one row in `compared` and `agreeing`. `place` is the Chr and Position columns."""
     known = reference.get(snp)
     if known is None or known[1] is None:
         return
@@ -158,18 +134,10 @@ def parse_final_report(
     by_sample: bool = True,
     pass_through: Collection[str] | None = None,
 ) -> ParsedFinalReport:
-    """Read a FinalReport once, keeping SNPs that are not insertions or deletions
-    and are named like `rs123` or are in `pass_through`, for each sample in
-    `wanted` (every sample if None).
+    """Read a FinalReport once, keeping non-indel SNPs named `rs123` or in `pass_through`.
 
-    A file holds one or several samples, told apart by the `Sample ID` column
-    wherever it is. A file without that column is one sample, named from the file
-    name (`name_from_file`). With `by_sample` false, every row is one sample, as in
-    r997. `reference` maps SNP names to chromosome and position; rows of the file's
-    first sample are compared with it, when the file has `Chr` and `Position`.
-    `pass_through` names the SNPs with other names to keep, such as the `GSA-rs123`
-    or `1:103380393` probes of a Global Screening Array. It is the ids of a native
-    version-2 annotation, and is None for a legacy one, which keeps r997's rule.
+    Samples are told apart by `Sample ID` (else one sample named from the file).
+    `pass_through` (version-2 annotation IDs, None for legacy) keeps e.g. GSA probes.
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -222,7 +190,7 @@ def parse_final_report(
             )
             names.setdefault(sample)
             first_seen = sample if first_seen is None else first_seen
-            # A wanted sample is kept even when none of its rows are rs-like or annotation markers.
+            # A wanted sample is kept even when none of its rows are kept.
             kept = wanted is None or sample in wanted
             if kept:
                 accumulated.setdefault(sample, _Calls())
@@ -256,12 +224,7 @@ def read_final_report(path: Path) -> FinalReport:
 
 
 def name_from_file(path: Path) -> str:
-    """A sample's name from its FinalReport's file name, for a file with no `Sample ID`.
-
-    The compression suffix and the extension go, and the `FinalReport` part becomes
-    one separator, trimmed at the ends: `Proj_FinalReport_1.txt` gives `Proj_1` and
-    `P1.FinalReport.txt` gives `P1`.
-    """
+    """A sample name from the file name: `Proj_FinalReport_1.txt` gives `Proj_1`."""
     stem = COMPRESSION_SUFFIX.sub("", path.name)
     if Path(stem).suffix.lower() in FINAL_REPORT_SUFFIXES:
         stem = stem.rsplit(".", 1)[0]
@@ -269,13 +232,7 @@ def name_from_file(path: Path) -> str:
 
 
 def find_final_reports(spec: str) -> list[Path]:
-    """FinalReport files named by a folder, a file, or a file-name prefix.
-
-    A folder gives its files whose names contain `FinalReport`; a prefix, such as
-    `batch1/run3_`, gives the files in its folder that start with it and contain
-    `FinalReport`. Both are sorted by name and leave out hidden files and files
-    with extensions other than `.txt`, `.tsv`, `.gz` and `.bz2` (in any case).
-    """
+    """FinalReport files named by a folder, a file, or a file-name prefix, sorted."""
     path = Path(spec)
     if path.is_file():
         return [path]
@@ -308,13 +265,8 @@ def combine_final_reports(
 ) -> tuple[AlleleCalls, CallTallies]:
     """Merge per-sample reports into one SNP-by-sample matrix of allele pairs.
 
-    `override_hint` ends the stop on differing SNP sets, for callers without
-    `-removeAIS`. With `drop_indels`, a SNP with an insertion or deletion call in any
-    sample is an indel everywhere, so a `--` at it in another sample does not make the
-    SNP sets differ; r997 does not do this, and stops. The returned tallies are
-    r997's: rows counted per file as read, before the SNPs that `drop_indels` drops
-    and before `remove_ais` leaves out the SNPs that not every sample reports. The run
-    does not use them.
+    With `drop_indels` (unlike r997), an indel in any sample drops the SNP everywhere.
+    Tallies are r997's, counted per file before any SNP is dropped.
     """
     if drop_indels:
         indels = frozenset().union(*(r.indels for r in reports))

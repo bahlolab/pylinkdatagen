@@ -23,11 +23,11 @@ HAPMAP_POPULATIONS = (
     "YRI",
 )
 
+# Suffix of `Markers` columns that keep a numeric column's values as read.
 TEXT_SUFFIX = "_text"
-"""Suffix of `Markers` columns that keep a numeric column's values as read."""
 
+# Genotype code for a missing call. 0, 1 and 2 count copies of allele B.
 MISSING = -1
-"""Genotype code for a missing call; 0, 1 and 2 count copies of allele B."""
 
 
 class AnnotationFormat(StrEnum):
@@ -43,26 +43,18 @@ class AnnotationFormat(StrEnum):
 class Markers:
     """Annotated markers in annotation-file order.
 
-    `frame` has `id` (the key genotypes are matched on: probe ID for Affymetrix,
-    rs ID otherwise), `rsid`, `chrom` (without a `chr` prefix), `pos`, `cm`,
-    `allele_a`, `allele_b`, `snp_type`, `strand`, `topbot` and one frequency column
-    per population. Columns a format lacks are null. Frequencies are of
-    `freq_allele`, which is allele A in every legacy format. `pos`, `cm` and the
-    frequencies also appear as read, under the same name with `TEXT_SUFFIX`; the
-    version-2 reader keeps those copies for only the populations it is asked for,
-    and never for the sex-specific maps `cm_male` and `cm_female`.
+    `id` is the genotype key (probe ID for Affymetrix, rs ID otherwise). Columns a
+    format lacks are null. `pos`, `cm` and frequencies (of `freq_allele`) are also
+    kept as read under `<col>` + `TEXT_SUFFIX`.
     """
 
     frame: pl.DataFrame
     format: AnnotationFormat
     freq_allele: str = "A"
+    # Every marker ID of a filtered version-2 array annotation, None otherwise.
     unfiltered_ids: frozenset[str] | None = None
-    """Every marker ID of the annotation file, set by the reader of a version-2 array
-    annotation that `annot from-manifest` wrote, whose filters remove some markers
-    and which may name markers other than `rs123`; None otherwise."""
 
     def with_frame(self, frame: pl.DataFrame) -> "Markers":
-        """The same layout and frequency allele over a different frame."""
         return dataclasses.replace(self, frame=frame)
 
     def duplicate_id(self) -> str | None:
@@ -120,9 +112,7 @@ class Pedigree:
 class SampleMap:
     """Which genotype column (or file) holds each pedigree row's calls.
 
-    `columns[i]` is 0 when pedigree row i is not genotyped, otherwise a 1-based
-    column of the genotype matrix after the marker ID. `files[i]` is the call file
-    for row i when samples were given as a list of files.
+    `columns[i]` is 0 when row i is not genotyped, else a 1-based column after the ID.
     """
 
     columns: tuple[int, ...]
@@ -132,14 +122,23 @@ class SampleMap:
         """Pedigree rows with genotypes, in pedigree order (the output column order)."""
         return [i for i, column in enumerate(self.columns) if column != 0]
 
+    def genotyped_mask(self) -> np.ndarray:
+        return np.array(self.columns) != 0
+
+    def column_of_row(self) -> np.ndarray:
+        """Each row's genotype matrix column (its place in `genotyped()`), or -1."""
+        typed = self.genotyped_mask()
+        return np.where(typed, np.cumsum(typed) - 1, -1)
+
+    def columns_of(self, rows: np.ndarray) -> np.ndarray:
+        """Genotype matrix columns of the genotyped rows among `rows`."""
+        return np.flatnonzero(np.isin(self.genotyped(), rows))
+
 
 def subset_rows(
     markers: Markers, genotypes: Genotypes, keep: np.ndarray
 ) -> tuple[Markers, Genotypes]:
-    """Row-aligned markers and genotypes, keeping the rows where `keep` is true.
-
-    When every row is kept, the inputs are returned without a copy.
-    """
+    """Row-aligned markers and genotypes where `keep` is true (no copy if all are)."""
     if keep.all():
         return markers, genotypes
     frame = markers.frame.filter(pl.Series(keep))

@@ -1,7 +1,4 @@
-"""The `annot build` computation: read the inputs and build the annotation table.
-
-Nothing here writes files or prints; `annot.output` does that.
-"""
+"""The `annot build` computation: read the inputs and build the annotation table."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -22,11 +19,7 @@ from pylinkdatagen.resources.panel import panel_exclusions, read_panel_records
 
 @dataclass(frozen=True)
 class AnnotConfig:
-    """Inputs and header descriptions of one `annot build`.
-
-    `build` is the canonical build name. `panel_vcfs`, if any, are the full panel
-    files whose conflicting sites are dropped.
-    """
+    """Inputs and header descriptions of one `annot build`."""
 
     sites: tuple[Path, ...]
     genetic_map: Path
@@ -75,8 +68,7 @@ def build_pipeline(
 ) -> AnnotResult:
     """Read the sites, maps and panel, and build the annotation.
 
-    `on_conflicts`, if given, receives the panel exclusions as soon as they are
-    known, before the slower annotation build that can still fail.
+    `on_conflicts` gets the panel exclusions before the slower build that can fail.
     """
     sex_maps = {
         column: read_eagle_map(path)

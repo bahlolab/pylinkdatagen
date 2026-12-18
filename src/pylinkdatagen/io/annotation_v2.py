@@ -26,6 +26,9 @@ SEX_MAP_COLUMNS = ("cm_male", "cm_female")
 MAP_COLUMNS = ("cm", *SEX_MAP_COLUMNS)
 REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
 MAP_DECIMALS = 6
+MANIFEST_KEY = "manifest"  # header line of an array annotation from `from-manifest`
+MANIFEST_SHA256_KEY = "manifest_sha256"
+SOURCE_SHA256_KEY = "source_sha256"  # header line of a `convert-legacy` file
 LEGACY_ONLY_COLUMNS = ("snp_type", "strand", "topbot")
 
 

@@ -23,7 +23,7 @@ from pylinkdatagen.io.annotation import (
     region_mask,
     sniff_format,
 )
-from pylinkdatagen.io.annotation_v2 import COLUMNS, complement_text
+from pylinkdatagen.io.annotation_v2 import COLUMNS, SOURCE_SHA256_KEY, complement_text
 from pylinkdatagen.io.compressed import file_sha256
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import complement, top_strand_alleles
@@ -168,7 +168,7 @@ def header_lines(
         meta[key] = value
         if key == "panel":
             meta["source"] = path.name
-            meta["source_sha256"] = sha256
+            meta[SOURCE_SHA256_KEY] = sha256
             meta["ambiguous"] = "kept" if keep_ambiguous else "dropped"
             meta["non_rs_dropped"] = str(no_rs_id)
     return meta

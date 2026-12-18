@@ -25,6 +25,8 @@ from pylinkdatagen.io.annotation import (
     stop_if_maf_emptied,
 )
 from pylinkdatagen.io.annotation_v2 import (
+    MANIFEST_KEY,
+    SOURCE_SHA256_KEY,
     AnnotationHeader,
     complement_text,
     read_annotation_v2,
@@ -114,7 +116,7 @@ def is_array_annotation(markers: Markers) -> bool:
 
 def is_native_array(header: AnnotationHeader) -> bool:
     """Whether `annot from-manifest` wrote the file (it has `##manifest`)."""
-    return "manifest" in header.meta
+    return MANIFEST_KEY in header.meta
 
 
 def v2_array_annotation(
@@ -175,7 +177,7 @@ def warn_if_rsid_differs(
     differing = frame.filter(
         pl.col("rsid").is_not_null() & (pl.col("rsid") != pl.col("id"))
     )
-    if "source_sha256" not in header.meta or differing.is_empty():
+    if SOURCE_SHA256_KEY not in header.meta or differing.is_empty():
         return
     snp, rsid = differing.select("id", "rsid").row(0)
     warnings.warn(

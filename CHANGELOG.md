@@ -14,7 +14,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
-- The pedigree reader names the file and the line in its row messages and skips blank lines, so an extra newline at the end no longer stops the run. It takes the first line as a header only when its first field is exactly `FID` or `#FID`, or the line starts with `#`, so a first individual whose family ID starts with `FID` is kept (#195).
+- The pedigree reader names the file and the line in its row messages and skips blank lines, so an extra newline at the end no longer stops the run. It skips blank lines before the header, strips a UTF-8 byte order mark, and counts lines by newline only. It takes the first non-blank line as a header only when it starts with `#`, or its first field is `FID` (any case) and the line is not a valid data row (six fields with sex 0, 1 or 2), so a first individual whose family ID starts with or is `FID` is kept (#195).
 
 ## 0.2.0 (2026-12-18)
 

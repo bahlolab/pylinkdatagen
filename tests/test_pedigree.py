@@ -20,6 +20,8 @@ def write(tmp_path: Path, text: str, name: str = "fam.ped") -> Path:
     ("line", "rule", "expected"),
     [
         ("FID IID PID MID SEX AFF", "auto", True),
+        ("fid iid pid mid sex aff", "auto", True),
+        ("FID 1 0 0 1 2", "auto", False),
         ("#FID IID PID MID SEX AFF", "auto", True),
         ("FID1 a 0 0 1 2", "auto", False),
         ("FIDO a 0 0 1 2", "auto", False),
@@ -313,3 +315,75 @@ def test_read_pedigree_keeps_first_individual_with_fid_prefix(tmp_path: Path) ->
 
     # Assert
     assert frame.row(0) == ("FID1", "a", "0", "0", "1", "2")
+
+
+def test_read_pedigree_skips_blank_lines_before_header(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "\n  \n#FID IID PID MID SEX AFF\nf 1 0 0 1 2\nf 2 0 0 1\n")
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        pedigree.read_pedigree(path)
+
+    # Assert
+    assert f"{path} line 5 has 5 entries" in str(caught.value)
+    assert (
+        pedigree.read_pedigree(write(tmp_path, "\n#FID a\nf 1 0 0 1 2\n"), "yes").height
+        == 1
+    )
+    assert (
+        pedigree.read_pedigree(write(tmp_path, "\n\nf 1 0 0 1 2\n"), "legacy").height
+        == 1
+    )
+
+
+def test_read_pedigree_keeps_first_individual_named_fid(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "FID 1 0 0 1 2\nFID 2 0 0 2 1\n")
+
+    # Act
+    frame = pedigree.read_pedigree(path)
+
+    # Assert
+    assert frame["iid"].to_list() == ["1", "2"]
+
+
+def test_read_pedigree_strips_byte_order_mark(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "bom.ped"
+    path.write_bytes(b"\xef\xbb\xbfFID IID PID MID SEX AFF\nf 1 0 0 1 2\n")
+    bare = tmp_path / "bare.ped"
+    bare.write_bytes(b"\xef\xbb\xbff 1 0 0 1 2\n")
+
+    # Act
+    frame = pedigree.read_pedigree(path)
+
+    # Assert
+    assert frame.row(0) == ("f", "1", "0", "0", "1", "2")
+    assert pedigree.read_pedigree(bare)["fid"].to_list() == ["f"]
+
+
+def test_read_pedigree_counts_lines_by_newline_only(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "f 1 0 0 1 2\nf\x0c2 0 0 1\r\nf 3 0 0 1\n")
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        pedigree.read_pedigree(path)
+
+    # Assert
+    assert f"{path} line 2 has 7 entries" in str(caught.value) or "line 2" in str(
+        caught.value
+    )
+
+
+def test_read_sample_names_strips_byte_order_mark(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "names.txt"
+    path.write_bytes(b"\xef\xbb\xbfa name1\n")
+
+    # Act
+    names = pedigree.read_sample_names(path)
+
+    # Assert
+    assert names.name("f", "a") == "name1"

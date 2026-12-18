@@ -36,6 +36,22 @@ We ran the tool on the Platinum Pedigree (CEPH 1463, Porubsky et al., 2025) and 
 
 In all four runs on the Platinum Pedigree, the highest LOD score was at the correct locus. It was 1.204 for a dominant trait and 0.977 for a recessive trait. The DeepVariant and DRAGEN genotypes differed at 1 to 6 in 10,000 markers.
 
+### Unlikely genotypes
+
+MERLIN marks a genotype as unlikely when it passes the Mendel test but needs two recombinations close together. In these runs MERLIN marked 475 genotypes at 174 markers, where a marker counts once in each run. That is 102 in 10,000 selected markers in the 1000 Genomes families, and 12 in 10,000 in the Platinum Pedigree. `scripts/unlikely_genotypes.py` read each marker in the VCF records of the family. For the 1000 Genomes families it also read the calls that the project made before phasing.
+
+| Cause | 1000 Genomes | Platinum Pedigree |
+| --- | ---: | ---: |
+| Weak call: low depth or quality, unequal allele depths, or no call before phasing | 85 (67%) | 3 (6%) |
+| Every genotyped member is heterozygous | 13 (10%) | 12 (26%) |
+| An indel within 50 bp | 6 (5%) | 10 (21%) |
+| Segmental duplication | 8 (6%) | 3 (6%) |
+| Several unlikely markers together in one person | 2 (2%) | 0 |
+| A second alternative allele in the VCF record of the family | 0 | 2 (4%) |
+| No cause found | 13 (10%) | 17 (36%) |
+
+No cause is a fault of `linkdatagen run`. The 1000 Genomes families have more unlikely genotypes because the phased panel keeps genotypes with a weak call. In the Platinum Pedigree, the 17 without a cause are 7 different markers, and 2 of them are unlikely with both the DeepVariant and the DRAGEN calls. The generated MERLIN scripts remove unlikely genotypes before the linkage analysis.
+
 ## Calling routes
 
 We compared the [ways to get calls](wgs.md#getting-calls-at-every-panel-site) on chromosome 22 of the Platinum Pedigree. The last column compares the genotypes with the published truth set.

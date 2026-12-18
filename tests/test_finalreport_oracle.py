@@ -556,6 +556,17 @@ MAF_FAMILIES = [
     ),
 ]
 """Runs with `-minMAF` and `-maxMAF`, each on the annotation its own scenario wrote."""
+COMMON_SNPS_FAMILIES = [
+    Family(
+        "T_removeais_exact",
+        "illumina_famT_610_removeais_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_removeais_exact"),
+        args=("--common-snps",),
+    ),
+]
+"""The run with `-removeAIS` and `--common-snps`, which equal-sized reports leave as is."""
 READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
 """The `_exact` run that reads annotation names equal to rs names."""
 R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
@@ -917,7 +928,9 @@ def test_exact_runs_keep_genotypes_that_r997_loses_when_probe_ids_differ(
     assert r997_genotypes == {"1 1"}
 
 
-@pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.parametrize(
+    "family", [*MAF_FAMILIES, *COMMON_SNPS_FAMILIES], ids=lambda f: f.name
+)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
 def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(

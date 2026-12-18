@@ -301,6 +301,18 @@ steps = [
 # -minMAF and -maxMAF for `linkdatagen run --finalreport`, on the annotation of the
 # `_exact` scenarios so that both programs bin the same markers. r997 drops annotation
 # SNPs by the minor allele frequency of the chosen population before any selection.
+# -removeAIS for `linkdatagen run --finalreport --common-snps`, on the same exact annotation.
+# r997 drops the SNPs absent from any FinalReport when the samples report different
+# numbers of SNPs. These reports are equal in size, so the option must change nothing and
+# both programs must still agree byte for byte.
+[[scenario]]
+name = "illumina_famT_610_removeais_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -removeAIS -outputDir out",
+]
+
 [[scenario]]
 name = "illumina_famT_610_minmaf_exact"
 copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]

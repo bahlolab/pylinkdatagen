@@ -427,10 +427,21 @@ def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 
-def stop_if_regions_emptied(frame: pl.DataFrame, regions: Regions | None) -> None:
-    """Raise when `--regions` left no annotation marker."""
-    if regions and frame.is_empty():
+def stop_if_regions_emptied(
+    before: int, frame: pl.DataFrame, regions: Regions | None
+) -> None:
+    """Raise when `--regions` removed every one of `before` annotation markers."""
+    if regions and before and frame.is_empty():
         raise InputError("no annotation markers left after filtering")
+
+
+def on_chromosomes(
+    frame: pl.DataFrame, chromosomes: Collection[str] | None
+) -> pl.DataFrame:
+    """The rows on `chromosomes`, or all rows when `chromosomes` is None."""
+    if chromosomes is None:
+        return frame
+    return frame.filter(pl.col("chrom").is_in(list(chromosomes)))
 
 
 def filter_annotation(
@@ -446,23 +457,26 @@ def filter_annotation(
 ) -> Markers:
     """Apply r997's annotation filters, keeping file order and duplicate rows.
 
-    Regions and `chromosomes` (when given) come first, so the range check, the MAF
-    filter and the stop on an emptied annotation see only the rows a run uses.
+    The order is r997's: regions first, then the indel and ambiguous filter, the
+    `-popHetTest` window and the MAF filter, each on every remaining row. r997 drops
+    rows by chromosome only through regions, so rows on other chromosomes stay for
+    `dedupe_last`, and the caller then keeps `chromosomes` with `on_chromosomes`.
+    Given `chromosomes`, the range check and the stop on an emptied annotation look
+    only at the rows on them.
     """
     frame = usable(markers, pop).frame
+    before_regions = frame.height
     if regions:
         frame = in_regions(frame, regions)
-    if chromosomes is not None:
-        frame = frame.filter(pl.col("chrom").is_in(list(chromosomes)))
-    stop_if_regions_emptied(frame, regions)
+    stop_if_regions_emptied(before_regions, frame, regions)
     if markers.format is AnnotationFormat.ILLUMINA_LEGACY:
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
-    check_frequency_range(frame, pop)
+    check_frequency_range(on_chromosomes(frame, chromosomes), pop)
     if pop_het_test:
         frame = pop_het_window(frame, pop)
-    before = frame.height
+    before = on_chromosomes(frame, chromosomes).height
     frame = filter_maf(frame, pop, min_maf, max_maf)
-    stop_if_maf_emptied(before, frame, min_maf, max_maf)
+    stop_if_maf_emptied(before, on_chromosomes(frame, chromosomes), min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

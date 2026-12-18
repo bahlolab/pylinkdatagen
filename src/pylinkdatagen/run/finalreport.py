@@ -23,10 +23,12 @@ from pylinkdatagen.io.annotation import (
     filter_maf,
     has_rs_id,
     in_regions,
+    on_chromosomes,
     read_annotation,
     sniff_format,
     stop_if_maf_emptied,
     stop_if_regions_emptied,
+    usable,
 )
 from pylinkdatagen.io.annotation_v2 import (
     AnnotationHeader,
@@ -164,24 +166,31 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    frame = frame.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X))
+    positions = position_table(frame)
+    # r997 drops rows by chromosome only through `--regions`, so rows on Y or MT stay
+    # for the dedupe, as in the Perl; the checks below look at the used rows only.
+    before_regions = frame.height
     if regions:
         frame = in_regions(frame, regions)
-    stop_if_regions_emptied(frame, regions)
+    stop_if_regions_emptied(before_regions, frame, regions)
     # The range check reads the stored frequencies of every row a run can use, so its
     # message quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(frame, pop)
+    check_frequency_range(on_chromosomes(frame, AUTOSOMES_AND_X), pop)
     markers = allele_a_frequencies(markers.with_frame(frame), header)
-    before = markers.frame.height
+    before = on_chromosomes(markers.frame, AUTOSOMES_AND_X).height
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
-    stop_if_maf_emptied(before, frame, min_maf, max_maf)
+    stop_if_maf_emptied(
+        before, on_chromosomes(frame, AUTOSOMES_AND_X), min_maf, max_maf
+    )
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    markers = dedupe_last(markers.with_frame(frame))
-    markers = dataclasses.replace(markers, unfiltered_ids=everything)
+    markers = keep_used_chromosomes(dedupe_last(markers.with_frame(frame)))
+    markers = dataclasses.replace(
+        markers, unfiltered_ids=everything, positions=positions
+    )
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header
 
@@ -252,16 +261,17 @@ def legacy_array_annotation(
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
-    markers = dedupe_last(
-        filter_annotation(
-            markers,
-            pop,
-            regions=regions,
-            chromosomes=AUTOSOMES_AND_X,
-            min_maf=min_maf,
-            max_maf=max_maf,
-        )
+    positions = position_table(usable(markers, pop).frame)
+    filtered = filter_annotation(
+        markers,
+        pop,
+        regions=regions,
+        chromosomes=AUTOSOMES_AND_X,
+        min_maf=min_maf,
+        max_maf=max_maf,
     )
+    markers = keep_used_chromosomes(dedupe_last(filtered))
+    markers = dataclasses.replace(markers, positions=positions)
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},
         columns=tuple(markers.frame.columns),
@@ -293,9 +303,21 @@ def position_share(compared: int, agreeing: int) -> float | None:
     return agreeing / compared
 
 
-def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
-    frame = markers.frame
+def position_table(frame: pl.DataFrame) -> dict[str, tuple[str, int | None]]:
+    """Chromosome and position by marker ID; a repeated ID keeps its last row."""
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
+
+
+def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
+    """The annotation's positions before `--regions`, else those of `markers`."""
+    if markers.positions is not None:
+        return markers.positions
+    return position_table(markers.frame)
+
+
+def keep_used_chromosomes(markers: Markers) -> Markers:
+    """The markers on autosomes and X, after repeated IDs kept their last row."""
+    return markers.with_frame(on_chromosomes(markers.frame, AUTOSOMES_AND_X))
 
 
 def warn_of_build(off_build: dict[Path, tuple[int, float]], build: str) -> None:

@@ -22,6 +22,7 @@ from pylinkdatagen.io.annotation_v2 import (
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
 from pylinkdatagen.model import Markers
 from pylinkdatagen.run.finalreport import (
+    MIN_POSITIONS_COMPARED,
     FinalReportWarning,
     array_annotation,
     read_files,
@@ -1887,3 +1888,80 @@ def read_with_maf(
     return array_annotation(
         path, "CEU", min_maf=options.get("min_maf"), max_maf=options.get("max_maf")
     )
+
+
+def test_a_narrow_region_keeps_the_full_position_reference(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: 120 markers on chromosome 1, and a region that holds only five
+    positioned(inputs, shift=0)
+    markers, _ = array_annotation(inputs["annot"], "CEU", regions={"1": [(1, 5000)]})
+    report = inputs["reports"] / "P1.FinalReport.txt"
+
+    # Act
+    found = read_files([report], {"P1"}, markers)
+
+    # Assert
+    assert markers.frame.height == 5
+    assert found.positions_compared == SNPS
+    assert found.positions_compared > MIN_POSITIONS_COMPARED
+
+
+def test_a_marker_whose_last_row_is_on_y_is_lost_as_in_r997(tmp_path: Path) -> None:
+    # Arrange: rs7 on chromosome 1 and again on Y, without --regions
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 710, ("A", "C"), chrom="Y"),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs8"]
+
+
+def test_a_marker_whose_last_row_is_on_y_is_lost_in_a_legacy_annotation(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [
+        columns,
+        f"rs7\trs7\t1\t*\t0.1\t700\tA/G\t0.4\t{na}",
+        f"rs7\trs7\tY\t*\t0.2\t710\tA/G\t0.4\t{na}",
+        f"rs8\trs8\t1\t*\t0.3\t800\tA/G\t0.4\t{na}",
+    ]
+    path = tmp_path / "legacy.txt"
+    path.write_text("\n".join(rows) + "\n")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs8"]
+
+
+def test_regions_over_rows_with_no_frequency_report_no_usable_snps(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the one row has equal alleles, so no row is usable before the regions
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "A"))]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert "contains no usable SNPs" in str(refused.value)

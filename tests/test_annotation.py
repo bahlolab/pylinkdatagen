@@ -270,7 +270,9 @@ def test_hapmap2_files_only_have_four_populations():
         annotation.check_hapmap2_population(Path("annotHapMap2U.txt"), "TSI")
 
 
-def test_filter_annotation_checks_the_range_before_the_pop_het_window(tmp_path):
+def test_filter_annotation_checks_the_range_before_the_pop_het_window(
+    tmp_path: Path,
+) -> None:
     # Arrange: a frequency of 1.6 is outside the 0.4 to 0.6 window that would drop it
     path = tmp_path / "annot.txt"
     path.write_text(UNIVERSAL.read_text().replace("\t0.6\t", "\t1.6\t", 1))

@@ -12,7 +12,7 @@ provisional cause from fixed rules. It needs `bcftools` on PATH for `evidence`.
   uv run scripts/unlikely_genotypes.py list --families F --out O
   uv run scripts/unlikely_genotypes.py sample --out O --n 60 --seed 79
   uv run scripts/unlikely_genotypes.py evidence --families F --out O \\
-      [--segdup genomicSuperDups.txt.gz] [--annot annotation.tsv.gz] [--raw-url TEMPLATE]
+      [--segdup genomicSuperDups.txt.gz] [--raw-url TEMPLATE]
   uv run scripts/unlikely_genotypes.py classify --out O
   uv run scripts/unlikely_genotypes.py report --out O
 
@@ -20,37 +20,52 @@ Layout read under `--families`: `<case>/merlin_<subped>/merlin_<chr>_<stem>.{che
 ped,dat,map}`, `kg/<case>.bcf` for the 1000 Genomes cases and `data/CEPH1463.GRCh38.*.oa.vcf.gz`
 for the Platinum Pedigree cases. Chromosome 23 is X. Markers are named
 `chrom:pos:ref:alt`. `--raw-url` is a template with `{chrom}`, for the public NYGC raw
-joint call set, read by region over HTTPS; it is optional.
+joint call set, read by region over HTTPS; it is optional. Members of a sub-pedigree that
+have no sample in a VCF are left out of the read and counted in the evidence.
+
+An item is one (case, sub-pedigree, marker). Genotypes are compared as sets of allele
+bases, so phase does not matter and a haploid `C` equals `C/C`. Alleles are matched after
+trimming the shared suffix and prefix of REF and ALT.
 
 Classification (first rule that fires gives the cause; all rules that fire are listed in
 `flags`). The first three are faults of `linkdatagen run` and are kept apart:
 
-  pipeline_allele_coding  no family VCF record at the position has the marker's REF and ALT
-  pipeline_deletion       the person carries a deletion or SV that spans the marker position
-                          while the marker genotype was kept
-  pipeline_selection      another record at the same position has an ALT carried by a member
-  raw_call_missing        (1000 Genomes, with the raw call set) an unlikely person's raw
-                          genotype is missing while the family BCF has one
-  panel_differs_from_raw  both are present and differ, as unphased allele bases
-  low_depth               the person's DP is below MIN_DP or GQ below MIN_GQ (raw call set
+  pipeline_allele_coding  records exist at the position but none holds the marker's REF and
+                          ALT among its alleles
+  pipeline_deletion       an unlikely person carries a deletion or SV allele (END, else
+                          SVLEN) that spans the marker position while the genotype was kept
+  pipeline_selection      a member carries an ALT allele that is not the marker's, in the
+                          marker's own multiallelic record or in another record at the position
+  raw_call_missing        (1000 Genomes, with the raw call set) a raw record holds the marker
+                          but an unlikely person's raw genotype is missing while the family
+                          BCF has one
+  panel_differs_from_raw  both genotypes are present and their allele sets differ
+  low_depth               the person's DP is below MIN_DP or GQ below MIN_GQ (the raw record
                           first, then the family VCF)
   allele_imbalance        a het call with minor AD fraction below MIN_HET_FRACTION, or a hom
-                          call with other-allele AD fraction of MAX_HOM_OTHER or more
+                          or haploid call with other-allele AD fraction of MAX_HOM_OTHER or
+                          more
   all_typed_heterozygous  at least MIN_TYPED_HET members are typed in the sub-pedigree and
                           all are heterozygous (the MERLIN ped), a pattern of a collapsed
                           duplication
-  nearby_indel            an indel, deletion or symbolic record within INDEL_WINDOW bp
+  nearby_indel            a member carries an indel, deletion or symbolic allele of a record
+                          within INDEL_WINDOW bp
   segmental_duplication   the position lies in a segmental duplication interval
-  person_cluster          the person has CLUSTER_MIN or more unlikely markers that are
-                          neighbours in the selected marker order (a real recombination
-                          pattern or a cell-line artefact; the data cannot tell which)
+  person_cluster          an unlikely person of the item has CLUSTER_MIN or more unlikely
+                          markers in a row of adjacent selected markers (a real
+                          recombination pattern or a cell-line artefact; the data cannot
+                          tell which)
   unexplained             no rule fired
   evidence_failed         the family VCF read failed, or the raw read failed and no rule
                           fired; the error text is in the evidence and the report counts
                           these items. They are never called unexplained.
 
-`evidence` and `classify` cover every distinct (case, marker) item. `sample` marks the
-subset to read by hand: all Platinum Pedigree items and at least `--n` 1000 Genomes items.
+Two flags are listed in `flags` and never give the cause: `raw_no_matching_record` (the
+raw call set has no record that holds the marker, so the comparison is skipped) and
+`nearby_indel_uncarried` (an indel allele within the window that no member carries).
+
+`evidence` and `classify` cover every distinct item. `sample` marks the subset to read by
+hand: all Platinum Pedigree items and at least `--n` 1000 Genomes items.
 MERLIN files are `<case>/merlin_<subped>/merlin_<chr>_<stem>.*`; the stem is the case's
 pedigree name and need not equal the folder's sub-pedigree.
 """
@@ -86,13 +101,34 @@ MERLIN_STEM = r"merlin_(\d+)_(.+)\."
 CHECK_ERR = re.compile(MERLIN_STEM + r"check\.err$")
 MAP_FILE = re.compile(MERLIN_STEM + r"map$")
 KG = "1000 Genomes"
+FLAG_ONLY = ("raw_no_matching_record", "nearby_indel_uncarried")
+TEXT_COLUMNS = {
+    name: pl.String
+    for name in (
+        "case",
+        "subped",
+        "stem",
+        "family",
+        "person",
+        "persons",
+        "chrom",
+        "marker",
+        "cluster",
+        "cause",
+        "flags",
+        "family_error",
+        "raw_error",
+        "raw_status",
+    )
+}
+"""Columns that are always text, so a chromosome `X` or an ID of digits is never a number."""
 PIPELINE_FAULTS = ("pipeline_allele_coding", "pipeline_deletion", "pipeline_selection")
 PP_VCF = {
     "pp_dv": "CEPH1463.GRCh38.deepvariant.glnexus.oa.vcf.gz",
     "pp_dragen": "CEPH1463.GRCh38.illumina-dragen.oa.vcf.gz",
 }
 RAW_URL = (
-    "http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/"
+    "https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/"
     "working/20201028_3202_raw_GT_with_annot/"
     "20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_{chrom}.recalibrated_variants.vcf.gz"
 )
@@ -110,6 +146,13 @@ UNLIKELY_SCHEMA = {
 
 
 # --- helpers ------------------------------------------------------------------------
+
+
+def read_table(path: Path) -> pl.DataFrame:
+    """Read a tab-separated table of this script with the text columns kept as text."""
+    columns = pl.read_csv(path, separator="\t", n_rows=0).columns
+    overrides = {c: t for c, t in TEXT_COLUMNS.items() if c in columns}
+    return pl.read_csv(path, separator="\t", schema_overrides=overrides)
 
 
 def chrom_label(code: str) -> str:
@@ -223,11 +266,44 @@ def add_clusters(
                 current += 1
             ids[marker] = f"{case}.{subped}.{chrom}.{current}"
             previous = index
+        runs = person_run_sizes(group, order)
         out.append(
-            group.with_columns(pl.col("marker").replace_strict(ids).alias("cluster"))
+            group.with_columns(
+                pl.col("marker").replace_strict(ids).alias("cluster"),
+                pl.struct("person", "marker")
+                .map_elements(
+                    lambda s, runs=runs: runs[(s["person"], s["marker"])],
+                    return_dtype=pl.Int64,
+                )
+                .alias("person_run_size"),
+            )
         )
-    schema = {**UNLIKELY_SCHEMA, "cluster": pl.String}
+    schema = {**UNLIKELY_SCHEMA, "cluster": pl.String, "person_run_size": pl.Int64}
     return pl.concat(out) if out else pl.DataFrame(schema=schema)
+
+
+def person_run_sizes(
+    group: pl.DataFrame, order: dict[str, int]
+) -> dict[tuple[str, str], int]:
+    """For each (person, marker) the length of the run of adjacent selected markers.
+
+    A run is a stretch of markers that are all unlikely for that person and follow one
+    another in the selected marker order. A marker with no place in the order is a run of one.
+    """
+    sizes: dict[tuple[str, str], int] = {}
+    for person, rows in group.group_by("person"):
+        name = str(person[0])
+        markers = rows["marker"].unique().to_list()
+        known = sorted((m for m in markers if m in order), key=lambda m: order[m])
+        runs: list[list[str]] = []
+        for marker in known:
+            if runs and order[marker] - order[runs[-1][-1]] == 1:
+                runs[-1].append(marker)
+            else:
+                runs.append([marker])
+        sizes.update({(name, m): len(run) for run in runs for m in run})
+        sizes.update({(name, m): 1 for m in markers if m not in order})
+    return sizes
 
 
 def selected_orders(
@@ -260,13 +336,18 @@ def count_tables(
         orient="row",
     )
     by_case = (
-        unlikely.group_by("case", "subped")
-        .agg(pl.len().alias("genotypes"), pl.col("marker").n_unique().alias("markers"))
+        selected.group_by("case", "subped")
+        .agg(pl.col("selected").sum())
         .join(
-            selected.group_by("case", "subped").agg(pl.col("selected").sum()),
+            unlikely.group_by("case", "subped").agg(
+                pl.len().alias("genotypes"),
+                pl.col("marker").n_unique().alias("markers"),
+            ),
             on=["case", "subped"],
             how="left",
         )
+        .with_columns(pl.col("genotypes", "markers").fill_null(0))
+        .select("case", "subped", "genotypes", "markers", "selected")
         .with_columns(
             (pl.col("genotypes") / pl.col("selected") * 10_000)
             .round(2)
@@ -314,25 +395,26 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 
 def distinct_items(unlikely: pl.DataFrame) -> pl.DataFrame:
-    """One row per distinct (case, marker), numbered as `item`; persons are joined.
+    """One row per distinct (case, sub-pedigree, marker), numbered as `item`.
 
-    The sub-pedigree, stem and cluster are those of the first row of the item.
+    The persons of the item are those unlikely in that sub-pedigree, and
+    `person_run_max` is the longest run of adjacent unlikely markers of any of them.
     """
     items = (
         unlikely.sort("case", "subped", "chrom", "pos", "person")
-        .group_by("case", "marker", maintain_order=True)
+        .group_by("case", "subped", "marker", maintain_order=True)
         .agg(
-            pl.col("subped").first(),
             pl.col("stem").first(),
             pl.col("chrom").first(),
             pl.col("pos").first(),
             pl.col("person").unique(maintain_order=True).str.join(","),
             pl.col("cluster").first(),
+            pl.col("person_run_size").max().alias("person_run_max"),
             pl.col("ratio").min(),
         )
         .rename({"person": "persons"})
     )
-    return items.sort("case", "chrom", "pos").with_row_index("item", offset=1)
+    return items.sort("case", "chrom", "pos", "subped").with_row_index("item", offset=1)
 
 
 def mark_items(items: pl.DataFrame, n: int, seed: int) -> pl.DataFrame:
@@ -360,9 +442,7 @@ def mark_items(items: pl.DataFrame, n: int, seed: int) -> pl.DataFrame:
 
 def cmd_sample(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    unlikely = pl.read_csv(
-        out / "unlikely.tsv", separator="\t", schema_overrides={"chrom": pl.String}
-    )
+    unlikely = read_table(out / "unlikely.tsv")
     items = mark_items(distinct_items(unlikely), args.n, args.seed)
     items.write_csv(out / "sample.tsv", separator="\t")
     print(f"{items.height} items, {items['marked'].sum()} marked for reading by hand")
@@ -471,49 +551,120 @@ def parse_record_line(line: str, tags: list[str]) -> dict[str, object]:
     }
 
 
+def header_samples(header: tuple[str, ...]) -> list[str]:
+    """The sample names of a VCF header's `#CHROM` line."""
+    for line in header:
+        if line.startswith("#CHROM"):
+            return line.split("\t")[9:]
+    return []
+
+
+def split_members(header: tuple[str, ...], members: list[str]) -> tuple[list[str], int]:
+    """The members that have a sample in the header, and how many were left out."""
+    have = set(header_samples(header))
+    kept = [m for m in members if m in have]
+    return kept, len(members) - len(kept)
+
+
 def query_records(
     source: str, chrom: str, pos: int, window: int, members: list[str]
-) -> tuple[list[dict[str, object]], str | None]:
+) -> tuple[list[dict[str, object]], str | None, int]:
     """Records of a VCF, BCF or URL within `window` bp of `pos`, for the given members.
 
-    The second value is None on success, else the first line of the error. A contig that
-    the file lacks is an error, not an empty result.
+    Returns the records, None or the first line of the error, and the number of members
+    with no sample in the file (they are left out of the query). A contig that the file
+    lacks is an error, not an empty result.
     """
     header, error = read_header(source)
     if error:
-        return [], error
+        return [], error, 0
+    kept, left_out = split_members(header, members)
     names = contig_names(list(header))
     if chrom not in names:
-        return [], f"contig {chrom} not in the header"
+        return [], f"contig {chrom} not in the header", left_out
+    if not kept:
+        return [], "no member has a sample in the header", left_out
     tags = format_tags(list(header))
     cells = f"[\\t%SAMPLE{CELL_SEP}" + CELL_SEP.join(f"%{t}" for t in tags) + "]"
     fmt = f"%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO{cells}\\n"
     region = f"{names[chrom]}:{max(pos - window, 1)}-{pos + window}"
     lines, error = run_bcftools(
-        ["query", "-s", ",".join(members), "-r", region, "-f", fmt, source]
+        ["query", "-s", ",".join(kept), "-r", region, "-f", fmt, source]
     )
-    return [parse_record_line(line, tags) for line in lines], error
+    return [parse_record_line(line, tags) for line in lines], error, left_out
+
+
+def alt_alleles(rec: dict[str, object]) -> list[str]:
+    return str(rec["alt"]).split(",")
+
+
+def trim_alleles(pos: int, ref: str, alt: str) -> tuple[int, str, str]:
+    """Trim the shared suffix, then the shared prefix, of REF and ALT; shift POS to match."""
+    while len(ref) > 1 and len(alt) > 1 and ref[-1] == alt[-1]:
+        ref, alt = ref[:-1], alt[:-1]
+    shift = 0
+    while len(ref) > 1 and len(alt) > 1 and ref[0] == alt[0]:
+        ref, alt = ref[1:], alt[1:]
+        shift += 1
+    return pos + shift, ref, alt
+
+
+def matching_allele(rec: dict[str, object], pos: int, ref: str, alt: str) -> int | None:
+    """The index of the ALT allele of `rec` that is the marker `pos`, `ref`, `alt`, or None.
+
+    Records are compared after trimming, so `AT` to `CT` at 100 matches the marker `A:C`.
+    """
+    for index, candidate in enumerate(alt_alleles(rec), start=1):
+        if candidate.startswith("<") or candidate == "*":
+            continue
+        trimmed = trim_alleles(int(rec["pos"]), str(rec["ref"]), candidate)  # type: ignore[call-overload]
+        if trimmed == (pos, ref, alt):
+            return index
+    return None
+
+
+def find_matching(
+    records: list[dict[str, object]], pos: int, ref: str, alt: str
+) -> tuple[dict[str, object], int] | None:
+    """The first record that holds the marker as one of its ALT alleles, with the index."""
+    for rec in records:
+        index = matching_allele(rec, pos, ref, alt)
+        if index is not None:
+            return rec, index
+    return None
 
 
 def marker_genotypes(
     records: list[dict[str, object]], pos: int, ref: str, alt: str, persons: list[str]
 ) -> dict[str, str]:
-    """Each person's genotype at the marker as sorted allele bases (`A/C`), `.` if none.
+    """Each person's genotype at the marker as the sorted distinct allele bases, `.` if none.
 
-    Only the record at `pos` with the marker's REF and ALT counts. The comparison of two
-    sources is on these strings, so phase and allele numbering do not matter.
+    The record is the one that holds the marker among its ALT alleles (see
+    `matching_allele`). Its REF is written as the marker's REF and its matching ALT as the
+    marker's ALT, so a diploid `A/C` and a haploid `C` compare as allele sets and phase
+    and allele numbering do not matter.
     """
     out = {p: "." for p in persons}
-    for rec in records:
-        alleles = [str(rec["ref"]), *str(rec["alt"]).split(",")]
-        if int(rec["pos"]) != pos or alleles[0] != ref or alt not in alleles:  # type: ignore[call-overload]
-            continue
-        for person in persons:
-            gt = str(rec["samples"].get(person, {}).get("GT", "."))  # type: ignore[attr-defined]
-            parts = re.split(r"[/|]", gt)
-            if all(a.isdigit() and int(a) < len(alleles) for a in parts):
-                out[person] = "/".join(sorted(alleles[int(a)] for a in parts))
+    found = find_matching(records, pos, ref, alt)
+    if not found:
+        return out
+    rec, own = found
+    alleles = [str(rec["ref"]), *alt_alleles(rec)]
+
+    def base(index: int) -> str:
+        return ref if index == 0 else alt if index == own else alleles[index]
+
+    for person in persons:
+        gt = str(rec["samples"].get(person, {}).get("GT", "."))  # type: ignore[attr-defined]
+        parts = re.split(r"[/|]", gt)
+        if all(a.isdigit() and int(a) < len(alleles) for a in parts):
+            out[person] = "/".join(sorted({base(int(a)) for a in parts}))
     return out
+
+
+def allele_set(genotype: str) -> frozenset[str]:
+    """The allele bases of a genotype text; `.` gives the empty set."""
+    return frozenset() if genotype == "." else frozenset(genotype.split("/"))
 
 
 def overlaps_any(chrom: str, pos: int, intervals: pl.DataFrame) -> bool:
@@ -539,27 +690,6 @@ def read_segdup(path: Path) -> pl.DataFrame:
     )
 
 
-def read_annot_positions(path: Path, chrom: str) -> set[int]:
-    """Positions of one chromosome in an annotation file (`chr` and `pos` columns)."""
-    frame = pl.read_csv(
-        path,
-        separator="\t",
-        comment_prefix="##",
-        infer_schema=False,
-        truncate_ragged_lines=True,
-    )
-    frame = frame.rename({c: c.lstrip("#") for c in frame.columns})
-    lower = {c.lower(): c for c in frame.columns}
-    chr_col = next(lower[k] for k in ("chr", "chrom", "chromosome") if k in lower)
-    pos_col = next(lower[k] for k in ("pos", "position") if k in lower)
-    rows = frame.filter(pl.col(chr_col).str.replace("^chr", "") == chrom)
-    return set(rows[pos_col].cast(pl.Int64).to_list())
-
-
-def is_snv(rec: dict[str, object]) -> bool:
-    return len(str(rec["ref"])) == 1 and len(str(rec["alt"])) == 1
-
-
 def family_vcf(families: Path, case: str) -> Path:
     """The family VCF of a case, under the layout of `families_prep.sbatch`."""
     if case.startswith("kg_"):
@@ -576,10 +706,11 @@ def merlin_stem(families: Path, item: dict[str, object]) -> Path:
 
 
 def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, object]:
-    """Evidence for one item as a flat dict of scalars and JSON strings.
+    """Evidence for one item (one case, sub-pedigree and marker) as a flat dict.
 
     `family_error` and `raw_error` hold the first line of the error when a read failed,
-    and `raw_status` is `skipped`, `ok` or `failed`.
+    `raw_status` is `skipped`, `ok` or `failed`, and `left_out_family` and `left_out_raw`
+    count the members of the sub-pedigree that have no sample in that file.
     """
     families = Path(str(ctx["families"]))
     case, chrom = str(item["case"]), str(item["chrom"])
@@ -592,7 +723,7 @@ def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, o
     members = sorted(genotypes[marker])
     persons = str(item["persons"]).split(",")
     shown = [marker, *nbrs["neighbours"]]  # type: ignore[misc]
-    records, family_error = query_records(
+    records, family_error, left_out = query_records(
         str(family_vcf(families, case)), chrom, pos, RECORD_WINDOW, members
     )
     n_typed, n_het = het_counts(genotypes[marker])
@@ -604,48 +735,39 @@ def collect_item(item: dict[str, object], ctx: dict[str, object]) -> dict[str, o
         **{k: v for k, v in nbrs.items() if k != "neighbours"},
         "family_records": json.dumps(records),
         "family_error": family_error or "",
+        "left_out_family": left_out,
         "family_gt": json.dumps(marker_genotypes(records, pos, ref, alt, persons)),
         "raw_records": "[]",
         "raw_gt": "{}",
         "raw_status": "skipped",
         "raw_error": "",
+        "left_out_raw": 0,
     }
     if ctx.get("raw_url") and case.startswith("kg_"):
         raw = str(ctx["raw_url"]).format(chrom=f"chr{chrom}")
-        raw_records, raw_error = query_records(raw, chrom, pos, 0, members)
+        raw_records, raw_error, raw_left_out = query_records(
+            raw, chrom, pos, 0, members
+        )
         out["raw_records"] = json.dumps(raw_records)
         out["raw_gt"] = json.dumps(
             marker_genotypes(raw_records, pos, ref, alt, persons)
         )
         out["raw_status"] = "failed" if raw_error else "ok"
         out["raw_error"] = raw_error or ""
+        out["left_out_raw"] = raw_left_out
     segdup = ctx.get("segdup")
     out["segdup"] = (
         overlaps_any(chrom, pos, segdup) if isinstance(segdup, pl.DataFrame) else None
     )
-    annot = ctx.get("annot_positions", {}).get(chrom)  # type: ignore[union-attr]
-    if annot is None:
-        out["annot_has_marker"], out["removed_near"] = None, None
-    else:
-        out["annot_has_marker"] = pos in annot
-        snvs = {r["pos"] for r in records if is_snv(r) and r["filter"] in {"PASS", "."}}
-        out["removed_near"] = len(snvs - annot)
     return out
 
 
 def cmd_evidence(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    items = pl.read_csv(
-        out / "sample.tsv", separator="\t", schema_overrides={"chrom": pl.String}
-    )
+    items = read_table(out / "sample.tsv")
     ctx: dict[str, object] = {"families": args.families, "raw_url": args.raw_url}
     if args.segdup:
         ctx["segdup"] = read_segdup(Path(args.segdup))
-    if args.annot:
-        ctx["annot_positions"] = {
-            c: read_annot_positions(Path(args.annot), c)
-            for c in items["chrom"].unique().to_list()
-        }
     rows = [collect_item(item, ctx) for item in items.iter_rows(named=True)]
     pl.DataFrame(rows, infer_schema_length=None).write_csv(
         out / "evidence.tsv", separator="\t"
@@ -657,16 +779,19 @@ def cmd_evidence(args: argparse.Namespace) -> None:
 # --- classify -----------------------------------------------------------------------
 
 
-def alt_alleles(rec: dict[str, object]) -> list[str]:
-    return str(rec["alt"]).split(",")
-
-
 def deletion_end(rec: dict[str, object], alt: str) -> int | None:
-    """The last position a deletion allele removes, or None when `alt` is no deletion."""
+    """The last position a deletion allele removes, or None when `alt` is no deletion.
+
+    A symbolic `<DEL>` ends at INFO `END`, or else at POS plus the length of `SVLEN`.
+    """
     pos, ref = int(rec["pos"]), str(rec["ref"])  # type: ignore[call-overload]
-    if alt in {"<DEL>", "<DEL:ME>"} or alt.startswith("<DEL"):
-        end = re.search(r"(?:^|;)END=(\d+)", str(rec["info"]))
-        return int(end.group(1)) if end else pos
+    info = str(rec["info"])
+    if alt.startswith("<DEL"):
+        end = re.search(r"(?:^|;)END=(\d+)", info)
+        if end:
+            return int(end.group(1))
+        svlen = re.search(r"(?:^|;)SVLEN=(-?\d+)", info)
+        return pos + abs(int(svlen.group(1))) if svlen else pos
     if alt != "*" and not alt.startswith("<") and len(alt) < len(ref):
         return pos + len(ref) - 1
     return None
@@ -679,78 +804,190 @@ def carried(gt: str) -> set[int]:
 
 def spanning_deletion(
     records: list[dict[str, object]], pos: int, persons: list[str]
-) -> bool:
-    """Whether a listed person carries a deletion allele that spans `pos` (not at `pos`)."""
+) -> list[dict[str, object]]:
+    """The records with a deletion allele that spans `pos` (not at `pos`) and a listed carrier."""
+    hits = []
     for rec in records:
         for index, alt in enumerate(alt_alleles(rec), start=1):
             end = deletion_end(rec, alt)
             if end is None or not (int(rec["pos"]) < pos <= end):  # type: ignore[call-overload]
                 continue
-            for person in persons:
-                gt = str(rec["samples"].get(person, {}).get("GT", ""))  # type: ignore[attr-defined]
-                if index in carried(gt):
-                    return True
-    return False
+            cells = rec["samples"]
+            if any(
+                index in carried(str(cells.get(p, {}).get("GT", ""))) for p in persons
+            ):  # type: ignore[attr-defined]
+                hits.append(rec)
+                break
+    return hits
 
 
 def other_allele_at_position(
     records: list[dict[str, object]], pos: int, ref: str, alt: str, members: list[str]
-) -> bool:
-    """Whether another record at `pos` has an ALT carried by any member."""
+) -> list[dict[str, object]]:
+    """The records at `pos` with an ALT allele, other than the marker's, that a member carries.
+
+    A record that holds the marker's ALT among its ALT alleles is the marker's own record:
+    it counts only when a member carries one of its other ALT alleles.
+    """
+    hits = []
     for rec in records:
-        if int(rec["pos"]) != pos or (rec["ref"], rec["alt"]) == (ref, alt):  # type: ignore[call-overload]
+        if int(rec["pos"]) != pos:  # type: ignore[call-overload]
             continue
-        if any(carried(str(s.get("GT", ""))) for s in rec["samples"].values()):  # type: ignore[attr-defined]
-            return True
-    return False
+        own = matching_allele(rec, pos, ref, alt)
+        for person, cell in rec["samples"].items():  # type: ignore[attr-defined]
+            others = carried(str(cell.get("GT", ""))) - ({own} if own else set())
+            if person in members and others:
+                hits.append(rec)
+                break
+    return hits
 
 
 def allele_coding_fault(
     records: list[dict[str, object]], pos: int, ref: str, alt: str
-) -> bool:
-    """True when records exist at `pos` but none has the marker's REF and ALT."""
+) -> list[dict[str, object]]:
+    """The records at `pos` when none holds the marker's alleles (after trimming), else none."""
     at = [r for r in records if int(r["pos"]) == pos]  # type: ignore[call-overload]
-    if not at or not ref or not alt:
-        return False
-    return not any(r["ref"] == ref and alt in alt_alleles(r) for r in at)
+    if not at or not ref or not alt or find_matching(records, pos, ref, alt):
+        return []
+    return at
 
 
 def depth_flags(
-    records: list[dict[str, object]], pos: int, persons: list[str]
+    records: list[dict[str, object]],
+    pos: int,
+    ref: str,
+    alt: str,
+    persons: list[str],
 ) -> tuple[bool, bool]:
-    """(low_depth, allele_imbalance) from DP, GQ and AD of the persons at `pos`."""
+    """(low_depth, allele_imbalance) from DP, GQ and AD of the persons at the marker's record.
+
+    A haploid genotype (males on X) is tested like a homozygote. An AD list shorter than
+    the allele index, or with missing entries, skips the AD test.
+    """
+    found = find_matching(records, pos, ref, alt)
+    if not found:
+        return False, False
     low, imbalance = False, False
-    for rec in (r for r in records if int(r["pos"]) == pos):  # type: ignore[call-overload]
-        for person in persons:
-            cell: dict[str, str] = rec["samples"].get(person, {})  # type: ignore[attr-defined]
-            dp, gq = cell.get("DP", "."), cell.get("GQ", ".")
-            low |= (dp.isdigit() and int(dp) < MIN_DP) or (
-                gq.isdigit() and int(gq) < MIN_GQ
-            )
-            ad = [int(a) for a in cell.get("AD", "").split(",") if a.isdigit()]
-            alleles = [
-                int(a) for a in re.split(r"[/|]", cell.get("GT", "")) if a.isdigit()
-            ]
-            if len(ad) >= 2 and sum(ad) > 0 and len(alleles) == 2:
-                if alleles[0] != alleles[1]:
-                    imbalance |= (
-                        min(ad[alleles[0]], ad[alleles[1]]) / sum(ad) < MIN_HET_FRACTION
-                    )
-                else:
-                    imbalance |= (sum(ad) - ad[alleles[0]]) / sum(ad) >= MAX_HOM_OTHER
+    for person in persons:
+        cell: dict[str, str] = found[0]["samples"].get(person, {})  # type: ignore[attr-defined]
+        dp, gq = cell.get("DP", "."), cell.get("GQ", ".")
+        low |= (dp.isdigit() and int(dp) < MIN_DP) or (
+            gq.isdigit() and int(gq) < MIN_GQ
+        )
+        ad = [int(a) if a.isdigit() else None for a in cell.get("AD", "").split(",")]
+        total = sum(a for a in ad if a is not None)
+        parts = re.split(r"[/|]", cell.get("GT", ""))
+        if not parts or not all(a.isdigit() for a in parts) or total == 0:
+            continue
+        a0, a1 = int(parts[0]), int(parts[-1])
+        if max(a0, a1) >= len(ad) or ad[a0] is None or ad[a1] is None:
+            continue
+        if a0 != a1:
+            imbalance |= min(ad[a0], ad[a1]) / total < MIN_HET_FRACTION  # type: ignore[type-var]
+        else:
+            imbalance |= (total - ad[a0]) / total >= MAX_HOM_OTHER  # type: ignore[operator]
     return low, imbalance
 
 
-def nearby_indel(records: list[dict[str, object]], pos: int) -> bool:
-    """Whether a non-SNV record lies within INDEL_WINDOW bp of `pos`, at other positions too."""
-    return any(
-        not is_snv(r) and abs(int(r["pos"]) - pos) <= INDEL_WINDOW for r in records
-    )  # type: ignore[call-overload]
+def is_indel_allele(rec: dict[str, object], allele: str) -> bool:
+    """Whether an ALT allele is symbolic, `*`, or differs in length from REF."""
+    return (
+        allele.startswith("<") or allele == "*" or len(allele) != len(str(rec["ref"]))
+    )
 
 
-def classify_item(
-    row: dict[str, object], cluster_sizes: dict[str, int]
-) -> tuple[str, list[str]]:
+def nearby_indel(
+    records: list[dict[str, object]], pos: int, members: list[str]
+) -> tuple[bool, bool]:
+    """(carried, uncarried): indel alleles within INDEL_WINDOW bp that a member carries, or not.
+
+    SNV alleles never count, so the marker's own SNV allele is left out. The marker's own
+    record counts through its indel alleles (for example `A G,AG`).
+    """
+    carried_hit, uncarried = False, False
+    for rec in records:
+        if abs(int(rec["pos"]) - pos) > INDEL_WINDOW:  # type: ignore[call-overload]
+            continue
+        for index, allele in enumerate(alt_alleles(rec), start=1):
+            if not is_indel_allele(rec, allele):
+                continue
+            cells = rec["samples"]
+            if any(
+                index in carried(str(cell.get("GT", "")))
+                for person, cell in cells.items()  # type: ignore[attr-defined]
+                if person in members
+            ):
+                carried_hit = True
+            else:
+                uncarried = True
+    return carried_hit, uncarried
+
+
+def describe_record(rec: dict[str, object]) -> str:
+    """A record and the genotypes of its samples, for the report."""
+    cells = rec["samples"]
+    gts = ", ".join(f"{p}={c.get('GT', '.')}" for p, c in cells.items())  # type: ignore[attr-defined]
+    return f"{rec['pos']} {rec['ref']}>{rec['alt']} {rec['filter']} ({gts})"
+
+
+def pipeline_hits(row: dict[str, object]) -> dict[str, list[dict[str, object]]]:
+    """The family records that fire each pipeline-fault rule for an item."""
+    marker, pos = str(row["marker"]), int(row["pos"])  # type: ignore[call-overload]
+    _, _, ref, alt = parse_marker(marker)
+    persons = str(row["persons"]).split(",")
+    family = json.loads(str(row["family_records"]))
+    members = sorted(
+        next(iter(json.loads(str(row["neighbour_genotypes"])).values()), {})
+    )
+    return {
+        "pipeline_allele_coding": allele_coding_fault(family, pos, ref, alt),
+        "pipeline_deletion": spanning_deletion(family, pos, persons),
+        "pipeline_selection": other_allele_at_position(family, pos, ref, alt, members),
+    }
+
+
+def pipeline_detail(row: dict[str, object]) -> str:
+    """For each pipeline rule that fires: the record and the genotypes that fired it."""
+    parts = []
+    for rule, records in pipeline_hits(row).items():
+        if records:
+            parts.append(f"{rule}: " + " | ".join(describe_record(r) for r in records))
+    return "; ".join(parts)
+
+
+def raw_comparison(
+    row: dict[str, object], persons: list[str]
+) -> tuple[bool, bool, bool]:
+    """(raw_call_missing, panel_differs_from_raw, raw_no_matching_record).
+
+    Only when the raw read worked. With no raw record that holds the marker (after
+    trimming) only the third is true and the comparison is skipped. Otherwise a missing
+    raw genotype while the panel has one is `raw_call_missing`, and two present genotypes
+    with different allele sets are `panel_differs_from_raw`.
+    """
+    if row.get("raw_status") != "ok":
+        return False, False, False
+    _, pos, ref, alt = parse_marker(str(row["marker"]))
+    raw_records = json.loads(str(row.get("raw_records") or "[]"))
+    if not find_matching(raw_records, pos, ref, alt):
+        return False, False, True
+    family = json.loads(str(row.get("family_gt") or "{}"))
+    raw = json.loads(str(row.get("raw_gt") or "{}"))
+    pairs = [(family.get(p, "."), raw.get(p, ".")) for p in persons]
+    missing = any(r == "." and f != "." for f, r in pairs)
+    differs = any(
+        r != "." and f != "." and allele_set(r) != allele_set(f) for f, r in pairs
+    )
+    return missing, differs, False
+
+
+def het_counts(genotypes: dict[str, str]) -> tuple[int, int]:
+    """(typed members, heterozygous members) from MERLIN `a/b` genotypes; 0 is untyped."""
+    typed = [g.split("/") for g in genotypes.values() if "0" not in g.split("/")]
+    return len(typed), sum(1 for a in typed if len(a) == 2 and a[0] != a[1])
+
+
+def classify_item(row: dict[str, object]) -> tuple[str, list[str]]:
     """The cause of one item and every rule that fired, from the rules in the module doc."""
     marker, pos = str(row["marker"]), int(row["pos"])  # type: ignore[call-overload]
     _, _, ref, alt = parse_marker(marker)
@@ -760,67 +997,44 @@ def classify_item(
     members = sorted(
         next(iter(json.loads(str(row["neighbour_genotypes"])).values()), {})
     )
-    fired = {
-        "pipeline_allele_coding": allele_coding_fault(family, pos, ref, alt),
-        "pipeline_deletion": spanning_deletion(family, pos, persons),
-        "pipeline_selection": other_allele_at_position(family, pos, ref, alt, members),
-    }
-    fired["raw_call_missing"], fired["panel_differs_from_raw"] = raw_comparison(
-        row, persons
-    )
-    low, imbalance = depth_flags(raw or family, pos, persons)
+    fired = {rule: bool(hits) for rule, hits in pipeline_hits(row).items()}
+    missing, differs, no_match = raw_comparison(row, persons)
+    fired["raw_call_missing"], fired["panel_differs_from_raw"] = missing, differs
+    source = raw if find_matching(raw, pos, ref, alt) else family
+    low, imbalance = depth_flags(source, pos, ref, alt, persons)
     fired["low_depth"] = low
     fired["allele_imbalance"] = imbalance
     typed, het = int(row.get("n_typed") or 0), int(row.get("n_het") or 0)
     fired["all_typed_heterozygous"] = typed >= MIN_TYPED_HET and het == typed
-    fired["nearby_indel"] = nearby_indel(family, pos)
+    near, near_uncarried = nearby_indel(family, pos, members)
+    fired["nearby_indel"] = near
     fired["segmental_duplication"] = bool(row.get("segdup"))
-    fired["person_cluster"] = cluster_sizes.get(str(row["cluster"]), 1) >= CLUSTER_MIN
+    fired["person_cluster"] = int(row.get("person_run_max") or 1) >= CLUSTER_MIN
+    fired["raw_no_matching_record"] = no_match
+    fired["nearby_indel_uncarried"] = near_uncarried
     flags = [name for name, hit in fired.items() if hit]
+    causes = [f for f in flags if f not in FLAG_ONLY]
     if row.get("family_error"):
         return "evidence_failed", ["evidence_failed", *flags]
-    if flags:
-        return flags[0], flags
+    if causes:
+        return causes[0], flags
     return (
         "evidence_failed" if row.get("raw_status") == "failed" else "unexplained"
-    ), []
-
-
-def raw_comparison(row: dict[str, object], persons: list[str]) -> tuple[bool, bool]:
-    """(raw_call_missing, panel_differs_from_raw) for the unlikely persons.
-
-    Only when the raw read worked. Genotypes are compared as sorted allele bases, so
-    phase and allele numbering do not matter. Missing means the raw genotype is absent
-    while the panel has one; differs means both are present and not equal.
-    """
-    if row.get("raw_status") != "ok":
-        return False, False
-    family = json.loads(str(row.get("family_gt") or "{}"))
-    raw = json.loads(str(row.get("raw_gt") or "{}"))
-    pairs = [(family.get(p, "."), raw.get(p, ".")) for p in persons]
-    missing = any(r == "." and f != "." for f, r in pairs)
-    differs = any(r != "." and f != "." and r != f for f, r in pairs)
-    return missing, differs
-
-
-def het_counts(genotypes: dict[str, str]) -> tuple[int, int]:
-    """(typed members, heterozygous members) from MERLIN `a/b` genotypes; 0 is untyped."""
-    typed = [g.split("/") for g in genotypes.values() if "0" not in g.split("/")]
-    return len(typed), sum(1 for a in typed if len(a) == 2 and a[0] != a[1])
+    ), flags
 
 
 def person_detail(row: dict[str, object]) -> str:
     """Per unlikely person: panel and raw genotype, with DP, GQ and AD of the raw call."""
     family = json.loads(str(row.get("family_gt") or "{}"))
     raw = json.loads(str(row.get("raw_gt") or "{}"))
-    _, pos, ref, _ = parse_marker(str(row["marker"]))
-    cells = {}
-    for rec in json.loads(str(row.get("raw_records") or "[]")):
-        if int(rec["pos"]) == pos and rec["ref"] == ref:
-            cells = rec["samples"]
+    _, pos, ref, alt = parse_marker(str(row["marker"]))
+    found = find_matching(
+        json.loads(str(row.get("raw_records") or "[]")), pos, ref, alt
+    )
+    cells = found[0]["samples"] if found else {}
     parts = []
     for person in str(row["persons"]).split(","):
-        c = cells.get(person, {})
+        c = cells.get(person, {})  # type: ignore[attr-defined]
         parts.append(
             f"{person}: panel {family.get(person, '.')}, raw {raw.get(person, '.')}, "
             f"DP {c.get('DP', '.')}, GQ {c.get('GQ', '.')}, AD {c.get('AD', '.')}"
@@ -830,16 +1044,10 @@ def person_detail(row: dict[str, object]) -> str:
 
 def cmd_classify(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    evidence = pl.read_csv(
-        out / "evidence.tsv", separator="\t", schema_overrides={"chrom": pl.String}
-    )
-    unlikely = pl.read_csv(out / "unlikely.tsv", separator="\t")
-    sizes = dict(
-        unlikely.group_by("cluster").agg(pl.col("marker").n_unique()).iter_rows()
-    )
+    evidence = read_table(out / "evidence.tsv")
     causes, flags = [], []
     for row in evidence.iter_rows(named=True):
-        cause, fired = classify_item(row, sizes)
+        cause, fired = classify_item(row)
         causes.append(cause)
         flags.append(",".join(fired))
     result = evidence.with_columns(
@@ -876,11 +1084,9 @@ def cause_table(classified: pl.DataFrame) -> pl.DataFrame:
 
 def cmd_report(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    classified = pl.read_csv(
-        out / "classified.tsv", separator="\t", schema_overrides={"chrom": pl.String}
-    )
-    by_case = pl.read_csv(out / "counts_by_case.tsv", separator="\t")
-    unlikely = pl.read_csv(out / "unlikely.tsv", separator="\t")
+    classified = read_table(out / "classified.tsv")
+    by_case = read_table(out / "counts_by_case.tsv")
+    unlikely = read_table(out / "unlikely.tsv")
     labelled = by_case.with_columns(
         pl.col("case").map_elements(group_of, return_dtype=pl.String).alias("group")
     )
@@ -895,8 +1101,15 @@ def cmd_report(args: argparse.Namespace) -> None:
             .alias("per_10k_selected")
         )
     )
-    faults = classified.filter(pl.col("cause").is_in(PIPELINE_FAULTS))
-    pairs = unlikely.select("case", "marker").unique().height
+    with_rule = classified.filter(
+        pl.col("flags").fill_null("").str.contains("pipeline_")
+    )
+    detail_rule = pl.Series(
+        "record_and_genotypes",
+        [pipeline_detail(r) for r in with_rule.iter_rows(named=True)],
+        dtype=pl.String,
+    )
+    pairs = unlikely.select("case", "subped", "marker").unique().height
     marked = classified.filter(pl.col("marked"))
     failed = classified.filter(
         (pl.col("family_error").fill_null("") != "")
@@ -904,13 +1117,15 @@ def cmd_report(args: argparse.Namespace) -> None:
     )
     raw_based = classified.filter(pl.col("marked") & pl.col("cause").is_in(RAW_CAUSES))
     detail = pl.Series(
-        "per_person", [person_detail(r) for r in raw_based.iter_rows(named=True)]
+        "per_person",
+        [person_detail(r) for r in raw_based.iter_rows(named=True)],
+        dtype=pl.String,
     )
     summary = (
-        f"{unlikely.height} unlikely genotypes at {pairs} distinct (case, marker) pairs; "
-        f"all {classified.height} were classified, {marked.height} are marked for reading "
-        f"by hand, and {failed.height} had a failed read (cause `evidence_failed` unless "
-        "another rule fired).\n"
+        f"{unlikely.height} unlikely genotypes at {pairs} distinct (case, sub-pedigree, "
+        f"marker) items; all {classified.height} were classified, {marked.height} are "
+        f"marked for reading by hand, and {failed.height} had a failed read (cause "
+        "`evidence_failed` unless another rule fired).\n"
     )
     show = ["item", "case", "chrom", "pos", "marker", "persons", "cause", "flags"]
     lines = [
@@ -925,12 +1140,16 @@ def cmd_report(args: argparse.Namespace) -> None:
         md_table(cause_table(classified)),
         "## All items by case and cause\n",
         md_table(classified.group_by("case", "cause").len().sort("case", "cause")),
-        "## Pipeline faults in the sample\n",
-        md_table(faults.select(*show))
-        if faults.height
-        else "No item fired a pipeline-fault rule.\n",
+        "## Items with a pipeline rule\n",
+        md_table(
+            with_rule.select(
+                "item", "case", "subped", "marker", "persons", "cause"
+            ).with_columns(detail_rule)
+        )
+        if with_rule.height
+        else "No item fired a pipeline rule.\n",
         "## Largest clusters\n",
-        md_table(pl.read_csv(out / "counts_clusters.tsv", separator="\t").head(15)),
+        md_table(read_table(out / "counts_clusters.tsv").head(15)),
         "## Items with a failed read\n",
         md_table(failed.select(*show, "family_error", "raw_error"))
         if failed.height
@@ -984,7 +1203,6 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--segdup", help="BED or UCSC genomicSuperDups table (optional)"
             )
-            p.add_argument("--annot", help="annotation file of the run (optional)")
             p.add_argument(
                 "--raw-url",
                 default=None,

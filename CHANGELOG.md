@@ -12,6 +12,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
 
+### Fixed
+
+- With `--finalreport`, `--regions` now drops annotation rows before a repeated marker keeps its last row, as r997 does, so the last row inside the regions is used. The frequency range check, the `--min-maf` and `--max-maf` filter and the stop on an emptied annotation now see only autosomal and X rows inside `--regions` on both routes. The range check runs before the `--pop-het-test` window, and the run settings reject a `min_maf` or `max_maf` outside 0 to 0.5 or a minimum above the maximum (#PR).
+
 ## 0.2.0 (2026-12-18)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

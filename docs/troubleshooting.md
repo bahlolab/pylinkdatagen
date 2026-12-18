@@ -19,6 +19,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `annotation markers have no REF allele` | The annotation is for array data. Use one for sequencing data. |
 | `has no genetic position` or `has a smaller genetic position than` | Correct the `cm` column, or build the annotation again. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
+| `min_maf must be a number from 0 to 0.5`, `max_maf must be a number from 0 to 0.5` or `min_maf must be at most max_maf` | Give `--min-maf` and `--max-maf` values from 0 to 0.5, with the minimum not above the maximum. The message comes from a caller that builds the run settings in code. The command line reports the same mistakes as an option error. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
 | `holds no individual` | The pedigree file is empty, or it has only a header or blank lines. Give a file with one row of the six pedigree columns for each individual. |
 | `is not a readable VCF or BCF file` | The file is not a VCF or BCF, or it is empty, cut short or not readable. Read its header with `bcftools view -h <file>`. If that fails, write the file again. |

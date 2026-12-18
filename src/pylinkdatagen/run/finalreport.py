@@ -13,16 +13,20 @@ from pathlib import Path
 
 import polars as pl
 
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
+    Regions,
     check_frequency_range,
     dedupe_last,
     filter_annotation,
     filter_maf,
     has_rs_id,
+    in_regions,
     read_annotation,
     sniff_format,
     stop_if_maf_emptied,
+    stop_if_regions_emptied,
 )
 from pylinkdatagen.io.annotation_v2 import (
     AnnotationHeader,
@@ -79,12 +83,20 @@ class FinalReportReport:
 
 
 def array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
 ) -> tuple[Markers, AnnotationHeader]:
-    """A legacy Illumina or version-2 array annotation as the markers of a run."""
+    """A legacy Illumina or version-2 array annotation as the markers of a run.
+
+    As r997 does, `regions` and the MAF options drop rows before a repeated marker ID
+    keeps its last row, so the last row inside the regions wins.
+    """
     fmt = sniff_format(path)
     if fmt is AnnotationFormat.LINKDATAGEN:
-        return v2_array_annotation(path, pop, min_maf, max_maf)
+        return v2_array_annotation(path, pop, min_maf, max_maf, regions)
     if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
         raise InputError(
             f"{path} is not an array annotation for --finalreport "
@@ -92,7 +104,7 @@ def array_annotation(
             "original LINKDATAGEN, such as annotIllumina/annot610.txt, or a "
             "version-2 one made by `linkdatagen annot convert-legacy`"
         )
-    return legacy_array_annotation(path, pop, min_maf, max_maf)
+    return legacy_array_annotation(path, pop, min_maf, max_maf, regions)
 
 
 def check_array_population(pop: str, populations: Collection[str]) -> None:
@@ -118,12 +130,17 @@ def is_native_array(header: AnnotationHeader) -> bool:
 
 
 def v2_array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
 ) -> tuple[Markers, AnnotationHeader]:
     """A version-2 array annotation as markers, frequencies of allele A.
 
-    Filtered as r997 does for `-data i`, with the MAF filter on the allele-A frequency
-    before dedupe, so a marker is kept or dropped exactly as r997 does for the same text.
+    Filtered as r997 does for `-data i`, with the regions and the MAF filter on the
+    allele-A frequency before dedupe, so a marker is kept or dropped exactly as r997
+    does for the same text.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -147,8 +164,12 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    # The range check reads the stored frequencies of every usable row, so its message
-    # quotes the file and does not depend on `min_maf` or `max_maf`.
+    frame = frame.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X))
+    if regions:
+        frame = in_regions(frame, regions)
+    stop_if_regions_emptied(frame, regions)
+    # The range check reads the stored frequencies of every row a run can use, so its
+    # message quotes the file and does not depend on `min_maf` or `max_maf`.
     check_frequency_range(frame, pop)
     markers = allele_a_frequencies(markers.with_frame(frame), header)
     before = markers.frame.height
@@ -219,7 +240,11 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
 
 
 def legacy_array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
 ) -> tuple[Markers, AnnotationHeader]:
     """The original Illumina annotation, filtered as r997 does for `-data i`.
 
@@ -228,7 +253,14 @@ def legacy_array_annotation(
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
     markers = dedupe_last(
-        filter_annotation(markers, pop, min_maf=min_maf, max_maf=max_maf)
+        filter_annotation(
+            markers,
+            pop,
+            regions=regions,
+            chromosomes=AUTOSOMES_AND_X,
+            min_maf=min_maf,
+            max_maf=max_maf,
+        )
     )
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},

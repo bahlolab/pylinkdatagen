@@ -7,7 +7,7 @@ rather than `-chip` (avoids bug 28). An empty result is an error for every layou
 
 import re
 import warnings
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -318,7 +318,11 @@ def stop_if_maf_emptied(
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
-    """Raise on a frequency outside [0, 1]. Run before the MAF filter (divergence 55)."""
+    """Raise on a frequency outside [0, 1] in `frame`.
+
+    Call it on the rows that remain after the region and chromosome filters and before
+    the MAF filter and `pop_het_window` (divergence 55).
+    """
     out_of_range = frame.filter(~pl.col(pop).is_between(0, 1))
     if out_of_range.height:
         raise InputError(
@@ -423,25 +427,39 @@ def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 
+def stop_if_regions_emptied(frame: pl.DataFrame, regions: Regions | None) -> None:
+    """Raise when `--regions` left no annotation marker."""
+    if regions and frame.is_empty():
+        raise InputError("no annotation markers left after filtering")
+
+
 def filter_annotation(
     markers: Markers,
     pop: str,
     *,
     regions: Regions | None = None,
+    chromosomes: Collection[str] | None = None,
     min_maf: float | None = None,
     max_maf: float | None = None,
     pop_het_test: bool = False,
     keep_ambiguous: bool = False,
 ) -> Markers:
-    """Apply r997's annotation filters, keeping file order and duplicate rows."""
+    """Apply r997's annotation filters, keeping file order and duplicate rows.
+
+    Regions and `chromosomes` (when given) come first, so the range check, the MAF
+    filter and the stop on an emptied annotation see only the rows a run uses.
+    """
     frame = usable(markers, pop).frame
     if regions:
         frame = in_regions(frame, regions)
+    if chromosomes is not None:
+        frame = frame.filter(pl.col("chrom").is_in(list(chromosomes)))
+    stop_if_regions_emptied(frame, regions)
     if markers.format is AnnotationFormat.ILLUMINA_LEGACY:
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
+    check_frequency_range(frame, pop)
     if pop_het_test:
         frame = pop_het_window(frame, pop)
-    check_frequency_range(frame, pop)
     before = frame.height
     frame = filter_maf(frame, pop, min_maf, max_maf)
     stop_if_maf_emptied(before, frame, min_maf, max_maf)

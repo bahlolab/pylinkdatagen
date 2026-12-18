@@ -181,6 +181,22 @@ class RunConfig:
     def region_chromosomes(self) -> tuple[str, ...] | None:
         return tuple(self.regions) if self.regions else None
 
+    def __post_init__(self) -> None:
+        """Stop on a `min_maf` or `max_maf` outside 0 to 0.5, or `min_maf` above
+        `max_maf`, whichever caller built the config."""
+        for name, value in (("min_maf", self.min_maf), ("max_maf", self.max_maf)):
+            if value is not None and not 0.0 <= value <= 0.5:
+                raise InputError(f"{name} must be a number from 0 to 0.5; got {value}")
+        if (
+            self.min_maf is not None
+            and self.max_maf is not None
+            and self.min_maf > self.max_maf
+        ):
+            raise InputError(
+                f"min_maf must be at most max_maf; got {self.min_maf} and "
+                f"{self.max_maf}"
+            )
+
     @property
     def resolved_min_dist(self) -> float:
         """`min_dist`, or r997's default for `binsize` when not given (0 is valid)."""
@@ -303,7 +319,11 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
     """The annotation: version-2 for VCFs, an array annotation for FinalReports."""
     if config.final_reports:
         return array_annotation(
-            config.annotation, config.pop, config.min_maf, config.max_maf
+            config.annotation,
+            config.pop,
+            config.min_maf,
+            config.max_maf,
+            config.regions,
         )
     return read_annotation_v2(config.annotation, text_populations=(config.pop,))
 
@@ -642,19 +662,17 @@ def run_pipeline(
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
         check_population(raw.header, config.pop)
-        usable = apply_maf_options(
-            filter_chromosomes(raw.markers, config.pop, config.regions),
-            config.pop,
-            config,
-        )
+        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         # The annotation is the largest object of a run; let each copy go as soon as
         # the next one exists.
         raw = dataclasses.replace(raw, markers=release(raw.markers))
         require_markers(usable.frame)
-        markers, dropped_par = drop_pseudoautosomal(
+        kept, dropped_par = drop_pseudoautosomal(
             usable, raw.header.meta.get("build", "")
         )
         usable = release(usable)
+        markers = apply_maf_options(kept, config.pop, config)
+        kept = release(kept)
         require_map_order(markers.frame, str(config.annotation))
         if (
             config.pop_het_test is not None

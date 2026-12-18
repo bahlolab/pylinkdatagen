@@ -14,8 +14,13 @@ from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import filter_maf
-from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    AnnotationHeader,
+    write_annotation_v2,
+)
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
+from pylinkdatagen.model import Markers
 from pylinkdatagen.run.finalreport import (
     FinalReportWarning,
     array_annotation,
@@ -907,7 +912,7 @@ def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **{option: 0.3})
+        read_with_maf(path, {option: 0.3})
 
     # Assert
     assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
@@ -927,7 +932,7 @@ def test_maf_options_that_remove_every_array_marker_are_named_in_the_error(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **extra)
+        read_with_maf(path, extra)
 
     # Assert
     assert named in str(refused.value)
@@ -1702,7 +1707,7 @@ def test_maf_option_keeps_the_boundary_markers_r997_keeps(
     )
 
     # Act
-    kept = array_annotation(path, "CEU", **{option: threshold})[0].frame["id"]
+    kept = read_with_maf(path, {option: threshold})[0].frame["id"]
 
     # Assert
     assert kept.to_list() == expected
@@ -1721,7 +1726,7 @@ def test_a_legacy_frequency_out_of_range_is_a_stop_with_a_maf_option(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **{option: 0.3})
+        read_with_maf(path, {option: 0.3})
 
     # Assert
     assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
@@ -1789,3 +1794,96 @@ def test_a_version_2_array_file_without_manifest_keeps_only_rs_names(
 
     # Assert
     assert markers.frame["id"].to_list() == ["rs1"]
+
+
+def test_a_duplicate_across_a_region_edge_keeps_the_last_row_inside_the_regions(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 lies outside the region, so r997 stores the earlier one
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 5000, ("A", "C")),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700, 800]
+
+
+def test_a_legacy_duplicate_across_a_region_edge_keeps_the_last_row_inside(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [
+        columns,
+        f"rs7\trs7\t1\t*\t0.1\t700\tA/G\t0.4\t{na}",
+        f"rs7\trs7\t1\t*\t0.2\t5000\tA/G\t0.4\t{na}",
+    ]
+    path = tmp_path / "legacy.txt"
+    path.write_text("\n".join(rows) + "\n")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700]
+
+
+@pytest.mark.divergence(55)
+def test_a_bad_frequency_on_a_row_outside_the_run_does_not_stop_an_array_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs9 is on Y and rs10 is outside the region; both have frequency 1.7
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs9", 900, ("A", "C"), ceu=1.7, chrom="Y"),
+            v2_row("rs10", 9000, ("A", "C"), ceu=1.7),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", min_maf=0.1, regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs7"]
+
+
+def test_run_config_rejects_a_maf_range_that_the_cli_would_refuse() -> None:
+    # Arrange
+    from pylinkdatagen.run.pipeline import RunConfig
+
+    def build(min_maf: float | None = None, max_maf: float | None = None) -> RunConfig:
+        return RunConfig(
+            Path("p.ped"), (), Path("a.tsv.gz"), "CEU", min_maf=min_maf, max_maf=max_maf
+        )
+
+    # Act and assert
+    with pytest.raises(InputError, match="min_maf must be a number from 0 to 0.5"):
+        build(min_maf=0.7)
+    with pytest.raises(InputError, match="max_maf must be a number from 0 to 0.5"):
+        build(max_maf=float("nan"))
+    with pytest.raises(InputError, match="min_maf must be at most max_maf"):
+        build(min_maf=0.3, max_maf=0.2)
+
+
+def read_with_maf(
+    path: Path, options: dict[str, float]
+) -> tuple[Markers, AnnotationHeader]:
+    """`array_annotation` for CEU with `min_maf` and `max_maf` given by name."""
+    return array_annotation(
+        path, "CEU", min_maf=options.get("min_maf"), max_maf=options.get("max_maf")
+    )

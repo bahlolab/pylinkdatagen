@@ -93,15 +93,15 @@ An array annotation has no panel alleles: the columns `ref` and `alt` are presen
 
 `linkdatagen annot convert-legacy` and `linkdatagen run --finalreport` read one kind of file from the original Perl LINKDATAGEN: the legacy Illumina annotation, such as `annot610.txt`. No other original layout is accepted. The code can parse the Affymetrix and the universal (MPS) layouts, which the tests use to compare with the Perl, but both commands stop with an error on them.
 
-A legacy Illumina file is tab-separated and has one header line. The reader uses that line to recognise the layout, so its first field must be `Probe_set_ID` and one field must be named `SNP_type`. It reads the rows after it by position, not by name, and stops if a row does not have exactly the columns below. The columns are, in this order:
+A legacy Illumina file is tab-separated and has one header line. The reader uses that line to recognise the layout, so its first field must be `Probe_set_ID` and one field must be named `SNP_type`. It reads the rows after it by position, not by name, The number of fields comes from the first data row. The reader stops if that number is not the number of columns below, or if a later row has more fields. A later row with fewer fields is accepted, and its missing fields are empty. The columns are, in this order:
 
-1. the probe ID (the reader names this column `rsid`);
-2. the rs name (the reader names this column `id`);
-3. the chromosome, with or without a `chr` prefix, which the reader removes;
-4. the strand;
-5. the genetic position, from HapMap II;
-6. the position, on GRCh37;
-7. `SNP_type`, two alleles such as `T/G`. The tool complements both alleles when they are out of alphabetical order, to get the Top-strand alleles;
+1. the probe ID (`rsid`, the name the reader gives this column);
+2. the rs name (`id`, the name the reader gives this column);
+3. the chromosome (`chrom`), with or without a `chr` prefix, which the reader removes;
+4. the strand (`strand`);
+5. the genetic position (`cm`), from HapMap II;
+6. the position (`pos`), on GRCh37;
+7. the alleles (`SNP_type`), two alleles such as `T/G`. The tool complements both alleles when they are out of alphabetical order, to get the Top-strand alleles;
 8. one frequency for each of the 11 HapMap populations `CEU`, `ASW`, `CHB`, `CHD`, `GIH`, `JPT`, `LWK`, `MEX`, `MKK`, `TSI` and `YRI`, in that order. Each is the frequency of allele A.
 
 A position, genetic position or frequency that is not a number is missing. The files write these as `NA` or `-`, and a chromosome of `---` is missing too.
@@ -117,4 +117,4 @@ It writes the frequencies of allele B as one minus the source text, calculated i
 
 ## The columns `snp_type`, `strand` and `topbot`
 
-Only the original layouts have these columns, and `annot build` and `annot from-manifest` do not write them. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`. If a version-2 file has them, the reader keeps them as text. A run does nothing with `snp_type` or `strand` of such a file. A FinalReport run uses `topbot`: for a marker whose `topbot` is `B`, it complements both alleles before it matches the calls to the Top strand.
+The builders do not write `snp_type`, `strand` or `topbot`, and a version-2 file needs none of them. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`. If a hand-made file has them, the reader keeps them as text, and a run does nothing with `snp_type` or `strand`. Do not give such a file `topbot` = `B`: a FinalReport run then complements the alleles of that marker, and the run either stops or loses the calls of that marker.

@@ -29,14 +29,10 @@ POPULATION_ROW = "a population name"
 
 def table_rows(section: str) -> dict[str, list[str]]:
     """Rows of the table under `## section`: first cell, without backticks, to all cells."""
-    text = FORMAT_PAGE.read_text()
-    body = re.search(
-        rf"^## {section}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE
-    )
-    assert body, f"no section {section!r} in docs/annotation-format.md"
+    body = section_text(section)
     rows = {}
     past_header = False
-    for line in body[1].splitlines():
+    for line in body.splitlines():
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -120,17 +116,11 @@ def test_legacy_column_list_follows_the_reader_order() -> None:
     fixed = ILLUMINA_LEGACY_COLUMNS[: -len(HAPMAP_POPULATIONS)]
     items = legacy_items()
 
-    # Act
-    named = [
-        re.findall(r"(?:names this column |^)`(\w+)`", item) for item in items[:-1]
-    ]
+    # Act: the first backticked name of each of the fixed items
+    named = [re.findall(r"`(\w+)`", item)[0] for item in items[:-1]]
 
-    # Assert: one item for each fixed column, and the items that name a column agree.
-    assert len(items) - 1 == len(fixed)
-    for column, names in zip(fixed, named, strict=True):
-        if names:
-            assert column.lower() in {n.lower() for n in names}, (column, names)
-    assert len([n for n in named if n]) >= 3
+    # Assert
+    assert [n.lower() for n in named] == [c.lower() for c in fixed]
 
 
 def test_legacy_populations_follow_the_reader_order() -> None:

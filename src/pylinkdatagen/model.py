@@ -53,9 +53,6 @@ class Markers:
     freq_allele: str = "A"
     # Every marker ID of a filtered version-2 array annotation, None otherwise.
     unfiltered_ids: frozenset[str] | None = None
-    # Chromosome and position of each usable marker of an array annotation before
-    # `--regions`, for the position check of FinalReports; None when not set.
-    positions: dict[str, tuple[str, int | None]] | None = None
 
     def with_frame(self, frame: pl.DataFrame) -> "Markers":
         return dataclasses.replace(self, frame=frame)

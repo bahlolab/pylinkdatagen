@@ -25,6 +25,7 @@ from pylinkdatagen.run.finalreport import (
     MIN_POSITIONS_COMPARED,
     FinalReportWarning,
     array_annotation,
+    read_array_annotation,
     read_files,
     reference_positions,
     warn_of_build,
@@ -1895,11 +1896,13 @@ def test_a_narrow_region_keeps_the_full_position_reference(
 ) -> None:
     # Arrange: 120 markers on chromosome 1, and a region that holds only five
     positioned(inputs, shift=0)
-    markers, _ = array_annotation(inputs["annot"], "CEU", regions={"1": [(1, 5000)]})
+    markers, _, positions = read_array_annotation(
+        inputs["annot"], "CEU", regions={"1": [(1, 5000)]}
+    )
     report = inputs["reports"] / "P1.FinalReport.txt"
 
     # Act
-    found = read_files([report], {"P1"}, markers)
+    found = read_files([report], {"P1"}, markers, positions=positions)
 
     # Assert
     assert markers.frame.height == 5
@@ -1965,3 +1968,49 @@ def test_regions_over_rows_with_no_frequency_report_no_usable_snps(
 
     # Assert
     assert "contains no usable SNPs" in str(refused.value)
+
+
+def test_the_position_reference_gives_a_kept_marker_its_own_position(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 is outside the region, so the first one is kept
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs7", 700, ("A", "C")), v2_row("rs7", 5000, ("A", "C"))],
+    )
+
+    # Act
+    markers, _, positions = read_array_annotation(
+        path, "CEU", regions={"1": [(1, 1000)]}
+    )
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700]
+    assert positions["rs7"] == ("1", 700)
+
+
+@pytest.mark.parametrize("form", ["v2", "legacy"])
+def test_regions_that_hold_only_unused_chromosomes_stop_the_reader(
+    tmp_path: Path, form: str
+) -> None:
+    # Arrange: rs7 is on Y and the region is on Y
+    if form == "v2":
+        path = write_v2_annotation(
+            tmp_path / "chip.tsv.gz", [v2_row("rs7", 700, ("A", "C"), chrom="Y")]
+        )
+    else:
+        na = "\t".join(["NA"] * 10)
+        path = tmp_path / "legacy.txt"
+        path.write_text(
+            "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+            "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD "
+            "GIH JPT LWK MEX MKK TSI YRI\n"
+            f"rs7\trs7\tY\t*\t0.1\t700\tA/G\t0.4\t{na}\n"
+        )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", regions={"Y": [(1, 1000)]})
+
+    # Assert
+    assert "no annotation markers left after filtering" in str(refused.value)

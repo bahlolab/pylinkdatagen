@@ -270,6 +270,7 @@ def test_hapmap2_files_only_have_four_populations():
         annotation.check_hapmap2_population(Path("annotHapMap2U.txt"), "TSI")
 
 
+@pytest.mark.divergence(55)
 def test_filter_annotation_checks_the_range_before_the_pop_het_window(
     tmp_path: Path,
 ) -> None:

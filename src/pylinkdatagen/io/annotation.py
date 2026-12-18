@@ -427,14 +427,6 @@ def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 
-def stop_if_regions_emptied(
-    before: int, frame: pl.DataFrame, regions: Regions | None
-) -> None:
-    """Raise when `--regions` removed every one of `before` annotation markers."""
-    if regions and before and frame.is_empty():
-        raise InputError("no annotation markers left after filtering")
-
-
 def on_chromosomes(
     frame: pl.DataFrame, chromosomes: Collection[str] | None
 ) -> pl.DataFrame:
@@ -465,10 +457,8 @@ def filter_annotation(
     only at the rows on them.
     """
     frame = usable(markers, pop).frame
-    before_regions = frame.height
     if regions:
         frame = in_regions(frame, regions)
-    stop_if_regions_emptied(before_regions, frame, regions)
     if markers.format is AnnotationFormat.ILLUMINA_LEGACY:
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
     check_frequency_range(on_chromosomes(frame, chromosomes), pop)

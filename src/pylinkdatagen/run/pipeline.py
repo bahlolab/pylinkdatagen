@@ -99,8 +99,9 @@ from pylinkdatagen.run.complexity import family_bits
 from pylinkdatagen.run.finalreport import (
     FinalReportFiles,
     FinalReportReport,
-    array_annotation,
+    Positions,
     check_left_out_files,
+    read_array_annotation,
     read_files,
 )
 from pylinkdatagen.run.finalreport import read_genotypes as read_final_reports
@@ -219,6 +220,8 @@ class RawInputs:
     markers: Markers
     header: AnnotationHeader
     vcf_samples: set[str]
+    positions: Positions | None = None
+    """Position reference of the FinalReport build check, dropped once they are read."""
 
 
 @dataclass(frozen=True)
@@ -315,26 +318,32 @@ class RunSummary:
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
-def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
+def read_run_annotation(
+    config: RunConfig,
+) -> tuple[Markers, AnnotationHeader, Positions | None]:
     """The annotation: version-2 for VCFs, an array annotation for FinalReports."""
     if config.final_reports:
-        return array_annotation(
+        return read_array_annotation(
             config.annotation,
             config.pop,
             config.min_maf,
             config.max_maf,
             config.regions,
         )
-    return read_annotation_v2(config.annotation, text_populations=(config.pop,))
+    markers, header = read_annotation_v2(
+        config.annotation, text_populations=(config.pop,)
+    )
+    return markers, header, None
 
 
 def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
-    markers, header = read_run_annotation(config)
+    markers, header, positions = read_run_annotation(config)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
         markers=markers,
         header=header,
         vcf_samples=file_samples,
+        positions=positions,
     )
 
 
@@ -593,9 +602,12 @@ def open_source(
         raw = read_inputs(config, set())
         names = wanted_samples(raw.pedigree, config.sample_names)
         build = raw.header.meta.get("build") or "unknown"
-        found = read_files(config.final_reports, names, raw.markers, build)
+        found = read_files(
+            config.final_reports, names, raw.markers, build, raw.positions
+        )
         source = GenotypeSource(FINAL_REPORT_KIND, set(found.files), found=found)
-        return source, dataclasses.replace(raw, vcf_samples=source.samples)
+        raw = dataclasses.replace(raw, vcf_samples=source.samples, positions=None)
+        return source, raw
     names, handles = peek_vcfs(config.vcfs, stack)
     return GenotypeSource(VCF_KIND, names, handles), read_inputs(config, names)
 

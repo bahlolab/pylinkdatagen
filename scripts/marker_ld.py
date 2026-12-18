@@ -114,6 +114,19 @@ PAIR_SCHEMA = {
     "r2": pl.Float64,
     "r2_null": pl.Float64,
 }
+SUMMARY_SCHEMA = {
+    "chrom": pl.String,
+    "n_pairs": pl.Int64,
+    "n_undefined": pl.Int64,
+    **{
+        name: pl.Float64
+        for name in ("median", "q90", "q99", "max", "null_median")
+        + tuple(
+            f"{kind}_gt_{t}" for t in THRESHOLDS for kind in ("share", "null", "excess")
+        )
+    },
+}
+PLINK_TOLERANCE = 1e-4
 
 
 # --- selection ----------------------------------------------------------------------
@@ -162,6 +175,11 @@ def write_selection(
     markers, header = read_run_annotation(annotation)
     held = [p for p in pops if p in header.populations]
     missing = [p for p in pops if p not in header.populations]
+    if not held:
+        raise SystemExit(
+            f"{annotation}: none of the populations {' '.join(pops)} is a column of "
+            f"the annotation (it holds {' '.join(header.populations)})"
+        )
     unions: list[pl.DataFrame] = []
     for pop in held:
         ordered = sort_markers(candidate_markers(markers, header, pop), None)
@@ -356,14 +374,20 @@ def chromosome_pairs(
     dosages: dict[tuple[int, str, str], np.ndarray],
     seed: int = NULL_SEED,
 ) -> tuple[pl.DataFrame, int]:
-    """Pairs of one chromosome's found markers, and how many selected were not found."""
+    """Adjacent pairs of one chromosome's selected markers, and how many were not found.
+
+    A selected marker missing from the genotypes keeps its place as a row of NaN, so
+    its two pairs are undefined and its neighbours are not paired with each other.
+    """
     keys = list(zip(selected["pos"], selected["ref"], selected["alt"], strict=True))
-    have = [i for i, k in enumerate(keys) if k in dosages]
-    missing = selected.height - len(have)
-    if len(have) < 2:
+    found = [dosages[k] for k in keys if k in dosages]
+    missing = selected.height - len(found)
+    if selected.height < 2:
         return empty_pairs(), missing
-    matrix = np.stack([dosages[keys[i]] for i in have])
-    return pair_table(selected[have], matrix, seed), missing
+    width = len(found[0]) if found else 1
+    gap = np.full(width, np.nan)
+    matrix = np.stack([dosages.get(k, gap) for k in keys])
+    return pair_table(selected, matrix, seed), missing
 
 
 def measure_population(
@@ -462,12 +486,17 @@ def summarise_pairs(pairs: pl.DataFrame) -> pl.DataFrame:
         if (pairs["chrom"] == chrom).any()
     ]
     rows.append({"chrom": "all", **summary_row(pairs)})
-    return pl.DataFrame(rows).sort(chrom_rank())
+    return pl.DataFrame(rows, schema=SUMMARY_SCHEMA).sort(chrom_rank())
+
+
+def defined(column: str) -> pl.Expr:
+    """True where a column holds a number: neither null nor NaN."""
+    return pl.col(column).is_not_null() & pl.col(column).is_not_nan()
 
 
 def worst_pairs(pairs: pl.DataFrame, n: int = 10) -> pl.DataFrame:
-    """The `n` pairs with the highest r-squared."""
-    return pairs.drop_nulls("r2").sort("r2", descending=True).head(n)
+    """The `n` pairs with the highest defined r-squared."""
+    return pairs.filter(defined("r2")).sort("r2", descending=True).head(n)
 
 
 def worst_runs(
@@ -478,7 +507,7 @@ def worst_runs(
     Positions are the first and last marker of the run, in bp and cM.
     """
     flagged = pairs.with_columns(
-        (pl.col("r2") > threshold).fill_null(False).alias("hot")
+        (defined("r2") & (pl.col("r2") > threshold)).alias("hot")
     ).with_columns(
         (pl.col("hot") != pl.col("hot").shift(1).over("chrom"))
         .fill_null(True)
@@ -646,11 +675,13 @@ def cmd_summarise(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     first = ["setting", "pop", "eval_pop"]
-    summary = add_sample_counts(pl.concat(summaries), coverage).select(
-        *first, "n_samples", pl.exclude(*first, "n_samples")
-    )
+    summary = add_sample_counts(
+        pl.concat(summaries, how="vertical_relaxed"), coverage
+    ).select(*first, "n_samples", pl.exclude(*first, "n_samples"))
     summary.write_csv(out / "summary.tsv", separator="\t")
-    pl.concat(pair_tops).write_csv(out / "worst_pairs.tsv", separator="\t")
+    pl.concat(pair_tops, how="vertical_relaxed").write_csv(
+        out / "worst_pairs.tsv", separator="\t"
+    )
     pl.concat(run_tops, how="vertical_relaxed").write_csv(
         out / "worst_runs.tsv", separator="\t"
     )
@@ -678,8 +709,10 @@ def markdown_table(frame: pl.DataFrame) -> str:
 COLUMN_NOTES = (
     "Each row is one population, with the markers that `linkdatagen run` selects for "
     "it. `n_samples` is the number of unrelated samples used (females only on X), "
-    "`n_pairs` the number of adjacent pairs with a defined r-squared and `n_undefined` "
-    "the pairs without one. `share_gt_t` is the share of pairs with r-squared above t, "
+    "`n_pairs` the number of adjacent pairs and `n_undefined` how many of them have no "
+    "r-squared (a marker that does not vary, too few shared calls, or a marker missing "
+    "from the genotypes). `share_gt_t` is the share of the other pairs with r-squared "
+    "above t, "
     "`null_gt_t` is the same share after permuting the samples of the second marker of "
     "each pair once (seed {seed}), and `excess_gt_t` is `share_gt_t` minus `null_gt_t`.\n\n"
     "`verdict` is PASS when `share_gt_0.1` is below 0.01, which is the criterion of the "
@@ -717,7 +750,10 @@ def report_table(summary: pl.DataFrame, setting: str, within: bool) -> pl.DataFr
 
 
 def report_text(
-    summary: pl.DataFrame, runs: pl.DataFrame, coverage: pl.DataFrame | None
+    summary: pl.DataFrame,
+    runs: pl.DataFrame,
+    coverage: pl.DataFrame | None,
+    crosscheck: pl.DataFrame | None = None,
 ) -> str:
     """The Markdown report over all populations and settings."""
     out = io.StringIO()
@@ -769,6 +805,17 @@ def report_text(
         )
         out.write("## Selected markers not found in the genotypes\n\n")
         out.write(markdown_table(gone.sort("setting", "pop", "eval_pop")) + "\n")
+    if crosscheck is not None:
+        out.write("## Cross-check with PLINK 1.9 `--r2`\n\n")
+        out.write(
+            "Each population's adjacent pairs of the default setting, in its own "
+            "samples, were also computed by PLINK and joined on chromosome and the two "
+            "positions. `n_both` pairs are in both tables, `n_only_script` and "
+            "`n_only_plink` in one. `n_undefined_mismatch` counts pairs in both that "
+            "are defined in only one, and `max_abs_diff` is the largest difference "
+            "between the two r-squared values of a pair defined in both.\n\n"
+        )
+        out.write(markdown_table(crosscheck) + "\n")
     return out.getvalue()
 
 
@@ -783,10 +830,180 @@ def cmd_report(args: argparse.Namespace) -> None:
     root = Path(args.summary_dir)
     coverage = read_summary_file(root, "coverage.tsv")
     summary = read_summary_file(root, "summary.tsv")
-    text = report_text(summary, read_summary_file(root, "worst_runs.tsv"), coverage)
+    check = root / "crosscheck.tsv"
+    text = report_text(
+        summary,
+        read_summary_file(root, "worst_runs.tsv"),
+        coverage,
+        read_summary_file(root, "crosscheck.tsv") if check.exists() else None,
+    )
     Path(args.out).write_text(text)
     own = report_table(summary, "default", within=True)
     if (own["verdict"] != "PASS").any():
+        sys.exit(1)
+
+
+# --- cross-check with PLINK ---------------------------------------------------------
+
+
+def plink_variant_id(chrom: str, pos: int, ref: str, alt: str) -> str:
+    """The record ID the PLINK job sets: contig, position and alleles, as the panel."""
+    return f"chr{chrom}:{pos}:{ref}:{alt}"
+
+
+def write_plink_inputs(
+    selected: pl.DataFrame,
+    table: pl.DataFrame,
+    unrelated: set[str],
+    pop: str,
+    out_dir: Path,
+) -> list[str]:
+    """Per chromosome, the sample, record-ID and (X) sex files for the PLINK job.
+
+    The records are the selected markers of `selected` (matched on position and
+    alleles, as `r2` does) and the samples those of the population, females only on X.
+    Returns the chromosomes that have a selected marker.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    chroms = []
+    for chrom in CHROMOSOMES:
+        part = selected.filter(pl.col("chrom") == chrom)
+        if part.is_empty():
+            continue
+        samples = unrelated_samples(table, pop, unrelated, females_only=chrom == "X")
+        ids = (
+            plink_variant_id(chrom, p, r, a)
+            for p, r, a in zip(part["pos"], part["ref"], part["alt"], strict=True)
+        )
+        (out_dir / f"chr{chrom}.samples.txt").write_text(
+            "".join(f"{s}\n" for s in samples)
+        )
+        (out_dir / f"chr{chrom}.ids.txt").write_text("".join(f"{i}\n" for i in ids))
+        if chrom == "X":
+            (out_dir / "chrX.sex.txt").write_text(
+                "".join(f"{s} {s} 2\n" for s in samples)
+            )
+        chroms.append(chrom)
+    return chroms
+
+
+def plink_chrom(code: str) -> str:
+    """A chromosome as the pair tables name it: no `chr` prefix, 23 as X."""
+    bare = code.removeprefix("chr")
+    return "X" if bare in ("23", "X") else bare
+
+
+def read_plink_ld(path: Path) -> pl.DataFrame:
+    """Pairs of a PLINK 1.9 `--r2` table (`.ld`): chrom, pos1, pos2, r2.
+
+    Columns are CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2, padded with spaces. `nan` (or
+    `NA`) is an undefined r-squared and becomes NaN. Pairs across chromosomes are
+    left out.
+    """
+    rows = []
+    for line in path.read_text().splitlines():
+        fields = line.split()
+        if len(fields) < 7 or fields[0] == "CHR_A":
+            continue
+        if plink_chrom(fields[0]) != plink_chrom(fields[3]):
+            continue
+        value = float("nan") if fields[6].lower() in ("nan", "na") else float(fields[6])
+        rows.append((plink_chrom(fields[0]), int(fields[1]), int(fields[4]), value))
+    return pl.DataFrame(
+        rows,
+        schema={
+            "chrom": pl.String,
+            "pos1": pl.Int64,
+            "pos2": pl.Int64,
+            "r2": pl.Float64,
+        },
+        orient="row",
+    )
+
+
+def crosscheck_pairs(
+    script: pl.DataFrame, plink: pl.DataFrame, tolerance: float = PLINK_TOLERANCE
+) -> dict[str, float | int | None]:
+    """Compare the script's r-squared with PLINK's, joining on chromosome and positions.
+
+    A pair is undefined when its r-squared is null or NaN. `n_missing_defined` counts
+    defined pairs that the other table does not list at all; `n_undefined_mismatch`
+    counts pairs in both tables that are defined in only one.
+    """
+    keys = ["chrom", "pos1", "pos2"]
+    left = script.select(
+        *keys, pl.col("r2").alias("r2_script"), pl.lit(True).alias("in_s")
+    )
+    right = plink.select(
+        *keys, pl.col("r2").alias("r2_plink"), pl.lit(True).alias("in_p")
+    )
+    both = left.join(right, on=keys, how="full", coalesce=True).with_columns(
+        pl.col("in_s").fill_null(False),
+        pl.col("in_p").fill_null(False),
+    )
+    both = both.with_columns(
+        defined("r2_script").alias("s_def"), defined("r2_plink").alias("p_def")
+    )
+    joined = both.filter(pl.col("in_s") & pl.col("in_p"))
+    diff = joined.filter(pl.col("s_def") & pl.col("p_def")).select(
+        (pl.col("r2_script") - pl.col("r2_plink")).abs().alias("d")
+    )["d"]
+    return {
+        "n_both": joined.height,
+        "n_only_script": both.filter(pl.col("in_s") & ~pl.col("in_p")).height,
+        "n_only_plink": both.filter(pl.col("in_p") & ~pl.col("in_s")).height,
+        "n_undefined_mismatch": joined.filter(
+            pl.col("s_def") != pl.col("p_def")
+        ).height,
+        "n_missing_defined": both.filter(
+            (pl.col("in_s") & ~pl.col("in_p") & pl.col("s_def"))
+            | (pl.col("in_p") & ~pl.col("in_s") & pl.col("p_def"))
+        ).height,
+        "max_abs_diff": float(diff.max()) if diff.len() else None,
+        "n_over_tolerance": int((diff > tolerance).sum()) if diff.len() else 0,
+        "share_gt_0.1_script": share_above(
+            both.filter(pl.col("in_s"))["r2_script"], 0.1
+        ),
+        "share_gt_0.1_plink": share_above(both.filter(pl.col("in_p"))["r2_plink"], 0.1),
+    }
+
+
+def crosscheck_failed(row: dict[str, float | int | None]) -> bool:
+    """True when any pair differs beyond the tolerance or a defined value is missing."""
+    return bool(
+        row["n_over_tolerance"]
+        or row["n_missing_defined"]
+        or row["n_undefined_mismatch"]
+    )
+
+
+def cmd_plink_prep(args: argparse.Namespace) -> None:
+    table = read_sample_table(Path(args.samples))
+    unrelated = read_unrelated_list(Path(args.unrelated))
+    check_unrelated_total(table, unrelated)
+    selected = read_selected(Path(args.selected_dir), args.pop)["default"]
+    chroms = write_plink_inputs(selected, table, unrelated, args.pop, Path(args.out))
+    Path(args.out, "chromosomes.txt").write_text("".join(f"{c}\n" for c in chroms))
+
+
+def cmd_crosscheck(args: argparse.Namespace) -> None:
+    plink_root = Path(args.plink_dir)
+    rows = []
+    for pop_dir in sorted(p for p in plink_root.iterdir() if p.is_dir()):
+        script = read_pairs(
+            Path(args.pairs_dir) / "default" / f"{pop_dir.name}.pairs.tsv"
+        )
+        files = sorted(pop_dir.glob("chr*.ld"))
+        if not files:
+            raise SystemExit(f"{pop_dir}: no .ld files")
+        plink = pl.concat([read_plink_ld(f) for f in files])
+        rows.append({"pop": pop_dir.name, **crosscheck_pairs(script, plink)})
+    result = pl.DataFrame(rows, infer_schema_length=None).with_columns(
+        pl.Series("status", ["FAIL" if crosscheck_failed(r) else "PASS" for r in rows])
+    )
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    result.write_csv(args.out, separator="\t")
+    if (result["status"] == "FAIL").any():
         sys.exit(1)
 
 
@@ -825,6 +1042,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--summary-dir", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_report)
+    p = sub.add_parser("plink-prep", help="sample and record lists for the PLINK job")
+    p.add_argument("--selected-dir", required=True)
+    p.add_argument("--pop", required=True)
+    p.add_argument("--samples", required=True, help="1000 Genomes sample table")
+    p.add_argument("--unrelated", required=True, help="1000G_2504 sequence index")
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_plink_prep)
+
+    p = sub.add_parser("crosscheck", help="compare r-squared with PLINK 1.9 --r2")
+    p.add_argument("--pairs-dir", required=True)
+    p.add_argument("--plink-dir", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_crosscheck)
+
     return parser
 
 

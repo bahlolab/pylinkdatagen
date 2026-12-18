@@ -1,9 +1,11 @@
 #!/bin/bash
 # Linkage disequilibrium between adjacent markers that `linkdatagen run` selects, on
-# the 1000 Genomes 30x (NYGC) phased panel (scripts/marker_ld.py). One script, four
-# steps chosen with MODE, each submitted after the one before:
+# the 1000 Genomes 30x (NYGC) phased panel (scripts/marker_ld.py). One script, six
+# steps chosen with MODE (the first four each after the one before; plink and
+# crosscheck need only geno/, selected/ and r2/ of an earlier run):
 #
-#   select   one job: downloads the list of the 2,504 unrelated samples, reads the genome-wide version-2 GRCh38 annotation, selects markers
+#   select   one job: downloads the list of the 2,504 unrelated samples, reads the
+#            genome-wide version-2 GRCh38 annotation, selects markers
 #            for every population and setting ($OUT/selected/<setting>/<pop>.tsv),
 #            writes the union of all selected sites ($OUT/selected/sites.tsv), the
 #            populations the annotation holds ($OUT/selected/populations.txt) and the
@@ -18,12 +20,21 @@
 #   report   one job: $OUT/report/{summary,verdict,worst_pairs,worst_runs,coverage}.tsv
 #            and $OUT/report/report.md; exits 1 if any population fails the criterion
 #            in the default setting.
+#   plink    array 1-13: the cross-check. One task per population: for each chromosome
+#            the population's samples (females only on X) and exactly the selected
+#            records of the default setting are taken from geno/chr<N>.bcf, each record
+#            gets the ID chr<N>:<pos>:<ref>:<alt>, and PLINK 1.9 `--r2` writes the
+#            adjacent pairs to $OUT/plink/<pop>/chr<N>.ld.
+#   crosscheck  one job: compares those tables with $OUT/r2 and writes
+#            $OUT/report/crosscheck.tsv, then writes report.md again with a section for
+#            it. Exits 1 if a pair differs by more than 1e-4 or a defined pair is
+#            missing on either side. Needs the report folder of an earlier report run.
 #
 # Variables, passed with --export=ALL,NAME=value,...:
 #   OUT        work folder (required).
 #   SRC        pylinkdatagen checkout (required).
-#   MODE       select, samples, extract, r2 or report (required). samples redoes only the
-#              sample lists from an earlier select.
+#   MODE       select, samples, extract, r2, report, plink or crosscheck (required). samples
+#              redoes only the sample lists from an earlier select.
 #   ANNOT      select: the genome-wide GRCh38 annotation, grch38_1kg30x_decode2019.tsv.gz.
 #   PANEL_DIR  extract: a folder holding the panel files under their EBI names, such as
 #              the vcf/ folder that grch38_1kg_sites.sbatch downloads. Without it the job
@@ -41,6 +52,13 @@
 #   sbatch --dependency=afterok:$r --mem=4G --time=0:30:00 \
 #     --export=$E,MODE=report scripts/annotation/marker_ld.sbatch
 #
+# Cross-check with PLINK, after an earlier run has made geno/, selected/, r2/ and report/:
+#
+#   p=$(sbatch --parsable --array=1-13 --cpus-per-task=1 --mem=8G --time=2:00:00 \
+#     --export=$E,MODE=plink scripts/annotation/marker_ld.sbatch)
+#   sbatch --dependency=afterok:$p --mem=4G --time=0:30:00 \
+#     --export=$E,MODE=crosscheck scripts/annotation/marker_ld.sbatch
+#
 # Resources. select holds the whole annotation (10.7 million rows, numbers only) and
 # one copy of each population's candidates, so it asks for 32 GB; it is single-threaded.
 # extract streams one chromosome and is limited by the network and bcftools, so 2 CPUs
@@ -55,8 +73,8 @@
 
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
-: "${MODE:?set MODE to select, samples, extract, r2 or report}"
-BASE=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage
+: "${MODE:?set MODE to select, samples, extract, r2, report, plink or crosscheck}"
+BASE=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage
 PANEL="$BASE/working/20220422_3202_phased_SNV_INDEL_SV"
 SAMPLES_URL="$BASE/20130606_g1k_3202_samples_ped_population.txt"
 UNRELATED_URL="$BASE/1000G_2504_high_coverage.sequence.index"
@@ -106,12 +124,45 @@ extract)
 r2)
     pop=$(sed -n "${SLURM_ARRAY_TASK_ID:?run as an array 1-13}p" selected/populations.txt)
     [ -n "$pop" ] || { echo "no population for task $SLURM_ARRAY_TASK_ID"; exit 0; }
-    mld r2 --selected-dir selected --pop "$pop" --genotypes "$OUT/geno/chr{chrom}.bcf" \
+    mld r2 --selected-dir selected --pop "$pop" --genotypes "geno/chr{chrom}.bcf" \
         --samples meta/samples.txt --unrelated meta/unrelated.index --out r2
     ;;
 report)
     mld summarise --pairs-dir r2 --out report
     mld report --summary-dir report --out report/report.md
+    ;;
+plink)
+    pop=$(sed -n "${SLURM_ARRAY_TASK_ID:?run as an array 1-13}p" selected/populations.txt)
+    [ -n "$pop" ] || { echo "no population for task $SLURM_ARRAY_TASK_ID"; exit 0; }
+    module load plink
+    dir="plink/$pop"
+    rm -rf "$dir" && mkdir -p "$dir"
+    mld plink-prep --selected-dir selected --pop "$pop" --samples meta/samples.txt \
+        --unrelated meta/unrelated.index --out "$dir"
+    while read -r chrom; do
+        # The population's samples and exactly the selected records (position and
+        # alleles), each with the ID chr<N>:<pos>:<ref>:<alt>, from the extracted BCF.
+        bcftools view -S "$dir/chr${chrom}.samples.txt" "geno/chr${chrom}.bcf" -Ou \
+            | bcftools annotate --set-id '%CHROM:%POS:%REF:%ALT' -Ou \
+            | bcftools view -i "ID=@$dir/chr${chrom}.ids.txt" -Ov -o "$dir/chr${chrom}.vcf"
+        sex=()
+        [ "$chrom" = X ] && sex=(--update-sex "$dir/chrX.sex.txt")
+        # --ld-window 2 pairs each variant with the next one; the kb window (300 Mb)
+        # and the r2 floor of 0 keep every adjacent pair, even a distant one.
+        plink --vcf "$dir/chr${chrom}.vcf" --double-id --keep-allele-order \
+            --allow-extra-chr ${sex[@]+"${sex[@]}"} --r2 --ld-window 2 --ld-window-kb 300000 \
+            --ld-window-r2 0 --out "$dir/chr${chrom}"
+        rm -f "$dir/chr${chrom}.vcf"
+    done < "$dir/chromosomes.txt"
+    ;;
+crosscheck)
+    mkdir -p report
+    # report is run again so that report.md holds the cross-check; the cross-check's own
+    # exit status is the job's.
+    status=0
+    mld crosscheck --pairs-dir r2 --plink-dir plink --out report/crosscheck.tsv || status=$?
+    mld report --summary-dir report --out report/report.md || true
+    exit "$status"
     ;;
 *)
     echo "unknown MODE $MODE" >&2

@@ -4,6 +4,7 @@ Inputs are tiny and made in each test: an annotation, a sample table and a VCF.
 """
 
 import gzip
+from collections.abc import Sequence
 from pathlib import Path
 
 import marker_ld as ml
@@ -53,19 +54,29 @@ def write_vcf(
     path.write_text("\n".join(lines) + "\n")
 
 
-def test_perfect_ld_gives_one_and_independent_markers_give_zero() -> None:
+def test_perfect_ld_gives_one() -> None:
     # Arrange
     base = np.array([0, 1, 2, 0, 1, 2, 0, 1, 2, 1], dtype=float)
-    perfect = 2 - base
-    independent = np.array([0, 0, 0, 1, 1, 1, 2, 2, 2, 0], dtype=float)
-    dosage = np.stack([base, perfect, independent])
+    dosage = np.stack([base, 2 - base])
 
     # Act
     r2 = ml.adjacent_r2(dosage)
 
     # Assert
     assert r2[0] == pytest.approx(1.0)
-    assert r2[1] < 0.1
+
+
+def test_independent_markers_give_a_low_r2() -> None:
+    # Arrange
+    base = np.array([0, 1, 2, 0, 1, 2, 0, 1, 2, 1], dtype=float)
+    independent = np.array([0, 0, 0, 1, 1, 1, 2, 2, 2, 0], dtype=float)
+    dosage = np.stack([base, independent])
+
+    # Act
+    r2 = ml.adjacent_r2(dosage)
+
+    # Assert
+    assert r2[0] < 0.1
 
 
 def test_monomorphic_marker_has_undefined_r2() -> None:
@@ -104,25 +115,41 @@ def test_too_few_shared_samples_is_undefined() -> None:
     assert np.isnan(r2[0])
 
 
-def test_unrelated_samples_of_a_population_and_females_on_x(tmp_path: Path) -> None:
-    # Arrange
-    table = tmp_path / "samples.txt"
-    table.write_text(
+def sample_table(tmp_path: Path) -> pl.DataFrame:
+    path = tmp_path / "samples.txt"
+    path.write_text(
         "FamilyID SampleID FatherID MotherID Sex Population Superpopulation\n"
         "f1 A1 0 0 1 GBR EUR\n"
         "f2 A2 0 0 2 GBR EUR\n"
         "f3 A3 0 0 2 GBR EUR\n"
         "f4 B1 0 0 2 YRI AFR\n"
     )
-    samples = ml.read_sample_table(table)
+    return ml.read_sample_table(path)
+
+
+def test_unrelated_samples_are_those_of_the_population_on_the_list(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    samples = sample_table(tmp_path)
 
     # Act
-    listed = {"A1", "A2", "B1"}
-    both = ml.unrelated_samples(samples, "GBR", listed)
-    females = ml.unrelated_samples(samples, "EUR", listed, females_only=True)
+    chosen = ml.unrelated_samples(samples, "GBR", {"A1", "A2", "B1"})
 
     # Assert
-    assert both == ["A1", "A2"]
+    assert chosen == ["A1", "A2"]
+
+
+def test_x_chromosome_samples_are_females_only(tmp_path: Path) -> None:
+    # Arrange
+    samples = sample_table(tmp_path)
+
+    # Act
+    females = ml.unrelated_samples(
+        samples, "EUR", {"A1", "A2", "B1"}, females_only=True
+    )
+
+    # Assert
     assert females == ["A2"]
 
 
@@ -178,45 +205,107 @@ def test_pairs_from_a_vcf_flag_the_pair_in_perfect_ld(tmp_path: Path) -> None:
 
     # Assert
     assert missing == 1
-    assert pairs["pos1"].to_list() == [100, 200]
+    assert pairs["pos1"].to_list() == [100, 200, 300]
     assert pairs["r2"][0] == pytest.approx(1.0)
     assert pairs["r2"][1] < 0.5
+    assert pairs["r2"].is_nan()[2]
 
 
-def test_summary_counts_shares_and_verdict() -> None:
-    # Arrange
-    r2 = [0.0, 0.05, 0.15, 0.6, None]
-    pairs = pl.DataFrame(
+def pair_frame(r2: list[float | None], null: list[float | None]) -> pl.DataFrame:
+    n = len(r2)
+    return pl.DataFrame(
         {
-            "chrom": ["1"] * 5,
-            "pos1": [1, 2, 3, 4, 5],
-            "pos2": [2, 3, 4, 5, 6],
-            "cm1": [0.0, 0.1, 0.2, 0.3, 0.4],
-            "cm2": [0.1, 0.2, 0.3, 0.4, 0.5],
+            "chrom": ["1"] * n,
+            "pos1": list(range(1, n + 1)),
+            "pos2": list(range(2, n + 2)),
+            "cm1": [0.1 * i for i in range(n)],
+            "cm2": [0.1 * (i + 1) for i in range(n)],
             "r2": r2,
-            "r2_null": [0.0, 0.0, 0.2, 0.0, None],
-        }
+            "r2_null": null,
+        },
+        schema=ml.PAIR_SCHEMA,
     )
 
-    # Act
-    summary = ml.summarise_pairs(pairs).with_columns(
+
+def tag_summary(summary: pl.DataFrame, pop: str = "EUR") -> pl.DataFrame:
+    return summary.with_columns(
         setting=pl.lit("default"),
-        pop=pl.lit("EUR"),
-        eval_pop=pl.lit("EUR"),
+        pop=pl.lit(pop),
+        eval_pop=pl.lit(pop),
         n_samples=pl.lit(99),
     )
+
+
+def test_summary_counts_pairs_and_shares_over_defined_pairs() -> None:
+    # Arrange
+    pairs = pair_frame([0.0, 0.05, 0.15, 0.6, None], [0.0, 0.0, 0.2, 0.0, None])
+
+    # Act
+    summary = ml.summarise_pairs(pairs)
     overall = summary.filter(pl.col("chrom") == "all").row(0, named=True)
-    graded = ml.verdict(summary)
 
     # Assert
     assert overall["n_pairs"] == 5
     assert overall["n_undefined"] == 1
     assert overall["share_gt_0.1"] == pytest.approx(0.5)
     assert overall["share_gt_0.5"] == pytest.approx(0.25)
-    assert graded["verdict"].to_list() == ["FAIL"]
     assert overall["null_gt_0.1"] == pytest.approx(0.25)
     assert overall["excess_gt_0.1"] == pytest.approx(0.25)
+
+
+def test_verdicts_fail_on_the_observed_share_and_on_the_excess() -> None:
+    # Arrange
+    pairs = pair_frame([0.0, 0.05, 0.15, 0.6, None], [0.0, 0.0, 0.2, 0.0, None])
+    summary = tag_summary(ml.summarise_pairs(pairs))
+
+    # Act
+    graded = ml.verdict(summary)
+
+    # Assert
+    assert graded["verdict"].to_list() == ["FAIL"]
     assert graded["verdict_excess"].to_list() == ["FAIL"]
+
+
+def test_a_pair_file_with_no_defined_value_can_join_the_others() -> None:
+    # Arrange
+    nothing = pair_frame([None, None], [None, None])
+    something = pair_frame([0.0, 0.2], [0.0, 0.0])
+
+    # Act
+    summaries = pl.concat(
+        [
+            tag_summary(ml.summarise_pairs(nothing), "AFR"),
+            tag_summary(ml.summarise_pairs(something), "EUR"),
+        ],
+        how="vertical_relaxed",
+    )
+
+    # Assert
+    assert summaries.filter(pl.col("chrom") == "all").height == 2
+
+
+def test_worst_pairs_ignore_undefined_values_whether_null_or_nan() -> None:
+    # Arrange
+    pairs = pair_frame([0.2, float("nan"), None, 0.4], [None] * 4)
+
+    # Act
+    worst = ml.worst_pairs(pairs, 4)
+
+    # Assert
+    assert worst["r2"].to_list() == [0.4, 0.2]
+
+
+def test_worst_runs_do_not_count_nan_as_a_high_value() -> None:
+    # Arrange
+    nan = float("nan")
+    pairs = pair_frame([0.3, nan, 0.4, 0.5, nan], [None] * 5)
+
+    # Act
+    runs = ml.worst_runs(pairs)
+
+    # Assert
+    assert runs["n_pairs"].to_list() == [2]
+    assert runs["start_bp"].to_list() == [3]
 
 
 def test_worst_runs_report_positions_of_consecutive_hot_pairs() -> None:
@@ -243,71 +332,326 @@ def test_worst_runs_report_positions_of_consecutive_hot_pairs() -> None:
     assert worst["r2"].to_list() == [0.9]
 
 
-def test_unrelated_list_reads_the_sample_name_column_and_checks_the_total(
+def write_index(path: Path) -> None:
+    row = "ftp://x/{0}.cram\tmd5\trun\tstudy\tname\tctr\tsub\tdate\tsrs\t{0}\tGBR\n"
+    padded = row.replace("\t{0}\tGBR", "\t{0} \tGBR").format("A3")
+    path.write_text(
+        "##comment\n#ENA_FILE_PATH\tMD5SUM\n" + row.format("A1") * 2 + padded
+    )
+
+
+def test_unrelated_list_reads_stripped_names_from_the_sample_name_column(
     tmp_path: Path,
 ) -> None:
     # Arrange
     index = tmp_path / "unrelated.index"
-    row = "ftp://x/{0}.cram\tmd5\trun\tstudy\tname\tctr\tsub\tdate\tsrs\t{0}\tGBR\n"
-    padded = row.replace("\t{0}\tGBR", "\t{0} \tGBR").format("A3")
-    index.write_text(
-        "##comment\n#ENA_FILE_PATH\tMD5SUM\n" + row.format("A1") * 2 + padded
-    )
-    table = pl.DataFrame({"sample": ["A1", "A2"]})
+    write_index(index)
 
     # Act
     names = ml.read_unrelated_list(index)
 
     # Assert
     assert names == {"A1", "A3"}
-    with pytest.raises(SystemExit, match="expected 2504"):
-        ml.check_unrelated_total(table, names)
 
 
-def test_permuted_null_is_near_zero_for_perfect_ld_and_repeatable() -> None:
+def test_a_list_that_does_not_total_2504_stops_the_run() -> None:
     # Arrange
-    rng = np.random.default_rng(3)
-    base = rng.integers(0, 3, 400).astype(float)
-    dosage = np.stack([base, 2 - base])
+    table = pl.DataFrame({"sample": ["A1", "A2"]})
+
+    # Act / Assert
+    with pytest.raises(SystemExit, match="expected 2504"):
+        ml.check_unrelated_total(table, {"A1", "A3"})
+
+
+def perfect_pair() -> np.ndarray:
+    base = np.random.default_rng(3).integers(0, 3, 400).astype(float)
+    return np.stack([base, 2 - base])
+
+
+def test_permuted_null_is_near_zero_for_perfect_ld() -> None:
+    # Arrange
+    dosage = perfect_pair()
 
     # Act
-    observed = ml.adjacent_r2(dosage)
     null = ml.null_r2(dosage, seed=5)
-    again = ml.null_r2(dosage, seed=5)
 
     # Assert
-    assert observed[0] == pytest.approx(1.0)
     assert null[0] < 0.05
-    assert null.tolist() == again.tolist()
 
 
-def test_report_names_the_columns_and_both_verdicts(tmp_path: Path) -> None:
+def test_permuted_null_is_repeatable_with_the_same_seed() -> None:
     # Arrange
+    dosage = perfect_pair()
+
+    # Act
+    first = ml.null_r2(dosage, seed=5)
+    second = ml.null_r2(dosage, seed=5)
+
+    # Assert
+    assert first.tolist() == second.tolist()
+
+
+def report_for_two_markers() -> str:
     rng = np.random.default_rng(1)
     base = rng.integers(0, 3, 60).astype(float)
     selected = pl.DataFrame(
-        {
-            "chrom": ["1"] * 3,
-            "pos": [1, 2, 3],
-            "cm": [0.1, 0.4, 0.7],
-        }
+        {"chrom": ["1"] * 3, "pos": [1, 2, 3], "cm": [0.1, 0.4, 0.7]}
     )
     dosage = np.stack([base, 2 - base, rng.integers(0, 3, 60).astype(float)])
     pairs = ml.pair_table(selected, dosage)
-    summary = ml.summarise_pairs(pairs).with_columns(
-        setting=pl.lit("default"),
-        pop=pl.lit("GBR"),
-        eval_pop=pl.lit("GBR"),
-        n_samples=pl.lit(60),
-    )
+    summary = tag_summary(ml.summarise_pairs(pairs), "GBR")
     runs = ml.worst_runs(pairs).with_columns(
         setting=pl.lit("default"), pop=pl.lit("GBR"), eval_pop=pl.lit("GBR")
     )
+    return ml.report_text(summary, runs, None)
 
-    # Act
-    text = ml.report_text(summary, runs, None)
+
+def test_report_names_the_verdict_columns() -> None:
+    # Arrange / Act
+    text = report_for_two_markers()
 
     # Assert
     assert "`verdict_excess`" in text
-    assert "| GBR | GBR | 60 |" in text
+    assert "adjacent pairs and `n_undefined`" in text
+
+
+def test_report_marks_a_failing_setting() -> None:
+    # Arrange / Act
+    text = report_for_two_markers()
+
+    # Assert
     assert "## Setting default: FAIL" in text
+    assert "| GBR | GBR | 99 |" in text
+
+
+def test_a_selected_marker_missing_from_the_genotypes_leaves_a_gap() -> None:
+    # Arrange: marker 200 is not in the genotypes, so 100 and 300 must not be paired
+    base = np.array([0, 1, 2, 0, 1, 2, 0, 1], dtype=float)
+    selected = pl.DataFrame(
+        {
+            "chrom": ["1"] * 3,
+            "pos": [100, 200, 300],
+            "ref": ["A"] * 3,
+            "alt": ["G"] * 3,
+            "cm": [0.1, 0.4, 0.7],
+        }
+    )
+    dosages = {(100, "A", "G"): base, (300, "A", "G"): 2 - base}
+
+    # Act
+    pairs, missing = ml.chromosome_pairs(selected, dosages)
+
+    # Assert
+    assert missing == 1
+    assert pairs["pos1"].to_list() == [100, 200]
+    assert pairs["r2"].is_nan().all()
+
+
+def test_selection_stops_when_the_annotation_has_none_of_the_populations(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    annotation = tmp_path / "annot.tsv.gz"
+    write_annotation(annotation, [(100, 0.1, 0.3), (200, 0.5, 0.4)])
+
+    # Act / Assert
+    with pytest.raises(SystemExit, match="none of the populations"):
+        ml.write_selection(annotation, ["FIN"], tmp_path / "out")
+
+
+LD_HEADER = "  CHR_A         BP_A            SNP_A  CHR_B         BP_B            SNP_B           R2 \n"
+
+
+def ld_text(rows: list[tuple[str, int, int, str]]) -> str:
+    body = "".join(
+        f"{c:>6} {p1:>12} {'chr' + c + ':' + str(p1):>16} {c:>6} {p2:>12} "
+        f"{'chr' + c + ':' + str(p2):>16} {r:>12} \n"
+        for c, p1, p2, r in rows
+    )
+    return LD_HEADER + body
+
+
+def script_pairs(values: Sequence[tuple[int, int, float | None]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "chrom": ["1"] * len(values),
+            "pos1": [v[0] for v in values],
+            "pos2": [v[1] for v in values],
+            "r2": [v[2] for v in values],
+        },
+        schema={
+            "chrom": pl.String,
+            "pos1": pl.Int64,
+            "pos2": pl.Int64,
+            "r2": pl.Float64,
+        },
+    )
+
+
+def compare(
+    tmp_path: Path,
+    mine: Sequence[tuple[int, int, float | None]],
+    theirs: list[tuple[str, int, int, str]],
+) -> dict[str, float | int | None]:
+    ld = tmp_path / "chr1.ld"
+    ld.write_text(ld_text(theirs))
+    return ml.crosscheck_pairs(script_pairs(mine), ml.read_plink_ld(ld))
+
+
+def test_crosscheck_passes_when_the_values_agree(tmp_path: Path) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25), (2, 3, 0.5)]
+    theirs = [("1", 1, 2, "0.25"), ("1", 2, 3, "0.50003")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_both"] == 2
+    assert not ml.crosscheck_failed(row)
+
+
+def test_crosscheck_fails_on_a_difference_above_the_tolerance(tmp_path: Path) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25), (2, 3, 0.5)]
+    theirs = [("1", 1, 2, "0.25"), ("1", 2, 3, "0.51")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_over_tolerance"] == 1
+    assert row["max_abs_diff"] == pytest.approx(0.01)
+    assert ml.crosscheck_failed(row)
+
+
+def test_crosscheck_fails_when_plink_lacks_a_defined_pair(tmp_path: Path) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25), (2, 3, 0.5)]
+    theirs = [("1", 1, 2, "0.25")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_only_script"] == 1
+    assert row["n_missing_defined"] == 1
+    assert ml.crosscheck_failed(row)
+
+
+def test_crosscheck_fails_when_the_script_lacks_a_defined_pair(tmp_path: Path) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25)]
+    theirs = [("1", 1, 2, "0.25"), ("1", 2, 3, "0.5")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_only_plink"] == 1
+    assert ml.crosscheck_failed(row)
+
+
+def test_crosscheck_accepts_nan_on_both_sides_and_an_undefined_pair_plink_omits(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25), (2, 3, None), (3, 4, float("nan"))]
+    theirs = [("1", 1, 2, "0.25"), ("1", 2, 3, "nan")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_undefined_mismatch"] == 0
+    assert not ml.crosscheck_failed(row)
+
+
+def test_crosscheck_fails_when_only_plink_gives_nan(tmp_path: Path) -> None:
+    # Arrange
+    mine = [(1, 2, 0.25)]
+    theirs = [("1", 1, 2, "nan")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_undefined_mismatch"] == 1
+    assert ml.crosscheck_failed(row)
+
+
+def test_plink_table_names_x_as_23_and_strips_a_chr_prefix(tmp_path: Path) -> None:
+    # Arrange
+    ld = tmp_path / "chrX.ld"
+    ld.write_text(ld_text([("23", 5, 9, "0.1"), ("chrX", 9, 12, "0.2")]))
+
+    # Act
+    pairs = ml.read_plink_ld(ld)
+
+    # Assert
+    assert pairs["chrom"].to_list() == ["X", "X"]
+
+
+def test_plink_inputs_hold_the_selected_records_and_females_on_x(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    samples = sample_table(tmp_path)
+    selected = pl.DataFrame(
+        {
+            "chrom": ["1", "X"],
+            "pos": [100, 5],
+            "ref": ["A", "C"],
+            "alt": ["G", "T"],
+        }
+    )
+    out = tmp_path / "plink"
+
+    # Act
+    chroms = ml.write_plink_inputs(selected, samples, {"A1", "A2"}, "GBR", out)
+
+    # Assert
+    assert chroms == ["1", "X"]
+    assert (out / "chr1.ids.txt").read_text() == "chr1:100:A:G\n"
+    assert (out / "chrX.samples.txt").read_text() == "A2\n"
+    assert (out / "chrX.sex.txt").read_text() == "A2 A2 2\n"
+
+
+def test_crosscheck_command_writes_a_table_and_exits_1_on_a_difference(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    pairs_dir = tmp_path / "r2" / "default"
+    pairs_dir.mkdir(parents=True)
+    pair_frame([0.25, 0.5], [None, None]).write_csv(
+        pairs_dir / "EUR.pairs.tsv", separator="\t"
+    )
+    plink = tmp_path / "plink" / "EUR"
+    plink.mkdir(parents=True)
+    (plink / "chr1.ld").write_text(ld_text([("1", 1, 2, "0.25"), ("1", 2, 3, "0.9")]))
+    out = tmp_path / "report" / "crosscheck.tsv"
+
+    # Act
+    with pytest.raises(SystemExit) as stopped:
+        ml.main(
+            [
+                "crosscheck",
+                "--pairs-dir",
+                str(tmp_path / "r2"),
+                "--plink-dir",
+                str(tmp_path / "plink"),
+                "--out",
+                str(out),
+            ]
+        )
+    table = ml.read_summary_file(out.parent, "crosscheck.tsv")
+
+    # Assert
+    assert stopped.value.code == 1
+    assert table["status"].to_list() == ["FAIL"]
+    assert "Cross-check with PLINK" in ml.report_text(
+        tag_summary(ml.summarise_pairs(pair_frame([0.2], [0.0]))),
+        tag_summary(ml.worst_runs(pair_frame([0.2], [0.0]))),
+        None,
+        table,
+    )

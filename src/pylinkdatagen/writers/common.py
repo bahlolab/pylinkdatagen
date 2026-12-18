@@ -27,7 +27,8 @@ class LinkageData:
     """Selected markers with their genotypes and the pedigree, ready for a writer.
 
     `markers` is in output order and `freq` is of `freq_allele`. `genotyped[j]` is the
-    pedigree row of `calls` column j. `chromosomes` may include slots with no markers.
+    pedigree row of `calls` column j. `chromosomes` may include slots with no markers. `wanted`
+    holds the chromosomes the run was asked for, also those left out of `chromosomes`.
     """
 
     markers: pl.DataFrame
@@ -37,6 +38,7 @@ class LinkageData:
     chromosomes: tuple[int, ...]
     stem: str
     freq_allele: str = "A"
+    wanted: tuple[int, ...] = ()
 
     def slot_rows(self, slot: int) -> np.ndarray:
         """Rows of `markers` (and `calls`) on one chromosome slot, in order."""
@@ -69,7 +71,8 @@ def output_chromosomes(
 ) -> tuple[int, ...]:
     """Slots r997's writers print files for, from those present before selection.
 
-    Regions naming X write X even with no X markers. `include_x=False` is r997's `-noX`.
+    Of the chromosomes that `regions` names, X is written even with no X markers and an
+    autosome only when it has markers. `include_x=False` is r997's `-noX`.
     """
     have = set(present)
     autosomes = [
@@ -77,6 +80,14 @@ def output_chromosomes(
     ]
     x_wanted = ("X" in regions) if regions else X_CHROMOSOME in have
     return tuple(autosomes + ([X_CHROMOSOME] if include_x and x_wanted else []))
+
+
+def wanted_chromosomes(
+    present: Iterable[int], regions: Collection[str] | None = None
+) -> tuple[int, ...]:
+    """Chromosomes the run is asked for: those `regions` names, else those present."""
+    have = set(present)
+    return tuple(c for c in included_chromosomes(regions) if regions or c in have)
 
 
 def output_directory(prefix: str | None, program: str) -> Path:
@@ -122,6 +133,7 @@ def linkage_data(
     pop: str,
     chromosomes: tuple[int, ...],
     stem: str,
+    wanted: tuple[int, ...] = (),
 ) -> LinkageData:
     """A writer's input from row-aligned markers and genotypes and selected `rows`."""
     genotyped = tuple(samples.genotyped())
@@ -135,6 +147,7 @@ def linkage_data(
         chromosomes=chromosomes,
         stem=stem,
         freq_allele=markers.freq_allele,
+        wanted=wanted,
     )
 
 

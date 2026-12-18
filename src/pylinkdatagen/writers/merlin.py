@@ -226,17 +226,26 @@ def chromosomes_with_markers(data: LinkageData) -> tuple[int, ...]:
     return tuple(c for c in data.chromosomes if len(data.slot_rows(c)))
 
 
-def chromosomes_without_markers(data: LinkageData) -> tuple[str, ...]:
-    """Names (`1` to `22`, `X`) of the chromosomes that get no MERLIN files (div. 64)."""
+def chromosomes_without_markers(data: LinkageData) -> tuple[int, ...]:
+    """Chromosomes asked for or written that get no MERLIN files (divergence 64)."""
     have = chromosomes_with_markers(data)
-    return tuple(
-        "X" if c == X_CHROMOSOME else str(c) for c in data.chromosomes if c not in have
-    )
+    return tuple(sorted(c for c in {*data.chromosomes, *data.wanted} if c not in have))
+
+
+def chromosome_label(chrom: int) -> str:
+    return "X" if chrom == X_CHROMOSOME else str(chrom)
+
+
+def remove_stale_files(directory: Path, data: LinkageData) -> None:
+    """Delete the per-chromosome files that an earlier run left for a skipped one."""
+    for chrom in chromosomes_without_markers(data):
+        for ext in ("ped", "dat", "map", "freq", "in"):
+            merlin_path(directory, chrom, data.stem, ext).unlink(missing_ok=True)
 
 
 def empty_chromosome_warning(data: LinkageData) -> str | None:
     """One warning naming the chromosomes left out of the MERLIN files, or None."""
-    names = chromosomes_without_markers(data)
+    names = [chromosome_label(c) for c in chromosomes_without_markers(data)]
     if not names:
         return None
     if len(names) == 1:
@@ -252,11 +261,17 @@ def empty_chromosome_warning(data: LinkageData) -> str | None:
 
 
 def write_merlin(directory: Path, data: LinkageData, r997: bool = False) -> None:
-    """Write every MERLIN file r997 writes into `directory` and `directory/genome`."""
+    """Write the MERLIN files into `directory` and `directory/genome`.
+
+    A chromosome with no selected marker gets no files of its own, and the files of an
+    earlier run for it are removed (divergence 64). `r997` writes them as r997 does.
+    """
     genome = directory / "genome"
     genome.mkdir(parents=True, exist_ok=True)
     marked = chromosomes_with_markers(data)
     kept = data.chromosomes if r997 else marked
+    if not r997:
+        remove_stale_files(directory, data)
     write_pedigrees(directory, data, kept)
     write_maps(directory, data, r997)
     write_frequencies(directory, data, r997)

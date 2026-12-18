@@ -522,6 +522,21 @@ def compare_readme(perl_file: Path, other: Path, label: str) -> str | None:
     return None
 
 
+def compare_missing_file(perl_file: Path, label: str) -> str:
+    """A file only r997 wrote: known divergence 64 when it is for a chromosome with no marker.
+
+    The r997 `.map` of the chromosome must hold no marker line, otherwise the port lost
+    files and the report is a DIFF.
+    """
+    match = re.fullmatch(r"merlin_(\d+)_(.+)\.(?:ped|dat|map|freq|in)", perl_file.name)
+    if match is None or perl_file.parent.name == "genome":
+        return f"r997 only: {label}"
+    map_file = perl_file.with_name(f"merlin_{match[1]}_{match[2]}.map")
+    if map_file.exists() and len(map_file.read_text().splitlines()) <= 1:
+        return f"known divergence: {label} (divergence 64: no marker on the chromosome)"
+    return f"DIFF: {label} (r997 wrote it and the chromosome has markers)"
+
+
 def compare_file(
     perl_file: Path,
     perl: Path,
@@ -534,7 +549,7 @@ def compare_file(
     label = str(perl_file.relative_to(perl))
     other = port_file(perl_file, perl, port)
     if not other.exists():
-        return f"r997 only: {label}"
+        return compare_missing_file(perl_file, label)
     if perl_file.suffix == ".in":
         stem = script_stem(other.name)
         genome = is_genome_script(other.name)

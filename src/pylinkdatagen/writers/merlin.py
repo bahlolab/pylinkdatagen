@@ -236,9 +236,16 @@ def chromosome_label(chrom: int) -> str:
     return "X" if chrom == X_CHROMOSOME else str(chrom)
 
 
-def remove_stale_files(directory: Path, data: LinkageData) -> None:
-    """Delete the per-chromosome files that an earlier run left for a skipped one."""
-    for chrom in chromosomes_without_markers(data):
+def remove_stale_files(
+    directory: Path, data: LinkageData, written: Sequence[int]
+) -> None:
+    """Delete the input files of an earlier run for each chromosome not in `written`.
+
+    MERLIN's own results (`.out`, `.err`, tables, `wipe_*` folders) are left alone.
+    """
+    for chrom in range(1, X_CHROMOSOME + 1):
+        if chrom in written:
+            continue
         for ext in ("ped", "dat", "map", "freq", "in"):
             merlin_path(directory, chrom, data.stem, ext).unlink(missing_ok=True)
 
@@ -264,19 +271,19 @@ def write_merlin(directory: Path, data: LinkageData, r997: bool = False) -> None
     """Write the MERLIN files into `directory` and `directory/genome`.
 
     A chromosome with no selected marker gets no files of its own, and the files of an
-    earlier run for it are removed (divergence 64). `r997` writes them as r997 does.
+    earlier run for any chromosome not written are removed (divergence 64). `r997` writes them as r997 does.
     """
     genome = directory / "genome"
     genome.mkdir(parents=True, exist_ok=True)
     marked = chromosomes_with_markers(data)
-    kept = data.chromosomes if r997 else marked
+    written = data.chromosomes if r997 else marked
     if not r997:
-        remove_stale_files(directory, data)
-    write_pedigrees(directory, data, kept)
-    write_maps(directory, data, r997)
-    write_frequencies(directory, data, r997)
-    write_data_files(directory, data, r997)
-    write_run_scripts(directory, kept, data.stem, marked)
+        remove_stale_files(directory, data, written)
+    write_pedigrees(directory, data, written)
+    write_maps(directory, data, written, r997)
+    write_frequencies(directory, data, written)
+    write_data_files(directory, data, written)
+    write_run_scripts(directory, written, data.stem, marked)
     write_text(directory / "README.txt", README)
     write_text(genome / "README.txt", GENOME_README)
 
@@ -298,16 +305,13 @@ def ped_line(fields: Sequence[object], calls: str, affection_last: bool) -> str:
     return tab_terminated(fields) + calls
 
 
-def write_pedigrees(
-    directory: Path, data: LinkageData, kept: Sequence[int] | None = None
-) -> None:
+def write_pedigrees(directory: Path, data: LinkageData, written: Sequence[int]) -> None:
     """`.ped` files: affection last per chromosome, first in the genome file (as `.dat`).
 
-    Only the chromosomes in `kept` (default all) get a file of their own.
+    Only the chromosomes in `written` get a file of their own.
     """
     fields = data.pedigree.rows()
-    kept = data.chromosomes if kept is None else kept
-    parts = [(chrom, data.slot_rows(chrom), True) for chrom in kept]
+    parts = [(chrom, data.slot_rows(chrom), True) for chrom in written]
     for part, rows, affection_last in [*parts, ("genome", data.written_rows(), False)]:
         calls = individual_calls(data, rows, CALL_TEXT)
         write_lines(
@@ -353,19 +357,18 @@ def write_parts(
     directory: Path,
     data: LinkageData,
     ext: str,
+    written: Sequence[int],
     lines: Callable[[int], list[str]],
     header: str = "",
-    r997: bool = False,
 ) -> None:
     """Per-chromosome files of `lines`, then a genome file (written even if empty).
 
-    A chromosome with no marker gets no file of its own (divergence 64), unless `r997`.
+    Only the chromosomes in `written` get a file of their own (divergence 64).
     """
     genome = []
-    kept = data.chromosomes if r997 else chromosomes_with_markers(data)
     for chrom in data.chromosomes:
         part = lines(chrom)
-        if chrom in kept:
+        if chrom in written:
             path = merlin_path(directory, chrom, data.stem, ext)
             write_lines(path, part, header=header, terminator="")
         genome += part
@@ -373,14 +376,16 @@ def write_parts(
     write_lines(path, genome, header=header, terminator="")
 
 
-def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
+def write_maps(
+    directory: Path, data: LinkageData, written: Sequence[int], r997: bool = False
+) -> None:
     write_parts(
         directory,
         data,
         "map",
+        written,
         lambda chrom: map_lines(data, chrom, r997),
         header="CHROMOSOME\tMARKER\tPOSITION\n",
-        r997=r997,
     )
 
 
@@ -401,22 +406,25 @@ def frequency_lines(data: LinkageData, chrom: int) -> list[str]:
     ]
 
 
-def write_frequencies(directory: Path, data: LinkageData, r997: bool = False) -> None:
+def write_frequencies(
+    directory: Path, data: LinkageData, written: Sequence[int]
+) -> None:
     write_parts(
-        directory, data, "freq", lambda chrom: frequency_lines(data, chrom), r997=r997
+        directory, data, "freq", written, lambda chrom: frequency_lines(data, chrom)
     )
 
 
-def write_data_files(directory: Path, data: LinkageData, r997: bool = False) -> None:
+def write_data_files(
+    directory: Path, data: LinkageData, written: Sequence[int]
+) -> None:
     """`.dat` files per chromosome, and genome ones that skip (`S2`) the other half."""
     autosome = ["A Disease\n"]
     x = ["A Disease\n"]
-    kept = data.chromosomes if r997 else chromosomes_with_markers(data)
     for chrom in data.chromosomes:
         names = data.slot_markers(chrom)["name"].to_list()
         marked = [f"M {name}\n" for name in names]
         skipped = [f"S2 {name}\n" for name in names]
-        if chrom in kept:
+        if chrom in written:
             write_lines(
                 merlin_path(directory, chrom, data.stem, "dat"),
                 [*marked, "A disease\n"],

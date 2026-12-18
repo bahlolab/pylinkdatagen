@@ -223,21 +223,3 @@ def test_merlin_counts_one_bit_fewer_for_a_founder_couple_with_grandchildren(
     assert family_bits(pedigree_frame(rows)) == {"F": 25}
     assert bits == 24
     assert not skipped
-
-
-@pytest.mark.divergence(64)
-def test_run_warns_about_a_named_chromosome_without_a_marker(tmp_path: Path) -> None:
-    # Arrange: the inputs hold markers on chromosome 1 and X only.
-    inputs = make_inputs(tmp_path)
-    args = run_args(inputs, "--regions", "chr1,chr5,chrX")
-
-    # Act
-    result = CliRunner().invoke(app, args)
-
-    # Assert
-    assert result.exit_code == 0, result.output
-    assert (
-        "Warning: no marker was selected on chromosome 5, "
-        "so its MERLIN files were not written"
-    ) in result.stderr
-    assert not list((inputs["out"] / "merlin").glob("merlin_5_*"))

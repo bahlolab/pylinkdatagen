@@ -336,6 +336,24 @@ def test_wanted_chromosomes_follow_the_regions_or_the_present_ones() -> None:
     assert present == (1, 3)
 
 
+@pytest.mark.divergence(64)
+def test_merlin_removes_input_files_of_a_chromosome_with_no_slot_but_keeps_results(
+    tmp_path: Path,
+) -> None:
+    # Arrange: run 1 writes X files, and MERLIN left a result there.
+    write_merlin(tmp_path, make_data())
+    result = tmp_path / "merlin_23_fam.out"
+    result.write_text("results")
+
+    # Act: run 2 has no X slot at all, as with no regions and no X marker.
+    write_merlin(tmp_path, make_data(rows=(0, 1), chromosomes=(1, 2)))
+
+    # Assert
+    for ext in ("ped", "dat", "map", "freq", "in"):
+        assert not (tmp_path / f"merlin_23_fam.{ext}").exists()
+    assert result.read_text() == "results"
+
+
 GUARD = ["ls param.tbl > /dev/null"]
 CHECK_OPTIONS = "-f ../merlin_1_fam.freq -m ../merlin_1_fam.map"
 

@@ -1547,3 +1547,21 @@ def test_run_stops_on_a_vcf_that_is_not_a_vcf(inputs: dict[str, Path]) -> None:
     # Assert
     assert isinstance(result.exception, InputError)
     assert f"{inputs['vcf']} is not a readable VCF or BCF file" in str(result.exception)
+
+
+@pytest.mark.divergence(64)
+def test_run_warns_about_a_named_chromosome_without_a_marker(tmp_path: Path) -> None:
+    # Arrange: the inputs hold markers on chromosome 1 and X only.
+    inputs = make_inputs(tmp_path)
+    args = run_args(inputs, "--regions", "chr1,chr5,chrX")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert (
+        "Warning: no marker was selected on chromosome 5, "
+        "so its MERLIN files were not written"
+    ) in result.stderr
+    assert not list((inputs["out"] / "merlin").glob("merlin_5_*"))

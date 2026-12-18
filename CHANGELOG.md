@@ -4,6 +4,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Added
+
+- The testing page reports the causes of the MERLIN unlikely genotypes in the whole-genome family runs (#194).
+
 ### Changed
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.

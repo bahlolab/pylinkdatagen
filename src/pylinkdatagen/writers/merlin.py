@@ -1,13 +1,7 @@
 """MERLIN input files: r997's `-prog me` (linkdatagen.pl L5143-5589).
 
-For each chromosome slot written, `merlin_<chr>_<stem>.{ped,dat,map,freq,in}`; in
-`genome/`, one pedigree, map and frequency file for all slots, an autosome and an X
-data file, and a run script; and a README in each directory. Allele 1 is allele A, so
-a call coded 0 (no copies of B) prints as `1/1`.
-
-Divergence: r997 compares the first marker of each chromosome with the last when it
-numbers markers at the same genetic position (bug 5). `r997=True` reproduces it for
-the oracle tests; `linkdatagen run` never sets it.
+Allele 1 is allele A. `r997=True` reproduces bug 5 (first marker compared with the
+last when numbering repeated positions) for the oracle tests only.
 """
 
 import re
@@ -25,8 +19,8 @@ from pylinkdatagen.writers.common import (
     individual_calls,
 )
 
+# Printed call by code + 1 (missing, AA, AB, BB).
 CALL_TEXT = np.array(["0/0\t", "1/1\t", "1/2\t", "2/2\t"])
-"""Printed call by code + 1 (missing, AA, AB, BB)."""
 
 ANALYSIS_OPTIONS = (
     " --smallswap --megabytes:9999 --founders --grid 0.3 --pairs --ibd --extended"
@@ -60,12 +54,11 @@ PASTE_NOTE = (
     "The lines also work when pasted into sh, bash, zsh, csh or tcsh, but then "
     "nothing stops after a failure.\n" + PATH_NOTE + "\n"
 )
-"""Replaces r997's advice to paste the lines of the scripts (divergence 61)."""
+# Replaces r997's advice to paste the lines of the scripts (divergence 61).
 GENOME_NOTE = (
     'Run it as "bash -e merlin_genome_*.in", so that it stops at the first command '
     'that fails, for example when "param.tbl" is missing.\n' + PATH_NOTE
 )
-"""Added to the genome README, after its sentence on running the script."""
 R997_PASTE_NOTE = (
     "Alternatively, you can try copying and pasting the lines of the *.in files to run "
     "MERLIN.\n\n"
@@ -84,12 +77,9 @@ def r997_readme(text: str) -> str:
 
 
 def check_lines(script: str) -> list[str]:
-    """The error check and pedwipe commands of a script, as r997 writes them.
+    """The error check and pedwipe lines with the port's `(cd ...)` undone (div. 61).
 
-    The port runs them as `(cd <folder> && <check> && <pedwipe>)` with `../` before
-    each file name. This undoes that, so a port script and an r997 script can be
-    compared (divergence 61). A line counts by the command it starts with, so a file
-    name that holds `pedwipe` or `--error` does not make other lines count.
+    A line counts by the command it starts with, not by names it holds.
     """
     found: list[str] = []
     for line in script.splitlines():
@@ -133,7 +123,6 @@ def analysis_lines(script: str) -> list[str]:
 
 
 def is_genome_script(name: str) -> bool:
-    """Whether a script's file name is that of a genome `.in` script."""
     return Path(name).name.startswith("merlin_genome_")
 
 
@@ -150,10 +139,8 @@ def script_difference(
 ) -> str | None:
     """What differs between an r997 script and the port's, or None if only divergence 61.
 
-    The error check, the `mv` and the analysis lines must be r997's, once the folder
-    change is undone. `halves` is None for a chromosome script. For a genome script it
-    lists the halves whose data file holds a marker, and the port's script must run
-    exactly those (divergence 63), so a half cannot be dropped when it has markers.
+    `halves` is None for a chromosome script, else the halves holding a marker, which
+    the port's script must run exactly (divergence 63).
     """
     if halves is not None and halves_in(port_script, stem) != tuple(halves):
         return f"genome halves {halves_in(port_script, stem)} but markers in {tuple(halves)}"
@@ -250,7 +237,6 @@ def write_merlin(directory: Path, data: LinkageData, r997: bool = False) -> None
 
 
 def merlin_name(part: int | str, stem: str) -> str:
-    """A MERLIN file's base name: `merlin_<chromosome or part>_<stem>`."""
     return f"merlin_{part}_{stem}"
 
 
@@ -261,21 +247,14 @@ def merlin_path(directory: Path, part: int | str, stem: str, ext: str) -> Path:
 
 
 def ped_line(fields: Sequence[object], calls: str, affection_last: bool) -> str:
-    """A `.ped` line: the six pedigree fields, each followed by a tab, and the calls.
-
-    With `affection_last` the affection status follows the calls, with no tab.
-    """
+    """A `.ped` line. `affection_last` puts affection after the calls, with no tab."""
     if affection_last:
         return tab_terminated(fields[:5]) + calls + f"{fields[5]}"
     return tab_terminated(fields) + calls
 
 
 def write_pedigrees(directory: Path, data: LinkageData) -> None:
-    """`.ped` files: per chromosome with affection last, and the genome-wide file.
-
-    The genome file prints all six pedigree columns first, matching the genome `.dat`
-    files, which list the disease before the markers.
-    """
+    """`.ped` files: affection last per chromosome, first in the genome file (as `.dat`)."""
     fields = data.pedigree.rows()
     parts = [(chrom, data.slot_rows(chrom), True) for chrom in data.chromosomes]
     for part, rows, affection_last in [*parts, ("genome", data.written_rows(), False)]:
@@ -290,12 +269,7 @@ def write_pedigrees(directory: Path, data: LinkageData) -> None:
 
 
 def map_positions(cm: list[float], r997: bool = False) -> list[str]:
-    """Genetic positions as `%1.4f`, numbering repeats so each position is distinct.
-
-    A marker at the same position as the one before gets a four-digit counter
-    appended (`12.34560001`, `12.34560002`). With `r997`, the first marker is
-    compared with the last, as r997 does (bug 5).
-    """
+    """Positions as `%1.4f`, repeats get a counter (`12.34560001`). `r997`: bug 5."""
     texts = []
     repeat = 0
     for j, value in enumerate(cm):
@@ -331,10 +305,7 @@ def write_parts(
     lines: Callable[[int], list[str]],
     header: str = "",
 ) -> None:
-    """Per-chromosome files of `lines`, then a genome file holding all of them.
-
-    `header` starts every file. The genome file is written even with no chromosomes.
-    """
+    """Per-chromosome files of `lines`, then a genome file (written even if empty)."""
     genome = []
     for chrom in data.chromosomes:
         part = lines(chrom)
@@ -346,7 +317,6 @@ def write_parts(
 
 
 def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
-    """`.map` files per chromosome and genome-wide, each with a header."""
     write_parts(
         directory,
         data,
@@ -357,10 +327,7 @@ def write_maps(directory: Path, data: LinkageData, r997: bool = False) -> None:
 
 
 def allele_frequencies(freq: np.ndarray, freq_allele: str) -> tuple[np.ndarray, ...]:
-    """MERLIN's allele 1 (A) and allele 2 (B) frequencies, each plus 0.001 as in r997.
-
-    The 0.001 keeps alleles with frequency 0 usable; MERLIN rescales the pair.
-    """
+    """Allele 1 (A) and 2 (B) frequencies plus 0.001, so frequency 0 stays usable."""
     one = allele_one_frequency(freq, freq_allele)
     two = allele_one_frequency(freq, "B" if freq_allele == "A" else "A")
     return one + 0.001, two + 0.001
@@ -377,16 +344,11 @@ def frequency_lines(data: LinkageData, chrom: int) -> list[str]:
 
 
 def write_frequencies(directory: Path, data: LinkageData) -> None:
-    """`.freq` files per chromosome and genome-wide."""
     write_parts(directory, data, "freq", lambda chrom: frequency_lines(data, chrom))
 
 
 def write_data_files(directory: Path, data: LinkageData) -> None:
-    """`.dat` files: per chromosome, and genome-wide for autosomes and for X.
-
-    Each genome file marks the other analysis's markers `S2` (skipped), so MERLIN
-    reads autosomes and MINX reads X from the same pedigree file.
-    """
+    """`.dat` files per chromosome, and genome ones that skip (`S2`) the other half."""
     autosome = ["A Disease\n"]
     x = ["A Disease\n"]
     for chrom in data.chromosomes:
@@ -407,31 +369,20 @@ def write_data_files(directory: Path, data: LinkageData) -> None:
 
 
 def wipe_folder(name: str) -> str:
-    """The folder a script runs its error check in, named for the script's files."""
     return f"wipe_{name}"
 
 
 def start_commands(folder: str) -> str:
     """Stop without `param.tbl`, then make an empty private folder for pedwipe.
 
-    `ls` fails with its own message that names the file, and the failure stops a
-    script run with `-e` in every one of those shells.
-
-    pedwipe always writes `wiped.*`, and MERLIN reads a `param.tbl` that is in its
-    working folder even without `--model`. The error check and pedwipe therefore run
-    in a folder of the script's own, where scripts for other chromosomes cannot
-    reach them and no `param.tbl` is found. The script never moves `param.tbl`. A
-    folder left by a failed run is removed first. Every line is valid in sh, bash,
-    zsh, csh and tcsh.
+    Private because pedwipe always writes `wiped.*` and MERLIN reads any `param.tbl`
+    in its working folder even without `--model`. Valid in sh, bash, zsh, csh, tcsh.
     """
     return f"ls param.tbl > /dev/null\nrm -rf {folder}\nmkdir {folder}\n"
 
 
 def check_command(program: str, files: dict[str, str], prefix: str, folder: str) -> str:
-    """The error check and pedwipe, run inside `folder`.
-
-    `files` maps the options `d`, `p`, `f` and `m` to file names.
-    """
+    """The error check and pedwipe in `folder`. `files` maps `d`, `p`, `f`, `m` to names."""
     inputs = " ".join(f"-{option} ../{name}" for option, name in files.items())
     return (
         f"(cd {folder} && {program} {inputs} --prefix ../{prefix} --error "
@@ -496,11 +447,8 @@ def script_stem(name: str) -> str:
 def genome_script(stem: str, marked: Sequence[int] | None = None) -> str:
     """The genome `.in` script: MERLIN on the autosomes and MINX on X.
 
-    With `marked`, the chromosomes that hold a marker, a program whose data file would
-    hold none is left out, because MERLIN and MINX stop on such a file and `bash -e`
-    would end the script before the other analysis (divergence 63). With no marked
-    chromosome at all, or by default, both are written, as in r997, so that MERLIN
-    stops with its own message about the missing markers.
+    A half with no marker in `marked` is left out, because MERLIN and MINX stop on it
+    and `bash -e` would skip the other (divergence 63). With none marked, both run.
     """
     genome = merlin_name("genome", stem)
     shared = f"-f {genome}.freq -m {genome}.map"
@@ -532,7 +480,6 @@ def genome_script(stem: str, marked: Sequence[int] | None = None) -> str:
 def write_run_scripts(
     directory: Path, chromosomes: tuple[int, ...], stem: str, marked: tuple[int, ...]
 ) -> None:
-    """`.in` scripts per chromosome and for the genome."""
     for chrom in chromosomes:
         write_text(
             merlin_path(directory, chrom, stem, "in"), chromosome_script(chrom, stem)

@@ -1,16 +1,7 @@
 """Allele frequencies estimated from the founders: r997's `-freq` and `alleleFreqs.txt`.
 
-Follows r997 `allele_freqs` (linkdatagen.pl L3765-3881). Every genotyped founder, a
-pedigree row with no parents, adds two allele observations at each marker. A male on X
-adds one, because he is hemizygous: a heterozygous male X call is a genotyping error
-and adds nothing, and a missing one adds one missing observation. The file lists the
-markers left after the Mendel and WFHBS steps, before selection, in the order of
-`orderedSNPs.txt`.
-
-Unlike r997, which prints the annotation's frequency as it reads it, the frequency
-of the panel and the founder estimate are both of allele 1 (allele A), the allele that
-the MERLIN and PLINK files call 1. They are the same as r997's for the original
-annotations, whose frequencies are of allele A.
+A founder adds two alleles per marker, a male on X one. Unlike r997, which prints the
+annotation's frequency as read, both frequencies are of allele 1 (allele A).
 """
 
 from collections.abc import Iterator
@@ -43,7 +34,6 @@ class FounderCounts:
     missing: np.ndarray
 
     def take(self, rows: np.ndarray) -> "FounderCounts":
-        """The counts of the marker rows `rows`, in that order."""
         return FounderCounts(
             self.allele1[rows], self.hets[rows], self.allele2[rows], self.missing[rows]
         )
@@ -61,10 +51,7 @@ def founder_counts(
     samples: SampleMap,
     on_x: np.ndarray,
 ) -> FounderCounts:
-    """Count alleles among the genotyped founders at each marker row of `genotypes`.
-
-    `on_x[i]` says whether marker row i is on X, where males count one allele.
-    """
+    """Count alleles among the genotyped founders; males count one allele on `on_x` rows."""
     rows = np.array(samples.genotyped(), dtype=int)
     founder = pedigree.father_idx[rows] < 0
     male = (pedigree_sexes(pedigree) == MALE)[rows]
@@ -90,10 +77,7 @@ def on_x_chromosome(markers: Markers) -> np.ndarray:
 def allele_freq_lines(
     ordered: OrderedMarkers, counts: FounderCounts, pop: str
 ) -> Iterator[str]:
-    """The lines of `alleleFreqs.txt` after its header.
-
-    `counts` are row-aligned with `ordered.markers`.
-    """
+    """`alleleFreqs.txt` lines after the header; `counts` align with `ordered.markers`."""
     fields = sex_chromosome_fields(ordered.markers, pop)
     name, cm, pos = (fields[c].to_list() for c in ("f0", "f3", "f7"))
     freq = ordered.markers.frame[pop].to_numpy()

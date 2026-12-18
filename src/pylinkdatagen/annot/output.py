@@ -1,6 +1,4 @@
-"""Output of the `annot` commands: messages for `annot build` (its annotation is
-written by `resources.build.write_annotation`), the files `annot convert-legacy` and
-`annot from-manifest` write, and the counts of the latter."""
+"""Messages and files written by the `annot` commands."""
 
 import json
 from dataclasses import asdict
@@ -26,7 +24,6 @@ def conflict_lines(exclusions: pl.DataFrame) -> list[str]:
 
 
 def require_gzip_name(path: Path) -> None:
-    """Stop unless `path` ends in `.gz`, as the annotation is always written as gzip."""
     if path.suffix != ".gz":
         raise InputError(
             f"{path}: the annotation is written as gzip, so the name must end in .gz"
@@ -42,7 +39,6 @@ def write_legacy_conversion(path: Path, conversion: LegacyConversion) -> None:
 
 
 def count_lines(result: ManifestResult) -> list[str]:
-    """The manifest counts as lines of text for the terminal."""
     lines: list[str] = []
     for name, counts in result.counts.items():
         lines += [

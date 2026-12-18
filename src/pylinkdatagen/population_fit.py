@@ -1,16 +1,7 @@
-"""How well each annotation population's allele frequencies fit the family.
+"""How well each annotation population's allele frequencies fit the family's founders.
 
-`--pop` chooses the frequencies MERLIN uses for untyped founders. When they come
-from a population that does not match the family's ancestry, LOD scores can be
-inflated. This module scores every population in the annotation against the typed
-founders' genotypes so a run can report the best one and warn about a poor choice.
-It never changes the frequencies a run uses.
-
-The score is the mean log-likelihood per called genotype under Hardy-Weinberg
-proportions with the population's allele-B frequency. With founders drawn from
-population A, the expected gap between A and another population B is about twice
-their pairwise F_ST (the Kullback-Leibler divergence of the genotype
-distributions), so the gap reads on the same scale as F_ST.
+The score is the mean log-likelihood per called genotype under Hardy-Weinberg. The gap
+to the best population is about twice their pairwise F_ST. Run frequencies never change.
 """
 
 from dataclasses import dataclass
@@ -21,12 +12,10 @@ import polars as pl
 from pylinkdatagen.chromosomes import AUTOSOMES, chromosome_rank
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 
+# Keeps a genotype the population never showed at a finite log-likelihood.
 FREQUENCY_CLIP = 1e-3
-"""Frequencies are kept in [FREQUENCY_CLIP, 1 - FREQUENCY_CLIP] so that a genotype
-the population never showed costs a finite log-likelihood."""
 
 MAX_FIT_MARKERS = 100_000
-"""At most this many evenly spaced markers are scored, to keep the check fast."""
 
 FIT_GAP_WARNING = 0.02
 """Warn when the chosen population's mean log-likelihood per genotype is this far
@@ -41,7 +30,6 @@ than 0.005 up to F_ST 0.01. 0.02 (F_ST about 0.01) flags a population from the
 wrong region and lets close neighbours and continental groups through."""
 
 GAP_SE_MULTIPLE = 2.0
-"""Warn only when the gap is more than this many standard errors."""
 
 JACKKNIFE_BLOCKS = 100
 """Contiguous marker blocks for the jackknife standard error of the gap. The scored
@@ -65,18 +53,14 @@ ALT allele, so a founder is called at about half the sites of a panel dominated
 by rarer alleles, and almost never homozygous for REF, which biases the fit
 towards populations with higher ALT frequencies."""
 
+# A population is compared only with frequencies at this share of scored markers.
 COMPLETE_SHARE = 0.95
-"""A population is compared only when it has frequencies at this share of the
-scored markers; the others are left out and say so."""
 
 POPULATION_FIT_TABLE = "populationFit.txt"
-"""File name of the population fit table."""
 
 OK = "ok"
-"""Status of a fit that can be trusted."""
 
 NO_MARKERS = "no autosomal markers to score"
-"""Status when no autosomal marker is left to score."""
 
 
 @dataclass(frozen=True)
@@ -89,10 +73,8 @@ class PopulationScore:
     gap: float | None
     """Best minus this population's mean log-likelihood."""
     gap_se: float | None
-    """Block jackknife standard error of `gap`."""
     correlation: float | None
-    """Pearson correlation between the individuals' observed allele-B frequency
-    and the population's, over markers; None when it is undefined."""
+    """Observed against population allele-B frequency; None when undefined."""
     note: str | None = None
     """Why the population was left out of the comparison, if it was."""
 
@@ -111,10 +93,8 @@ class PopulationFit:
     individuals: tuple[str, ...]
     """`FID IID` of each fitted individual, in pedigree order."""
     stand_ins: tuple[str, ...]
-    """Fitted individuals that are not founders: the first typed individual of a
-    family with no typed founder."""
+    """First typed individual of each family with no typed founder."""
     coverage: dict[str, float]
-    """Share of the usable annotation sites called in each fitted individual."""
     markers: int
     genotypes: int
     scores: tuple[PopulationScore, ...]
@@ -123,38 +103,29 @@ class PopulationFit:
 def fit_individuals(
     pedigree: Pedigree, samples: SampleMap
 ) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """Genotype columns to fit, and the pedigree rows of non-founders among them.
-
-    Each family contributes its typed founders, or, when none is typed, its first
-    typed individual in pedigree order.
-    """
+    """Columns of typed founders (else each family's first typed), and stand-in rows."""
     founder = (pedigree.father_idx == -1) & (pedigree.mother_idx == -1)
     chosen: dict[str, list[int]] = {}
     first_typed: dict[str, int] = {}
+    column = samples.column_of_row()
     for row, fid in enumerate(pedigree.frame["fid"].to_list()):
-        if samples.columns[row] == 0:
+        if column[row] < 0:
             continue
         first_typed.setdefault(fid, row)
         if founder[row]:
             chosen.setdefault(fid, []).append(row)
     stand_ins = tuple(row for fid, row in first_typed.items() if fid not in chosen)
     rows = sorted([r for rs in chosen.values() for r in rs] + list(stand_ins))
-    return tuple(samples.columns[r] - 1 for r in rows), stand_ins
+    return tuple(int(column[r]) for r in rows), stand_ins
 
 
 def autosomal_rows(markers: Markers) -> np.ndarray:
-    """Rows of `markers` on chromosomes 1 to 22."""
     return np.flatnonzero(markers.frame["chrom"].is_in(AUTOSOMES).to_numpy())
 
 
 def fit_rows(markers: Markers, limit: int = MAX_FIT_MARKERS) -> np.ndarray:
-    """Autosomal marker rows, at most `limit`, evenly spaced when there are more.
-
-    Rows are taken in genome order (chromosome, position, then ID), not file order,
-    so the same markers give the same fit however the annotation lists them.
-    """
+    """Up to `limit` evenly spaced autosomal rows, in genome order so file order is moot."""
     frame = markers.frame
-    # Sort only the row index and the sort columns, not the whole marker table.
     keys = [chromosome_rank(pl.col("chrom")), pl.col("pos").fill_null(0), pl.col("id")]
     ordered = frame.select(
         pl.int_range(pl.len()).alias("row"), "chrom", "pos", "id"
@@ -186,11 +157,7 @@ def call_coverage(calls: np.ndarray, usable_sites: int) -> np.ndarray:
 
 
 def row_log_likelihood(calls: np.ndarray, freq: np.ndarray) -> np.ndarray:
-    """Hardy-Weinberg log-likelihood of each row's called genotypes, summed.
-
-    `calls` count copies of allele B (MISSING for no call); `freq` is allele B's
-    frequency per row.
-    """
+    """Summed Hardy-Weinberg log-likelihood per row; calls and `freq` are of allele B."""
     called = calls != MISSING
     p = np.clip(freq, FREQUENCY_CLIP, 1 - FREQUENCY_CLIP)[:, None]
     g = np.where(called, calls, 0)
@@ -201,11 +168,7 @@ def row_log_likelihood(calls: np.ndarray, freq: np.ndarray) -> np.ndarray:
 def jackknife_se(
     diffs: np.ndarray, counts: np.ndarray, blocks: int = JACKKNIFE_BLOCKS
 ) -> float | None:
-    """Delete-one-block jackknife standard error of `sum(diffs) / sum(counts)`.
-
-    Rows are split into `blocks` contiguous blocks (fewer when there are fewer
-    rows), so correlation between neighbouring markers stays inside a block.
-    """
+    """Delete-one-block jackknife SE of `sum(diffs) / sum(counts)`, contiguous blocks."""
     n = min(blocks, diffs.size)
     if n < 2:
         return None
@@ -262,18 +225,12 @@ def compared_scores(
 
 
 def left_out_score(population: str, count: int, markers: int) -> PopulationScore:
-    """The score of a population with too few frequencies to compare."""
     note = f"left out: frequencies at {count} of {markers} markers"
     return PopulationScore(population, None, None, None, None, note)
 
 
 def low_coverage(coverage: dict[str, float], *, every: bool = False) -> str | None:
-    """`low call coverage (0.45 in F1 I1)` when an individual is below `MIN_COVERAGE`.
-
-    The message names the lowest individual, or with `every` each one below
-    `MIN_COVERAGE`, lowest first, as `low call coverage (0.30 in A; 0.45 in B)`. Ties keep the order of
-    `coverage`, which is the pedigree's.
-    """
+    """`low call coverage (0.45 in F1 I1)` for the lowest individual, or `every` one."""
     below = sorted(
         ((value, name) for name, value in coverage.items() if value < MIN_COVERAGE),
         key=lambda pair: pair[0],
@@ -306,10 +263,7 @@ def population_fit(
 ) -> PopulationFit:
     """Score every population against the family's founders.
 
-    `markers` and `genotypes` are row-aligned; genotypes count allele B, as the
-    version-2 annotation's frequencies do. `usable_sites` is the number of
-    autosomal annotation sites the VCFs were read at, for each individual's call
-    coverage.
+    Genotypes count allele B. `usable_sites` is the autosomal sites the VCFs were read at.
     """
     if markers.freq_allele != "B":
         raise ValueError("population fit needs frequencies of allele B")

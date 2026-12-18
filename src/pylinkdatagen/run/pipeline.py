@@ -1,11 +1,7 @@
 """Computation for `linkdatagen run`, in r997's stage order.
 
-Pedigree, annotation, genotypes (VCF or Illumina FinalReport), sex check, Mendel
-check and action, optional WFHBS removal, sorting, marker selection. `read_inputs`
-reads the pedigree and annotation, and `open_source` the sample names of the
-genotype files; the genotypes are read once the annotation is filtered; every other
-stage is a pure function. `run_pipeline` chains them and returns everything the
-writers need. Nothing here writes files.
+Genotypes are read once the annotation is filtered; every later stage is a pure
+function. `run_pipeline` chains them. Nothing here writes files.
 """
 
 import dataclasses
@@ -163,38 +159,26 @@ class RunConfig:
     """Lower bound on the minor allele frequency in `pop`, from 0 to 0.5.
 
     The VCF route compares the minor allele frequency. The FinalReport route compares
-    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
+    the allele-A frequency, as r997 does (divergence 55).
     """
     max_maf: float | None = None
-    """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5.
-
-    The VCF route compares the minor allele frequency. The FinalReport route compares
-    the allele-A frequency (as the original annotation gives it) as r997 does (entry 55 of the divergences).
-    """
+    """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5, compared as
+    for `min_maf`."""
     duplicate_vcfs: tuple[Path, ...] = ()
-    """Repeats of files in `vcfs`, dropped before the run (see `unique_files`)."""
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()
-    """Illumina FinalReports, each with one sample or several, read instead of `vcfs`."""
     duplicate_final_reports: tuple[Path, ...] = ()
-    """Repeats of files in `final_reports`, dropped before the run."""
     common_snps: bool = False
-    """With `final_reports`, keep the SNPs that every sample reports instead of stopping."""
     pop_het_test: PopHetMode | None = None
-    """Test the genotypes against `pop`'s frequencies, and how much to report."""
     best_pop_test: bool = False
-    """Test the genotypes against every annotation population."""
     founder_frequencies: bool = False
-    """Write `alleleFreqs.txt`, the allele frequencies estimated from the founders."""
 
     @property
     def genotype_kind(self) -> str:
-        """What the genotype files are called in messages."""
         return FINAL_REPORT_KIND if self.final_reports else VCF_KIND
 
     @property
     def region_chromosomes(self) -> tuple[str, ...] | None:
-        """Chromosomes named in `regions`, as the r997 tables and writers take them."""
         return tuple(self.regions) if self.regions else None
 
     @property
@@ -247,15 +231,12 @@ class RunResult:
     called_genotypes: Genotypes
     call_tallies: CallTallies
     vcf_report: VcfReport | None
-    """None when the run read FinalReports."""
     final_report: FinalReportReport | None
-    """None when the run read VCFs."""
     sex: SexCheck
     masked_x: list[MaskedX]
     """Individuals of unknown sex whose X calls were set missing."""
     mendel: MendelCheck
     after_mendel: int
-    """Markers left after the Mendel action, before WFHBS removal."""
     markers: Markers
     genotypes: Genotypes
     ordered: OrderedMarkers
@@ -264,13 +245,9 @@ class RunResult:
     dropped_par: int
     population_fit: PopulationFit
     relatedness: RelatednessCheck | None = None
-    """None when the relatedness check is off."""
     pop_het: PopHetTest | None = None
-    """`--pop-het-test`'s result, if asked for."""
     best_pop: BestPopTest | None = None
-    """`--best-pop-test`'s result, if asked for."""
     population_test_note: str | None = None
-    """Why the population tests are not reliable (low call coverage), if so."""
 
 
 @dataclass(frozen=True)
@@ -301,12 +278,9 @@ class RunSummary:
     absent_window: int | None
     callable: dict[str, str]
     vcf: VcfReport | None
-    """Counts from reading VCFs; None for a FinalReport run."""
     input_type: str
-    """`VCF` or `FinalReport`."""
     final_reports: list[str]
     finalreport: FinalReportReport | None
-    """Counts from reading FinalReports; None for a VCF run."""
     markers: MarkerCounts
     mendel_action: str
     mendel_errors: int
@@ -314,28 +288,19 @@ class RunSummary:
     binsize: float
     min_dist: float
     sex: list[SexCall]
-    """The absolute sex check of each genotyped individual."""
     x_masked: list[MaskedX]
-    """Individuals of unknown sex whose X calls were set missing (`warn` only)."""
     sample_matching: SampleMatching
     population_fit: PopulationFit
     relatedness: RelatednessSummary | None = None
     pop_het_test: str | None = None
-    """The `--pop-het-test` mode, or None when the test was not asked for."""
     best_pop_test: bool = False
     population_test_note: str | None = None
-    """Why the population tests are not reliable (low call coverage), if so."""
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
 
 def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
-    """The annotation's markers and header, by the kind of genotype input.
-
-    This is the one place that chooses the annotation reader. VCFs take a version-2
-    annotation; FinalReports take an array annotation (the original LINKDATAGEN Illumina
-    file, as r997 `-data i` does, or a version-2 one), as `array_annotation` reads it.
-    """
+    """The annotation: version-2 for VCFs, an array annotation for FinalReports."""
     if config.final_reports:
         return array_annotation(
             config.annotation, config.pop, config.min_maf, config.max_maf
@@ -344,8 +309,6 @@ def read_run_annotation(config: RunConfig) -> tuple[Markers, AnnotationHeader]:
 
 
 def read_inputs(config: RunConfig, file_samples: set[str]) -> RawInputs:
-    """Read the pedigree and the annotation, with the genotype files'
-    `file_samples`."""
     markers, header = read_run_annotation(config)
     return RawInputs(
         pedigree=ped_io.read_pedigree(config.ped),
@@ -363,13 +326,9 @@ def map_samples(
 ) -> tuple[SampleMap, tuple[str, ...]]:
     """Genotyped pedigree rows and their sample names, in pedigree order.
 
-    An individual is genotyped when its IID (or its name in `renames`) is a sample
-    of the `kind` of genotype file (VCF or FinalReport). Genotype columns are
-    numbered in pedigree order. Two individuals resolving to the same sample are an
-    error.
+    Two individuals resolving to the same sample are an error.
     """
     columns: list[int] = []
-    # Each matched sample name and its individual, in pedigree order.
     owner: dict[str, tuple[str, str]] = {}
     for fid, iid in frame.select("fid", "iid").iter_rows():
         name = renames.name(fid, iid)
@@ -396,8 +355,7 @@ def match_pedigree(
     renames: ped_io.SampleNames,
     kind: str = VCF_KIND,
 ) -> PedigreeInput:
-    """Check the pedigree and match its individuals to the samples of the `kind` of
-    genotype file."""
+    """Check the pedigree and match its individuals to the `kind` samples."""
     built = ped_io.build_pedigree(frame)
     check_affection(frame)
     samples, names = map_samples(frame, available, renames, kind)
@@ -406,7 +364,6 @@ def match_pedigree(
 
 
 def check_population(header: AnnotationHeader, pop: str) -> None:
-    """Stop unless the annotation has frequencies for `pop`."""
     if pop not in header.populations:
         raise InputError(
             f"population {pop} is not in the annotation; "
@@ -433,22 +390,15 @@ def filter_chromosomes(markers: Markers, pop: str, regions: Regions | None) -> M
 
 
 def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Markers:
-    """Keep the markers whose minor allele frequency is within the MAF options.
-
-    A marker at a threshold is kept whichever allele the annotation lists.
-    """
+    """Keep markers within the MAF options, whichever allele is listed."""
     frame = filter_minor_allele(markers.frame, pop, config.min_maf, config.max_maf)
     return markers.with_frame(frame)
 
 
 def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
-    """The VCF route's `--min-maf` and `--max-maf`, with the checks that go with them.
+    """The VCF route's MAF options (the FinalReport reader applies its own).
 
-    A FinalReport run is left alone, since its annotation reader has applied the
-    options to the allele-A frequency, as r997 does, before it drops duplicate rows.
-    Without either option the markers pass unchanged and the frequencies are not
-    checked. With either, every usable `pop` frequency must first be a number from 0
-    to 1 (divergence 55), and the options must leave some marker.
+    With either option, every usable frequency must be from 0 to 1 (divergence 55).
     """
     if config.final_reports or (config.min_maf is None and config.max_maf is None):
         return markers
@@ -461,11 +411,7 @@ def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
 
 
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
-    """Markers outside the build's X PARs, and how many were dropped.
-
-    PAR markers are dropped until they can be treated as autosomal (divergence 17).
-    The build only matters, and must be known, when there are X markers.
-    """
+    """Markers outside the build's X PARs, and how many were dropped (divergence 17)."""
     frame = markers.frame
     if not (frame["chrom"] == "X").any():
         return markers, 0
@@ -476,7 +422,6 @@ def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
 
 
 def require_markers(frame: pl.DataFrame) -> None:
-    """Stop when filtering left no annotation markers."""
     if frame.is_empty():
         raise InputError("no annotation markers left after filtering")
 
@@ -515,10 +460,8 @@ def genotyped_individuals(inputs: PedigreeInput) -> tuple[Individual, ...]:
     """Each genotyped individual with the pedigree's sex and genotype column."""
     rows = inputs.frame.rows()
     return tuple(
-        individual(
-            rows[row][0], rows[row][1], rows[row][4], inputs.samples.columns[row] - 1
-        )
-        for row in inputs.samples.genotyped()
+        individual(rows[row][0], rows[row][1], rows[row][4], column)
+        for column, row in enumerate(inputs.samples.genotyped())
     )
 
 
@@ -529,12 +472,9 @@ def population_tests(
     header: AnnotationHeader,
     config: RunConfig,
 ) -> tuple[PopHetTest | None, BestPopTest | None]:
-    """The population tests the run asked for, on the genotypes as called.
+    """The population tests asked for, on calls before any QC changes them.
 
-    The tests run on the calls as called. They run before the sex-check masking,
-    before the relatedness check, and before the Mendel action and the marker
-    selection can change a call or remove a marker (divergences 2 and 14). The
-    relatedness check can therefore still stop the run after they have run.
+    They run before sex masking, relatedness and Mendel (divergences 2 and 14).
     """
     people = genotyped_individuals(inputs)
     het = None
@@ -561,11 +501,7 @@ def population_test_note(
 ) -> str | None:
     """Why the population tests cannot be trusted, if one was asked for.
 
-    The tests count only the markers that have a call, so a variant-only VCF, with
-    no calls where everyone matches the reference, gives them chi-squares that mean
-    little. The coverage is each tested individual's share of the `usable_sites`
-    autosomal annotation sites with a call, on the calls the tests use, and the
-    threshold is the one that marks the population fit unreliable.
+    The tests count only called markers, so a variant-only VCF makes them meaningless.
     """
     if config.pop_het_test is None and not config.best_pop_test:
         return None
@@ -582,8 +518,8 @@ def population_test_note(
     return low_coverage(coverage, every=True)
 
 
+# Called with the relatedness check before its policy is applied.
 RelatednessReport = Callable[[RelatednessCheck], None]
-"""Called with the relatedness check before its policy is applied."""
 
 
 def check_relatedness(
@@ -593,11 +529,7 @@ def check_relatedness(
     config: RunConfig,
     report: RelatednessReport | None = None,
 ) -> RelatednessCheck | None:
-    """Compare observed relatedness with the pedigree, unless the check is off.
-
-    `report` sees the check before `fail` can stop the run, so its table can be
-    written first.
-    """
+    """Compare relatedness with the pedigree. `report` sees it before it can stop."""
     if config.relatedness_check is RelatednessCheckPolicy.OFF:
         return None
     check = relatedness_check(
@@ -615,11 +547,9 @@ class GenotypeSource:
 
     kind: str
     samples: set[str]
-    """Sample names in the files' headers (VCF) or `Sample ID` columns (FinalReport)."""
     handles: list[VCF | None] = field(default_factory=list)
     """VCF handles that must stay open (see `peek_vcfs`)."""
     found: FinalReportFiles = field(default_factory=FinalReportFiles)
-    """The FinalReports, sorted by what each holds."""
 
 
 @dataclass(frozen=True)
@@ -635,11 +565,9 @@ class GenotypeRead:
 def open_source(
     config: RunConfig, stack: ExitStack
 ) -> tuple[GenotypeSource, RawInputs]:
-    """Open the genotype files far enough to know their samples, and read the pedigree
-    and annotation.
+    """Learn the genotype files' samples, and read pedigree and annotation.
 
-    FinalReports are read in full here, once, keeping calls for the samples that the
-    pedigree names, so the pedigree and annotation come first.
+    FinalReports are read in full here, so the pedigree and annotation come first.
     """
     if config.final_reports:
         raw = read_inputs(config, set())
@@ -695,11 +623,7 @@ def run_pipeline(
     on_matching: Callable[[SampleMatching], None] | None = None,
     relatedness_report: RelatednessReport | None = None,
 ) -> RunResult:
-    """Run every stage and return the results for writing.
-
-    `on_matching`, if given, receives the sample matching report as soon as the
-    pedigree is matched, before the long stages and whether or not they succeed.
-    """
+    """Run every stage. `on_matching` gets the matching before the long stages."""
     with ExitStack() as stack:
         source, raw = open_source(config, stack)
         inputs = match_pedigree(

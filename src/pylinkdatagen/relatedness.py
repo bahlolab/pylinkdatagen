@@ -1,62 +1,8 @@
 """Relatedness check: observed kinship of genotyped pairs against the pedigree.
 
-A sample swap, a duplicate, non-paternity or half-siblings recorded as full
-siblings can pass the Mendel check, which needs a genotyped parent. This check
-compares every pair of genotyped individuals, in the same family or not.
-
-The expected kinship coefficient comes from the pedigree by the usual recursion
-(founders unrelated and not inbred), so consanguineous pedigrees get their extra
-kinship. The observed kinship is the KING-robust estimator of Manichaikul et al.
-(2010, Bioinformatics 26:2867), in the form for pairs that may come from different
-families, which needs no allele frequencies. IBS0, the share of markers where the
-pair is homozygous for different alleles, tells a parent and child (IBS0 near 0)
-from full siblings. Pairs are classified into degrees with the KING cut points.
-
-KING-robust reads low for inbred individuals, so the observed value is compared
-with the value it should show for the pedigree (`king_expectation`), not with the
-pedigree kinship itself. The two are the same for pairs of outbred individuals.
-
-The share of the genome two relatives inherit from the same ancestors varies
-around the pedigree kinship, and the variation grows as the genetic length
-covered shrinks. On chromosome 22 alone a true full-sibling pair falls outside
-the first degree about half the time. So a pair is classified only when the
-markers called in both individuals cover at least `MIN_SPAN_CM` of the
-autosomes. Coverage is counted in bins of `SPAN_BIN_CM` along each chromosome's
-genetic map, so markers bunched in a few windows count only the bins they fill.
-
-Pairs in different families are expected to be unrelated, but a pedigree split
-into sub-pedigrees (for MERLIN's bit limit) has true relatives across families.
-So across families only a duplicate is flagged; other relatives are reported.
-
-Distant relatives share a wider range of the genome than the KING cut points allow
-for. A grandparent and grandchild, whose kinship is 0.125, can show 0.08 and fall
-in the third degree, and a great-grandparent pair can fall in the unrelated range.
-`scripts/kinship_spread.py` simulates the spread of realized kinship (Haldane
-meioses, estimator noise SD 0.005) and the standard deviation follows
-`SPREAD_SCALE * kinship ** SPREAD_EXPONENT` for relatives beyond the first degree.
-
-The rule within a family is chosen by the expected KING value, not the pedigree
-degree (the two differ for inbred pairs):
-
-- Pairs recorded as parent and child or full siblings, pairs whose expected KING
-  degree is duplicate, and pairs with pedigree kinship 0 (spouses and other
-  founders' partners, who share no genome by descent, so undeclared
-  consanguinity must show) get the strict rule: flag when the observed degree
-  differs and the kinships differ by more than `KINSHIP_MARGIN`.
-- Every other pair (pedigree kinship above 0, including a consanguineous pair
-  such as half-siblings who are also first cousins) is flagged when it looks like
-  a duplicate or parent and child (IBS0 near 0, which no true distant pair
-  shows), or when its observed degree differs
-  from the expected degree and the observed and expected KING values differ by
-  more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the pedigree
-  kinship, which is `SPREAD_Z` standard deviations. In the simulation at whole-genome
-  coverage at most about 0.1% of true pairs of any simulated relationship fall
-  outside it. That figure assumes dense data (WGS or a genome-wide array, with
-  estimator noise of SD 0.005 at about 100,000 shared markers). A pair is
-  classified from `MIN_PAIR_MARKERS` markers, and one with few shared markers has
-  more estimator noise and so more false flags.
-
-Across families only a duplicate is flagged.
+Observed kinship is KING-robust (Manichaikul et al. 2010), compared with its pedigree
+expectation (`king_expectation`). Across families only a duplicate is flagged.
+The flag rules are in docs/outputs.md and their simulation basis in docs/testing.md.
 """
 
 import itertools
@@ -75,71 +21,37 @@ from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.options import RelatednessCheckPolicy
 
 RELATEDNESS_TABLE = "relatedness.txt"
-"""File name of the table of every genotyped pair."""
 
+# Lowest kinship of a duplicate, first, second and third degree pair (KING).
 DEGREE_BOUNDS = (0.354, 0.177, 0.0884, 0.0442)
-"""Lowest kinship of a duplicate, first, second and third degree pair (KING)."""
 DUPLICATE = "duplicate"
 FIRST_DEGREE = "first degree"
 DEGREE_LABELS = (DUPLICATE, FIRST_DEGREE, "second degree", "third degree")
 UNRELATED = "unrelated"
+# SD of observed kinship beyond the first degree = SCALE * kinship ** EXPONENT,
+# fitted by `scripts/kinship_spread.py`.
 SPREAD_SCALE = 0.0309
 SPREAD_EXPONENT = 0.323
-"""Standard deviation of observed kinship of true relatives beyond the first degree.
-
-The fit is SD = `SPREAD_SCALE` * kinship ** `SPREAD_EXPONENT` to a simulation of
-Haldane meioses over the autosomes with estimator noise of SD 0.005
-(`scripts/kinship_spread.py`, 100,000 pairs per relationship).
-"""
+# At whole-genome coverage about 0.1% of true pairs fall outside SPREAD_Z SDs.
 SPREAD_Z = 4.0
-"""Standard deviations of that spread allowed before a distant pair is flagged.
-
-In the simulation of whole-genome coverage, with the margin
-`max(KINSHIP_MARGIN, spread_margin(k))`, at most about 0.1% of true pairs of any
-simulated relationship fall outside: grandparent and grandchild 0.054%,
-great-grandparent 0.096%, half first cousins 0.033%, and under 0.01% for
-half-siblings, avuncular, first cousins, first cousins once removed and second
-cousins. With 1,744 cM covered (`SpanCM` counts whole 5 cM bins, so it reads
-slightly high) and the widening in `spread_margin`, the shares are
-0.05% for grandparent and grandchild, 0.13% for great-grandparent and 0.001% for
-half-siblings and first cousins.
-"""
+# Autosomal cM the spread was fitted on. It grows as sqrt(GENOME_CM / span).
 GENOME_CM = 3_545
-"""Autosomal genetic length, in cM, that the spread was fitted on.
-
-A pair whose markers cover less has a wider spread, which grows roughly as
-`sqrt(GENOME_CM / span_cm)`, so `spread_margin` scales by that factor.
-"""
 PARENT_OFFSPRING = "parent-offspring"
 FULL_SIBLINGS = "full siblings"
 NOT_CLASSIFIED = "NA"
 RUN = "run"
-"""`RelatednessCheck.status` when at least one pair was classified."""
 
 MAX_MARKERS = 100_000
-"""Markers used at most, spread evenly over the eligible ones."""
 MIN_MAF = 0.05
-"""Smallest minor allele frequency of a marker used."""
 MIN_PAIR_MARKERS = 1_000
-"""Fewest markers called in both individuals for a pair to be classified."""
+# Least autosomal cM a pair's shared markers must cover, because on chr22 alone
+# about half of true full siblings fall outside the first degree.
 MIN_SPAN_CM = 1_750
-"""Least autosomal genetic length, in cM, a pair's shared markers must cover.
-
-About half the genome. A simulation of Haldane meioses over the GRCh38 map put
-true full siblings outside the first degree in 0.5% of pairs at this length and
-second-degree pairs outside their degree in 6%, against 51% and 71% on
-chromosome 22 alone and 0% and 1% on the whole genome.
-"""
+# A bin counts in full when it holds a marker.
 SPAN_BIN_CM = 5
-"""Width of the genetic-map bins in which coverage is counted, in cM.
-
-A bin counts in full when it holds a marker, so a chromosome's coverage can
-exceed its length by up to one bin.
-"""
 KINSHIP_MARGIN = 0.03
-"""A degree mismatch is flagged only when the kinships differ by more than this."""
+# Highest IBS0 of a parent and child. Full siblings are usually near 0.02.
 PARENT_IBS0_LIMIT = 0.005
-"""Highest IBS0 of a parent and child; full siblings are usually near 0.02 or more."""
 
 
 class RelatednessWarning(LinkdatagenWarning):
@@ -148,11 +60,7 @@ class RelatednessWarning(LinkdatagenWarning):
 
 @dataclass(frozen=True)
 class ObservedKinship:
-    """KING-robust kinship, IBS0 rate and shared markers of every sample pair.
-
-    `kinship` is NaN where either sample has no heterozygous call at the markers
-    both have called. `heterozygous` counts each sample's heterozygous calls.
-    """
+    """KING-robust kinship (NaN without heterozygous calls), IBS0, markers."""
 
     kinship: np.ndarray
     ibs0: np.ndarray
@@ -166,14 +74,12 @@ class Recorded:
 
     kinship: float
     king: float
-    """The value KING-robust should show for `kinship` (see `king_expectation`)."""
     parent_offspring: bool
     full_siblings: bool
     same_family: bool
 
     @property
     def label(self) -> str:
-        """Parent-offspring, full siblings, or the degree of the pedigree kinship."""
         if self.parent_offspring:
             return PARENT_OFFSPRING
         if self.full_siblings:
@@ -183,25 +89,15 @@ class Recorded:
 
 @dataclass(frozen=True)
 class RelatednessCheck:
-    """One row per pair of genotyped individuals, and the markers used.
-
-    `pairs` has `fid1`, `iid1`, `fid2`, `iid2`, `expected_kinship` (from the
-    pedigree), `expected_king` (what KING-robust should show for it), `expected`
-    (the pedigree relationship), `observed_kinship`, `ibs0`, `markers`,
-    `span_cm` (the autosomal cM the pair's shared markers cover), `observed` and
-    `flagged`. `no_heterozygous` holds the individuals with no
-    heterozygous call at the markers used, whose relatedness cannot be estimated.
-    """
+    """One row per genotyped pair (columns in `PAIR_SCHEMA`), and markers used."""
 
     pairs: pl.DataFrame
     markers: int
     span_cm: int
-    """Autosomal genetic length, in cM, the markers used cover (see `covered_cm`)."""
     no_heterozygous: tuple[tuple[str, str], ...] = ()
 
     @property
     def flagged(self) -> pl.DataFrame:
-        """The pairs whose observed relatedness disagrees with the pedigree."""
         return self.pairs.filter(pl.col("flagged"))
 
     @property
@@ -250,12 +146,7 @@ def generation_order(father: np.ndarray, mother: np.ndarray) -> np.ndarray:
 
 
 def kinship_matrix(father: np.ndarray, mother: np.ndarray) -> np.ndarray:
-    """Expected kinship coefficient of every pair of pedigree rows.
-
-    Founders are unrelated and not inbred; an individual's kinship with itself is
-    half of one plus its inbreeding coefficient. Rows in different families are
-    unrelated because their founders are.
-    """
+    """Expected kinship of every pair of pedigree rows (founders outbred, unrelated)."""
     n = father.size
     phi = np.zeros((n, n))
     done = np.zeros(n, dtype=bool)
@@ -270,14 +161,7 @@ def kinship_matrix(father: np.ndarray, mother: np.ndarray) -> np.ndarray:
 
 
 def king_expectation(phi: np.ndarray) -> np.ndarray:
-    """The value KING-robust is expected to show for pedigree kinships `phi`.
-
-    KING-robust assumes no inbreeding, so it reads low for an inbred individual,
-    whose heterozygosity is reduced. Its numerator and denominator have the
-    expectations 2pq (2 + F_i + F_j - 4 phi) and 4pq (1 - max(F_i, F_j)) at each
-    marker, which gives 1/2 - (2 + F_i + F_j - 4 phi) / (4 (1 - max(F_i, F_j))).
-    It equals `phi` when neither individual is inbred.
-    """
+    """What KING-robust should show for pedigree kinships `phi` (low if inbred)."""
     inbreeding = 2.0 * np.diag(phi) - 1.0
     total = inbreeding[:, None] + inbreeding[None, :]
     highest = np.maximum(inbreeding[:, None], inbreeding[None, :])
@@ -285,7 +169,6 @@ def king_expectation(phi: np.ndarray) -> np.ndarray:
 
 
 def parent_offspring_matrix(pedigree: Pedigree) -> np.ndarray:
-    """True where one pedigree row is a recorded parent of the other."""
     n = pedigree.father_idx.size
     linked = np.zeros((n, n), dtype=bool)
     for parents in (pedigree.father_idx, pedigree.mother_idx):
@@ -295,7 +178,6 @@ def parent_offspring_matrix(pedigree: Pedigree) -> np.ndarray:
 
 
 def full_sibling_matrix(pedigree: Pedigree) -> np.ndarray:
-    """True where two pedigree rows have the same recorded father and mother."""
     father, mother = pedigree.father_idx, pedigree.mother_idx
     known = (father >= 0) & (mother >= 0)
     same = (father[:, None] == father[None, :]) & (mother[:, None] == mother[None, :])
@@ -316,11 +198,7 @@ def relatedness_markers(markers: Markers, pop: str) -> np.ndarray:
 
 
 def span_bins(markers: Markers, rows: np.ndarray) -> np.ndarray:
-    """The autosomal genetic-map bin of each marker at `rows`, or -1 for none.
-
-    Bins are `SPAN_BIN_CM` wide along each chromosome and numbered across
-    chromosomes. Markers off the autosomes or without a genetic position get -1.
-    """
+    """Autosomal `SPAN_BIN_CM` bin of each marker at `rows`, or -1 for none."""
     frame = markers.frame[rows].select("chrom", pl.col("cm").cast(pl.Float64))
     usable = pl.col("chrom").is_in(AUTOSOMES) & pl.col("cm").is_finite()
     key = pl.concat_str(
@@ -333,16 +211,11 @@ def span_bins(markers: Markers, rows: np.ndarray) -> np.ndarray:
 
 
 def covered_cm(bins: np.ndarray) -> int:
-    """Genetic length, in cM, of the bins in `bins` (from `span_bins`)."""
     return SPAN_BIN_CM * int(np.unique(bins[bins >= 0]).size)
 
 
 def pair_spans(calls: np.ndarray, bins: np.ndarray) -> np.ndarray:
-    """Genetic length, in cM, each pair of columns of `calls` has called in common.
-
-    A bin of `span_bins` counts for a pair when it holds a marker that both
-    samples have called.
-    """
+    """cM covered by bins where both columns of `calls` have a call, per pair."""
     called = calls != MISSING
     shared = np.zeros((calls.shape[1], calls.shape[1]), dtype=np.int64)
     usable = np.flatnonzero(bins >= 0)
@@ -357,10 +230,6 @@ def pair_spans(calls: np.ndarray, bins: np.ndarray) -> np.ndarray:
 def king_robust(calls: np.ndarray) -> ObservedKinship:
     """KING-robust kinship and IBS0 of every pair of columns of `calls`.
 
-    Uses markers called in both samples. With het_i the heterozygous calls of
-    sample i at those markers, the kinship is
-    (hethet - 2 ibs0) / (2 min(het_i, het_j)) + 1/2
-    - (het_i + het_j) / (4 min(het_i, het_j)), and NaN when the minimum is 0.
     Counts are summed in float32, which is exact below 2**24 markers.
     """
     called = (calls != MISSING).astype(np.float32)
@@ -389,7 +258,6 @@ def king_robust(calls: np.ndarray) -> ObservedKinship:
 
 
 def degree_label(kinship: float) -> str:
-    """The KING degree of a kinship coefficient."""
     for bound, label in zip(DEGREE_BOUNDS, DEGREE_LABELS, strict=True):
         if kinship > bound:
             return label
@@ -397,15 +265,7 @@ def degree_label(kinship: float) -> str:
 
 
 def spread_margin(kinship: float, span_cm: float = GENOME_CM) -> float:
-    """How far a true relative's kinship may fall from its expected value.
-
-    `SPREAD_Z` standard deviations of the fitted spread of realized kinship, which
-    is a function of the pedigree kinship of outbred relatives (inbred pairs use
-    their pedigree kinship too). The spread widens when the markers cover only
-    `span_cm` of the genome, so it is multiplied by `sqrt(GENOME_CM / span_cm)`,
-    never by less than 1. For a kinship of 0 or less (the fit does not cover it)
-    the result is `KINSHIP_MARGIN`.
-    """
+    """`SPREAD_Z` SDs of realized kinship, widened by sqrt(GENOME_CM / span_cm)."""
     if kinship <= 0:
         return KINSHIP_MARGIN
     widening = max(1.0, (GENOME_CM / max(span_cm, 1.0)) ** 0.5)
@@ -413,11 +273,7 @@ def spread_margin(kinship: float, span_cm: float = GENOME_CM) -> float:
 
 
 def observed_label(kinship: float, ibs0: float, markers: int, span_cm: int) -> str:
-    """The observed relationship: a degree, with first degree split by IBS0.
-
-    `NA` when the pair shares too few markers, or its shared markers cover too
-    little of the genome for the degree to be reliable.
-    """
+    """Observed degree, first degree split by IBS0, or `NA` if too few markers."""
     if markers < MIN_PAIR_MARKERS or span_cm < MIN_SPAN_CM or not np.isfinite(kinship):
         return NOT_CLASSIFIED
     label = degree_label(kinship)
@@ -435,27 +291,8 @@ def is_flagged(
 ) -> bool:
     """Whether an observed pair disagrees with the pedigree.
 
-    `span_cm` is the autosomal length the pair's shared markers cover; it widens
-    the margin for distant relatives when it is below `GENOME_CM`.
-
-    Across families only a duplicate is flagged. Within a family the rule is
-    chosen by the pedigree relationship and the expected KING value. A pair
-    recorded as parent and child or full siblings, a pair whose expected KING
-    degree is duplicate, and a pair with pedigree kinship 0 get the strict rule:
-    flagged when a recorded parent and child have IBS0 above the limit, when a
-    first-degree pair that is not parent and child looks like one, or when the
-    degrees differ and the kinships are further apart than `KINSHIP_MARGIN`.
-    Unrelated people share no genome by descent, so undeclared consanguinity
-    between them is flagged.
-
-    Every other pair, including a consanguineous pair whose kinship is in the
-    first-degree range, has a realized kinship that spreads widely around the
-    pedigree value (a grandparent pair can look like a third-degree pair). It
-    is flagged when it looks like a duplicate or parent and child (such pairs
-    never have IBS0 near 0), or when its observed degree
-    differs from the expected degree and the observed and expected KING values
-    differ by more than the larger of `KINSHIP_MARGIN` and `spread_margin` of the
-    pedigree kinship (the value the spread was fitted on).
+    Close relatives and kinship-0 pairs get the strict rule. Others get `spread_margin`
+    because the realized kinship of distant relatives spreads widely.
     """
     if label == NOT_CLASSIFIED:
         return False
@@ -491,7 +328,6 @@ def _is_flagged_close(
 def recorded_pairs(
     pedigree: Pedigree, rows: Sequence[int]
 ) -> dict[tuple[int, int], Recorded]:
-    """The pedigree relationship of every pair of `rows`, keyed by position."""
     phi = kinship_matrix(pedigree.father_idx, pedigree.mother_idx)
     king = king_expectation(phi)
     parent_offspring = parent_offspring_matrix(pedigree)
@@ -585,7 +421,6 @@ TABLE_HEADER = (
 
 
 def pair_message(row: dict) -> str:
-    """A warning naming both individuals and both relationships."""
     return (
         f"Individuals {row['fid1']} {row['iid1']} and {row['fid2']} {row['iid2']} "
         f"are {row['expected']} in the pedigree (pedigree kinship "
@@ -597,7 +432,6 @@ def pair_message(row: dict) -> str:
 
 
 def no_heterozygous_message(fid: str, iid: str, markers: int) -> str:
-    """A message about an individual whose relatedness cannot be estimated."""
     return (
         f"Individual {fid} {iid} has no heterozygous calls at the {markers} "
         "relatedness markers, so its relatedness cannot be estimated. Check its "
@@ -606,7 +440,6 @@ def no_heterozygous_message(fid: str, iid: str, markers: int) -> str:
 
 
 def cross_family_message(pairs: pl.DataFrame) -> str:
-    """One warning for every related pair across families."""
     first = pairs.row(0, named=True)
     return (
         f"{pairs.height} pairs of individuals in different families look related, "
@@ -622,9 +455,7 @@ def enforce_relatedness_check(
 ) -> None:
     """Warn about, or stop on, pairs whose relatedness disagrees with the pedigree.
 
-    Flagged pairs and individuals without heterozygous calls give one warning
-    each with `warn`; `fail` stops with all of them in the message. A check that
-    could not run, and relatives across families, only ever warn.
+    A check that could not run, and relatives across families, only ever warn.
     """
     if policy is RelatednessCheckPolicy.OFF:
         return
@@ -653,18 +484,13 @@ def format_value(value: object) -> str:
 
 
 def write_relatedness(path: Path, check: RelatednessCheck) -> None:
-    """Every genotyped pair, tab-separated, with a header line."""
     lines = ("\t".join(format_value(v) for v in row) for row in check.pairs.iter_rows())
     write_lines(path, lines, header="\t".join(TABLE_HEADER))
 
 
 @dataclass(frozen=True)
 class RelatednessSummary:
-    """The check's setting and outcome, for run.json.
-
-    `status` is `run`, `off`, or why the check could not run. `flagged` and
-    `cross_family` hold table rows; `no_heterozygous` holds "FID IID" names.
-    """
+    """The check's setting and outcome, for run.json."""
 
     policy: str
     status: str
@@ -677,7 +503,6 @@ class RelatednessSummary:
 
 
 def json_rows(frame: pl.DataFrame) -> list[dict]:
-    """Table rows without the flag column, for run.json."""
     return frame.drop("flagged").to_dicts()
 
 

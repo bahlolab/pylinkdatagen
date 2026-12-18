@@ -1,7 +1,6 @@
-"""How `linkdatagen run` matched pedigree individuals to VCF samples.
+"""How `linkdatagen run` matched pedigree individuals to genotype file samples.
 
-The r997 reading path does not use this module: the affection check and the
-matching report apply to `linkdatagen run` only.
+The samples come from the VCF or the FinalReport files.
 """
 
 from collections.abc import Collection, Sequence
@@ -14,20 +13,17 @@ from pylinkdatagen.io.pedigree import SampleNames
 from pylinkdatagen.model import SampleMap
 
 AFFECTION_CODES = frozenset({"0", "1", "2"})
-"""Valid affection codes: unknown, unaffected, affected."""
 AFFECTED = "2"
+# Names shown in one warning before the rest are left to run.json.
 SHOWN = 10
-"""Names shown in one warning before the rest are left to run.json."""
 NO_MATCH_SHOWN = 5
-"""Names of each kind shown when no individual matches a sample."""
 VCF_KIND = "VCF"
 FINAL_REPORT_KIND = "FinalReport"
-"""Kinds of genotype file whose samples are matched, as messages name them."""
 
 
 @dataclass(frozen=True)
 class Individual:
-    """A pedigree individual and the VCF sample name looked for."""
+    """A pedigree individual and the genotype sample name looked for."""
 
     fid: str
     iid: str
@@ -40,7 +36,7 @@ class Individual:
 
 @dataclass(frozen=True)
 class FamilyTyping:
-    """Members of one family, and how many of them have a VCF sample."""
+    """Members of one family, and how many of them have a genotype sample."""
 
     family: str
     members: int
@@ -51,7 +47,7 @@ class FamilyTyping:
 
 @dataclass(frozen=True)
 class SampleMatching:
-    """Pedigree individuals and VCF samples left unmatched, and typing per family."""
+    """Pedigree individuals and genotype samples left unmatched, and typing per family."""
 
     unmatched_individuals: tuple[Individual, ...]
     unused_vcf_samples: tuple[str, ...]
@@ -75,13 +71,15 @@ def check_affection(frame: pl.DataFrame) -> None:
 def unmatched_individuals(
     frame: pl.DataFrame, samples: SampleMap, renames: SampleNames
 ) -> tuple[Individual, ...]:
-    """Pedigree individuals without a VCF sample, in pedigree order."""
+    """Pedigree individuals without a genotype sample, in pedigree order."""
     return tuple(
         Individual(fid, iid, renames.name(fid, iid))
-        for (fid, iid), column in zip(
-            frame.select("fid", "iid").iter_rows(), samples.columns, strict=True
+        for (fid, iid), typed in zip(
+            frame.select("fid", "iid").iter_rows(),
+            samples.genotyped_mask(),
+            strict=True,
         )
-        if column == 0
+        if not typed
     )
 
 
@@ -99,7 +97,7 @@ def family_typing(frame: pl.DataFrame, samples: SampleMap) -> tuple[FamilyTyping
     """Members, typed, affected and typed affected counts per family, in file order."""
     counts = (
         frame.with_columns(
-            typed=pl.Series(samples.columns) != 0,
+            typed=pl.Series(samples.genotyped_mask()),
             affected=pl.col("affection") == AFFECTED,
         )
         .group_by("fid", maintain_order=True)
@@ -122,7 +120,7 @@ def sample_matching(
     used: Collection[str],
     available: Collection[str],
 ) -> SampleMatching:
-    """Report how pedigree individuals matched the `available` VCF samples."""
+    """Report how pedigree individuals matched the `available` genotype samples."""
     unmatched = unmatched_individuals(frame, samples, renames)
     return SampleMatching(
         unmatched_individuals=unmatched,
@@ -142,8 +140,7 @@ def listing(items: Sequence[object], limit: int = SHOWN) -> str:
 def no_match_message(
     looked_for: Sequence[str], available: Collection[str], kind: str = VCF_KIND
 ) -> str:
-    """The error when no pedigree individual matches a sample of the `kind` of
-    genotype file, with examples."""
+    """The error when no pedigree individual matches a `kind` sample, with examples."""
     return (
         f"no pedigree individual matches a {kind} sample name; looked for "
         f"{listing(looked_for, NO_MATCH_SHOWN)}; the {kind}s have "
@@ -152,7 +149,6 @@ def no_match_message(
 
 
 def counted(n: int, one: str, many: str) -> str:
-    """`n` and the phrase that agrees with it."""
     return f"{n} {one if n == 1 else many}"
 
 
@@ -178,11 +174,7 @@ def list_warning(items: Sequence[object], one: str, many: str) -> list[str]:
 
 
 def matching_warnings(matching: SampleMatching, kind: str = VCF_KIND) -> list[str]:
-    """One line per gap in the matching, for standard error.
-
-    Untyped affected individuals get their own warning, so the general one lists
-    only the other unmatched individuals. `kind` names the genotype files.
-    """
+    """One line per gap in the matching. Untyped affected get their own warning."""
     affected = set(matching.untyped_affected)
     others = [i for i in matching.unmatched_individuals if i not in affected]
     return [

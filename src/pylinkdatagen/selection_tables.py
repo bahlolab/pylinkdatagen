@@ -1,8 +1,5 @@
-"""The tables r997 writes when sorting and selecting markers.
-
-Layouts follow r997 `print_ordered_snps` and `select_per_bin` (linkdatagen.pl
-L4003-4390), including the malformed `missingMarkers.txt` lines of bug 7. The
-numbers come from `pylinkdatagen.selection`.
+"""The tables r997 writes when sorting and selecting markers (linkdatagen.pl
+L4003-4390), including the malformed `missingMarkers.txt` lines of bug 7.
 """
 
 from collections.abc import Iterator
@@ -18,7 +15,6 @@ from pylinkdatagen.selection import Bin, OrderedMarkers, Selection
 from pylinkdatagen.tables import sex_chromosome_fields, tab_terminated
 
 ORDERED_FIELDS = 8
-"""`orderedSNPs.txt` prints the first eight annotation fields of each marker."""
 
 SEPARATOR = "-" * 25
 
@@ -53,10 +49,7 @@ def write_ordered_snps(path: Path, ordered: OrderedMarkers, pop: str) -> None:
 def write_selected_snps(
     path: Path, ordered: OrderedMarkers, selection: Selection
 ) -> None:
-    """`selectedSNPs.txt`: IDs of the selected markers.
-
-    r997 writes these in hash order; they are written here in selection order.
-    """
+    """`selectedSNPs.txt` in selection order, where r997 uses hash order."""
     ids = ordered.markers.frame["id"].gather(selection.rows)
     write_lines(path, ids.to_list())
 
@@ -93,12 +86,7 @@ def bin_label(upper: float, binsize: float) -> str:
 
 
 def missing_marker_text(b: Bin, selection: Selection) -> str:
-    """What r997 writes to `missingMarkers.txt` for one bin, newlines included.
-
-    In random mode only empty bins are reported. Otherwise an empty bin prints just
-    its chromosome number with no newline (bug 7), and a bin with candidates prints
-    its label, then a note when none is far enough from the previous selection.
-    """
+    """`missingMarkers.txt` text for one bin. An empty bin prints only its chrom (bug 7)."""
     label = bin_label(b.upper, selection.binsize)
     if selection.random:
         return "" if b.rows else f"{b.chrom}No snp in interval {label}\n"
@@ -116,10 +104,7 @@ def missing_marker_text(b: Bin, selection: Selection) -> str:
 def missing_marker_lines(
     ordered: OrderedMarkers, selection: Selection
 ) -> Iterator[str]:
-    """`missingMarkers.txt` text after its header, malformed lines included (bug 7).
-
-    With `binsize` 0 there is nothing after the header.
-    """
+    """`missingMarkers.txt` text after its header, empty with `binsize` 0."""
     if selection.binsize == 0:
         return
     hets = chromosome_hets(ordered, selection)

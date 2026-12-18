@@ -45,10 +45,10 @@ The builders write these lines, in this order.
 | `##manifest` | `from-manifest` | The manifest file names, separated by commas. |
 | `##manifest_sha256` | `from-manifest` | The SHA-256 checksum of each manifest, in the same order. |
 
-`linkdatagen run` copies the header lines into `run.json`, under `annotation` (see [Outputs](outputs.md)). `linkdatagen run` uses four of the lines, and the others record where the file came from.
+`linkdatagen run` copies the header lines into `run.json`, under `annotation` (see [Outputs](outputs.md)). `linkdatagen run` uses the five lines below, and the others record where the file came from.
 
 - `##linkdatagen_annotation` and `##populations` are read with the file. The run stops on another version, and on a population that is not a column.
-- `##build` is needed. The accepted names are `GRCh37`, `GRCh38`, and the aliases `hg19`, `b37`, `hs37` and `hg38`, in any case and with a suffix such as `GRCh38.p14`. The run drops the markers in the pseudoautosomal regions of X for this build, and stops with an error that lists the known builds if X markers are present and the name is not one of these. With `--vcf`, it also stops when the contig lengths in a VCF match another build.
+- `##build` is needed when X markers are left after the run filters the annotation, and it is also used for the VCF check. The accepted names are `GRCh37`, `GRCh38`, and the aliases `hg19`, `b37`, `hs37` and `hg38`, in any case and with a suffix such as `GRCh38.p14`. The run drops the markers in the pseudoautosomal regions of X for this build, and stops with an error that lists the known builds if the name is missing or is not one of these. Without X markers, the run does not need the name. With `--vcf`, the run stops when the contig lengths in a VCF match a build other than this one. It skips that check when the build is absent or unknown.
 - `##manifest` marks an array annotation that `from-manifest` wrote. A FinalReport run then keeps every marker name, not only the names that look like `rs123`.
 - `##source_sha256` marks a file that `convert-legacy` wrote. If a FinalReport run finds markers there whose `rsid` differs from their `id`, it warns that the file may come from `convert-legacy` in version 0.1.0 and should be converted again.
 
@@ -93,7 +93,7 @@ An array annotation has no panel alleles: the columns `ref` and `alt` are presen
 
 `linkdatagen annot convert-legacy` and `linkdatagen run --finalreport` read one kind of file from the original Perl LINKDATAGEN: the legacy Illumina annotation, such as `annot610.txt`. No other original layout is accepted. The code can parse the Affymetrix and the universal (MPS) layouts, which the tests use to compare with the Perl, but both commands stop with an error on them.
 
-A legacy Illumina file is tab-separated and has one header line, which the reader skips. The columns are, in this order:
+A legacy Illumina file is tab-separated and has one header line. The reader uses that line to recognise the layout, so its first field must be `Probe_set_ID` and one field must be named `SNP_type`. It reads the rows after it by position, not by name, and stops if a row does not have exactly the columns below. The columns are, in this order:
 
 1. the probe ID (the reader names this column `rsid`);
 2. the rs name (the reader names this column `id`);
@@ -101,7 +101,7 @@ A legacy Illumina file is tab-separated and has one header line, which the reade
 4. the strand;
 5. the genetic position, from HapMap II;
 6. the position, on GRCh37;
-7. `SNP_type`, the two Top-strand alleles, such as `T/G`;
+7. `SNP_type`, two alleles such as `T/G`. The tool complements both alleles when they are out of alphabetical order, to get the Top-strand alleles;
 8. one frequency for each of the 11 HapMap populations `CEU`, `ASW`, `CHB`, `CHD`, `GIH`, `JPT`, `LWK`, `MEX`, `MKK`, `TSI` and `YRI`, in that order. Each is the frequency of allele A.
 
 A position, genetic position or frequency that is not a number is missing. The files write these as `NA` or `-`, and a chromosome of `---` is missing too.
@@ -115,6 +115,6 @@ By default `convert-legacy` keeps a row only if all of these hold:
 
 It writes the frequencies of allele B as one minus the source text, calculated in decimal so that no digit is lost. Its output has `##build=GRCh37`, and the `##source`, `##source_sha256`, `##ambiguous` and `##non_rs_dropped` lines in the table above.
 
-## Columns that the reader ignores
+## The columns `snp_type`, `strand` and `topbot`
 
-The reader ignores the columns `snp_type`, `strand` and `topbot`, which only the original layouts have. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`.
+Only the original layouts have these columns, and `annot build` and `annot from-manifest` do not write them. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`. If a version-2 file has them, the reader keeps them as text. A run does nothing with `snp_type` or `strand` of such a file. A FinalReport run uses `topbot`: for a marker whose `topbot` is `B`, it complements both alleles before it matches the calls to the Top strand.

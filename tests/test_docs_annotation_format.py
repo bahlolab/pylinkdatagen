@@ -30,7 +30,9 @@ POPULATION_ROW = "a population name"
 def table_rows(section: str) -> dict[str, list[str]]:
     """Rows of the table under `## section`: first cell, without backticks, to all cells."""
     text = FORMAT_PAGE.read_text()
-    body = re.search(rf"^## {section}\n(.*?)(?=^## )", text, re.DOTALL | re.MULTILINE)
+    body = re.search(
+        rf"^## {section}\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE
+    )
     assert body, f"no section {section!r} in docs/annotation-format.md"
     rows = {}
     past_header = False
@@ -96,15 +98,58 @@ def test_column_table_matches_the_columns_of_the_reader() -> None:
     assert required == set(REQUIRED_COLUMNS)
 
 
-def test_legacy_section_names_the_legacy_columns_and_populations() -> None:
+def section_text(heading: str) -> str:
+    """The text under `## heading`, up to the next `## ` heading or the end."""
+    found = re.search(
+        rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)",
+        FORMAT_PAGE.read_text(),
+        re.DOTALL | re.MULTILINE,
+    )
+    assert found, f"no section {heading!r} in docs/annotation-format.md"
+    return found[1]
+
+
+def legacy_items() -> list[str]:
+    """The numbered items of the legacy Illumina column list, in page order."""
+    section = section_text("Original LINKDATAGEN annotation files")
+    return re.findall(r"^\d+\. (.*)$", section, re.MULTILINE)
+
+
+def test_legacy_column_list_follows_the_reader_order() -> None:
     # Arrange
-    text = FORMAT_PAGE.read_text()
-    section = text.split("## Original LINKDATAGEN annotation files")[1]
-    names = {*HAPMAP_POPULATIONS, *LEGACY_ONLY_COLUMNS, "SNP_type"}
+    fixed = ILLUMINA_LEGACY_COLUMNS[: -len(HAPMAP_POPULATIONS)]
+    items = legacy_items()
 
     # Act
-    missing = sorted(n for n in names if f"`{n}`" not in section)
+    named = [
+        re.findall(r"(?:names this column |^)`(\w+)`", item) for item in items[:-1]
+    ]
+
+    # Assert: one item for each fixed column, and the items that name a column agree.
+    assert len(items) - 1 == len(fixed)
+    for column, names in zip(fixed, named, strict=True):
+        if names:
+            assert column.lower() in {n.lower() for n in names}, (column, names)
+    assert len([n for n in named if n]) >= 3
+
+
+def test_legacy_populations_follow_the_reader_order() -> None:
+    # Arrange
+    last_item = legacy_items()[-1]
+
+    # Act
+    populations = re.findall(r"`(\w+)`", last_item)
 
     # Assert
-    assert len(ILLUMINA_LEGACY_COLUMNS) == 7 + len(HAPMAP_POPULATIONS)
-    assert not missing, f"missing from the legacy section: {missing}"
+    assert populations == list(HAPMAP_POPULATIONS)
+
+
+def test_ignored_columns_section_names_the_legacy_only_columns() -> None:
+    # Arrange
+    section = section_text("The columns `snp_type`, `strand` and `topbot`")
+
+    # Act
+    missing = sorted(c for c in LEGACY_ONLY_COLUMNS if f"`{c}`" not in section)
+
+    # Assert
+    assert not missing, f"missing from the section: {missing}"

@@ -449,7 +449,7 @@ In every file, a missing call is written as `0/0`. Allele 1 is A and allele 2 is
 
 ### Per-chromosome files: `merlin/merlin_<chr>_<stem>.*`
 
-One set for each chromosome that has markers. With `--regions`, only the chromosomes named, and X whenever it is named.
+One set for each chromosome that has markers. With `--regions`, only the chromosomes named. A chromosome with no selected marker gets no files, and the run prints a warning that names it.
 
 | File | Contents |
 | --- | --- |

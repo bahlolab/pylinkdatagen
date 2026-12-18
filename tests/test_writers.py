@@ -1,5 +1,6 @@
 """MERLIN and PLINK writers on a small synthetic family."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from pylinkdatagen.writers.merlin import (
     check_lines,
     chromosome_script,
     dat_halves,
+    empty_chromosome_warning,
     genome_script,
     map_positions,
     r997_readme,
@@ -217,7 +219,8 @@ def test_merlin_map_freq_and_dat(tmp_path):
     )
 
 
-def test_merlin_empty_chromosome_still_written(tmp_path):
+@pytest.mark.divergence(64)
+def test_merlin_skips_the_files_of_a_chromosome_without_markers(tmp_path):
     # Arrange: regions name X but no X marker is selected.
     data = make_data(rows=(0, 1))
 
@@ -225,11 +228,46 @@ def test_merlin_empty_chromosome_still_written(tmp_path):
     write_merlin(tmp_path, data)
 
     # Assert
+    assert not list(tmp_path.glob("merlin_23_*"))
+    assert not list(tmp_path.glob("merlin_2_*"))
+    assert (tmp_path / "merlin_1_fam.in").exists()
+    assert (tmp_path / "genome" / "merlin_genome_fam.ped").exists()
+    assert empty_chromosome_warning(data) == (
+        "no marker was selected on chromosomes 2 and X, "
+        "so their MERLIN files were not written"
+    )
+
+
+def test_merlin_r997_mode_still_writes_the_empty_chromosome(tmp_path):
+    # Arrange
+    data = make_data(rows=(0, 1))
+
+    # Act
+    write_merlin(tmp_path, data, r997=True)
+
+    # Assert
     assert (tmp_path / "merlin_23_fam.ped").read_text().splitlines()[0] == (
         "F\t1\t0\t0\t1\t1"
     )
     assert (tmp_path / "merlin_23_fam.map").read_text() == (
         "CHROMOSOME\tMARKER\tPOSITION\n"
+    )
+    assert (tmp_path / "merlin_23_fam.in").exists()
+
+
+@pytest.mark.divergence(64)
+def test_the_warning_names_every_chromosome_left_out():
+    # Arrange: markers on chromosome 1 only, three empty slots.
+    data = make_data(rows=(0,))
+    data = replace(data, chromosomes=(1, 2, 23))
+
+    # Act
+    warning = empty_chromosome_warning(data)
+
+    # Assert
+    assert warning == (
+        "no marker was selected on chromosomes 2 and X, "
+        "so their MERLIN files were not written"
     )
 
 

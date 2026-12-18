@@ -10,6 +10,14 @@ The run stops if no name matches. If some names do not match, it warns and treat
 2. If the names differ, write a [`--sample-names`](wgs.md#matching-pedigree-individuals-to-vcf-samples) file.
 3. If a file has no sample from the pedigree, remove it from the command.
 
+## MERLIN files are missing for a chromosome
+
+**Symptom.** The run prints `Warning: no marker was selected on chromosome X, so its MERLIN files were not written` (or `chromosomes 5, 7 and X`), and the `merlin` folder has no `merlin_<chr>_<stem>.*` files for them.
+
+**Likely cause.** The chromosome has no selected marker. Either the annotation or the VCF holds none there, or the filters, the Mendel check or `--regions` removed them all. MERLIN stops on a data file with no marker, so the files would not run.
+
+**What to do.** Look at `orderedSNPs.txt` and the `markers` fields in `run.json` to see at which step the markers went. If the chromosome should have markers, fix that step and run again. Otherwise ignore the warning. The genome files still hold every chromosome that has markers.
+
 ## The run stops on a pedigree or VCF input
 
 | Message | What to do |

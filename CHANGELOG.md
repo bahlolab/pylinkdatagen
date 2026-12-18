@@ -12,6 +12,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
 
+### Fixed
+
+- `linkdatagen run` no longer writes the per-chromosome MERLIN files of a chromosome with no selected marker, for example `merlin_23_<stem>.in` when `--regions` names X and no X marker is selected. MERLIN could only stop on them. The run prints one warning that names the chromosomes left out (#PR).
+
 ## 0.2.0 (2026-12-18)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

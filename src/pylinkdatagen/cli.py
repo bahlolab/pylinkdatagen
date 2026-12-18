@@ -781,6 +781,7 @@ def run(
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
+    from pylinkdatagen.writers.merlin import empty_chromosome_warning
 
     require_one_genotype_input(vcf, finalreport)
     try:
@@ -887,6 +888,10 @@ def run(
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):
             typer.echo(f"Warning: {warning}", err=True)
+    if Program.MERLIN in programs:
+        empty = empty_chromosome_warning(result.linkage)
+        if empty:
+            typer.echo(f"Warning: {empty}", err=True)
     write_run(out, result, config, summary, programs)
     counts = summary.markers
     wfhbs_note = (

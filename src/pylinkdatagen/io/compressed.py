@@ -6,6 +6,7 @@ bytes instead, so a compressed file is read whatever its name.
 
 import bz2
 import gzip
+import hashlib
 import io
 import zlib
 from collections.abc import Callable, Mapping, Sequence
@@ -35,7 +36,6 @@ def compression(path: Path) -> Compression:
 
 
 def open_binary(path: Path) -> BinaryReader:
-    """Open a file for reading as decompressed bytes."""
     return open_compressed(path, compression(path))
 
 
@@ -56,7 +56,6 @@ def open_text(path: Path) -> TextIO:
 
 
 def read_text(path: Path) -> str:
-    """The whole decompressed file as text."""
     with open_text(path) as handle:
         return handle.read()
 
@@ -69,8 +68,7 @@ def open_source(source: Path | bytes) -> TextIO:
 
 
 def csv_source(path: Path) -> Path | bytes:
-    """What to give `pl.read_csv`: the path of a plain file, so Polars can read it
-    directly, or the decompressed bytes of a compressed one."""
+    """A plain file's path for `pl.read_csv`, or a compressed one's decompressed bytes."""
     kind = compression(path)
     if kind is None:
         return path
@@ -90,8 +88,7 @@ def read_tsv(
 ) -> pl.DataFrame:
     """Read a delimited text file, possibly compressed, with every column as text.
 
-    Quotes are not special, as in r997's split-based readers; columns are cast by
-    the caller, so nothing depends on schema inference.
+    Quotes are not special, as in r997's split-based readers.
     """
     return pl.read_csv(
         csv_source(path),
@@ -107,18 +104,16 @@ def read_tsv(
 
 
 BLOCK_BYTES = 64 * 1024 * 1024
-"""About how much decompressed text `read_tsv_blocks` parses at a time."""
 
 
+# Raised when a compressed file is cut short or damaged.
 READ_ERRORS = (EOFError, OSError, zlib.error)
-"""What a read raises when a compressed file is cut short or damaged."""
 
 PARSE_ERRORS = (
     pl.exceptions.ComputeError,
     pl.exceptions.InvalidOperationError,
     pl.exceptions.SchemaError,
 )
-"""What Polars raises for a value or a row that does not fit the schema."""
 
 
 def wrong_width_line(lines: Sequence[bytes], width: int) -> int | None:
@@ -149,22 +144,12 @@ def read_tsv_blocks(
     convert: Callable[[pl.DataFrame], pl.DataFrame],
     block_bytes: int | None = None,
 ) -> pl.DataFrame:
-    """Read a headerless, possibly compressed TSV in blocks of lines.
+    """Read a headerless, possibly compressed TSV in blocks, `convert`ing each block.
 
-    The file is decompressed as a stream and parsed `block_bytes` (default
-    `BLOCK_BYTES`) at a time with the given `schema`, and `convert` turns each block
-    into its final form before the next is read. Neither the whole decompressed text
-    nor a frame of text for every column is ever held, which is what lets a
-    genome-wide annotation fit in memory. The blocks are joined without copying them
-    into one chunk.
-
-    Every row must have one field for each column of `schema`. Blank lines are
-    skipped. The read stops with an `InputError` that names the file for a row with
-    another field count (a file that was cut short ends with one), for a compressed
-    file that ends early, and for a value that does not fit the type of its column.
-
-    Polars has a streaming scan of its own. This function exists because that scan
-    does not read bzip2 files and cannot name the line of a short row.
+    Streaming lets a genome-wide annotation fit in memory. Polars' own streaming scan
+    cannot read bzip2 or name the line of a short row. A row with the wrong field
+    count, a compressed file that ends early, or a value that does not fit its column
+    type stops the read with an `InputError` that names the file.
     """
     size = BLOCK_BYTES if block_bytes is None else block_bytes
     if size < 1:
@@ -201,3 +186,9 @@ def read_tsv_blocks(
     if not blocks:
         return convert(pl.DataFrame(schema=dict(schema)))
     return pl.concat(blocks, rechunk=False)
+
+
+def file_sha256(path: Path) -> str:
+    """The SHA-256 of the bytes on disk, not of the decompressed text."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()

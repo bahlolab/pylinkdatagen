@@ -19,6 +19,11 @@ population. Subcommands, run in this order:
     r2         selected markers + genotypes -> r-squared of each adjacent pair
     summarise  pairs -> per population, setting and chromosome statistics
     report     summary -> one Markdown report
+    plink-prep selected markers -> sample and record lists for a PLINK 1.9 run
+    crosscheck pairs + PLINK `--r2` tables -> agreement table
+
+`plink-prep` and `crosscheck` are optional: PLINK 1.9 computes the same r-squared for
+the default setting, and `crosscheck` compares the two.
 
 Selection reuses the package: `filter_chromosomes`, `drop_pseudoautosomal`,
 `sort_markers` and `select_markers`, the functions that `run_pipeline` calls between
@@ -45,6 +50,7 @@ import io
 import json
 import sys
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -168,10 +174,20 @@ def select_for_setting(
     return keep
 
 
-def write_selection(
-    annotation: Path, pops: Sequence[str], out_dir: Path
-) -> dict[str, list[str]]:
-    """Select for every setting and population; write tables, union sites, pop list."""
+@dataclass(frozen=True)
+class Selected:
+    """Selected markers of every setting and population, and what the annotation held."""
+
+    tables: dict[tuple[str, str], pl.DataFrame]
+    """Keyed by (setting, population)."""
+    held: list[str]
+    missing: list[str]
+    annotation_populations: list[str]
+    meta: dict[str, str]
+
+
+def select_all(annotation: Path, pops: Sequence[str]) -> Selected:
+    """Select for every setting and every requested population the annotation holds."""
     markers, header = read_run_annotation(annotation)
     held = [p for p in pops if p in header.populations]
     missing = [p for p in pops if p not in header.populations]
@@ -180,18 +196,18 @@ def write_selection(
             f"{annotation}: none of the populations {' '.join(pops)} is a column of "
             f"the annotation (it holds {' '.join(header.populations)})"
         )
-    unions: list[pl.DataFrame] = []
+    tables: dict[tuple[str, str], pl.DataFrame] = {}
     for pop in held:
         ordered = sort_markers(candidate_markers(markers, header, pop), None)
         for name, (binsize, min_dist) in SETTINGS.items():
-            table = select_for_setting(ordered, pop, binsize, min_dist)
-            target = out_dir / name
-            target.mkdir(parents=True, exist_ok=True)
-            table.write_csv(target / f"{pop}.tsv", separator="\t")
-            unions.append(table.select("chrom", "pos"))
-            print(f"{name} {pop}: {table.height} selected", file=sys.stderr)
-    sites = (
-        pl.concat(unions)
+            tables[(name, pop)] = select_for_setting(ordered, pop, binsize, min_dist)
+    return Selected(tables, held, missing, list(header.populations), header.meta)
+
+
+def union_sites(selected: Selected) -> pl.DataFrame:
+    """Every site selected in any setting or population, in chromosome and position order."""
+    return (
+        pl.concat([t.select("chrom", "pos") for t in selected.tables.values()])
         .unique()
         .sort(
             pl.col("chrom").replace_strict(
@@ -200,18 +216,40 @@ def write_selection(
             "pos",
         )
     )
-    sites.write_csv(out_dir / "sites.tsv", separator="\t")
-    (out_dir / "populations.txt").write_text("".join(f"{p}\n" for p in held))
+
+
+def write_selected_tables(selected: Selected, out_dir: Path) -> None:
+    """Write `<setting>/<pop>.tsv` for every table."""
+    for (name, pop), table in selected.tables.items():
+        target = out_dir / name
+        target.mkdir(parents=True, exist_ok=True)
+        table.write_csv(target / f"{pop}.tsv", separator="\t")
+        print(f"{name} {pop}: {table.height} selected", file=sys.stderr)
+
+
+def write_selection_lists(selected: Selected, out_dir: Path) -> None:
+    """Write the union sites, the held populations and `build.json`."""
+    union_sites(selected).write_csv(out_dir / "sites.tsv", separator="\t")
+    (out_dir / "populations.txt").write_text("".join(f"{p}\n" for p in selected.held))
     (out_dir / "build.json").write_text(
         json.dumps(
             {
-                "annotation_populations": list(header.populations),
-                "missing": missing,
-                "meta": header.meta,
+                "annotation_populations": selected.annotation_populations,
+                "missing": selected.missing,
+                "meta": selected.meta,
             }
         )
     )
-    return {"held": held, "missing": missing}
+
+
+def write_selection(
+    annotation: Path, pops: Sequence[str], out_dir: Path
+) -> dict[str, list[str]]:
+    """Select, then write the tables and lists; returns the populations held and missing."""
+    selected = select_all(annotation, pops)
+    write_selected_tables(selected, out_dir)
+    write_selection_lists(selected, out_dir)
+    return {"held": selected.held, "missing": selected.missing}
 
 
 # --- samples ------------------------------------------------------------------------
@@ -628,6 +666,23 @@ def read_selected(selected_dir: Path, pop: str) -> dict[str, pl.DataFrame]:
     }
 
 
+def held_populations(selected_dir: Path) -> list[str] | None:
+    """The populations `select` wrote, or None when the list is not there."""
+    listing = selected_dir / "populations.txt"
+    return listing.read_text().split() if listing.exists() else None
+
+
+def evaluation_populations(pop: str, held: Sequence[str] | None) -> list[str]:
+    """`pop` and, when its samples were extracted, the larger population that holds it."""
+    larger = LARGER.get(pop)
+    if larger is None:
+        return [pop]
+    if held is not None and larger not in held:
+        print(f"{pop}: no larger-sample evaluation, {larger} is not in populations.txt")
+        return [pop]
+    return [pop, larger]
+
+
 def cmd_r2(args: argparse.Namespace) -> None:
     table = read_sample_table(Path(args.samples))
     unrelated = read_unrelated_list(Path(args.unrelated))
@@ -635,7 +690,9 @@ def cmd_r2(args: argparse.Namespace) -> None:
     selected = read_selected(Path(args.selected_dir), args.pop)
     out = Path(args.out)
     coverage = []
-    evaluations = [args.pop, *([LARGER[args.pop]] if args.pop in LARGER else [])]
+    evaluations = evaluation_populations(
+        args.pop, held_populations(Path(args.selected_dir))
+    )
     for evaluated in evaluations:
         pairs, cover = measure_population(
             selected, args.genotypes, table, unrelated, evaluated
@@ -674,6 +731,7 @@ def cmd_summarise(args: argparse.Namespace) -> None:
         run_tops.append(tagged(worst_runs(pairs), *tag))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    (out / "crosscheck.tsv").unlink(missing_ok=True)
     first = ["setting", "pop", "eval_pop"]
     summary = add_sample_counts(
         pl.concat(summaries, how="vertical_relaxed"), coverage
@@ -687,21 +745,34 @@ def cmd_summarise(args: argparse.Namespace) -> None:
     )
     coverage.write_csv(out / "coverage.tsv", separator="\t")
     verdict(summary).write_csv(out / "verdict.tsv", separator="\t")
-    (out / "null_seed.txt").write_text(f"{NULL_SEED}\n")
+    (out / "null_seed.txt").write_text(
+        f"{NULL_SEED} plus the index of the chromosome (0 for chromosome 1, 22 for X)\n"
+    )
+
+
+def format_cell(value: object, column: str) -> str:
+    """One table cell: cM with two decimals, bp as an integer, other floats to 3 digits."""
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return ""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if column.endswith("_cm"):
+            return f"{value:.2f}"
+        if column.endswith("_bp"):
+            return str(int(value))
+        if isinstance(value, float):
+            return f"{value:.3g}"
+    return str(value)
 
 
 def markdown_table(frame: pl.DataFrame) -> str:
-    """A GitHub Markdown table of a frame, floats to three significant digits."""
-
-    def cell(value: object) -> str:
-        if isinstance(value, float):
-            return "" if np.isnan(value) else f"{value:.3g}"
-        return "" if value is None else str(value)
-
+    """A GitHub Markdown table of a frame (see `format_cell` for the number formats)."""
     head = "| " + " | ".join(frame.columns) + " |\n"
     rule = "|" + " --- |" * len(frame.columns) + "\n"
     body = "".join(
-        "| " + " | ".join(cell(v) for v in row) + " |\n" for row in frame.iter_rows()
+        "| "
+        + " | ".join(format_cell(v, c) for v, c in zip(row, frame.columns, strict=True))
+        + " |\n"
+        for row in frame.iter_rows()
     )
     return head + rule + body
 
@@ -714,7 +785,7 @@ COLUMN_NOTES = (
     "from the genotypes). `share_gt_t` is the share of the other pairs with r-squared "
     "above t, "
     "`null_gt_t` is the same share after permuting the samples of the second marker of "
-    "each pair once (seed {seed}), and `excess_gt_t` is `share_gt_t` minus `null_gt_t`.\n\n"
+    "each pair once (seed {seed} plus the index of the chromosome, 0 for chromosome 1), and `excess_gt_t` is `share_gt_t` minus `null_gt_t`.\n\n"
     "`verdict` is PASS when `share_gt_0.1` is below 0.01, which is the criterion of the "
     "issue. `verdict_excess` is PASS when `excess_gt_0.1` is below 0.01. "
     "`eval_pop` is the population whose samples the r-squared comes from.\n\n"
@@ -921,6 +992,27 @@ def read_plink_ld(path: Path) -> pl.DataFrame:
     )
 
 
+def spans_script_position(script: pl.DataFrame, plink: pl.DataFrame) -> pl.Series:
+    """True for each PLINK pair with a position of the script's table strictly between.
+
+    Such a pair joins the neighbours of a selected marker that was missing from the
+    genotypes, which the script leaves as a gap.
+    """
+    flags = np.zeros(plink.height, dtype=bool)
+    for chrom in plink["chrom"].unique():
+        listed = np.unique(
+            script.filter(pl.col("chrom") == chrom)
+            .select(pl.concat_list("pos1", "pos2").explode())
+            .to_series()
+            .to_numpy()
+        )
+        rows = np.flatnonzero((plink["chrom"] == chrom).to_numpy())
+        first = np.searchsorted(listed, plink["pos1"].to_numpy()[rows], side="right")
+        last = np.searchsorted(listed, plink["pos2"].to_numpy()[rows], side="left")
+        flags[rows] = last > first
+    return pl.Series(flags)
+
+
 def crosscheck_pairs(
     script: pl.DataFrame, plink: pl.DataFrame, tolerance: float = PLINK_TOLERANCE
 ) -> dict[str, float | int | None]:
@@ -928,9 +1020,13 @@ def crosscheck_pairs(
 
     A pair is undefined when its r-squared is null or NaN. `n_missing_defined` counts
     defined pairs that the other table does not list at all; `n_undefined_mismatch`
-    counts pairs in both tables that are defined in only one.
+    counts pairs in both tables that are defined in only one. PLINK pairs that span a
+    position of the script's table are left out of the comparison and counted in
+    `n_plink_spanning`.
     """
     keys = ["chrom", "pos1", "pos2"]
+    spanning = spans_script_position(script, plink)
+    plink = plink.filter(~spanning)
     left = script.select(
         *keys, pl.col("r2").alias("r2_script"), pl.lit(True).alias("in_s")
     )
@@ -949,6 +1045,7 @@ def crosscheck_pairs(
         (pl.col("r2_script") - pl.col("r2_plink")).abs().alias("d")
     )["d"]
     return {
+        "n_plink_spanning": int(spanning.sum()),
         "n_both": joined.height,
         "n_only_script": both.filter(pl.col("in_s") & ~pl.col("in_p")).height,
         "n_only_plink": both.filter(pl.col("in_p") & ~pl.col("in_s")).height,
@@ -988,16 +1085,18 @@ def cmd_plink_prep(args: argparse.Namespace) -> None:
 
 def cmd_crosscheck(args: argparse.Namespace) -> None:
     plink_root = Path(args.plink_dir)
+    pair_files = sorted((Path(args.pairs_dir) / "default").glob("*.pairs.tsv"))
+    own = [f for f in pair_files if ".in_" not in f.name]
     rows = []
-    for pop_dir in sorted(p for p in plink_root.iterdir() if p.is_dir()):
-        script = read_pairs(
-            Path(args.pairs_dir) / "default" / f"{pop_dir.name}.pairs.tsv"
-        )
-        files = sorted(pop_dir.glob("chr*.ld"))
+    for path in own:
+        pop = path.name.removesuffix(".pairs.tsv")
+        files = sorted((plink_root / pop).glob("chr*.ld"))
         if not files:
-            raise SystemExit(f"{pop_dir}: no .ld files")
+            raise SystemExit(f"{plink_root / pop}: no PLINK .ld files for {pop}")
         plink = pl.concat([read_plink_ld(f) for f in files])
-        rows.append({"pop": pop_dir.name, **crosscheck_pairs(script, plink)})
+        rows.append({"pop": pop, **crosscheck_pairs(read_pairs(path), plink)})
+    if not rows:
+        raise SystemExit(f"{args.pairs_dir}/default: no pair files")
     result = pl.DataFrame(rows, infer_schema_length=None).with_columns(
         pl.Series("status", ["FAIL" if crosscheck_failed(r) else "PASS" for r in rows])
     )

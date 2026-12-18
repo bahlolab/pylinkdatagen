@@ -655,3 +655,105 @@ def test_crosscheck_command_writes_a_table_and_exits_1_on_a_difference(
         None,
         table,
     )
+
+
+def test_larger_evaluation_is_skipped_when_its_population_was_not_selected(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    held = ["CEU", "GBR"]
+
+    # Act
+    chosen = ml.evaluation_populations("CEU", held)
+
+    # Assert
+    assert chosen == ["CEU"]
+    assert "no larger-sample evaluation" in capsys.readouterr().out
+
+
+def test_larger_evaluation_is_kept_when_its_population_was_selected() -> None:
+    # Arrange / Act
+    chosen = ml.evaluation_populations("CEU", ["CEU", "EUR"])
+
+    # Assert
+    assert chosen == ["CEU", "EUR"]
+
+
+def test_crosscheck_ignores_a_plink_pair_that_spans_a_missing_marker(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the script leaves marker 2 as a gap (NaN pairs), PLINK pairs 1 with 3
+    mine = [(1, 2, float("nan")), (2, 3, float("nan")), (3, 4, 0.4)]
+    theirs = [("1", 1, 3, "0.3"), ("1", 3, 4, "0.4")]
+
+    # Act
+    row = compare(tmp_path, mine, theirs)
+
+    # Assert
+    assert row["n_plink_spanning"] == 1
+    assert row["n_only_plink"] == 0
+    assert not ml.crosscheck_failed(row)
+
+
+def write_default_pairs(root: Path, pop: str) -> None:
+    folder = root / "r2" / "default"
+    folder.mkdir(parents=True, exist_ok=True)
+    pair_frame([0.25], [None]).write_csv(folder / f"{pop}.pairs.tsv", separator="\t")
+
+
+def test_crosscheck_fails_when_a_population_has_no_plink_folder(tmp_path: Path) -> None:
+    # Arrange
+    write_default_pairs(tmp_path, "EUR")
+    write_default_pairs(tmp_path, "AFR")
+    folder = tmp_path / "plink" / "EUR"
+    folder.mkdir(parents=True)
+    (folder / "chr1.ld").write_text(ld_text([("1", 1, 2, "0.25")]))
+    arguments = [
+        "crosscheck",
+        "--pairs-dir",
+        str(tmp_path / "r2"),
+        "--plink-dir",
+        str(tmp_path / "plink"),
+        "--out",
+        str(tmp_path / "crosscheck.tsv"),
+    ]
+
+    # Act / Assert
+    with pytest.raises(SystemExit, match="AFR"):
+        ml.main(arguments)
+
+
+def test_summarise_removes_an_old_crosscheck_table(tmp_path: Path) -> None:
+    # Arrange
+    write_default_pairs(tmp_path, "EUR")
+    (tmp_path / "r2" / "EUR.coverage.tsv").write_text(
+        "setting\teval_pop\tchrom\tn_samples\tn_selected\tn_missing\tpop\n"
+        "default\tEUR\t1\t10\t2\t0\tEUR\n"
+    )
+    out = tmp_path / "report"
+    out.mkdir()
+    (out / "crosscheck.tsv").write_text("old\n")
+
+    # Act
+    ml.main(["summarise", "--pairs-dir", str(tmp_path / "r2"), "--out", str(out)])
+
+    # Assert
+    assert not (out / "crosscheck.tsv").exists()
+    assert (out / "summary.tsv").exists()
+
+
+def test_longest_runs_table_keeps_cm_decimals_and_whole_positions() -> None:
+    # Arrange
+    runs = pl.DataFrame(
+        {
+            "start_bp": [123456789],
+            "end_cm": [123.456],
+            "max_r2": [0.123456],
+        }
+    )
+
+    # Act
+    text = ml.markdown_table(runs)
+
+    # Assert
+    assert "| 123456789 | 123.46 | 0.123 |" in text

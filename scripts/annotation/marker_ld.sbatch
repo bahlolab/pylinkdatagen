@@ -1,6 +1,6 @@
 #!/bin/bash
 # Linkage disequilibrium between adjacent markers that `linkdatagen run` selects, on
-# the 1000 Genomes 30x (NYGC) phased panel (scripts/marker_ld.py). One script, six
+# the 1000 Genomes 30x (NYGC) phased panel (scripts/marker_ld.py). One script, seven
 # steps chosen with MODE (the first four each after the one before; plink and
 # crosscheck need only geno/, selected/ and r2/ of an earlier run):
 #
@@ -161,7 +161,10 @@ crosscheck)
     # exit status is the job's.
     status=0
     mld crosscheck --pairs-dir r2 --plink-dir plink --out report/crosscheck.tsv || status=$?
-    mld report --summary-dir report --out report/report.md || true
+    # report exits 1 when a population fails the criterion; any other status is an error.
+    rc=0
+    mld report --summary-dir report --out report/report.md || rc=$?
+    [ "$rc" -le 1 ] || exit "$rc"
     exit "$status"
     ;;
 *)

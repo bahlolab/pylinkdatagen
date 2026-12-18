@@ -20,7 +20,7 @@ shared and only the build, marker panel and genetic map differ:
 
 `vcf` writes a GRCh38 VCF of the r997 calls at sites where the lifted position and
 alleles (complemented when the annotation or the chain is on the minus strand) match
-the GRCh38 annotation, and a table of every lifted marker. `lods` adds the affection
+the GRCh38 annotation, and a table of every lifted marker (with alleles A and B on the GRCh38 forward strand). `lods` adds the affection
 status from the pedigree to each autosome's MERLIN files and runs MERLIN with a fully
 penetrant model and a disease allele frequency of 0.0001. `compare` places both LOD
 curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
@@ -191,7 +191,7 @@ def write_vcf(args: argparse.Namespace) -> None:
     sites = read_grch38_sites(args.grch38, AUTOSOMES + ["X"])
     matched = match_sites(lifted, sites)
     args.out.write_text("\n".join(vcf_lines(matched, samples)) + "\n")
-    lifted.select("rs", "chrom", "pos", "chrom38", "pos38").write_csv(
+    lifted.select("rs", "chrom", "pos", "chrom38", "pos38", "a38", "b38").write_csv(
         args.lifted, separator="\t"
     )
     print(

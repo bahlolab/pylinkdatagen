@@ -7,15 +7,17 @@
 #     scripts/annotation/hg19_trio_compare.sbatch
 #
 # SIF is the oracle image as an apptainer image (see compare_r997_trio.sbatch). Steps:
-#   1. r997 `vcf2linkdatagen.pl -vc ug` on the three chr-prefixed VCFs with the legacy
-#      HapMap II annotation, then `linkdatagen.pl -data m` (r997-tiebreak).
-#   2. `linkdatagen run --vcf` on the same three VCFs (contigs 22 and X, the naming of the
-#      annotation) with the GRCh37 release annotation. The port cannot read the HapMap II
-#      file with --vcf, because that file has no REF alleles, so the two programs read
-#      different annotations. scripts/hg19_reader_compare.py compares their genotypes at
-#      the positions both annotations hold and gives the reason for each class where the
-#      VCF shows it.
-#   3. Counts only: sites with a call, and the counts in the port's run.json.
+# SIF is the oracle image as an apptainer image (see compare_r997_trio.sbatch). Both
+# programs read the same three VCFs and the same markers: the port reads ANNOT37, and
+# r997 reads annot/annotHapMap2U.txt, which hg19_trio_calls.sbatch (CASE=prep) wrote from
+# ANNOT37 with A and B swapped. Males are called diploid on X, so both readers see the
+# same diploid X calls. Steps:
+#   1. r997 `vcf2linkdatagen.pl -vc ug`, then `linkdatagen.pl -data m` (r997-tiebreak).
+#   2. `linkdatagen run --vcf` on 22 and X. Its run is also the count of the port on the
+#      release annotation.
+#   3. scripts/hg19_reader_compare.py: sites called by both, by one only, and genotype
+#      disagreements, with the filter that explains each class where the VCF shows it.
+#   4. Counts: sites with a call, and the numeric entries of the port's run.json.
 # Results are under $OUT/hg19_trio/compare: report.md, counts.txt, r997/ and port37/.
 #SBATCH --job-name=hg19-trio-cmp
 #SBATCH --cpus-per-task=2
@@ -35,7 +37,7 @@ S=(NA12891 NA12892 NA12878)
 ped=ceu_trio.ped
 cp "$SRC/tests/oracle/pedigrees/$ped" .
 echo "1 2 3" > ceu_trio.ws    # ped rows 1 to 3 are columns 1 to 3 of the call file
-for s in "${S[@]}"; do echo "$w/vcf/$s.chr.vcf.gz"; done > ids.txt
+for s in "${S[@]}"; do echo "$w/vcf/$s.vcf.gz"; done > ids.txt
 
 # 1. r997. The image holds only Perl, so vcf2linkdatagen.pl reads bcftools output
 # (-vc ug); -vc mpileup needs samtools 0.1.19 and its FQ field.
@@ -61,7 +63,7 @@ uv run --project "$SRC" linkdatagen run --ped $ped --vcf "${vcfs[@]}" --annot "$
 fields=()
 for s in "${S[@]}"; do fields+=("$s=$w/fields/$s.tsv.gz"); done
 uv run "$SRC/scripts/hg19_reader_compare.py" --brlmm r997/calls.brlmm \
-    --hapmap "$w/annot/annotHapMap2U.txt" --fields "${fields[@]}" --ped $ped \
+    --r997-annot "$w/annot/annotHapMap2U.txt" --fields "${fields[@]}" --ped $ped \
     --vcf "${vcfs[@]}" --annot "$ANNOT37" --pop CEU --out report.md
 
 # 3. Counts.

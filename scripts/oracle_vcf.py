@@ -51,6 +51,7 @@ import polars as pl
 
 from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
 from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, TEXT_SUFFIX, Genotypes, Markers
@@ -162,6 +163,39 @@ def swapped_calls(names: pl.Series, calls: np.ndarray) -> pl.DataFrame:
     swapped = np.where(calls == MISSING, MISSING, 2 - calls).astype(np.int64)
     columns = [pl.Series(f"s{i}", swapped[:, i]) for i in range(swapped.shape[1])]
     return pl.DataFrame({"name": names}).with_columns(columns)
+
+
+def write_annotation(args: argparse.Namespace) -> None:
+    """Write r997's annotation and the call targets from a version-2 annotation alone.
+
+    This is the first half of `write_inputs`, for runs where r997 calls the genotypes
+    itself (`vcf2linkdatagen.pl`) and no port run exists yet. It writes the same
+    `annotHapMap2U.txt` and `names.tsv`, and `targets.tsv` (chromosome, position) for
+    calling.
+    """
+    markers, header = read_annotation_v2(args.annot, text_populations=(args.pop,))
+    regions = parse_regions(args.regions) if args.regions else None
+    usable = filter_chromosomes(markers, args.pop, regions)
+    kept, _ = drop_pseudoautosomal(usable, header.meta.get("build", ""))
+    frame = kept.frame
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    names = rs_names(frame)
+    with (out / "annotHapMap2U.txt").open("w") as handle:
+        handle.write(ANNOTATION_HEADER)
+        universal_annotation(frame, names, args.pop, args.perl_pop).write_csv(
+            handle, separator="\t", null_value="NA"
+        )
+    pl.DataFrame({"rs_name": names, "id": frame["id"]}).write_csv(
+        out / "names.tsv", separator="\t"
+    )
+    ordered = frame.with_columns(
+        pl.col("chrom").replace(CHROM_CODE).cast(pl.Int64).alias("code")
+    ).sort("code", "pos")
+    ordered.select("chrom", "pos").write_csv(
+        out / "targets.tsv", separator="\t", include_header=False
+    )
+    print(f"{frame.height} markers written to {out}")
 
 
 def write_inputs(args: argparse.Namespace) -> None:
@@ -619,6 +653,16 @@ def main() -> None:
         "--sample-names", type=Path, help="as linkdatagen run --sample-names"
     )
     inputs.add_argument("--out", type=Path, required=True)
+    annot = sub.add_parser(
+        "annot", help="Write r997's annotation and call targets from a v2 annotation."
+    )
+    annot.add_argument("--annot", type=Path, required=True)
+    annot.add_argument("--pop", default="CEU", help="population in the v2 annotation")
+    annot.add_argument(
+        "--perl-pop", default="CEU", help="HapMap2 population name to give r997 (-pop)"
+    )
+    annot.add_argument("--regions", default=None, help="e.g. 22,X; default all")
+    annot.add_argument("--out", type=Path, required=True)
     cmp = sub.add_parser("compare", help="Compare r997 outputs with the port's.")
     cmp.add_argument("--perl", type=Path, required=True, help="r997 -outputDir parent")
     cmp.add_argument("--port", type=Path, required=True, help="linkdatagen run --out")
@@ -626,6 +670,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "inputs":
         write_inputs(args)
+    elif args.command == "annot":
+        write_annotation(args)
     else:
         compare(args)
 

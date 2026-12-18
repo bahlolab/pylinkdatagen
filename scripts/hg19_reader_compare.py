@@ -7,9 +7,9 @@
 # ///
 """Compare the genotypes of r997 `vcf2linkdatagen.pl` and of `linkdatagen run` on the same VCFs.
 
-The two programs read different annotations (the HapMap II universal file for r997, a
-version-2 annotation with REF and ALT for the port), so the comparison is made at the
-positions that both annotations hold. At each of them, per sample, a call is one of:
+Both programs read the same markers: the port reads a version-2 annotation, and r997
+reads a legacy-format file written from it by `oracle_vcf.py annot` (A and B swapped).
+At each marker, per sample, a call is one of:
 
   both        both programs call the sample, and the allele pairs agree or differ
   r997 only   r997 calls it and the port does not
@@ -21,7 +21,7 @@ record: for r997 the filters of `vcf2linkdatagen.pl -vc ug` (INFO INDEL, INFO MQ
 FORMAT DP, a multi-base ALT, FORMAT GQ, a missing GT), for the port the filters of
 `linkdatagen run` (FILTER, depth, GQ, REF differing from the annotation).
 
-  uv run scripts/hg19_reader_compare.py --brlmm calls.brlmm --hapmap annotHapMap2U.txt \\
+  uv run scripts/hg19_reader_compare.py --brlmm calls.brlmm --r997-annot annotHapMap2U.txt \\
       --fields NA12891=f1.tsv.gz NA12892=f2.tsv.gz NA12878=f3.tsv.gz \\
       --ped ceu_trio.ped --vcf v1.vcf.gz v2.vcf.gz v3.vcf.gz --annot v2.tsv.gz --pop CEU \\
       --out report.md
@@ -32,7 +32,6 @@ The BRLMM columns follow `--fields`, in the order given (the idlist order).
 
 import argparse
 import gzip
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -198,26 +197,88 @@ def to_markdown(frame: pl.DataFrame) -> str:
     return head + rule + body
 
 
+def het_key_lost(gt: str, allele_a: str, allele_b: str) -> bool:
+    """Whether `vcf2linkdatagen.pl` cannot code a heterozygote at this marker.
+
+    The Perl sorts a heterozygous pair alphabetically and looks it up as A then B, so
+    a marker whose A allele sorts after its B allele never matches (the pair becomes
+    a missing call). The swap of A and B that gives r997 the B frequencies as text
+    makes this happen at every marker whose allele_b sorts after allele_a.
+    """
+    alleles = gt.replace("|", "/").split("/")
+    return len(alleles) == 2 and alleles[0] != alleles[1] and allele_a > allele_b
+
+
+def port_genotypes(args: argparse.Namespace) -> tuple[pl.DataFrame, dict[str, object]]:
+    """The port's markers on the run's chromosomes and its calls at every one of them.
+
+    Unlike `oracle_vcf.called_markers`, markers without any call are kept, so a site
+    that only r997 calls is still seen. The calls matrix columns follow
+    `inputs.vcf_names` (`read_vcf` documents "Output columns follow `samples`").
+    """
+    from contextlib import ExitStack
+
+    from pylinkdatagen.chromosomes import AUTOSOMES_AND_X  # noqa: F401
+    from pylinkdatagen.io.annotation import parse_regions
+    from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
+    from pylinkdatagen.io.pedigree import read_sample_names
+    from pylinkdatagen.run.pipeline import (
+        RunConfig,
+        drop_pseudoautosomal,
+        filter_chromosomes,
+        match_pedigree,
+        read_inputs,
+    )
+
+    config = RunConfig(
+        ped=args.ped,
+        vcfs=tuple(args.vcf),
+        annotation=args.annot,
+        pop=args.pop,
+        sample_names=read_sample_names(None),
+        regions=parse_regions(args.regions),
+    )
+    with ExitStack() as stack:
+        file_samples, handles = peek_vcfs(config.vcfs, stack)
+        raw = read_inputs(config, file_samples)
+        inputs = match_pedigree(raw.pedigree, raw.vcf_samples, config.sample_names)
+        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
+        markers, _ = drop_pseudoautosomal(usable, raw.header.meta.get("build", ""))
+        genotypes, _ = read_vcf(
+            config.vcfs,
+            markers,
+            inputs.vcf_names,
+            inputs.sample_ids,
+            config.filters,
+            config.absent_fill(inputs.vcf_names),
+            handles=handles,
+        )
+    calls = {name: genotypes.calls[:, i] for i, name in enumerate(inputs.vcf_names)}
+    return markers.frame, calls
+
+
+NOTE = (
+    "Both programs read the same three VCFs and the same markers (the version-2 "
+    "annotation, written for r997 in its own format with A and B swapped). The calls "
+    "are diploid on X for the male, as the calls were made.\n\n"
+)
+
+
 def compare(args: argparse.Namespace) -> None:
     """Join r997's BRLMM calls with the port's calls and write the report."""
-    sys.path.insert(0, str(Path(__file__).parent))
-    from oracle_vcf import called_markers
-
-    from pylinkdatagen.run.pipeline import RunConfig
-
     samples = [spec.split("=", 1)[0] for spec in args.fields]
     fields = {
         s: read_fields(Path(spec.split("=", 1)[1]))
         for s, spec in zip(samples, args.fields, strict=True)
     }
-    hapmap = pl.read_csv(
-        args.hapmap, separator="\t", comment_prefix="#", infer_schema_length=0
+    r997_annot = pl.read_csv(
+        args.r997_annot, separator="\t", comment_prefix="#", infer_schema_length=0
     ).select(
         pl.col("Chrom").str.replace("^chr", "").alias("chrom"),
         pl.col("physical_position_build37").cast(pl.Int64).alias("pos"),
         pl.col("rs_name"),
-        pl.col("A").alias("hm_a"),
-        pl.col("B").alias("hm_b"),
+        pl.col("A").alias("r_a"),
+        pl.col("B").alias("r_b"),
     )
     brlmm = pl.read_csv(
         args.brlmm,
@@ -226,54 +287,54 @@ def compare(args: argparse.Namespace) -> None:
         infer_schema_length=0,
         new_columns=["rs_name", *samples],
     )
-    config = RunConfig(
-        ped=args.ped, vcfs=tuple(args.vcf), annotation=args.annot, pop=args.pop
+    frame, port_calls = port_genotypes(args)
+    sites = (
+        frame.select("chrom", "pos", "ref", "allele_a", "allele_b")
+        .with_columns(pl.col("pos").cast(pl.Int64), pl.arange(0, pl.len()).alias("i"))
+        .join(r997_annot, on=["chrom", "pos"], how="left")
+        .join(brlmm, on="rs_name", how="left")
     )
-    called, calls, inputs = called_markers(config)
-    port = called.frame.select(
-        "chrom", "pos", "ref", "allele_a", "allele_b"
-    ).with_columns(pl.col("pos").cast(pl.Int64))
-    port_calls = {name: calls.calls[:, i] for i, name in enumerate(inputs.vcf_names)}
-
-    both_sites = hapmap.join(port, on=["chrom", "pos"], how="inner")
-    r997_calls = both_sites.join(brlmm, on="rs_name", how="left")
-    port_index = {
-        (c, p): i
-        for i, (c, p) in enumerate(zip(port["chrom"], port["pos"], strict=True))
-    }
     rows: list[dict[str, str]] = []
-    for row in r997_calls.iter_rows(named=True):
+    for row in sites.iter_rows(named=True):
         key = (row["chrom"], row["pos"])
         for sample in samples:
             code = row.get(sample)
             r_bases = (
-                brlmm_bases(int(code), row["hm_a"], row["hm_b"])
+                brlmm_bases(int(code), row["r_a"], row["r_b"])
                 if code is not None and int(code) >= 0
                 else None
             )
             p_bases = port_bases(
-                int(port_calls[sample][port_index[key]]),
-                row["allele_a"],
-                row["allele_b"],
+                int(port_calls[sample][row["i"]]), row["allele_a"], row["allele_b"]
             )
-            cls = agreement(r_bases, p_bases)
             rec = fields[sample].get(key)
+            r_reason = ""
+            if r_bases is None:
+                r_reason = r997_reason(rec)
+                if (
+                    not r_reason
+                    and rec
+                    and het_key_lost(rec.gt, row["r_a"], row["r_b"])
+                ):
+                    r_reason = "r997 het lookup (A sorts after B)"
+                r_reason = r_reason or "kept by filters, not coded"
             rows.append(
                 {
                     "sample": sample,
-                    "class": cls,
-                    "r997": ""
-                    if r_bases
-                    else r997_reason(rec) or "kept by filters, not coded",
-                    "port": "" if p_bases else port_reason(rec, row["ref"]) or "other",
+                    "class": agreement(r_bases, p_bases),
+                    "r997": r_reason,
+                    "port": ""
+                    if p_bases
+                    else (port_reason(rec, row["ref"]) or "other"),
                 }
             )
     table = tabulate(rows)
     text = (
         "# r997 and port readers on the same VCFs\n\n"
-        f"Sites in the HapMap II annotation: {hapmap.height:,}. Sites in the port's "
-        f"annotation and called by the port for at least one sample: {port.height:,}. "
-        f"Sites in both: {both_sites.height:,}.\n\n" + to_markdown(table)
+        + NOTE
+        + f"Markers in the port's annotation on the run's chromosomes: {frame.height:,}. "
+        f"Markers in the r997 annotation: {r997_annot.height:,}.\n\n"
+        + to_markdown(table)
     )
     Path(args.out).write_text(text)
     print(text)
@@ -282,7 +343,7 @@ def compare(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--brlmm", type=Path, required=True)
-    parser.add_argument("--hapmap", type=Path, required=True)
+    parser.add_argument("--r997-annot", type=Path, required=True)
     parser.add_argument(
         "--fields", nargs="+", required=True, help="SAMPLE=table.tsv.gz"
     )
@@ -290,6 +351,7 @@ def main() -> None:
     parser.add_argument("--vcf", type=Path, nargs="+", required=True)
     parser.add_argument("--annot", type=Path, required=True)
     parser.add_argument("--pop", default="CEU")
+    parser.add_argument("--regions", default="22,X")
     parser.add_argument("--out", type=Path, required=True)
     compare(parser.parse_args())
 

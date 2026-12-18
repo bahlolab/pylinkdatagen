@@ -8,6 +8,7 @@ from hg19_reader_compare import (
     Record,
     agreement,
     brlmm_bases,
+    het_key_lost,
     port_bases,
     port_reason,
     r997_reason,
@@ -84,6 +85,14 @@ def test_codes_to_bases() -> None:
     assert brlmm_bases(-1, "G", "A") is None
     assert port_bases(0, "A", "G") == "AA"
     assert port_bases(-1, "A", "G") is None
+
+
+def test_het_key_lost() -> None:
+    # Arrange, act, assert
+    assert het_key_lost("0/1", "G", "A")
+    assert not het_key_lost("0/1", "A", "G")
+    assert not het_key_lost("1/1", "G", "A")
+    assert not het_key_lost("0|0", "G", "A")
 
 
 def test_agreement_classes() -> None:

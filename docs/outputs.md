@@ -449,7 +449,7 @@ In every file, a missing call is written as `0/0`. Allele 1 is A and allele 2 is
 
 ### Per-chromosome files: `merlin/merlin_<chr>_<stem>.*`
 
-One set for each chromosome that has markers. With `--regions`, only the chromosomes named, and X whenever it is named.
+One set for each chromosome that has a selected marker. With `--regions`, only the chromosomes named. A chromosome with no selected marker gets no files, and the run removes the input files (`.ped`, `.dat`, `.map`, `.freq` and `.in`) that an earlier run left in the folder for any asked chromosome that it does not write. It removes these five files also when a MERLIN script has replaced the `.ped` and `.dat` with wiped versions. It leaves the other MERLIN outputs there (`.out`, `.err`, tables and `wipe_*` folders). The files go only for the chromosomes that the run is asked for: those named by `--regions`, or 1 to 22 and X without it. A run for one chromosome therefore leaves the files of the others in a shared folder. The run prints one warning that names the chromosomes left out. With `--regions` it names every chromosome that the regions name and that has no selected marker. Without `--regions` it names every chromosome that had markers before selection and has none selected.
 
 | File | Contents |
 | --- | --- |

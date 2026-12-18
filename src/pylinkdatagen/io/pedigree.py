@@ -1,7 +1,7 @@
 """Pedigree files and the mapping of pedigree rows to genotype samples.
 
 Follows r997 `read_in_ped` and the whichsamples readers, with these differences. A
-header line follows an explicit rule, and any line ending is read. A pedigree loop is
+header line follows an explicit rule, blank lines are skipped, and any line ending is read. A pedigree loop is
 an error. A whichSamplesList has its CR characters removed. Each check runs over every
 row in turn, so the first error reported can differ from r997.
 """
@@ -35,38 +35,59 @@ def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
         case "legacy":
             return re.search(r"\d", first_line) is None
         case "auto":
-            stripped = first_line.lstrip()
-            return stripped.startswith("#") or stripped.upper().startswith("FID")
+            if first_line.lstrip().startswith("#"):
+                return True
+            fields = first_line.split()
+            return (
+                bool(fields) and fields[0].upper() == "FID" and not is_data_row(fields)
+            )
 
 
-def check_row(fields: list[str]) -> None:
-    """Raise if a pedigree row lacks six fields or has an invalid sex code."""
+def is_data_row(fields: list[str]) -> bool:
+    """Whether fields have six columns with a valid sex code in the fifth."""
+    return len(fields) == 6 and fields[4] in SEXES
+
+
+def read_lines(path: Path) -> list[str]:
+    """Lines of a text file split on newlines only, without a leading byte order mark."""
+    text = read_text(path).removeprefix("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def check_row(fields: list[str], path: Path, number: int) -> None:
+    """Raise, naming the file and line, if a row lacks six fields or has a bad sex."""
+    where = f"{path} line {number}"
     if len(fields) != 6:
         raise InputError(
-            f"Error in pedigree file: A line has {len(fields)} entries instead of 6."
+            f"Error in pedigree file: {where} has {len(fields)} entries instead of 6."
         )
     if fields[4] not in SEXES:
         raise InputError(
-            "The 5th column of your pedfile should describe the sex of the "
+            f"{where}: the 5th column of your pedfile should describe the sex of the "
             "individuals.\n\nIt can only take values 0 (unknown), 1 (male) or "
             f"2 (female). Invalid value identified: {fields[4]}"
         )
 
 
-def check_not_blank(path: Path, lines: list[str]) -> None:
-    if not any(line.strip() for line in lines):
+def check_not_blank(path: Path, numbered: list[tuple[int, str]]) -> None:
+    if not numbered:
         raise InputError(f"Pedigree file {path} holds no individual")
 
 
 def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
-    """Read the six pedigree columns as strings, in file order."""
-    lines = read_text(path).splitlines()
-    if lines and has_header(lines[0], header):
-        lines = lines[1:]
-    check_not_blank(path, lines)
-    rows = [line.split() for line in lines]
-    for fields in rows:
-        check_row(fields)
+    """Read the six pedigree columns as strings, in file order, skipping blank lines."""
+    numbered = [
+        (number, line)
+        for number, line in enumerate(read_lines(path), start=1)
+        if line.strip()
+    ]
+    if numbered and has_header(numbered[0][1], header):
+        numbered = numbered[1:]
+    check_not_blank(path, numbered)
+    split = [(number, line.split()) for number, line in numbered]
+    for number, fields in split:
+        check_row(fields, path, number)
+    rows = [fields for _, fields in split]
     return pl.DataFrame(rows, schema=dict.fromkeys(COLUMNS, pl.String), orient="row")
 
 
@@ -247,7 +268,7 @@ def read_sample_names(path: Path | None) -> SampleNames:
         return SampleNames()
     by_id: dict[tuple[str, str], str] = {}
     by_iid: dict[str, str] = {}
-    for number, line in enumerate(read_text(path).splitlines(), start=1):
+    for number, line in enumerate(read_lines(path), start=1):
         match line.split():
             case []:
                 continue

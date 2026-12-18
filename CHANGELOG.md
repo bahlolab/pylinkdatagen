@@ -4,9 +4,18 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Added
+
+- A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
+- The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
+
 ### Changed
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
+
+### Fixed
+
+- The pedigree reader names the file and the line in its row messages and skips blank lines, so an extra newline at the end no longer stops the run. It skips blank lines before the header, strips a UTF-8 byte order mark, and counts lines by newline only. It takes the first non-blank line as a header only when it starts with `#`, or its first field is `FID` (any case) and the line is not a valid data row (six fields with sex 0, 1 or 2), so a first individual whose family ID starts with or is `FID` is kept (#195).
 
 ## 0.2.0 (2026-12-18)
 

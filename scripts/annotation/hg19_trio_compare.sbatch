@@ -40,7 +40,13 @@ S=(NA12891 NA12892 NA12878)
 ped=ceu_trio.ped
 cp "$SRC/tests/oracle/pedigrees/$ped" .
 echo "1 2 3" > ceu_trio.ws    # ped rows 1 to 3 are columns 1 to 3 of the call file
-for s in "${S[@]}"; do echo "$w/vcf/$s.vcf.gz"; done > ids.txt
+# r997 opens a .gz file with PerlIO::gzip, which stops at the end of the first bgzip block.
+# bcftools ends that block after the header, so r997 would read no record. r997 therefore
+# reads the same records as plain text.
+for s in "${S[@]}"; do
+    gzip -dc "$w/vcf/$s.vcf.gz" > "r997/$s.vcf"
+    echo "$d/r997/$s.vcf"
+done > ids.txt
 
 # 1. r997. The image holds only Perl, so vcf2linkdatagen.pl reads bcftools output
 # (-vc ug); -vc mpileup needs samtools 0.1.19 and its FQ field.

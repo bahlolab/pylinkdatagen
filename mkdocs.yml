@@ -26,6 +26,7 @@ nav:
       - linkdatagen annot convert-legacy: cli/annot/convert-legacy.md
       - linkdatagen annot from-manifest: cli/annot/from-manifest.md
   - Building the annotations: annotations.md
+  - The annotation file format: annotation-format.md
   - Linkage from WGS: wgs.md
   - Linkage from Illumina FinalReports: finalreport.md
   - PLINK data: plink.md

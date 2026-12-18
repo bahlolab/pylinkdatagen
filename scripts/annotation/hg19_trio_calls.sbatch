@@ -16,7 +16,7 @@
 # contigs named as in the BAM).
 # Array task 0, 1, 2 is NA12891 (father), NA12892 (mother), NA12878 (daughter). Each task
 # (1) checks the BAM header and reads chromosomes 22 and X of the sample's public BAM over
-# HTTP with the index, never the whole file; (2) calls every target site with bcftools
+# HTTPS with the index, in windows of 5 Mb with retries, never the whole file; (2) calls every target site with bcftools
 # mpileup | call -m, all sites emitted; (3) stops if the records carry no INFO/MQ or no
 # FORMAT/DP; (4) writes one VCF, with chr-prefixed contigs, for both programs (the port
 # accepts either naming), and a table of the fields that scripts/hg19_reader_compare.py
@@ -46,7 +46,9 @@ cd "$w"
 
 REFURL=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/phase2_reference_assembly_sequence
 REFSIZE=892326179
-BAMURL=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/phase3/data
+# The public S3 copy of the 1000 Genomes FTP tree; the EBI server holds the same files at
+# http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/phase3/data but drops long reads.
+BAMURL="${BAMURL:-https://1000genomes.s3.amazonaws.com/phase3/data}"
 SAMPLES=(NA12891 NA12892 NA12878)
 CASE="${CASE:-calls}"
 
@@ -81,7 +83,7 @@ s=${SAMPLES[${SLURM_ARRAY_TASK_ID:?run as an array 0-2}]}
 bam="$BAMURL/$s/high_coverage_alignment/$s.mapped.ILLUMINA.bwa.CEU.high_coverage_pcr_free.20130906.bam"
 ref=ref/hs37d5.fa.gz
 
-# 1. Header check, then the two chromosomes. samtools fetches the index from $bam.bai.
+# 1. Header check, then the two chromosomes.
 samtools view -H "$bam" > "logs/$s.header.txt"
 grep '^@SQ' "logs/$s.header.txt" | head -3
 grep '^@SQ' "logs/$s.header.txt" | grep -q 'SN:hs37d5' || {
@@ -100,7 +102,46 @@ for c in 22 X; do
         exit 1
     }
 done
-samtools view -b -@ 4 -o "bam/$s.bam" "$bam" 22 X
+# The reads come in windows of STEP bases, four at a time, each tried up to five times. One
+# read of a whole chromosome takes hours and fails when the connection drops. A window
+# keeps the reads that start inside it, so each read is in one window only, and the
+# windows joined in order give a sorted BAM. A rerun keeps the windows already written.
+STEP=5000000
+mkdir -p "bam/$s.parts"
+curl -fsSL --retry 5 -o "bam/$s.source.bai" "$bam.bai"
+fetch_window() { # contig, start, end, output file
+    local try
+    for try in 1 2 3 4 5; do
+        if samtools view -b -e "pos >= $2 && pos <= $3" -o "$4.part" \
+            -X "$bam" "bam/$s.source.bai" "$1:$2-$3" && samtools quickcheck "$4.part"; then
+            mv "$4.part" "$4"
+            return 0
+        fi
+        echo "window $1:$2-$3: try $try failed" >&2
+        sleep $((try * 30))
+    done
+    return 1
+}
+parts=()
+for c in 22 X; do
+    len=$(awk -v c="$c" '$1==c{print $2}' ref/hs37d5.fa.gz.fai)
+    for ((a = 1; a <= len; a += STEP)); do
+        b=$((a + STEP - 1))
+        [ "$b" -gt "$len" ] && b=$len
+        part=$(printf 'bam/%s.parts/%s_%09d.bam' "$s" "$c" "$a")
+        parts+=("$part")
+        [ -s "$part" ] || fetch_window "$c" "$a" "$b" "$part" &
+        [ $((${#parts[@]} % 4)) -eq 0 ] && wait
+    done
+done
+wait
+for part in "${parts[@]}"; do
+    [ -s "$part" ] || {
+        echo "window $part is missing after five tries" >&2
+        exit 1
+    }
+done
+samtools cat -o "bam/$s.bam" "${parts[@]}"
 samtools index "bam/$s.bam"
 samtools quickcheck "bam/$s.bam"
 

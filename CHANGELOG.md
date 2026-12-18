@@ -12,6 +12,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
 
+### Fixed
+
+- The pedigree reader names the file and the line in its row messages and skips blank lines, so an extra newline at the end no longer stops the run. It takes the first line as a header only when its first field is exactly `FID` or `#FID`, or the line starts with `#`, so a first individual whose family ID starts with `FID` is kept (#PR).
+
 ## 0.2.0 (2026-12-18)
 
 This release adds GRCh37 and SNP array data. Array data come as a VCF exported from PLINK files or as Illumina FinalReports.

@@ -20,6 +20,9 @@ def write(tmp_path: Path, text: str, name: str = "fam.ped") -> Path:
     ("line", "rule", "expected"),
     [
         ("FID IID PID MID SEX AFF", "auto", True),
+        ("#FID IID PID MID SEX AFF", "auto", True),
+        ("FID1 a 0 0 1 2", "auto", False),
+        ("FIDO a 0 0 1 2", "auto", False),
         ("#fid iid pid mid sex aff", "auto", True),
         ("F 1 0 0 1 0", "auto", False),
         ("fam ind father mother sex aff", "legacy", True),
@@ -65,8 +68,8 @@ def test_read_pedigree_reads_gzip(tmp_path):
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("F 1 0 0 1\n", "A line has 5 entries instead of 6."),
-        ("F 1 0 0 3 0\n", "Invalid value identified: 3"),
+        ("F 1 0 0 1\n", r"line 1 has 5 entries instead of 6\."),
+        ("F 1 0 0 3 0\n", r"(?s)line 1: .*Invalid value identified: 3"),
     ],
 )
 def test_read_pedigree_rejects_bad_lines(tmp_path, text, message):
@@ -275,3 +278,38 @@ def test_read_pedigree_without_individual_names_the_file(
 
     # Assert
     assert str(caught.value) == f"Pedigree file {path} holds no individual"
+
+
+def test_read_pedigree_error_names_file_and_line(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "#FID IID PID MID SEX AFF\nf 1 0 0 1 2\nf 2 0 0 1\n")
+
+    # Act
+    with pytest.raises(InputError) as caught:
+        pedigree.read_pedigree(path)
+
+    # Assert
+    assert f"{path} line 3 has 5 entries instead of 6." in str(caught.value)
+
+
+@pytest.mark.divergence(65)
+def test_read_pedigree_skips_blank_lines(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "f 1 0 0 1 2\n\n  \t\nf 2 0 0 2 1\n\n")
+
+    # Act
+    frame = pedigree.read_pedigree(path)
+
+    # Assert
+    assert frame["iid"].to_list() == ["1", "2"]
+
+
+def test_read_pedigree_keeps_first_individual_with_fid_prefix(tmp_path: Path) -> None:
+    # Arrange
+    path = write(tmp_path, "FID1 a 0 0 1 2\n")
+
+    # Act
+    frame = pedigree.read_pedigree(path)
+
+    # Assert
+    assert frame.row(0) == ("FID1", "a", "0", "0", "1", "2")

@@ -1,7 +1,7 @@
 """Pedigree files and the mapping of pedigree rows to genotype samples.
 
 Follows r997 `read_in_ped` and the whichsamples readers, with these differences. A
-header line follows an explicit rule, and any line ending is read. A pedigree loop is
+header line follows an explicit rule, blank lines are skipped, and any line ending is read. A pedigree loop is
 an error. A whichSamplesList has its CR characters removed. Each check runs over every
 row in turn, so the first error reported can differ from r997.
 """
@@ -36,18 +36,19 @@ def has_header(first_line: str, rule: HeaderRule = "auto") -> bool:
             return re.search(r"\d", first_line) is None
         case "auto":
             stripped = first_line.lstrip()
-            return stripped.startswith("#") or stripped.upper().startswith("FID")
+            return stripped.startswith("#") or stripped.split()[:1] == ["FID"]
 
 
-def check_row(fields: list[str]) -> None:
-    """Raise if a pedigree row lacks six fields or has an invalid sex code."""
+def check_row(fields: list[str], path: Path, number: int) -> None:
+    """Raise, naming the file and line, if a row lacks six fields or has a bad sex."""
+    where = f"{path} line {number}"
     if len(fields) != 6:
         raise InputError(
-            f"Error in pedigree file: A line has {len(fields)} entries instead of 6."
+            f"Error in pedigree file: {where} has {len(fields)} entries instead of 6."
         )
     if fields[4] not in SEXES:
         raise InputError(
-            "The 5th column of your pedfile should describe the sex of the "
+            f"{where}: the 5th column of your pedfile should describe the sex of the "
             "individuals.\n\nIt can only take values 0 (unknown), 1 (male) or "
             f"2 (female). Invalid value identified: {fields[4]}"
         )
@@ -59,14 +60,21 @@ def check_not_blank(path: Path, lines: list[str]) -> None:
 
 
 def read_pedigree(path: Path, header: HeaderRule = "auto") -> pl.DataFrame:
-    """Read the six pedigree columns as strings, in file order."""
+    """Read the six pedigree columns as strings, in file order, skipping blank lines."""
     lines = read_text(path).splitlines()
+    first = 1
     if lines and has_header(lines[0], header):
         lines = lines[1:]
+        first = 2
     check_not_blank(path, lines)
-    rows = [line.split() for line in lines]
-    for fields in rows:
-        check_row(fields)
+    numbered = [
+        (number, line.split())
+        for number, line in enumerate(lines, start=first)
+        if line.strip()
+    ]
+    for number, fields in numbered:
+        check_row(fields, path, number)
+    rows = [fields for _, fields in numbered]
     return pl.DataFrame(rows, schema=dict.fromkeys(COLUMNS, pl.String), orient="row")
 
 

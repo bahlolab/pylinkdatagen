@@ -84,6 +84,7 @@ uv run "$SRC/scripts/hg19_reader_compare.py" --brlmm r997/calls.brlmm \
     --r997-annot "$w/annot/annotHapMap2U.txt" \
     --reader-annot "$w/annot/reader/annotHapMap2U.txt" --fields "${fields[@]}" \
     --ped $ped --vcf "${vcfs[@]}" --annot "$ANNOT37" --pop CEU --out report.md \
+    --details details.tsv \
     || status=$?
 
 # Part two of the report: the outputs of linkdatagen.pl, after the readers, against the
@@ -98,7 +99,7 @@ cat outputs.txt
     printf 'r997 sites with a call: %s\n' "$(wc -l < r997/calls.brlmm)"
     grep -E 'SNPs that have both|SNPs with allele frequency' r997/vcf2linkdatagen.log || true
     printf 'port run.json, numeric entries:\n'
-    uv run -I python -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[f"{k} {v}" for k, v in d.items() if isinstance(v, (int, float))], sep="\n")' port37/run.json
+    uv run python -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(*[f"{k} {v}" for k, v in d.items() if isinstance(v, (int, float))], sep="\n")' port37/run.json
 } > counts.txt
 cat counts.txt
 exit $status

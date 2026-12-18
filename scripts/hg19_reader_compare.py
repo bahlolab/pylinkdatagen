@@ -106,13 +106,18 @@ def r997_reason(
 
 
 def port_reason(
-    rec: Record | None, annot_ref: str, min_dp: float = 10, min_gq: float = 20
+    rec: Record | None,
+    annot_ref: str,
+    annot_alt: str | None = None,
+    min_dp: float = 10,
+    min_gq: float = 20,
 ) -> str:
     """Why `linkdatagen run` has no call from a record, as far as the VCF shows.
 
     The tests are the documented call filters: FILTER must be PASS, '.' or RefCall,
     the depth and GQ must reach their minima, REF must equal the annotation's, and the
-    GT must not be missing. A deletion spanning the site, a multi-allelic record and
+    GT must not be missing. A record that names ALT alleles and not the annotation's
+    (`annot_alt`, when given) gives no call either. A deletion spanning the site and
     other causes are not seen here and fall to the caller's 'other'.
     """
     if rec is None:
@@ -121,6 +126,12 @@ def port_reason(
         return "FILTER"
     if rec.ref.upper() != annot_ref.upper():
         return "REF differs from annotation"
+    if (
+        annot_alt is not None
+        and rec.alt != "."
+        and annot_alt.upper() not in rec.alt.upper().split(",")
+    ):
+        return "ALT is not the annotation's"
     dp = number(rec.dp)
     if dp is not None and dp < min_dp:
         return "depth below minimum"
@@ -130,6 +141,56 @@ def port_reason(
     if rec.gt.startswith("."):
         return "missing GT"
     return ""
+
+
+DETAIL_COLUMNS = [
+    "sample",
+    "chrom",
+    "pos",
+    "class",
+    "r997",
+    "port",
+    "annot_ref",
+    "allele_a",
+    "allele_b",
+    *Record.__annotations__,
+]
+"""Columns of the `--details` table: one line for each call the counts do not explain."""
+
+
+def annotation_alt(row: dict[str, object]) -> str:
+    """The annotation's ALT allele: the one of A and B that is not REF."""
+    ref, a, b = str(row["ref"]), str(row["allele_a"]), str(row["allele_b"])
+    return b if a.upper() == ref.upper() else a
+
+
+def needs_detail(result: dict[str, str]) -> bool:
+    """Whether a call is one that the two programs disagree on with no known reason."""
+    return (
+        result["class"] in ("r997 only", "both, different genotype")
+        or result["port"] == "other"
+        or result["r997"] == "kept by filters, not coded"
+    )
+
+
+def detail_line(
+    result: dict[str, str], row: dict[str, object], rec: Record | None
+) -> str:
+    """One line of the `--details` table for a call and its VCF record."""
+    record = [getattr(rec, name) if rec else "" for name in Record.__annotations__]
+    cells = [
+        result["sample"],
+        row["chrom"],
+        row["pos"],
+        result["class"],
+        result["r997"],
+        result["port"],
+        row["ref"],
+        row["allele_a"],
+        row["allele_b"],
+        *record,
+    ]
+    return "\t".join(str(cell) for cell in cells) + "\n"
 
 
 def brlmm_bases(code: int, allele_a: str, allele_b: str) -> str | None:
@@ -303,6 +364,7 @@ def compare(args: argparse.Namespace) -> None:
         .join(brlmm, on="rs_name", how="left")
     )
     rows: list[dict[str, str]] = []
+    details: list[str] = []
     for row in sites.iter_rows(named=True):
         key = (row["chrom"], row["pos"])
         for sample in samples:
@@ -333,9 +395,15 @@ def compare(args: argparse.Namespace) -> None:
                     "r997": r_reason,
                     "port": ""
                     if p_bases
-                    else (port_reason(rec, row["ref"]) or "other"),
+                    else (port_reason(rec, row["ref"], annotation_alt(row)) or "other"),
                 }
             )
+            if needs_detail(rows[-1]):
+                details.append(detail_line(rows[-1], row, rec))
+    if args.details:
+        Path(args.details).write_text(
+            "\t".join(DETAIL_COLUMNS) + "\n" + "".join(details)
+        )
     table = tabulate(rows)
     text = (
         "# r997 and port readers on the same VCFs\n\n"
@@ -368,6 +436,9 @@ def main() -> None:
     parser.add_argument("--pop", default="CEU")
     parser.add_argument("--regions", default="22,X")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--details", type=Path, help="table of the calls the counts do not explain"
+    )
     compare(parser.parse_args())
 
 

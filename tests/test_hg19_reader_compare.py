@@ -5,10 +5,14 @@ from pathlib import Path
 
 import pytest
 from hg19_reader_compare import (
+    DETAIL_COLUMNS,
     Record,
     agreement,
+    annotation_alt,
     brlmm_bases,
+    detail_line,
     het_key_lost,
+    needs_detail,
     port_bases,
     port_reason,
     r997_reason,
@@ -142,3 +146,66 @@ def test_tabulate_counts() -> None:
 
     # Assert
     assert table["len"].to_list() == [2]
+
+
+@pytest.mark.parametrize(
+    ("alt", "reason"),
+    [
+        ("G", ""),
+        (".", ""),
+        ("T", "ALT is not the annotation's"),
+        ("T,G", ""),
+    ],
+)
+def test_port_reason_with_the_annotation_alt(alt: str, reason: str) -> None:
+    # Arrange
+    rec = record(alt=alt)
+
+    # Act
+    result = port_reason(rec, "A", "G")
+
+    # Assert
+    assert result == reason
+
+
+def test_annotation_alt_is_the_allele_that_is_not_ref() -> None:
+    # Arrange
+    row: dict[str, object] = {"ref": "G", "allele_a": "A", "allele_b": "G"}
+
+    # Act
+    result = annotation_alt(row)
+
+    # Assert
+    assert result == "A"
+
+
+@pytest.mark.parametrize(
+    ("result", "wanted"),
+    [
+        ({"class": "both, same genotype", "r997": "", "port": ""}, False),
+        ({"class": "r997 only", "r997": "", "port": "depth below minimum"}, True),
+        ({"class": "neither", "r997": "no record", "port": "other"}, True),
+        ({"class": "neither", "r997": "no record", "port": "no record"}, False),
+    ],
+)
+def test_needs_detail(result: dict[str, str], wanted: bool) -> None:
+    # Act
+    flagged = needs_detail(result)
+
+    # Assert
+    assert flagged is wanted
+
+
+def test_detail_line_has_one_cell_for_each_column() -> None:
+    # Arrange
+    result = {"sample": "S1", "class": "r997 only", "r997": "", "port": "other"}
+    row: dict[str, object] = {
+        "chrom": "22", "pos": 100, "ref": "A", "allele_a": "A", "allele_b": "G",
+    }  # fmt: skip
+
+    # Act
+    line = detail_line(result, row, record())
+
+    # Assert
+    assert len(line.rstrip("\n").split("\t")) == len(DETAIL_COLUMNS)
+    assert line.startswith("S1\t22\t100\tr997 only\t\tother\tA\tA\tG\tA\tG\tPASS")

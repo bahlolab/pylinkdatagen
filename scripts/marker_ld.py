@@ -33,7 +33,11 @@ the ALT allele) over samples called at both markers. A pair needs at least three
 samples and variation at both markers; otherwise its r-squared is undefined (NaN in
 the pair table), and the pair is counted as undefined and left out of the shares.
 On X only females are used, so that dosages are on the same scale as the autosomes.
-Samples are the unrelated members (no parent in the sample table) of the population.
+Samples are the members of the population on the list of the 2,504 unrelated samples
+(1000G_2504_high_coverage.sequence.index). The null is the r-squared after permuting the
+samples of the second marker of each pair once, with a fixed seed. Markers selected for a
+single population are also measured in the samples of the larger population that holds
+it (`LARGER`).
 """
 
 import argparse
@@ -85,9 +89,31 @@ THRESHOLDS = (0.1, 0.2, 0.5)
 CRITERION_THRESHOLD = 0.1
 CRITERION_SHARE = 0.01
 MIN_SAMPLES = 3
-ABSENT = {"", "0", ".", "NA", "na"}
+UNRELATED_TOTAL = 2504
+SAMPLE_NAME_COLUMN = 9
+NULL_SEED = 77
+"""Seed of the permutation null; each chromosome adds its index."""
+LARGER = {
+    "CEU": "EUR",
+    "GBR": "EUR",
+    "TSI": "EUR",
+    "IBS": "EUR",
+    "FIN": "EUR",
+    "CHS": "EAS",
+    "YRI": "AFR",
+    "MXL": "AMR",
+}
+"""Population -> the superpopulation whose samples give a second, larger evaluation."""
 CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X"]
-PAIR_COLUMNS = ["chrom", "pos1", "pos2", "cm1", "cm2", "r2"]
+PAIR_SCHEMA = {
+    "chrom": pl.String,
+    "pos1": pl.Int64,
+    "pos2": pl.Int64,
+    "cm1": pl.Float64,
+    "cm2": pl.Float64,
+    "r2": pl.Float64,
+    "r2_null": pl.Float64,
+}
 
 
 # --- selection ----------------------------------------------------------------------
@@ -185,31 +211,56 @@ def read_sample_table(path: Path) -> pl.DataFrame:
     return pl.DataFrame(body, schema=names, orient="row")
 
 
+def read_unrelated_list(path: Path) -> set[str]:
+    """Sample names of the 2,504 unrelated samples, from the 30x sequence index.
+
+    The file is `1000G_2504_high_coverage.sequence.index`; `SAMPLE_NAME` is its tenth
+    tab-separated column and a sample can appear on more than one line.
+    """
+    names = set()
+    for line in path.read_text().splitlines():
+        fields = line.split("\t")
+        if not line.startswith("#") and len(fields) > SAMPLE_NAME_COLUMN:
+            names.add(fields[SAMPLE_NAME_COLUMN])
+    return names
+
+
 def unrelated_samples(
-    table: pl.DataFrame, population: str, females_only: bool = False
+    table: pl.DataFrame,
+    population: str,
+    unrelated: set[str],
+    females_only: bool = False,
 ) -> list[str]:
-    """Samples of a population or superpopulation with neither parent in the table."""
-    keep = (
-        ((pl.col("pop") == population) | (pl.col("superpop") == population))
-        & pl.col("father").is_in(ABSENT)
-        & pl.col("mother").is_in(ABSENT)
+    """Samples of a population or superpopulation that are in the unrelated list."""
+    keep = ((pl.col("pop") == population) | (pl.col("superpop") == population)) & (
+        pl.col("sample").is_in(sorted(unrelated))
     )
     if females_only:
         keep &= pl.col("sex") == "2"
     return table.filter(keep)["sample"].to_list()
 
 
+def check_unrelated_total(table: pl.DataFrame, unrelated: set[str]) -> int:
+    """The number of listed samples in the table; stop unless it is 2,504."""
+    found = table.filter(pl.col("sample").is_in(sorted(unrelated))).height
+    if found != UNRELATED_TOTAL or len(unrelated) != UNRELATED_TOTAL:
+        raise SystemExit(
+            f"expected {UNRELATED_TOTAL} unrelated samples, the list has "
+            f"{len(unrelated)} and {found} are in the sample table"
+        )
+    return found
+
+
 # --- r-squared ----------------------------------------------------------------------
 
 
-def adjacent_r2(dosage: np.ndarray) -> np.ndarray:
-    """Squared correlation between each row and the next, over samples called in both.
+def pairwise_r2(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Squared correlation of each row of `first` with the same row of `second`.
 
-    `dosage` is sites by samples, NaN where a call is missing. The result has one value
-    per adjacent pair; NaN where fewer than `MIN_SAMPLES` samples are called in both or
-    either marker does not vary among them.
+    Both are sites by samples, NaN where a call is missing; only samples called in
+    both rows count. NaN where fewer than `MIN_SAMPLES` samples are called in both or
+    either row does not vary among them.
     """
-    first, second = dosage[:-1], dosage[1:]
     ok = ~(np.isnan(first) | np.isnan(second))
     count = ok.sum(axis=1)
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -223,12 +274,33 @@ def adjacent_r2(dosage: np.ndarray) -> np.ndarray:
     return np.where(undefined, np.nan, r2)
 
 
-def pair_table(selected: pl.DataFrame, dosage: np.ndarray) -> pl.DataFrame:
-    """Adjacent pairs of one chromosome's markers with their r-squared.
+def adjacent_r2(dosage: np.ndarray) -> np.ndarray:
+    """Squared correlation between each row and the next, over samples called in both.
+
+    `dosage` is sites by samples, NaN where a call is missing. The result has one value
+    per adjacent pair.
+    """
+    return pairwise_r2(dosage[:-1], dosage[1:])
+
+
+def null_r2(dosage: np.ndarray, seed: int) -> np.ndarray:
+    """R-squared of each adjacent pair after permuting the samples of the second marker.
+
+    One permutation per pair, drawn from a generator with the given seed. This is what
+    independent markers give at this sample count, with the same calls and missing
+    values.
+    """
+    rng = np.random.default_rng(seed)
+    return pairwise_r2(dosage[:-1], rng.permuted(dosage[1:], axis=1))
+
+
+def pair_table(
+    selected: pl.DataFrame, dosage: np.ndarray, seed: int = NULL_SEED
+) -> pl.DataFrame:
+    """Adjacent pairs of one chromosome's markers with observed and null r-squared.
 
     `selected` has `chrom`, `pos` and `cm` in map order, one row per row of `dosage`.
     """
-    r2 = adjacent_r2(dosage)
     return pl.DataFrame(
         {
             "chrom": selected["chrom"][:-1],
@@ -236,16 +308,10 @@ def pair_table(selected: pl.DataFrame, dosage: np.ndarray) -> pl.DataFrame:
             "pos2": selected["pos"][1:],
             "cm1": selected["cm"][:-1],
             "cm2": selected["cm"][1:],
-            "r2": r2,
+            "r2": adjacent_r2(dosage),
+            "r2_null": null_r2(dosage, seed),
         },
-        schema={
-            "chrom": pl.String,
-            "pos1": pl.Int64,
-            "pos2": pl.Int64,
-            "cm1": pl.Float64,
-            "cm2": pl.Float64,
-            "r2": pl.Float64,
-        },
+        schema=PAIR_SCHEMA,
     )
 
 
@@ -254,7 +320,8 @@ def read_dosages(
 ) -> dict[tuple[int, str, str], np.ndarray]:
     """ALT dosages (NaN if missing) of the wanted (pos, ref, alt) records.
 
-    Only biallelic records are used. Samples are in the order given.
+    Only biallelic records are used. Samples are in the order given, and may be any
+    subset of the file's samples.
     """
     from cyvcf2 import VCF
 
@@ -278,36 +345,45 @@ def read_dosages(
     return found
 
 
+def empty_pairs() -> pl.DataFrame:
+    """A pair table with no rows."""
+    return pl.DataFrame(schema=PAIR_SCHEMA)
+
+
 def chromosome_pairs(
-    selected: pl.DataFrame, dosages: dict[tuple[int, str, str], np.ndarray]
+    selected: pl.DataFrame,
+    dosages: dict[tuple[int, str, str], np.ndarray],
+    seed: int = NULL_SEED,
 ) -> tuple[pl.DataFrame, int]:
     """Pairs of one chromosome's found markers, and how many selected were not found."""
     keys = list(zip(selected["pos"], selected["ref"], selected["alt"], strict=True))
     have = [i for i, k in enumerate(keys) if k in dosages]
+    missing = selected.height - len(have)
     if len(have) < 2:
-        return pl.DataFrame(
-            schema={c: pl.Float64 for c in PAIR_COLUMNS}
-        ), selected.height - len(have)
-    kept = selected[have]
+        return empty_pairs(), missing
     matrix = np.stack([dosages[keys[i]] for i in have])
-    return pair_table(kept, matrix), selected.height - len(have)
+    return pair_table(selected[have], matrix, seed), missing
 
 
 def measure_population(
     selected: dict[str, pl.DataFrame],
     genotypes: str,
     table: pl.DataFrame,
-    pop: str,
+    unrelated: set[str],
+    eval_pop: str,
 ) -> tuple[dict[str, pl.DataFrame], pl.DataFrame]:
-    """Pairs and coverage of every setting of one population.
+    """Pairs and coverage of every setting, measured in the samples of `eval_pop`.
 
     `selected` maps a setting name to its selected markers; `genotypes` is a path
-    template with `{chrom}` (a BCF or VCF with an index is not needed).
+    template with `{chrom}`. The null uses the seed `NULL_SEED` plus the chromosome's
+    index, so a rerun gives the same numbers.
     """
-    pairs = {name: [] for name in selected}
+    pairs: dict[str, list[pl.DataFrame]] = {name: [] for name in selected}
     coverage: list[dict[str, object]] = []
-    for chrom in CHROMOSOMES:
-        samples = unrelated_samples(table, pop, females_only=chrom == "X")
+    for index, chrom in enumerate(CHROMOSOMES):
+        samples = unrelated_samples(
+            table, eval_pop, unrelated, females_only=chrom == "X"
+        )
         parts = {n: t.filter(pl.col("chrom") == chrom) for n, t in selected.items()}
         keys = {
             (p, r, a)
@@ -318,12 +394,12 @@ def measure_population(
             continue
         dosages = read_dosages(genotypes.format(chrom=chrom), samples, keys)
         for name, part in parts.items():
-            result, missing = chromosome_pairs(part, dosages)
+            result, missing = chromosome_pairs(part, dosages, NULL_SEED + index)
             pairs[name].append(result)
             coverage.append(
                 {
                     "setting": name,
-                    "pop": pop,
+                    "eval_pop": eval_pop,
                     "chrom": chrom,
                     "n_samples": len(samples),
                     "n_selected": part.height,
@@ -331,12 +407,7 @@ def measure_population(
                 }
             )
     return (
-        {
-            n: pl.concat(p)
-            if p
-            else pl.DataFrame(schema={c: pl.Float64 for c in PAIR_COLUMNS})
-            for n, p in pairs.items()
-        },
+        {n: pl.concat(p) if p else empty_pairs() for n, p in pairs.items()},
         pl.DataFrame(coverage),
     )
 
@@ -350,8 +421,14 @@ def chrom_rank() -> pl.Expr:
     return pl.col("chrom").replace_strict(order, default=99)
 
 
+def share_above(values: pl.Series, threshold: float) -> float | None:
+    """Share of the defined values above a threshold; None when none is defined."""
+    defined = values.drop_nans().drop_nulls()
+    return float((defined > threshold).sum() / defined.len()) if defined.len() else None
+
+
 def summary_row(pairs: pl.DataFrame) -> dict[str, float | int | None]:
-    """Counts, quantiles and shares above each threshold for a set of pairs."""
+    """Counts, quantiles, shares above each threshold, the null shares and the excess."""
     r2 = pairs["r2"].drop_nans().drop_nulls()
     n = r2.len()
     row: dict[str, float | int | None] = {
@@ -361,9 +438,18 @@ def summary_row(pairs: pl.DataFrame) -> dict[str, float | int | None]:
         "q90": r2.quantile(0.9) if n else None,
         "q99": r2.quantile(0.99) if n else None,
         "max": r2.max() if n else None,
+        "null_median": pairs["r2_null"].drop_nans().drop_nulls().median()
+        if pairs["r2_null"].drop_nans().drop_nulls().len()
+        else None,
     }
     for t in THRESHOLDS:
-        row[f"share_gt_{t}"] = float((r2 > t).sum() / n) if n else None
+        observed = share_above(pairs["r2"], t)
+        null = share_above(pairs["r2_null"], t)
+        row[f"share_gt_{t}"] = observed
+        row[f"null_gt_{t}"] = null
+        row[f"excess_gt_{t}"] = (
+            None if observed is None or null is None else observed - null
+        )
     return row
 
 
@@ -418,20 +504,28 @@ def worst_runs(
 
 
 def verdict(summary: pl.DataFrame) -> pl.DataFrame:
-    """One row per setting and population: share above 0.1 and PASS or FAIL.
+    """One row per setting, population and evaluation population.
 
-    FAIL when the share of defined adjacent pairs with r-squared above 0.1 is 1 percent
-    or more.
+    `verdict` is PASS when the observed share of defined adjacent pairs with r-squared
+    above 0.1 is under 1 percent (the issue's criterion). `verdict_excess` applies the
+    same bar to the observed share minus the share that permuted markers give.
     """
     key = f"share_gt_{CRITERION_THRESHOLD}"
-    return (
-        summary.filter(pl.col("chrom") == "all")
-        .select("setting", "pop", "n_pairs", key)
-        .with_columns(
-            pl.when(pl.col(key) < CRITERION_SHARE)
+    null = f"null_gt_{CRITERION_THRESHOLD}"
+    excess = f"excess_gt_{CRITERION_THRESHOLD}"
+
+    def grade(column: str) -> pl.Expr:
+        return (
+            pl.when(pl.col(column) < CRITERION_SHARE)
             .then(pl.lit("PASS"))
             .otherwise(pl.lit("FAIL"))
-            .alias("verdict")
+        )
+
+    return (
+        summary.filter(pl.col("chrom") == "all")
+        .select("setting", "pop", "eval_pop", "n_samples", "n_pairs", key, null, excess)
+        .with_columns(
+            grade(key).alias("verdict"), grade(excess).alias("verdict_excess")
         )
     )
 
@@ -441,7 +535,33 @@ def verdict(summary: pl.DataFrame) -> pl.DataFrame:
 
 def read_pairs(path: Path) -> pl.DataFrame:
     """A pair table written by `r2`."""
-    return pl.read_csv(path, separator="\t", schema_overrides={"chrom": pl.String})
+    return pl.read_csv(path, separator="\t", schema_overrides=PAIR_SCHEMA)
+
+
+def pairs_file_names(path: Path) -> tuple[str, str, str]:
+    """Setting, population and evaluation population of a pair file's name.
+
+    `<setting>/<pop>.pairs.tsv` is measured in the population's own samples;
+    `<setting>/<pop>.in_<EVAL>.pairs.tsv` in the samples of EVAL.
+    """
+    pop, _, evaluated = path.name.removesuffix(".pairs.tsv").partition(".in_")
+    return path.parent.name, pop, evaluated or pop
+
+
+def add_sample_counts(summary: pl.DataFrame, coverage: pl.DataFrame) -> pl.DataFrame:
+    """Add `n_samples`: per chromosome from the coverage table, `all` as chromosome 1."""
+    counts = coverage.select("pop", "eval_pop", "chrom", "n_samples").unique()
+    keyed = summary.with_columns(
+        pl.when(pl.col("chrom") == "all")
+        .then(pl.lit("1"))
+        .otherwise(pl.col("chrom"))
+        .alias("count_chrom")
+    )
+    return keyed.join(
+        counts.rename({"chrom": "count_chrom"}),
+        on=["pop", "eval_pop", "count_chrom"],
+        how="left",
+    ).drop("count_chrom")
 
 
 def cmd_select(args: argparse.Namespace) -> None:
@@ -453,63 +573,89 @@ def cmd_select(args: argparse.Namespace) -> None:
 
 def cmd_samples(args: argparse.Namespace) -> None:
     table = read_sample_table(Path(args.table))
-    ids = sorted({s for p in args.pops.split(",") for s in unrelated_samples(table, p)})
+    unrelated = read_unrelated_list(Path(args.unrelated))
+    total = check_unrelated_total(table, unrelated)
+    pops = args.pops.split(",")
+    counts = {p: len(unrelated_samples(table, p, unrelated)) for p in pops}
+    ids = sorted({s for p in pops for s in unrelated_samples(table, p, unrelated)})
     Path(args.out).write_text("".join(f"{s}\n" for s in ids))
-    print(f"{len(ids)} unrelated samples")
+    pl.DataFrame({"pop": list(counts), "n_unrelated": list(counts.values())}).write_csv(
+        Path(args.out).with_name("sample_counts.tsv"), separator="\t"
+    )
+    print(f"{total} unrelated samples in the list; {len(ids)} in the populations")
+    for pop, n in counts.items():
+        print(f"{pop}: {n}")
+
+
+def read_selected(selected_dir: Path, pop: str) -> dict[str, pl.DataFrame]:
+    """The selected markers of every setting for one population."""
+    return {
+        d.name: pl.read_csv(
+            d / f"{pop}.tsv", separator="\t", schema_overrides={"chrom": pl.String}
+        )
+        for d in sorted(selected_dir.iterdir())
+        if (d / f"{pop}.tsv").exists()
+    }
 
 
 def cmd_r2(args: argparse.Namespace) -> None:
     table = read_sample_table(Path(args.samples))
-    selected = {
-        d.name: pl.read_csv(
-            d / f"{args.pop}.tsv", separator="\t", schema_overrides={"chrom": pl.String}
-        )
-        for d in sorted(Path(args.selected_dir).iterdir())
-        if (d / f"{args.pop}.tsv").exists()
-    }
-    pairs, coverage = measure_population(selected, args.genotypes, table, args.pop)
+    unrelated = read_unrelated_list(Path(args.unrelated))
+    check_unrelated_total(table, unrelated)
+    selected = read_selected(Path(args.selected_dir), args.pop)
     out = Path(args.out)
-    for name, frame in pairs.items():
-        (out / name).mkdir(parents=True, exist_ok=True)
-        frame.write_csv(out / name / f"{args.pop}.pairs.tsv", separator="\t")
-    coverage.write_csv(out / f"{args.pop}.coverage.tsv", separator="\t")
+    coverage = []
+    evaluations = [args.pop, *([LARGER[args.pop]] if args.pop in LARGER else [])]
+    for evaluated in evaluations:
+        pairs, cover = measure_population(
+            selected, args.genotypes, table, unrelated, evaluated
+        )
+        suffix = "" if evaluated == args.pop else f".in_{evaluated}"
+        for name, frame in pairs.items():
+            (out / name).mkdir(parents=True, exist_ok=True)
+            frame.write_csv(
+                out / name / f"{args.pop}{suffix}.pairs.tsv", separator="\t"
+            )
+        coverage.append(cover.with_columns(pop=pl.lit(args.pop)))
+    pl.concat(coverage).write_csv(out / f"{args.pop}.coverage.tsv", separator="\t")
+
+
+def tagged(frame: pl.DataFrame, setting: str, pop: str, evaluated: str) -> pl.DataFrame:
+    """The frame with its setting, population and evaluation population as columns."""
+    return frame.with_columns(
+        setting=pl.lit(setting), pop=pl.lit(pop), eval_pop=pl.lit(evaluated)
+    )
 
 
 def cmd_summarise(args: argparse.Namespace) -> None:
     root = Path(args.pairs_dir)
+    coverage = pl.concat(
+        [
+            pl.read_csv(p, separator="\t", schema_overrides={"chrom": pl.String})
+            for p in sorted(root.glob("*.coverage.tsv"))
+        ]
+    )
     summaries, pair_tops, run_tops = [], [], []
     for path in sorted(root.glob("*/*.pairs.tsv")):
-        name, pop = path.parent.name, path.name.removesuffix(".pairs.tsv")
+        tag = pairs_file_names(path)
         pairs = read_pairs(path)
-        tag = {"setting": name, "pop": pop}
-        summaries.append(
-            summarise_pairs(pairs).with_columns(
-                **{k: pl.lit(v) for k, v in tag.items()}
-            )
-        )
-        pair_tops.append(
-            worst_pairs(pairs).with_columns(**{k: pl.lit(v) for k, v in tag.items()})
-        )
-        run_tops.append(
-            worst_runs(pairs).with_columns(**{k: pl.lit(v) for k, v in tag.items()})
-        )
+        summaries.append(tagged(summarise_pairs(pairs), *tag))
+        pair_tops.append(tagged(worst_pairs(pairs), *tag))
+        run_tops.append(tagged(worst_runs(pairs), *tag))
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    summary = pl.concat(summaries).select(
-        "setting", "pop", pl.exclude("setting", "pop")
+    first = ["setting", "pop", "eval_pop"]
+    summary = add_sample_counts(pl.concat(summaries), coverage).select(
+        *first, "n_samples", pl.exclude(*first, "n_samples")
     )
     summary.write_csv(out / "summary.tsv", separator="\t")
     pl.concat(pair_tops).write_csv(out / "worst_pairs.tsv", separator="\t")
     pl.concat(run_tops, how="vertical_relaxed").write_csv(
         out / "worst_runs.tsv", separator="\t"
     )
-    coverage = [
-        pl.read_csv(p, separator="\t", schema_overrides={"chrom": pl.String})
-        for p in sorted(root.glob("*.coverage.tsv"))
-    ]
-    if coverage:
-        pl.concat(coverage).write_csv(out / "coverage.tsv", separator="\t")
+    coverage.write_csv(out / "coverage.tsv", separator="\t")
     verdict(summary).write_csv(out / "verdict.tsv", separator="\t")
+    (out / "null_seed.txt").write_text(f"{NULL_SEED}\n")
 
 
 def markdown_table(frame: pl.DataFrame) -> str:
@@ -528,39 +674,74 @@ def markdown_table(frame: pl.DataFrame) -> str:
     return head + rule + body
 
 
+COLUMN_NOTES = (
+    "Each row is one population, with the markers that `linkdatagen run` selects for "
+    "it. `n_samples` is the number of unrelated samples used (females only on X), "
+    "`n_pairs` the number of adjacent pairs with a defined r-squared and `n_undefined` "
+    "the pairs without one. `share_gt_t` is the share of pairs with r-squared above t, "
+    "`null_gt_t` is the same share after permuting the samples of the second marker of "
+    "each pair once (seed {seed}), and `excess_gt_t` is `share_gt_t` minus `null_gt_t`.\n\n"
+    "`verdict` is PASS when `share_gt_0.1` is below 0.01, which is the criterion of the "
+    "issue. `verdict_excess` is PASS when `excess_gt_0.1` is below 0.01. "
+    "`eval_pop` is the population whose samples the r-squared comes from.\n\n"
+)
+
+REPORT_COLUMNS = [
+    "pop",
+    "eval_pop",
+    "n_samples",
+    "n_pairs",
+    "n_undefined",
+    "median",
+    "q99",
+    "max",
+    *[f"{kind}_gt_{t}" for t in THRESHOLDS for kind in ("share", "null", "excess")],
+]
+
+
+def report_table(summary: pl.DataFrame, setting: str, within: bool) -> pl.DataFrame:
+    """Overall rows of one setting, measured within the population or in a larger one."""
+    same = pl.col("pop") == pl.col("eval_pop")
+    rows = summary.filter(
+        (pl.col("setting") == setting)
+        & (pl.col("chrom") == "all")
+        & (same if within else ~same)
+    )
+    grades = verdict(summary).select(
+        "setting", "pop", "eval_pop", "verdict", "verdict_excess"
+    )
+    return rows.join(grades, on=["setting", "pop", "eval_pop"]).select(
+        *REPORT_COLUMNS, "verdict", "verdict_excess"
+    )
+
+
 def report_text(
-    summary: pl.DataFrame,
-    runs: pl.DataFrame,
-    coverage: pl.DataFrame | None,
+    summary: pl.DataFrame, runs: pl.DataFrame, coverage: pl.DataFrame | None
 ) -> str:
     """The Markdown report over all populations and settings."""
     out = io.StringIO()
     out.write("# Linkage disequilibrium between adjacent selected markers\n\n")
     out.write(
         "Pass criterion: fewer than 1 percent of adjacent selected pairs have "
-        "r-squared above 0.1 in every population tested. Pairs with undefined "
-        "r-squared are left out of the shares and counted separately.\n\n"
+        "r-squared above 0.1 in every population tested.\n\n"
     )
-    table = verdict(summary)
+    out.write(COLUMN_NOTES.format(seed=NULL_SEED))
     for setting in summary["setting"].unique(maintain_order=True):
-        part = table.filter(pl.col("setting") == setting)
-        overall = "PASS" if (part["verdict"] == "PASS").all() else "FAIL"
+        own = report_table(summary, setting, within=True)
+        overall = "PASS" if (own["verdict"] == "PASS").all() else "FAIL"
         out.write(f"## Setting {setting}: {overall}\n\n")
-        wide = (
-            summary.filter((pl.col("setting") == setting) & (pl.col("chrom") == "all"))
-            .select(
-                "pop",
-                "n_pairs",
-                "n_undefined",
-                "median",
-                "q99",
-                "max",
-                *[f"share_gt_{t}" for t in THRESHOLDS],
+        out.write("Measured in the population's own unrelated samples:\n\n")
+        out.write(markdown_table(own) + "\n")
+        larger = report_table(summary, setting, within=False)
+        if larger.height:
+            out.write(
+                "The same selected markers measured in the unrelated samples of a "
+                "larger population:\n\n"
             )
-            .join(part.select("pop", "verdict"), on="pop")
+            out.write(markdown_table(larger) + "\n")
+        hot = runs.filter(
+            (pl.col("setting") == setting) & (pl.col("pop") == pl.col("eval_pop"))
         )
-        out.write(markdown_table(wide) + "\n")
-        hot = runs.filter(pl.col("setting") == setting)
         if hot.height:
             out.write(
                 "Longest runs of pairs above 0.1 (up to three per population):\n\n"
@@ -582,22 +763,30 @@ def report_text(
                 + "\n"
             )
     if coverage is not None:
-        gone = coverage.group_by("setting", "pop").agg(
+        gone = coverage.group_by("setting", "pop", "eval_pop").agg(
             pl.col("n_selected").sum(), pl.col("n_missing").sum()
         )
         out.write("## Selected markers not found in the genotypes\n\n")
-        out.write(markdown_table(gone.sort("setting", "pop")) + "\n")
+        out.write(markdown_table(gone.sort("setting", "pop", "eval_pop")) + "\n")
     return out.getvalue()
+
+
+def read_summary_file(root: Path, name: str) -> pl.DataFrame:
+    """A table that `summarise` wrote."""
+    return pl.read_csv(
+        root / name, separator="\t", schema_overrides={"chrom": pl.String}
+    )
 
 
 def cmd_report(args: argparse.Namespace) -> None:
     root = Path(args.summary_dir)
-    read = lambda name: pl.read_csv(
-        root / name, separator="\t", schema_overrides={"chrom": pl.String}
-    )
-    coverage = read("coverage.tsv") if (root / "coverage.tsv").exists() else None
-    text = report_text(read("summary.tsv"), read("worst_runs.tsv"), coverage)
+    coverage = read_summary_file(root, "coverage.tsv")
+    summary = read_summary_file(root, "summary.tsv")
+    text = report_text(summary, read_summary_file(root, "worst_runs.tsv"), coverage)
     Path(args.out).write_text(text)
+    own = report_table(summary, "default", within=True)
+    if (own["verdict"] != "PASS").any():
+        sys.exit(1)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -612,6 +801,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("samples", help="unrelated sample IDs of the populations")
     p.add_argument("--table", required=True)
+    p.add_argument("--unrelated", required=True, help="1000G_2504 sequence index")
     p.add_argument("--pops", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_samples)
@@ -621,6 +811,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--pop", required=True)
     p.add_argument("--genotypes", required=True, help="path template with {chrom}")
     p.add_argument("--samples", required=True, help="1000 Genomes sample table")
+    p.add_argument("--unrelated", required=True, help="1000G_2504 sequence index")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_r2)
 

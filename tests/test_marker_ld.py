@@ -111,14 +111,15 @@ def test_unrelated_samples_of_a_population_and_females_on_x(tmp_path: Path) -> N
         "FamilyID SampleID FatherID MotherID Sex Population Superpopulation\n"
         "f1 A1 0 0 1 GBR EUR\n"
         "f2 A2 0 0 2 GBR EUR\n"
-        "f3 A3 A1 A2 2 GBR EUR\n"
+        "f3 A3 0 0 2 GBR EUR\n"
         "f4 B1 0 0 2 YRI AFR\n"
     )
     samples = ml.read_sample_table(table)
 
     # Act
-    both = ml.unrelated_samples(samples, "GBR")
-    females = ml.unrelated_samples(samples, "EUR", females_only=True)
+    listed = {"A1", "A2", "B1"}
+    both = ml.unrelated_samples(samples, "GBR", listed)
+    females = ml.unrelated_samples(samples, "EUR", listed, females_only=True)
 
     # Assert
     assert both == ["A1", "A2"]
@@ -193,22 +194,29 @@ def test_summary_counts_shares_and_verdict() -> None:
             "cm1": [0.0, 0.1, 0.2, 0.3, 0.4],
             "cm2": [0.1, 0.2, 0.3, 0.4, 0.5],
             "r2": r2,
+            "r2_null": [0.0, 0.0, 0.2, 0.0, None],
         }
     )
 
     # Act
     summary = ml.summarise_pairs(pairs).with_columns(
-        setting=pl.lit("default"), pop=pl.lit("EUR")
+        setting=pl.lit("default"),
+        pop=pl.lit("EUR"),
+        eval_pop=pl.lit("EUR"),
+        n_samples=pl.lit(99),
     )
     overall = summary.filter(pl.col("chrom") == "all").row(0, named=True)
-    verdict = ml.verdict(summary)["verdict"].to_list()
+    graded = ml.verdict(summary)
 
     # Assert
     assert overall["n_pairs"] == 5
     assert overall["n_undefined"] == 1
     assert overall["share_gt_0.1"] == pytest.approx(0.5)
     assert overall["share_gt_0.5"] == pytest.approx(0.25)
-    assert verdict == ["FAIL"]
+    assert graded["verdict"].to_list() == ["FAIL"]
+    assert overall["null_gt_0.1"] == pytest.approx(0.25)
+    assert overall["excess_gt_0.1"] == pytest.approx(0.25)
+    assert graded["verdict_excess"].to_list() == ["FAIL"]
 
 
 def test_worst_runs_report_positions_of_consecutive_hot_pairs() -> None:
@@ -233,3 +241,70 @@ def test_worst_runs_report_positions_of_consecutive_hot_pairs() -> None:
     assert runs.row(0, named=True)["end_bp"] == 40
     assert runs["n_pairs"].to_list() == [2]
     assert worst["r2"].to_list() == [0.9]
+
+
+def test_unrelated_list_reads_the_sample_name_column_and_checks_the_total(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    index = tmp_path / "unrelated.index"
+    row = "ftp://x/{0}.cram\tmd5\trun\tstudy\tname\tctr\tsub\tdate\tsrs\t{0}\tGBR\n"
+    index.write_text("##comment\n#ENA_FILE_PATH\tMD5SUM\n" + row.format("A1") * 2)
+    table = pl.DataFrame({"sample": ["A1", "A2"]})
+
+    # Act
+    names = ml.read_unrelated_list(index)
+
+    # Assert
+    assert names == {"A1"}
+    with pytest.raises(SystemExit, match="expected 2504"):
+        ml.check_unrelated_total(table, names)
+
+
+def test_permuted_null_is_near_zero_for_perfect_ld_and_repeatable() -> None:
+    # Arrange
+    rng = np.random.default_rng(3)
+    base = rng.integers(0, 3, 400).astype(float)
+    dosage = np.stack([base, 2 - base])
+
+    # Act
+    observed = ml.adjacent_r2(dosage)
+    null = ml.null_r2(dosage, seed=5)
+    again = ml.null_r2(dosage, seed=5)
+
+    # Assert
+    assert observed[0] == pytest.approx(1.0)
+    assert null[0] < 0.05
+    assert null.tolist() == again.tolist()
+
+
+def test_report_names_the_columns_and_both_verdicts(tmp_path: Path) -> None:
+    # Arrange
+    rng = np.random.default_rng(1)
+    base = rng.integers(0, 3, 60).astype(float)
+    selected = pl.DataFrame(
+        {
+            "chrom": ["1"] * 3,
+            "pos": [1, 2, 3],
+            "cm": [0.1, 0.4, 0.7],
+        }
+    )
+    dosage = np.stack([base, 2 - base, rng.integers(0, 3, 60).astype(float)])
+    pairs = ml.pair_table(selected, dosage)
+    summary = ml.summarise_pairs(pairs).with_columns(
+        setting=pl.lit("default"),
+        pop=pl.lit("GBR"),
+        eval_pop=pl.lit("GBR"),
+        n_samples=pl.lit(60),
+    )
+    runs = ml.worst_runs(pairs).with_columns(
+        setting=pl.lit("default"), pop=pl.lit("GBR"), eval_pop=pl.lit("GBR")
+    )
+
+    # Act
+    text = ml.report_text(summary, runs, None)
+
+    # Assert
+    assert "`verdict_excess`" in text
+    assert "| GBR | GBR | 60 |" in text
+    assert "## Setting default: FAIL" in text

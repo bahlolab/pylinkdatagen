@@ -684,3 +684,19 @@ def test_script_stem_reads_the_stem_from_a_script_name() -> None:
 
     # Assert
     assert stems == ["fam_wiped_v2", "my-fam.v2"]
+
+
+@pytest.mark.divergence(64)
+def test_merlin_keeps_the_files_of_a_chromosome_the_run_was_not_asked_for(
+    tmp_path: Path,
+) -> None:
+    # Arrange: run 1 writes X files; run 2 is asked for chromosome 5 only.
+    write_merlin(tmp_path, make_data())
+    data = replace(make_data(rows=(0, 1), chromosomes=(1, 2)), asked=(5,))
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_23_fam.in").exists()
+    assert (tmp_path / "merlin_23_fam.ped").exists()

@@ -16,7 +16,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 
 **Likely cause.** The chromosome has no selected marker. With `--regions` the warning names every chromosome that the regions name and that has no selected marker, including one that the annotation or the VCF never had. Without `--regions` it names a chromosome that had markers before selection and has none selected. Selection picks a marker only when its genetic position is at least `--min-dist` cM past the previous selected marker, and the first one counts from position 0 (a missing position counts as 0). So the cause without `--regions` is that every marker on the chromosome has a missing position or lies within `--min-dist` cM of the start of the map. With `--regions` the other causes apply too: the annotation or the VCF holds no marker there, or the filters or the Mendel check removed them all. MERLIN stops on a data file with no marker, so the files would not run.
 
-**What to do.** Look at `orderedSNPs.txt` and the `markers` fields in `run.json` to see at which step the markers went. If the chromosome should have markers, fix that step and run again. Otherwise ignore the warning. The genome files still hold every chromosome that has markers.
+**What to do.** Look at the per-chromosome tables `SNP_TotalCountPerChromosome.txt`, `SNP_SelectedCountPerChromosome.txt` and `missingMarkers.txt` beside `orderedSNPs.txt` to see where the markers went. The `markers` fields in `run.json` are genome-wide totals. If the chromosome should have markers, fix that step and run again. Otherwise ignore the warning. The genome files still hold every chromosome that has markers.
 
 ## The run stops on a pedigree or VCF input
 

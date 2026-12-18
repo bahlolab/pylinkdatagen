@@ -239,11 +239,13 @@ def chromosome_label(chrom: int) -> str:
 def remove_stale_files(
     directory: Path, data: LinkageData, written: Sequence[int]
 ) -> None:
-    """Delete the input files of an earlier run for each chromosome not in `written`.
+    """Delete the input files of an earlier run for each asked chromosome not written.
 
-    MERLIN's own results (`.out`, `.err`, tables, `wipe_*` folders) are left alone.
+    Chromosomes that `--regions` does not name are left alone, so one task for each
+    chromosome can share a folder. MERLIN's own results (`.out`, `.err`, tables,
+    `wipe_*` folders) stay.
     """
-    for chrom in range(1, X_CHROMOSOME + 1):
+    for chrom in data.asked:
         if chrom in written:
             continue
         for ext in ("ped", "dat", "map", "freq", "in"):

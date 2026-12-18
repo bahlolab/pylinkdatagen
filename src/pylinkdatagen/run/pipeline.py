@@ -14,7 +14,11 @@ import polars as pl
 from cyvcf2 import VCF
 
 from pylinkdatagen import tool_version
-from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, pseudoautosomal_regions
+from pylinkdatagen.chromosomes import (
+    AUTOSOMES_AND_X,
+    included_chromosomes,
+    pseudoautosomal_regions,
+)
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation import (
@@ -459,6 +463,7 @@ def linkage_input(
         output_chromosomes(ordered.present(), config.region_chromosomes),
         ped_io.output_stem(config.ped),
         wanted_chromosomes(ordered.present(), config.region_chromosomes),
+        included_chromosomes(config.region_chromosomes),
     )
 
 

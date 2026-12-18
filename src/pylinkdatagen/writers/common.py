@@ -29,6 +29,7 @@ class LinkageData:
     `markers` is in output order and `freq` is of `freq_allele`. `genotyped[j]` is the
     pedigree row of `calls` column j. `chromosomes` may include slots with no markers. `wanted`
     holds the chromosomes the run was asked for, also those left out of `chromosomes`.
+    `asked` is the set that `--regions` names (1 to 23 without it), whose stale files go.
     """
 
     markers: pl.DataFrame
@@ -39,6 +40,7 @@ class LinkageData:
     stem: str
     freq_allele: str = "A"
     wanted: tuple[int, ...] = ()
+    asked: tuple[int, ...] = tuple(range(1, X_CHROMOSOME + 1))
 
     def slot_rows(self, slot: int) -> np.ndarray:
         """Rows of `markers` (and `calls`) on one chromosome slot, in order."""
@@ -134,6 +136,7 @@ def linkage_data(
     chromosomes: tuple[int, ...],
     stem: str,
     wanted: tuple[int, ...] = (),
+    asked: tuple[int, ...] = tuple(range(1, X_CHROMOSOME + 1)),
 ) -> LinkageData:
     """A writer's input from row-aligned markers and genotypes and selected `rows`."""
     genotyped = tuple(samples.genotyped())
@@ -148,6 +151,7 @@ def linkage_data(
         stem=stem,
         freq_allele=markers.freq_allele,
         wanted=wanted,
+        asked=asked,
     )
 
 

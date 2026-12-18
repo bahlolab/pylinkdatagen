@@ -1565,3 +1565,24 @@ def test_run_warns_about_a_named_chromosome_without_a_marker(tmp_path: Path) -> 
         "so its MERLIN files were not written"
     ) in result.stderr
     assert not list((inputs["out"] / "merlin").glob("merlin_5_*"))
+
+
+@pytest.mark.divergence(64)
+def test_run_skips_the_files_of_a_named_chromosome_with_a_slot_and_no_marker(
+    tmp_path: Path,
+) -> None:
+    # Arrange: X is named but the window holds no marker, so X has a slot and none selected.
+    inputs = make_inputs(tmp_path)
+    args = run_args(inputs, "--regions", "chr1,chrX:1-100")
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert (
+        "Warning: no marker was selected on chromosome X, so its MERLIN files were not"
+        in result.stderr
+    )
+    assert not list((inputs["out"] / "merlin").glob("merlin_23_*"))
+    assert list((inputs["out"] / "merlin").glob("merlin_1_*"))

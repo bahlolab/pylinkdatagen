@@ -294,3 +294,20 @@ def test_compare_missing_file_is_plain_when_the_r997_map_is_missing(
 
     # Assert
     assert report == "r997 only: merlin/merlin_23_fam.in"
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_fails_when_the_r997_map_is_empty(tmp_path: Path) -> None:
+    # Arrange
+    write(tmp_path / "merlin_23_fam.map", "")
+    perl_file = write(tmp_path / "merlin_23_fam.in", "")
+    port = tmp_path / "port"
+    port.mkdir()
+
+    # Act
+    report = compare_missing_file(
+        perl_file, "merlin/merlin_23_fam.in", port / "merlin_23_fam.in"
+    )
+
+    # Assert
+    assert report.startswith("DIFF: merlin/merlin_23_fam.in")

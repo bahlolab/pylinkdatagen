@@ -68,9 +68,13 @@ apptainer exec --bind "$OUT:$OUT" "$SIF" \
 cd "$d"
 
 # 2. The port. Its defaults for depth (10) and GQ (20) equal r997's.
-vcfs=()
-for s in "${S[@]}"; do vcfs+=("$w/vcf/$s.vcf.gz"); done
-uv run --project "$SRC" linkdatagen run --ped $ped --vcf "${vcfs[@]}" --annot "$ANNOT37" \
+# `linkdatagen run` takes one --vcf for each file; the compare script takes a list.
+vcfs=() vcf_options=()
+for s in "${S[@]}"; do
+    vcfs+=("$w/vcf/$s.vcf.gz")
+    vcf_options+=(--vcf "$w/vcf/$s.vcf.gz")
+done
+uv run --project "$SRC" linkdatagen run --ped $ped "${vcf_options[@]}" --annot "$ANNOT37" \
     --pop CEU --regions 22,X --sex-check off --out port37 > port37.log 2>&1
 
 fields=()

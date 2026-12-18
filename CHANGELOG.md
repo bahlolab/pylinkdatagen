@@ -4,6 +4,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
+### Added
+
+- The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
+
 ### Changed
 
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.

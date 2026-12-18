@@ -71,6 +71,32 @@ Small families have little power. No family of 13 members or fewer reached a LOD
 
 We simulated 100,000 pairs for each relationship, to see how much kinship varies between true relatives. With whole-genome data, the check flags at most 0.1% of true pairs of any distant relationship.
 
+## Linkage disequilibrium between selected markers
+
+Multipoint linkage analysis assumes that the markers are in linkage equilibrium. We measured how far the selected markers are from it. For each population, `scripts/marker_ld.py` selected markers from the GRCh38 annotation. It then computed r-squared between each pair of adjacent selected markers. The genotypes were those of the 2,504 unrelated samples of the 1000 Genomes 30x panel, with only females on chromosome X. PLINK 1.9 `--r2` gives the same value for every pair. The table gives the share of pairs with r-squared above 0.1 at the default settings, in about 11,840 pairs per population.
+
+| Population | Samples | Pairs above 0.1 | After permutation | In the larger sample |
+| --- | ---: | ---: | ---: | ---: |
+| AFR | 661 | 0.08% | 0 | |
+| SAS | 489 | 0.25% | 0 | |
+| EAS | 504 | 0.32% | 0 | |
+| EUR | 503 | 0.59% | 0 | |
+| CHS | 105 | 1.21% | 0.17% | 0.25% (EAS) |
+| TSI | 107 | 1.44% | 0.18% | 0.58% (EUR) |
+| YRI | 108 | 1.51% | 0.14% | 0.14% (AFR) |
+| IBS | 107 | 1.64% | 0.18% | 0.59% (EUR) |
+| CEU | 99 | 2.40% | 0.14% | 0.62% (EUR) |
+| GBR | 91 | 2.94% | 0.37% | 0.48% (EUR) |
+| AMR | 347 | 4.35% | 0 | |
+| FIN | 99 | 4.66% | 0.25% | 0.63% (EUR) |
+| MXL | 64 | 9.33% | 1.39% | 4.54% (AMR) |
+
+"After permutation" is the share after the samples of one marker in each pair were put in a random order. It shows the part that comes from the sample size alone. "In the larger sample" measures the same markers in the unrelated samples of the superpopulation.
+
+The linkage disequilibrium that remains is small in every population. The median r-squared is 0.002 to 0.016, and at most 0.07% of pairs are above 0.5. In AFR, SAS, EAS and EUR, fewer than 1% of adjacent pairs are above 0.1. The markers selected for one population also stay below 1% in the samples of its superpopulation, except MXL. The share is higher in the 64 to 108 samples of the population itself, partly because r-squared is noisy in a small sample.
+
+The admixed American samples (AMR and MXL) and the Finnish samples have the most linkage disequilibrium. For a family from an admixed or founder population, use `--min-dist 0.3`. It lowers the share to 2.4% in AMR and 2.5% in FIN, and keeps about 9,600 of the 11,850 markers. The markers selected for MXL keep more: 7.0% in the 64 MXL samples and 2.9% in the AMR samples. In the European populations the longest runs of pairs above 0.1 are in two places. One is 8p23.1 (chromosome 8, 8.3 to 12.0 Mb), where a common inversion lies. The other is near the lactase gene (chromosome 2, 134.4 to 136.7 Mb).
+
 ## Running the tests
 
 ```sh

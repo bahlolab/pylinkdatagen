@@ -382,6 +382,8 @@ Written only with `--mendel removeGPF`. One row for each family and marker at wh
 
 Marker selection sorts the markers left after the Mendel and `--wfhbs` steps by chromosome and position. It then walks each chromosome in bins of `--binsize` cM. In each bin it picks the marker with the highest expected heterozygosity, 2*p*(1 − *p*) from the `--pop` frequency, among those at least `min_dist` cM from the previous selected marker. Ties go to the marker with the lower position, then the lower ID.
 
+The default spacing leaves little linkage disequilibrium between adjacent selected markers. For a family from an admixed or founder population, such as AMR or FIN, use `--min-dist 0.3`. The [measurement](testing.md#linkage-disequilibrium-between-selected-markers) gives the numbers.
+
 ### `SNP_TotalCountPerChromosome.txt`
 
 Markers available for selection on each included chromosome: 1 to 23, or with `--regions` only the chromosomes named. Columns `Chr` and `#_SNPs`.

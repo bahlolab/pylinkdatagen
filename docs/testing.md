@@ -93,9 +93,9 @@ Multipoint linkage analysis assumes that the markers are in linkage equilibrium.
 
 "After permutation" is the share after the samples of one marker in each pair were put in a random order. It shows the part that comes from the sample size alone. "In the larger sample" measures the same markers in the unrelated samples of the superpopulation.
 
-In AFR, SAS, EAS and EUR, fewer than 1% of adjacent pairs are above 0.1. The markers selected for one population also stay below 1% in the samples of its superpopulation, except MXL. They do not in the 64 to 108 samples of the population itself. Part of that difference is the noise of r-squared in a small sample, and part is stronger linkage disequilibrium inside one population.
+The linkage disequilibrium that remains is small in every population. The median r-squared is 0.002 to 0.016, and at most 0.07% of pairs are above 0.5. In AFR, SAS, EAS and EUR, fewer than 1% of adjacent pairs are above 0.1. The markers selected for one population also stay below 1% in the samples of its superpopulation, except MXL. The share is higher in the 64 to 108 samples of the population itself, partly because r-squared is noisy in a small sample.
 
-The admixed American samples (AMR and MXL) and the Finnish samples have the most linkage disequilibrium. A larger `--min-dist` lowers it: at 0.3 cM the share is 2.4% in AMR and 2.5% in FIN. In the European populations the longest runs of pairs above 0.1 are at 8p23.1 (chromosome 8, 8.3 to 11.8 Mb), where a common inversion lies.
+The admixed American samples (AMR and MXL) and the Finnish samples have the most linkage disequilibrium. For a family from an admixed or founder population, use `--min-dist 0.3`. It lowers the share to 2.4% in AMR and 2.5% in FIN, and keeps about 9,600 of the 11,850 markers. In the European populations the longest runs of pairs above 0.1 are at 8p23.1 (chromosome 8, 8.3 to 11.8 Mb), where a common inversion lies.
 
 ## Running the tests
 

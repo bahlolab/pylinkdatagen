@@ -41,8 +41,8 @@ from typer.testing import CliRunner
 from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
+from pylinkdatagen.io.annotation import dedupe_last, filter_annotation, read_annotation
 from pylinkdatagen.run import pipeline
-from pylinkdatagen.run.finalreport import array_annotation
 from pylinkdatagen.selection import select_markers
 from pylinkdatagen.writers.merlin import (
     dat_halves,
@@ -855,7 +855,7 @@ def test_y_markers_are_not_counted_in_the_table_of_errors_per_snp(
     }
     # The Y markers with a call, by the rule `run` uses for every marker, on the
     # whole annotation (`run` itself reads autosomes and X only).
-    annotation, _ = array_annotation(ILLUMINA_610, "CEU")
+    annotation = dedupe_last(filter_annotation(read_annotation(ILLUMINA_610)[0], "CEU"))
     report = Path(f"{SMITH}/{family.typed}.FinalReport.txt")
     y_called = y_markers & called_markers(annotation, [report], [family.typed])
     theirs = table_rows(runs.run / "out_tables" / "MendelErrorsPerSNP.txt", r997_text)

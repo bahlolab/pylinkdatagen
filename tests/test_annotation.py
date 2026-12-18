@@ -268,3 +268,17 @@ def test_hapmap2_files_only_have_four_populations():
     # Act and assert
     with pytest.raises(InputError, match="CEU, CHB, JPT or YRI"):
         annotation.check_hapmap2_population(Path("annotHapMap2U.txt"), "TSI")
+
+
+@pytest.mark.divergence(55)
+def test_filter_annotation_checks_the_range_before_the_pop_het_window(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a frequency of 1.6 is outside the 0.4 to 0.6 window that would drop it
+    path = tmp_path / "annot.txt"
+    path.write_text(UNIVERSAL.read_text().replace("\t0.6\t", "\t1.6\t", 1))
+    markers, _ = annotation.read_universal(path)
+
+    # Act and assert
+    with pytest.raises(InputError, match="out of 0 to 1 range"):
+        annotation.filter_annotation(markers, "CEU", pop_het_test=True)

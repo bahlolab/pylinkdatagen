@@ -1,5 +1,6 @@
 """MERLIN and PLINK writers on a small synthetic family."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
     output_directory,
+    wanted_chromosomes,
 )
 from pylinkdatagen.writers.merlin import (
     ANALYSIS_OPTIONS,
@@ -21,6 +23,7 @@ from pylinkdatagen.writers.merlin import (
     check_lines,
     chromosome_script,
     dat_halves,
+    empty_chromosome_warning,
     genome_script,
     map_positions,
     r997_readme,
@@ -217,12 +220,33 @@ def test_merlin_map_freq_and_dat(tmp_path):
     )
 
 
-def test_merlin_empty_chromosome_still_written(tmp_path):
+@pytest.mark.divergence(64)
+def test_merlin_skips_the_files_of_a_chromosome_without_markers(
+    tmp_path: Path,
+) -> None:
     # Arrange: regions name X but no X marker is selected.
     data = make_data(rows=(0, 1))
 
     # Act
     write_merlin(tmp_path, data)
+
+    # Assert
+    assert not list(tmp_path.glob("merlin_23_*"))
+    assert not list(tmp_path.glob("merlin_2_*"))
+    assert (tmp_path / "merlin_1_fam.in").exists()
+    assert (tmp_path / "genome" / "merlin_genome_fam.ped").exists()
+    assert empty_chromosome_warning(data) == (
+        "no marker was selected on chromosomes 2 and X, "
+        "so their MERLIN files were not written"
+    )
+
+
+def test_merlin_r997_mode_still_writes_the_empty_chromosome(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(rows=(0, 1))
+
+    # Act
+    write_merlin(tmp_path, data, r997=True)
 
     # Assert
     assert (tmp_path / "merlin_23_fam.ped").read_text().splitlines()[0] == (
@@ -231,6 +255,103 @@ def test_merlin_empty_chromosome_still_written(tmp_path):
     assert (tmp_path / "merlin_23_fam.map").read_text() == (
         "CHROMOSOME\tMARKER\tPOSITION\n"
     )
+    assert (tmp_path / "merlin_23_fam.in").exists()
+
+
+@pytest.mark.divergence(64)
+def test_the_warning_uses_commas_for_three_empty_chromosomes() -> None:
+    # Arrange: markers on chromosome 1 only.
+    data = replace(make_data(rows=(0,)), wanted=(1, 2, 3, 23))
+
+    # Act
+    warning = empty_chromosome_warning(data)
+
+    # Assert
+    assert warning == (
+        "no marker was selected on chromosomes 2, 3 and X, "
+        "so their MERLIN files were not written"
+    )
+
+
+@pytest.mark.divergence(64)
+def test_the_warning_for_one_chromosome_is_singular() -> None:
+    # Arrange: chromosomes 1 and 23 hold markers, 2 does not.
+    data = make_data(rows=(0, 3))
+
+    # Act
+    warning = empty_chromosome_warning(data)
+
+    # Assert
+    assert warning == (
+        "no marker was selected on chromosome 2, so its MERLIN files were not written"
+    )
+
+
+@pytest.mark.divergence(64)
+def test_there_is_no_warning_when_every_chromosome_has_a_marker() -> None:
+    # Act
+    warning = empty_chromosome_warning(make_data())
+
+    # Assert
+    assert warning is None
+
+
+@pytest.mark.divergence(64)
+def test_the_warning_names_an_autosome_that_the_regions_name_without_markers() -> None:
+    # Arrange: chromosome 5 is named by the regions but is not an output slot.
+    data = replace(make_data(), wanted=(1, 2, 5, 23))
+
+    # Act
+    warning = empty_chromosome_warning(data)
+
+    # Assert
+    assert warning == (
+        "no marker was selected on chromosome 5, so its MERLIN files were not written"
+    )
+
+
+@pytest.mark.divergence(64)
+def test_merlin_removes_the_files_an_earlier_run_left_for_a_skipped_chromosome(
+    tmp_path: Path,
+) -> None:
+    # Arrange: a first run with markers on chromosome 23, then one without.
+    write_merlin(tmp_path, make_data())
+    assert (tmp_path / "merlin_23_fam.in").exists()
+
+    # Act
+    write_merlin(tmp_path, make_data(rows=(0, 1)))
+
+    # Assert
+    assert not list(tmp_path.glob("merlin_23_*"))
+    assert (tmp_path / "merlin_1_fam.in").exists()
+
+
+def test_wanted_chromosomes_follow_the_regions_or_the_present_ones() -> None:
+    # Act
+    named = wanted_chromosomes({1}, {"1": [], "5": [], "X": []})
+    present = wanted_chromosomes({1, 3, 24}, None)
+
+    # Assert
+    assert named == (1, 5, 23)
+    assert present == (1, 3)
+
+
+@pytest.mark.divergence(64)
+def test_merlin_removes_input_files_of_a_chromosome_with_no_slot_but_keeps_results(
+    tmp_path: Path,
+) -> None:
+    # Arrange: run 1 writes X files, and MERLIN left a result there.
+    write_merlin(tmp_path, make_data())
+    result = tmp_path / "merlin_23_fam.out"
+    result.write_text("results")
+
+    # Act: run 2 has no X slot at all, as with no regions and no X marker.
+    write_merlin(tmp_path, make_data(rows=(0, 1), chromosomes=(1, 2)))
+
+    # Assert
+    for ext in ("ped", "dat", "map", "freq", "in"):
+        assert not (tmp_path / f"merlin_23_fam.{ext}").exists()
+    assert result.read_text() == "results"
 
 
 GUARD = ["ls param.tbl > /dev/null"]
@@ -563,3 +684,19 @@ def test_script_stem_reads_the_stem_from_a_script_name() -> None:
 
     # Assert
     assert stems == ["fam_wiped_v2", "my-fam.v2"]
+
+
+@pytest.mark.divergence(64)
+def test_merlin_keeps_the_files_of_a_chromosome_the_run_was_not_asked_for(
+    tmp_path: Path,
+) -> None:
+    # Arrange: run 1 writes X files; run 2 is asked for chromosome 5 only.
+    write_merlin(tmp_path, make_data())
+    data = replace(make_data(rows=(0, 1), chromosomes=(1, 2)), asked=(5,))
+
+    # Act
+    write_merlin(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "merlin_23_fam.in").exists()
+    assert (tmp_path / "merlin_23_fam.ped").exists()

@@ -14,11 +14,18 @@ from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import filter_maf
-from pylinkdatagen.io.annotation_v2 import COLUMNS, write_annotation_v2
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    AnnotationHeader,
+    write_annotation_v2,
+)
 from pylinkdatagen.io.genotypes.illumina import name_from_file, parse_final_report
+from pylinkdatagen.model import Markers
 from pylinkdatagen.run.finalreport import (
+    MIN_POSITIONS_COMPARED,
     FinalReportWarning,
     array_annotation,
+    read_array_annotation,
     read_files,
     reference_positions,
     warn_of_build,
@@ -907,7 +914,7 @@ def test_a_version_2_frequency_out_of_range_is_a_stop_with_a_maf_option(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **{option: 0.3})
+        read_with_maf(path, {option: 0.3})
 
     # Assert
     assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
@@ -927,7 +934,7 @@ def test_maf_options_that_remove_every_array_marker_are_named_in_the_error(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **extra)
+        read_with_maf(path, extra)
 
     # Assert
     assert named in str(refused.value)
@@ -1702,7 +1709,7 @@ def test_maf_option_keeps_the_boundary_markers_r997_keeps(
     )
 
     # Act
-    kept = array_annotation(path, "CEU", **{option: threshold})[0].frame["id"]
+    kept = read_with_maf(path, {option: threshold})[0].frame["id"]
 
     # Assert
     assert kept.to_list() == expected
@@ -1721,7 +1728,7 @@ def test_a_legacy_frequency_out_of_range_is_a_stop_with_a_maf_option(
 
     # Act
     with pytest.raises(InputError) as refused:
-        array_annotation(path, "CEU", **{option: 0.3})
+        read_with_maf(path, {option: 0.3})
 
     # Assert
     assert "Allele frequency out of 0 to 1 range: 1.2." in str(refused.value)
@@ -1789,3 +1796,268 @@ def test_a_version_2_array_file_without_manifest_keeps_only_rs_names(
 
     # Assert
     assert markers.frame["id"].to_list() == ["rs1"]
+
+
+def test_a_duplicate_across_a_region_edge_keeps_the_last_row_inside_the_regions(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 lies outside the region, so r997 stores the earlier one
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 5000, ("A", "C")),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700, 800]
+
+
+def test_a_legacy_duplicate_across_a_region_edge_keeps_the_last_row_inside(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [
+        columns,
+        f"rs7\trs7\t1\t*\t0.1\t700\tA/G\t0.4\t{na}",
+        f"rs7\trs7\t1\t*\t0.2\t5000\tA/G\t0.4\t{na}",
+    ]
+    path = tmp_path / "legacy.txt"
+    path.write_text("\n".join(rows) + "\n")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700]
+
+
+@pytest.mark.divergence(55)
+def test_a_bad_frequency_on_a_row_outside_the_run_does_not_stop_an_array_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs9 is on Y and rs10 is outside the region; both have frequency 1.7
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs9", 900, ("A", "C"), ceu=1.7, chrom="Y"),
+            v2_row("rs10", 9000, ("A", "C"), ceu=1.7),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", min_maf=0.1, regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs7"]
+
+
+def test_run_config_rejects_a_maf_range_that_the_cli_would_refuse() -> None:
+    # Arrange
+    from pylinkdatagen.run.pipeline import RunConfig
+
+    def build(min_maf: float | None = None, max_maf: float | None = None) -> RunConfig:
+        return RunConfig(
+            Path("p.ped"), (), Path("a.tsv.gz"), "CEU", min_maf=min_maf, max_maf=max_maf
+        )
+
+    # Act and assert
+    with pytest.raises(InputError, match="min_maf must be a number from 0 to 0.5"):
+        build(min_maf=0.7)
+    with pytest.raises(InputError, match="max_maf must be a number from 0 to 0.5"):
+        build(max_maf=float("nan"))
+    with pytest.raises(InputError, match="min_maf must be at most max_maf"):
+        build(min_maf=0.3, max_maf=0.2)
+
+
+def read_with_maf(
+    path: Path, options: dict[str, float]
+) -> tuple[Markers, AnnotationHeader]:
+    """`array_annotation` for CEU with `min_maf` and `max_maf` given by name."""
+    return array_annotation(
+        path, "CEU", min_maf=options.get("min_maf"), max_maf=options.get("max_maf")
+    )
+
+
+def test_a_narrow_region_keeps_the_full_position_reference(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: 120 markers on chromosome 1, and a region that holds only five
+    positioned(inputs, shift=0)
+    markers, _, positions = read_array_annotation(
+        inputs["annot"], "CEU", regions={"1": [(1, 5000)]}
+    )
+    report = inputs["reports"] / "P1.FinalReport.txt"
+
+    # Act
+    found = read_files([report], {"P1"}, markers, positions=positions)
+
+    # Assert
+    assert markers.frame.height == 5
+    assert found.positions_compared == SNPS
+    assert found.positions_compared > MIN_POSITIONS_COMPARED
+
+
+def test_a_marker_whose_last_row_is_on_y_is_lost_as_in_r997(tmp_path: Path) -> None:
+    # Arrange: rs7 on chromosome 1 and again on Y, without --regions
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 710, ("A", "C"), chrom="Y"),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs8"]
+
+
+def test_a_marker_whose_last_row_is_on_y_is_lost_in_a_legacy_annotation(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    columns = (
+        "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+        "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD GIH "
+        "JPT LWK MEX MKK TSI YRI"
+    )
+    na = "\t".join(["NA"] * 10)
+    rows = [
+        columns,
+        f"rs7\trs7\t1\t*\t0.1\t700\tA/G\t0.4\t{na}",
+        f"rs7\trs7\tY\t*\t0.2\t710\tA/G\t0.4\t{na}",
+        f"rs8\trs8\t1\t*\t0.3\t800\tA/G\t0.4\t{na}",
+    ]
+    path = tmp_path / "legacy.txt"
+    path.write_text("\n".join(rows) + "\n")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU")
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs8"]
+
+
+def test_regions_over_rows_with_no_frequency_report_no_usable_snps(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the one row has equal alleles, so no row is usable before the regions
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz", [v2_row("rs1", 100, ("A", "A"))]
+    )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", regions={"1": [(1, 1000)]})
+
+    # Assert
+    assert "contains no usable SNPs" in str(refused.value)
+
+
+def test_the_position_reference_gives_a_kept_marker_its_own_position(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 is outside the region, so the first one is kept
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [v2_row("rs7", 700, ("A", "C")), v2_row("rs7", 5000, ("A", "C"))],
+    )
+
+    # Act
+    markers, _, positions = read_array_annotation(
+        path, "CEU", regions={"1": [(1, 1000)]}
+    )
+
+    # Assert
+    assert markers.frame["pos"].to_list() == [700]
+    assert positions["rs7"] == ("1", 700)
+
+
+@pytest.mark.parametrize("form", ["v2", "legacy"])
+def test_regions_that_hold_only_unused_chromosomes_stop_the_reader(
+    tmp_path: Path, form: str
+) -> None:
+    # Arrange: rs7 is on Y and the region is on Y
+    if form == "v2":
+        path = write_v2_annotation(
+            tmp_path / "chip.tsv.gz", [v2_row("rs7", 700, ("A", "C"), chrom="Y")]
+        )
+    else:
+        na = "\t".join(["NA"] * 10)
+        path = tmp_path / "legacy.txt"
+        path.write_text(
+            "Probe_set_ID rs_name Chrom Strand HapMapII_genetic_map_position "
+            "physical_position_build37 SNP_type allele_frequencies_CEU ASW CHB CHD "
+            "GIH JPT LWK MEX MKK TSI YRI\n"
+            f"rs7\trs7\tY\t*\t0.1\t700\tA/G\t0.4\t{na}\n"
+        )
+
+    # Act
+    with pytest.raises(InputError) as refused:
+        array_annotation(path, "CEU", regions={"Y": [(1, 1000)]})
+
+    # Assert
+    assert "no annotation markers left after filtering" in str(refused.value)
+
+
+def test_a_run_with_regions_keeps_the_last_row_inside_them_and_the_full_reference(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs7 is repeated far outside the region, which holds rs1 to rs20
+    positioned(inputs, shift=0)
+    na = "\t".join(["NA"] * 10)
+    with inputs["annot"].open("a") as annot:
+        annot.write(f"rs7\trs7\t1\t*\t6.00\t500000\tA/C\t0.38\t{na}\n")
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, *OPTIONS, "--regions", "1:1-20000")
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    kept = [
+        line.split("\t")
+        for line in (inputs["out"] / "orderedSNPs.txt").read_text().splitlines()
+    ]
+    assert [row[8] for row in kept if row[1:2] == ["rs7"]] == ["7000"]
+    assert run_json(inputs)["finalreport"]["positions_compared"] == SNPS
+
+
+def test_without_regions_the_position_reference_is_that_of_the_kept_markers(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the last rs7 fails --min-maf, so the first one is kept
+    path = write_v2_annotation(
+        tmp_path / "chip.tsv.gz",
+        [
+            v2_row("rs7", 700, ("A", "C")),
+            v2_row("rs7", 710, ("A", "C"), ceu=0.01),
+            v2_row("rs8", 800, ("A", "C")),
+        ],
+    )
+
+    # Act
+    markers, _, positions = read_array_annotation(path, "CEU", min_maf=0.1)
+
+    # Assert
+    kept = dict(
+        zip(markers.frame["id"], zip(markers.frame["chrom"], markers.frame["pos"]))
+    )
+    assert positions == kept

@@ -145,7 +145,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `finalreport.duplicate_files` | list of text | `--finalreport` paths that name a file already found, for example through a link. The run reads each file once and prints a warning for each repeat. |
 | `finalreport.position_agreement` | number or null | The lowest share, over the files, of compared SNPs at the annotation's position. A low share only means that a file is on another build, and the run warns. `null` when nothing was compared. |
 | `markers` | object | Markers left at each stage. |
-| `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. |
+| `markers.pseudoautosomal_dropped` | integer | Annotation markers dropped because they lie in an X pseudoautosomal region. With `--vcf` the count is taken before `--min-maf` and `--max-maf` act; with `--finalreport` it is taken after them, because the annotation reader applies them. |
 | `markers.called` | integer | Annotation markers with a call in at least one sample. Markers no one was called at are dropped here. |
 | `markers.after_mendel` | integer | Markers left after the `--mendel` action. Equal to `markers.called` unless the action is `removeSNPs`. |
 | `markers.after_wfhbs` | integer | Markers left after `--wfhbs` removal. Equal to `markers.after_mendel` when `--wfhbs` is `off`. |
@@ -449,7 +449,7 @@ In every file, a missing call is written as `0/0`. Allele 1 is A and allele 2 is
 
 ### Per-chromosome files: `merlin/merlin_<chr>_<stem>.*`
 
-One set for each chromosome that has markers. With `--regions`, only the chromosomes named, and X whenever it is named.
+One set for each chromosome that has a selected marker. With `--regions`, only the chromosomes named. A chromosome with no selected marker gets no files, and the run removes the input files (`.ped`, `.dat`, `.map`, `.freq` and `.in`) that an earlier run left in the folder for any asked chromosome that it does not write. It removes these five files also when a MERLIN script has replaced the `.ped` and `.dat` with wiped versions. It leaves the other MERLIN outputs there (`.out`, `.err`, tables and `wipe_*` folders). The files go only for the chromosomes that the run is asked for: those named by `--regions`, or 1 to 22 and X without it. A run for one chromosome therefore leaves the files of the others in a shared folder. The run prints one warning that names the chromosomes left out. With `--regions` it names every chromosome that the regions name and that has no selected marker. Without `--regions` it names every chromosome that had markers before selection and has none selected.
 
 | File | Contents |
 | --- | --- |

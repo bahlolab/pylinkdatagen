@@ -107,20 +107,28 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       # Ubuntu's `plink` package is PLINK 1.07; PLINK 1.9 is `plink1.9`, so link it
-      # as `plink` for scripts/plink_check.py. macOS legs skip the PLINK tests.
+      # as `plink` for scripts/plink_check.py. The plink2 of Ubuntu 24.04 (v2.0.0-a.6.9)
+      # crashes on --pedmap with --read-freq, so plink2 is the pinned release build
+      # below, checked against its SHA-256. macOS legs skip the PLINK tests.
       - name: Install PLINK 1.9 and plink2
         if: runner.os == 'Linux'
+        env:
+          PLINK2_URL: https://github.com/chrchang/plink-ng/releases/download/v2.0.0-b.1.6/plink2_linux_x86_64.zip
+          PLINK2_SHA256: 49de9a7976df188323a4219d94d9857550364de96abf6fba4cab36449b340d8a
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends plink1.9 plink2
-          mkdir -p "$RUNNER_TEMP/plink-bin"
+          sudo apt-get install -y --no-install-recommends plink1.9 unzip
+          mkdir -p "$RUNNER_TEMP/plink-bin" "$RUNNER_TEMP/plink2-dl"
           ln -s /usr/bin/plink1.9 "$RUNNER_TEMP/plink-bin/plink"
+          curl -fsSL -o "$RUNNER_TEMP/plink2-dl/plink2.zip" "$PLINK2_URL"
+          echo "$PLINK2_SHA256  $RUNNER_TEMP/plink2-dl/plink2.zip" | sha256sum -c -
+          unzip -o "$RUNNER_TEMP/plink2-dl/plink2.zip" plink2 -d "$RUNNER_TEMP/plink-bin"
           echo "$RUNNER_TEMP/plink-bin" >> "$GITHUB_PATH"
       - name: Show PLINK versions
         if: runner.os == 'Linux'
         run: |
           plink --version | grep -F 'v1.9'
-          plink2 --version
+          plink2 --version | grep -F 'v2.0.0-b.1.6'
       # MERLIN may not be redistributed, so it is built from the University of Michigan
       # tarball (checked against its SHA-256 in the script) and kept only in the cache.
       # tests/test_merlin_scripts.py runs the generated MERLIN scripts with it.

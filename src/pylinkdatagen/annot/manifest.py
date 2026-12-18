@@ -204,6 +204,11 @@ def rs_id() -> pl.Expr:
     )
 
 
+def strand() -> pl.Expr:
+    """The probe strand with surrounding spaces removed; empty when missing."""
+    return pl.col("IlmnStrand").fill_null("").str.strip_chars()
+
+
 def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
     """Add sorted Top alleles `first`, `second` and `bracket_first`, `bracket_second`.
 
@@ -212,7 +217,7 @@ def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
     snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
     bracket = pl.col("TopGenomicSeq").str.extract_groups(BRACKET.pattern)
     one, two = snp.struct.field("1"), snp.struct.field("2")
-    top = pl.col("IlmnStrand")
+    top = strand()
     same = top == "TOP"
     flipped = top == "BOT"
     first = pl.when(same).then(one).when(flipped).then(complement(one))
@@ -294,7 +299,7 @@ def select_markers(
         built,
         "unsupported_strand",
         # A probe with no strand is not unsupported; it has no alleles (next step).
-        pl.col("IlmnStrand").fill_null("").is_in(("", "TOP", "BOT"))
+        strand().is_in(("", "TOP", "BOT"))
         | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$").fill_null(False),
     )
     typed = keep(

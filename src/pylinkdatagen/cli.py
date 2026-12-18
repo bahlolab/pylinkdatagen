@@ -314,7 +314,7 @@ def annot_from_manifest(
         ReportWriteError,
         count_lines,
         require_gzip_name,
-        write_manifest_annotation,
+        write_manifest_outputs,
     )
     from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.errors import InputError
@@ -370,7 +370,7 @@ def annot_from_manifest(
         hint = getattr(error, "param_hint", "--manifest")
         raise typer.BadParameter(str(error), param_hint=hint) from error
     try:
-        write_manifest_annotation(out, result, report)
+        write_manifest_outputs(out, report, result)
     except ReportWriteError as error:
         raise typer.BadParameter(str(error), param_hint="--report") from error
     except OSError as error:

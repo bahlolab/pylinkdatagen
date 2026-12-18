@@ -10,9 +10,11 @@ Top alleles A/G or A/C, from a TOP or BOT probe.
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import TextIO
 
 import polars as pl
 import pytest
@@ -801,15 +803,17 @@ def test_a_probe_with_an_empty_strand_is_counted_as_having_no_alleles(
     assert dropped["no_snv_alleles"] == 2  # the blank strand and the insertion
 
 
-def test_a_failed_annotation_write_leaves_no_report_and_no_temporary_file(
+def test_a_failure_inside_the_annotation_writer_leaves_no_new_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Arrange
-    def refuse(path: Path, annotation: pl.DataFrame, meta: dict[str, str]) -> None:
+    # Arrange: the real writer starts its `.part` file, then fails part-way.
+    @contextmanager
+    def cut_off(path: Path, *, compress: bool) -> Generator[TextIO]:
         path.write_bytes(b"partial")
         raise OSError("disk full")
+        yield  # pragma: no cover
 
-    monkeypatch.setattr("pylinkdatagen.annot.output.write_annotation_v2", refuse)
+    monkeypatch.setattr("pylinkdatagen.io.output.open_text", cut_off)
     out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
 
     # Act
@@ -820,32 +824,61 @@ def test_a_failed_annotation_write_leaves_no_report_and_no_temporary_file(
     # Assert
     assert result.exit_code == 2
     assert "--out" in result.output
-    assert not out.exists()
-    assert not report.exists()
-    assert list(tmp_path.glob(".*.tmp")) == []
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_a_report_that_fails_keeps_the_older_annotation(
+def test_a_report_that_fails_part_way_leaves_both_older_files_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    def refuse(path: Path, result: ManifestResult) -> None:
+    def cut_off(path: Path, result: ManifestResult) -> None:
+        path.write_text("{")
         raise OSError("disk full")
 
-    monkeypatch.setattr("pylinkdatagen.annot.output.write_manifest_report", refuse)
-    out = tmp_path / "gsa.tsv.gz"
+    monkeypatch.setattr("pylinkdatagen.annot.output.write_manifest_report", cut_off)
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
     out.write_bytes(b"older")
+    report.write_text("older report")
 
     # Act
     result = CliRunner().invoke(
-        app, from_manifest_args(tmp_path, out, "--report", str(tmp_path / "r.json"))
+        app, from_manifest_args(tmp_path, out, "--report", str(report))
     )
 
     # Assert
     assert result.exit_code == 2
     assert "--report" in result.output
     assert out.read_bytes() == b"older"
-    assert list(tmp_path.glob(".*.tmp")) == []
+    assert report.read_text() == "older report"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gsa.tsv.gz", "r.json"]
+
+
+def test_a_file_with_the_old_fixed_temporary_name_is_not_touched(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+    bystander = tmp_path / ".gsa.tsv.gz.tmp"
+    bystander.write_text("mine")
+
+    # Act
+    result = CliRunner().invoke(app, from_manifest_args(tmp_path, out))
+
+    # Assert
+    assert result.exit_code == 0
+    assert bystander.read_text() == "mine"
+
+
+def test_a_strand_of_spaces_is_counted_as_having_no_alleles(tmp_path: Path) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "space.csv", {"rs1000": {2: " "}})
+
+    # Act
+    _, dropped, _ = select_markers(read_manifest(path), "GRCh38")
+
+    # Assert
+    assert dropped["unsupported_strand"] == 0
+    assert dropped["no_snv_alleles"] == 2
 
 
 def test_a_successful_write_leaves_the_report_and_the_annotation_only(

@@ -1,6 +1,8 @@
 """Messages and files written by the `annot` commands."""
 
 import json
+import shutil
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -87,24 +89,42 @@ class ReportWriteError(OSError):
     """The `--report` file could not be written."""
 
 
-def write_manifest_annotation(
-    path: Path, result: ManifestResult, report: Path | None = None
-) -> None:
-    """Write the manifest annotation as deterministic gzip, and the report if given.
-
-    The annotation goes to a temporary file beside `path` first and is renamed into
-    place last, so a failed write leaves no new report beside a missing or older
-    annotation. The temporary file is removed on failure.
-    """
+def write_manifest_annotation(path: Path, result: ManifestResult) -> None:
+    """Write the manifest annotation as deterministic gzip."""
     require_gzip_name(path)
-    temporary = path.with_name(f".{path.name}.tmp")
+    write_annotation_v2(path, result.annotation, result.meta)
+
+
+def write_manifest_outputs(
+    out: Path, report: Path | None, result: ManifestResult
+) -> None:
+    """Write the annotation and the report so that a failure leaves older files as they were.
+
+    Both go to temporary folders beside their final names (unique names, so nothing
+    existing can be overwritten), and are renamed into place only when both are
+    complete, the annotation first. The temporary folders are removed on any outcome.
+    """
+    require_gzip_name(out)
+    folders = [Path(tempfile.mkdtemp(prefix=".linkdatagen-", dir=out.parent))]
     try:
-        write_annotation_v2(temporary, result.annotation, result.meta)
+        staged_out = folders[0] / out.name
+        write_manifest_annotation(staged_out, result)
+        staged_report = None
         if report is not None:
             try:
-                write_manifest_report(report, result)
+                folders.append(
+                    Path(tempfile.mkdtemp(prefix=".linkdatagen-", dir=report.parent))
+                )
+                staged_report = folders[1] / report.name
+                write_manifest_report(staged_report, result)
             except OSError as error:
                 raise ReportWriteError(str(error)) from error
-        temporary.replace(path)
+        staged_out.replace(out)
+        if report is not None and staged_report is not None:
+            try:
+                staged_report.replace(report)
+            except OSError as error:
+                raise ReportWriteError(str(error)) from error
     finally:
-        temporary.unlink(missing_ok=True)
+        for folder in folders:
+            shutil.rmtree(folder, ignore_errors=True)

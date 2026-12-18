@@ -151,11 +151,13 @@ bcftools mpileup -f "$ref" -T annot/targets.tsv.gz -I -a FORMAT/DP -Ou "bam/$s.b
     | bcftools call -m -a GQ -Ov -o "vcf/$s.raw.vcf"
 
 # 3. r997 needs INFO/MQ and FORMAT/DP. Stop if the first records carry none.
-bcftools view -H "vcf/$s.raw.vcf" | head -3 | cut -f1-10
-bcftools query -f '%INFO/MQ\t[%DP]\n' "vcf/$s.raw.vcf" | head -1000 \
-    | awk -F'\t' '$1!="."{m++} $2!="."{d++} END{
-        printf "first %d records: %d with MQ, %d with DP\n", NR, m, d
-        if (NR == 0 || m == 0 || d == 0) {
+# awk reads its input to the end. `head` closes the pipe early, bcftools then ends on
+# SIGPIPE, and pipefail stops the script with status 141.
+bcftools view -H "vcf/$s.raw.vcf" | awk 'NR <= 3' | cut -f1-10
+bcftools query -f '%INFO/MQ\t[%DP]\n' "vcf/$s.raw.vcf" \
+    | awk -F'\t' 'NR > 1000 {next} {n++} $1!="."{m++} $2!="."{d++} END{
+        printf "first %d records: %d with MQ, %d with DP\n", n, m, d
+        if (n == 0 || m == 0 || d == 0) {
             print "the calls carry no INFO/MQ or no FORMAT/DP; r997 would skip every record" > "/dev/stderr"
             exit 1 } }'
 

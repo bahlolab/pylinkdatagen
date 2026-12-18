@@ -6,6 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
+- A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
 - The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
 
 ### Changed
@@ -15,6 +16,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 ### Fixed
 
 - With `--finalreport`, `--regions` now drops annotation rows before a repeated marker keeps its last row, as r997 does, so the last row inside the regions is used. Without `--regions`, a marker whose last row is on Y or MT is in no linkage file, as in r997. On both routes the frequency range check, the `--min-maf` and `--max-maf` filter and the stop on an emptied annotation look only at rows on chromosomes 1 to 22 and X inside `--regions`; on the `--finalreport` route they still include the X pseudoautosomal rows. The run settings reject a `min_maf` or `max_maf` outside 0 to 0.5 or a minimum above the maximum (#198).
+- The pedigree reader names the file and the line in its row messages and skips blank lines, so an extra newline at the end no longer stops the run. It skips blank lines before the header, strips a UTF-8 byte order mark, and counts lines by newline only. It takes the first non-blank line as a header only when it starts with `#`, or its first field is `FID` (any case) and the line is not a valid data row (six fields with sex 0, 1 or 2), so a first individual whose family ID starts with or is `FID` is kept (#195).
 
 ## 0.2.0 (2026-12-18)
 

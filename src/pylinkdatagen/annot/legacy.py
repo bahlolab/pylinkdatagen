@@ -205,7 +205,7 @@ def check_frequencies(annotation: pl.DataFrame, source: str) -> None:
 
 
 def run_rows(annotation: pl.DataFrame) -> pl.DataFrame:
-    """Rows `run` can check: autosomes and non-PAR X with any population frequency."""
+    """Keep the rows that `run` can check: autosomes and non-PAR X with a frequency."""
     par = region_mask({"X": list(pseudoautosomal_regions(LEGACY_BUILD))})
     has_frequency = pl.any_horizontal(pl.col(HAPMAP_POPULATIONS).is_not_null())
     return annotation.filter(

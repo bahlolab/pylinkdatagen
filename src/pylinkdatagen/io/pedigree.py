@@ -1,8 +1,9 @@
 """Pedigree files and the mapping of pedigree rows to genotype samples.
 
-Follows r997 `read_in_ped` and the whichsamples readers. Differences: explicit header
-rule, any line ending, loops are errors, CR stripped from whichSamplesList, and each
-check runs over every row in turn, so the first error reported may differ.
+Follows r997 `read_in_ped` and the whichsamples readers, with these differences. A
+header line follows an explicit rule, and any line ending is read. A pedigree loop is
+an error. A whichSamplesList has its CR characters removed. Each check runs over every
+row in turn, so the first error reported can differ from r997.
 """
 
 import itertools

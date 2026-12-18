@@ -156,8 +156,14 @@ class RunConfig:
     sample_names: ped_io.SampleNames = field(default_factory=ped_io.SampleNames)
     regions: Regions | None = None
     min_maf: float | None = None
-    """VCF route: minor allele. FinalReport: allele A, as r997 (divergence 55)."""
+    """Lower bound on the minor allele frequency in `pop`, from 0 to 0.5.
+
+    The VCF route compares the minor allele frequency. The FinalReport route compares
+    the allele-A frequency, as r997 does (divergence 55).
+    """
     max_maf: float | None = None
+    """Upper bound on the minor allele frequency in `pop`, from 0 to 0.5, compared as
+    for `min_maf`."""
     duplicate_vcfs: tuple[Path, ...] = ()
     relatedness_check: RelatednessCheckPolicy = RelatednessCheckPolicy.WARN
     final_reports: tuple[Path, ...] = ()

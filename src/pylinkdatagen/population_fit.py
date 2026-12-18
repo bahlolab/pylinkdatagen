@@ -17,22 +17,41 @@ FREQUENCY_CLIP = 1e-3
 
 MAX_FIT_MARKERS = 100_000
 
-# Warn at this gap below the best (F_ST about 0.01 in simulation): flags a population
-# from the wrong region, lets close neighbours and continental groups through.
 FIT_GAP_WARNING = 0.02
+"""Warn when the chosen population's mean log-likelihood per genotype is this far
+below the best's (and the gap is more than twice its standard error). In
+simulation (Balding-Nichols populations, reference frequencies from 100
+individuals, 100,000 markers, two founders) the gap is about twice the pairwise
+F_ST: 0.004 at F_ST 0.002 and 0.011 at F_ST 0.005, as between populations of one
+continent; 0.021 at F_ST 0.01 and 0.041 at F_ST 0.02, the range between European
+and Middle Eastern populations; 0.22 at F_ST 0.1, as between continents. A
+continental group pooling the right population with four others trails it by less
+than 0.005 up to F_ST 0.01. 0.02 (F_ST about 0.01) flags a population from the
+wrong region and lets close neighbours and continental groups through."""
 
 GAP_SE_MULTIPLE = 2.0
 
-# About 30 Mb blocks, far longer than linkage disequilibrium extends.
 JACKKNIFE_BLOCKS = 100
+"""Contiguous marker blocks for the jackknife standard error of the gap. The scored
+markers are spread evenly over the genome, so 100 blocks are about 30 Mb each,
+far longer than linkage disequilibrium extends."""
 
-# Below this no warning: the gap's SE is about 0.006 at 1,000 markers.
 MIN_FIT_MARKERS = 1_000
+"""Below this many scored markers no warning is given. With two founders the
+gap's standard error near the threshold is about 0.0006 at 100,000 markers and
+grows as one over the square root of the markers, to about 0.006 at 1,000, where
+twice it (0.012) is still below the threshold. With fewer markers a jackknife over
+100 blocks also has too few markers per block."""
 
-# Below this share of usable sites called in any fitted individual the fit is not
-# reliable. A variant-only VCF calls about half the sites and almost never hom-REF,
-# which biases the fit towards populations with higher ALT frequencies.
 MIN_COVERAGE = 0.8
+"""Below this share of usable autosomal annotation sites called in any fitted
+individual the fit is not reliable. Low coverage has other causes, such as a poor
+sample, so the status names the individual rather than the calling route. Calls
+from gVCFs, all-sites VCFs or `--absent-as-ref` leave a sample missing only where
+depth or quality filters fail, typically under a tenth of the sites at 30x. A variant-only VCF has records only where someone carries the
+ALT allele, so a founder is called at about half the sites of a panel dominated
+by rarer alleles, and almost never homozygous for REF, which biases the fit
+towards populations with higher ALT frequencies."""
 
 # A population is compared only with frequencies at this share of scored markers.
 COMPLETE_SHARE = 0.95

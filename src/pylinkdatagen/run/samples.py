@@ -1,4 +1,7 @@
-"""How `linkdatagen run` matched pedigree individuals to VCF samples."""
+"""How `linkdatagen run` matched pedigree individuals to genotype file samples.
+
+The samples come from the VCF or the FinalReport files.
+"""
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -20,7 +23,7 @@ FINAL_REPORT_KIND = "FinalReport"
 
 @dataclass(frozen=True)
 class Individual:
-    """A pedigree individual and the VCF sample name looked for."""
+    """A pedigree individual and the genotype sample name looked for."""
 
     fid: str
     iid: str
@@ -33,7 +36,7 @@ class Individual:
 
 @dataclass(frozen=True)
 class FamilyTyping:
-    """Members of one family, and how many of them have a VCF sample."""
+    """Members of one family, and how many of them have a genotype sample."""
 
     family: str
     members: int
@@ -44,7 +47,7 @@ class FamilyTyping:
 
 @dataclass(frozen=True)
 class SampleMatching:
-    """Pedigree individuals and VCF samples left unmatched, and typing per family."""
+    """Pedigree individuals and genotype samples left unmatched, and typing per family."""
 
     unmatched_individuals: tuple[Individual, ...]
     unused_vcf_samples: tuple[str, ...]
@@ -68,7 +71,7 @@ def check_affection(frame: pl.DataFrame) -> None:
 def unmatched_individuals(
     frame: pl.DataFrame, samples: SampleMap, renames: SampleNames
 ) -> tuple[Individual, ...]:
-    """Pedigree individuals without a VCF sample, in pedigree order."""
+    """Pedigree individuals without a genotype sample, in pedigree order."""
     return tuple(
         Individual(fid, iid, renames.name(fid, iid))
         for (fid, iid), typed in zip(
@@ -117,7 +120,7 @@ def sample_matching(
     used: Collection[str],
     available: Collection[str],
 ) -> SampleMatching:
-    """Report how pedigree individuals matched the `available` VCF samples."""
+    """Report how pedigree individuals matched the `available` genotype samples."""
     unmatched = unmatched_individuals(frame, samples, renames)
     return SampleMatching(
         unmatched_individuals=unmatched,

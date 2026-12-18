@@ -32,14 +32,41 @@ SEX_Z_LIMIT = 5.0
 MALE = 1
 FEMALE = 2
 SEX_LABELS = {0: "unknown", MALE: "male", FEMALE: "female"}
-# X-to-autosome heterozygosity ratio limits. Public WGS males had ratios under 0.01,
-# females about 0.6 to 1 (all-sites and variant-only routes).
 MALE_MAX_X_HET_RATIO = 0.2
+"""Below this X-to-autosome heterozygosity ratio, an individual is inferred male.
+
+The ratio is heterozygosity on X (outside the pseudoautosomal regions) over
+heterozygosity on chromosomes 1 to 22, on called genotypes. A male has one X, so
+his X heterozygotes are calling errors: on public WGS families males had X
+heterozygosity of 0.0000 to 0.0007, a ratio well under 0.01 on any calling route.
+The limit leaves room for a noisy male without reaching any female.
+"""
 FEMALE_MIN_X_HET_RATIO = 0.4
-# Fewest calls for the ratio to infer a sex. 500 X calls give a standard error of
-# about 0.07 on the ratio at the lowest female X heterozygosity seen (0.14).
+"""Above this X-to-autosome heterozygosity ratio, an individual is inferred female.
+
+On public WGS families females had X heterozygosity of 0.14 to 0.18 when every
+site is called and 0.35 to 0.41 when only variant sites are, which is about 0.6
+to 1 times their autosomal heterozygosity on the same route (X carries less
+diversity than the autosomes). The limit sits well below that range. A ratio
+between the two limits is ambiguous: a contaminated sample, a mixture, a sex
+chromosome aneuploidy or mosaic, or too few X markers.
+"""
 MIN_X_CALLS = 500
+"""Fewest called X genotypes (outside the PARs) for the ratio to infer a sex.
+
+With fewer, the heterozygosity estimate is too noisy: at the lowest female X
+heterozygosity seen (0.14, all-sites route) 500 calls give a standard error of
+about 0.016, or about 0.07 on the ratio, so a female at a ratio of 0.6 is three
+standard errors above `FEMALE_MIN_X_HET_RATIO`. A run restricted to a short X
+region, or a sample with few X calls, is left unchecked instead of flagged.
+"""
 MIN_AUTOSOME_CALLS = 1_000
+"""Fewest called genotypes on chromosomes 1 to 22 for the ratio to infer a sex.
+
+The autosomal rate is the ratio's denominator; 1,000 calls keep its relative
+standard error near 6% at the lowest autosomal heterozygosity expected (about
+0.2 on an all-sites route).
+"""
 # Inferred sex codes: between the two limits, and no ratio or too few calls.
 AMBIGUOUS = 0
 NOT_INFERRED = -1

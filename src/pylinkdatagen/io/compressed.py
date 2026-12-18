@@ -146,8 +146,10 @@ def read_tsv_blocks(
 ) -> pl.DataFrame:
     """Read a headerless, possibly compressed TSV in blocks, `convert`ing each block.
 
-    Streaming keeps a genome-wide annotation in memory. Polars' own streaming scan
-    cannot read bzip2 or name the line of a short row.
+    Streaming lets a genome-wide annotation fit in memory. Polars' own streaming scan
+    cannot read bzip2 or name the line of a short row. A row with the wrong field
+    count, a compressed file that ends early, or a value that does not fit its column
+    type stops the read with an `InputError` that names the file.
     """
     size = BLOCK_BYTES if block_bytes is None else block_bytes
     if size < 1:
@@ -187,5 +189,6 @@ def read_tsv_blocks(
 
 
 def file_sha256(path: Path) -> str:
+    """The SHA-256 of the bytes on disk, not of the decompressed text."""
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()

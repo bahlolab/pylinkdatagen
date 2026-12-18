@@ -1,8 +1,7 @@
 """Read BED intervals, such as a sample's callable regions, and test positions in them.
 
-BED is 0-based and half-open, so an interval `start end` holds the 1-based positions
-`start + 1` to `end`. Intervals are kept as closed 1-based ranges per chromosome,
-with any `chr` prefix removed.
+BED `start end` (0-based, half-open) is kept as the closed 1-based range
+`start+1..end` per chromosome, with any `chr` prefix removed.
 """
 
 from pathlib import Path
@@ -14,13 +13,12 @@ from pylinkdatagen.chromosomes import bare_chroms
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import read_tsv
 
+# Per chromosome, the first and last 1-based position of each interval.
 Intervals = dict[str, tuple[np.ndarray, np.ndarray]]
-"""Per chromosome, the first and last 1-based position of each interval."""
 
 HEADER = r"^(#|track\b|browser\b)"
-"""Comment, track and browser lines, which hold no interval."""
+# A separator no BED line holds, so each line is read whole and split here.
 UNSPLIT = "\x1f"
-"""A separator no BED line holds, so each line is read whole and split here."""
 
 
 def read_bed_lines(path: Path) -> pl.Series:

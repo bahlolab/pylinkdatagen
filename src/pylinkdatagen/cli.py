@@ -32,6 +32,38 @@ annot_app = typer.Typer(
 )
 app.add_typer(annot_app, name="annot")
 
+AnnotOut = Annotated[
+    Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
+]
+MinSpanAf = Annotated[
+    float,
+    typer.Option(
+        help="Lowest AF of a deletion that drops the sites it covers.",
+        min=0.0,
+        max=1.0,
+    ),
+]
+Phase3Deletions = Annotated[
+    bool,
+    typer.Option(
+        help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
+        "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
+        "deletion without END ends at POS + |SVLEN|.",
+    ),
+]
+
+
+def check_phase3_deletions(
+    phase3_deletions: bool, panel_vcf: list[Path] | None
+) -> None:
+    """Stop when --phase3-deletions is given without any --panel-vcf."""
+    if phase3_deletions and not panel_vcf:
+        raise typer.BadParameter(
+            "--phase3-deletions changes how --panel-vcf records are read, so it "
+            "needs at least one --panel-vcf",
+            param_hint="--phase3-deletions",
+        )
+
 
 @annot_app.command("build")
 def annot_build(
@@ -48,9 +80,7 @@ def annot_build(
             "--map", help="Eagle-format genetic map for the same build.", exists=True
         ),
     ],
-    out: Annotated[
-        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
-    ],
+    out: AnnotOut,
     male_map: Annotated[
         Path | None,
         typer.Option(
@@ -83,22 +113,8 @@ def annot_build(
             exists=True,
         ),
     ] = None,
-    min_span_af: Annotated[
-        float,
-        typer.Option(
-            help="Lowest AF of a deletion that drops the sites it covers.",
-            min=0.0,
-            max=1.0,
-        ),
-    ] = MIN_SPAN_AF,
-    phase3_deletions: Annotated[
-        bool,
-        typer.Option(
-            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
-            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
-            "deletion without END ends at POS + |SVLEN|.",
-        ),
-    ] = False,
+    min_span_af: MinSpanAf = MIN_SPAN_AF,
+    phase3_deletions: Phase3Deletions = False,
 ) -> None:
     """Build a version-2 annotation from sites tables and a genetic map."""
     import polars as pl
@@ -114,12 +130,7 @@ def annot_build(
             f"unknown build {build!r}; use GRCh37 or GRCh38 (or hg19, hg38)",
             param_hint="--build",
         )
-    if phase3_deletions and not panel_vcf:
-        raise typer.BadParameter(
-            "--phase3-deletions changes how --panel-vcf records are read, so it "
-            "needs at least one --panel-vcf",
-            param_hint="--phase3-deletions",
-        )
+    check_phase3_deletions(phase3_deletions, panel_vcf)
     config = AnnotConfig(
         sites=tuple(sites),
         genetic_map=genetic_map,
@@ -172,9 +183,7 @@ def annot_convert_legacy(
             dir_okay=False,
         ),
     ],
-    out: Annotated[
-        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
-    ],
+    out: AnnotOut,
     keep_ambiguous: Annotated[
         bool,
         typer.Option(
@@ -242,9 +251,7 @@ def annot_from_manifest(
             dir_okay=False,
         ),
     ],
-    out: Annotated[
-        Path, typer.Option("--out", help="Annotation file to write (.tsv.gz).")
-    ],
+    out: AnnotOut,
     build: Annotated[
         str,
         typer.Option(help="Genome build of the manifest, GRCh37 or GRCh38."),
@@ -294,22 +301,8 @@ def annot_from_manifest(
             dir_okay=False,
         ),
     ] = None,
-    min_span_af: Annotated[
-        float,
-        typer.Option(
-            help="Lowest AF of a deletion that drops the sites it covers.",
-            min=0.0,
-            max=1.0,
-        ),
-    ] = MIN_SPAN_AF,
-    phase3_deletions: Annotated[
-        bool,
-        typer.Option(
-            help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
-            "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
-            "deletion without END ends at POS + |SVLEN|.",
-        ),
-    ] = False,
+    min_span_af: MinSpanAf = MIN_SPAN_AF,
+    phase3_deletions: Phase3Deletions = False,
     report: Annotated[
         Path | None,
         typer.Option(help="Write the marker counts to this JSON file as well."),
@@ -339,12 +332,7 @@ def annot_from_manifest(
         *(p for p in (male_map, female_map) if p is not None),
         *(panel_vcf or ()),
     ]
-    if phase3_deletions and not panel_vcf:
-        raise typer.BadParameter(
-            "--phase3-deletions changes how --panel-vcf records are read, so it "
-            "needs at least one --panel-vcf",
-            param_hint="--phase3-deletions",
-        )
+    check_phase3_deletions(phase3_deletions, panel_vcf)
     check_output_file(out, "--out", inputs)
     if report is not None:
         check_output_file(report, "--report", [*inputs, out])

@@ -22,15 +22,12 @@ POP_HET_DETAILS = "popHetTestDetails.txt"
 BEST_POP_TABLE = "bestPopTest.txt"
 
 RULE = "-------"
-"""One column of a dashed line."""
-
+# Starts a line that continues the header or an `Expect` row.
 SPACER = "\n\t\t\t\t\t"
-"""The start of a line that continues the table's header or an `Expect` row."""
 
 DETAIL_MODES = frozenset(
     {PopHetMode.VERBOSE, PopHetMode.PER_CHR, PopHetMode.PER_CHR_VERBOSE}
 )
-"""The modes that also write `popHetTestDetails.txt`."""
 
 
 def chi_text(
@@ -137,10 +134,7 @@ def per_chromosome_text(
 def pop_het_details(
     test: PopHetTest, mode: PopHetMode, shown: Collection[str] | None
 ) -> str:
-    """The text of `popHetTestDetails.txt` for a mode other than `summary`.
-
-    `shown` names the chromosomes to list, or is None for all of them.
-    """
+    """`popHetTestDetails.txt` text. `shown` names chromosomes to list, None for all."""
     families = "".join(
         f"\t|----\t\tFamily:\t{p.fid}\t\t  ----|" for p in test.individuals
     )
@@ -213,5 +207,4 @@ def best_pop_text(best: BestPopTest) -> str:
 
 
 def write_best_pop_table(out: Path, best: BestPopTest) -> None:
-    """`bestPopTest.txt`."""
     write_text(out / BEST_POP_TABLE, best_pop_text(best))

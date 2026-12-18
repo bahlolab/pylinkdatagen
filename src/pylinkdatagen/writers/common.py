@@ -1,8 +1,7 @@
 """What every linkage-program writer takes, and r997's rules for laying out outputs.
 
-r997 groups markers into 23 chromosome slots (`split_snps_to_chromos`, linkdatagen.pl
-L3887): numbered chromosomes keep their number, names ending in X go to slot 23 and
-everything else (Y, MT, XY) to slot 24, which no linkage writer prints.
+Chromosome slots: numbered chromosomes keep their number, X is 23, and everything else
+(Y, MT, XY) is 24, which no writer prints.
 """
 
 from collections.abc import Collection, Iterable
@@ -21,20 +20,14 @@ from pylinkdatagen.chromosomes import (
 from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
 
 OTHER_CHROMOSOME = 24
-"""Slot of Y, MT and other chromosomes without a number, never written."""
 
 
 @dataclass(frozen=True)
 class LinkageData:
     """Selected markers with their genotypes and the pedigree, ready for a writer.
 
-    `markers` has one row per selected marker in output order (by slot, then
-    position) with `slot` (1-23, see `linkage_chromosome`), `chrom` (as annotated),
-    `name` (the marker name printed in MERLIN files), `rsid`, `cm`, `pos` and
-    `freq`, the population frequency of `freq_allele`. `calls` holds the matching
-    genotypes, one column per genotyped pedigree row; `genotyped[j]` is the pedigree
-    row of column j. `chromosomes` lists the slots to write, in order, including any
-    that have no selected markers. `stem` names the files, as in `merlin_1_<stem>.ped`.
+    `markers` is in output order and `freq` is of `freq_allele`. `genotyped[j]` is the
+    pedigree row of `calls` column j. `chromosomes` may include slots with no markers.
     """
 
     markers: pl.DataFrame
@@ -50,7 +43,6 @@ class LinkageData:
         return np.flatnonzero(self.markers["slot"].to_numpy() == slot)
 
     def slot_markers(self, slot: int) -> pl.DataFrame:
-        """`markers` on one chromosome slot, in order."""
         return self.markers[self.slot_rows(slot)]
 
     def written_rows(self) -> np.ndarray:
@@ -75,12 +67,9 @@ def output_chromosomes(
     regions: Collection[str] | None = None,
     include_x: bool = True,
 ) -> tuple[int, ...]:
-    """Slots r997's writers print files for.
+    """Slots r997's writers print files for, from those present before selection.
 
-    `present` are the slots holding markers before selection. An autosome is written
-    when it is present and, with `-regions`, named in them. X is written when it is
-    present and no regions are given, or whenever regions name X, even with no X
-    markers. `include_x=False` is r997's `-noX`.
+    Regions naming X write X even with no X markers. `include_x=False` is r997's `-noX`.
     """
     have = set(present)
     autosomes = [
@@ -107,11 +96,10 @@ def allele_one_frequency(freq: np.ndarray, freq_allele: str) -> np.ndarray:
 
 
 def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
-    """The fields writers print, in r997's terms, for every annotated marker.
+    """The fields writers print for every annotated marker.
 
-    `name` is the marker ID and `rsid` its field 6 (the marker ID when the layout has
-    no separate rs name). Legacy Illumina markers print the rs name in both, where
-    r997 prints `Probe_set_ID` (divergence 48).
+    Legacy Illumina prints the rs name as `rsid`, where r997 prints `Probe_set_ID`
+    (divergence 48).
     """
     legacy = markers.format is AnnotationFormat.ILLUMINA_LEGACY
     return markers.frame.select(
@@ -135,12 +123,7 @@ def linkage_data(
     chromosomes: tuple[int, ...],
     stem: str,
 ) -> LinkageData:
-    """Assemble a writer's input from matched markers and the selected rows.
-
-    `markers` and `genotypes` are row-aligned (as `match.intersect` returns them);
-    `rows` are the selected rows in output order. Markers on slots outside
-    `chromosomes` are kept but not written.
-    """
+    """A writer's input from row-aligned markers and genotypes and selected `rows`."""
     genotyped = tuple(samples.genotyped())
     if genotypes.calls.shape[1] != len(genotyped):
         raise ValueError("genotypes need one column per genotyped pedigree row.")
@@ -158,10 +141,7 @@ def linkage_data(
 def individual_calls(
     data: LinkageData, rows: np.ndarray, table: np.ndarray
 ) -> list[str]:
-    """Each pedigree row's calls at `rows` as text, all missing when ungenotyped.
-
-    `table` gives the text of each call code + 1, missing first.
-    """
+    """Each pedigree row's calls as text via `table[code + 1]`, missing if ungenotyped."""
     columns = data.calls_column()
     return [
         "".join(table[data.calls[rows, columns[i]] + 1].tolist())

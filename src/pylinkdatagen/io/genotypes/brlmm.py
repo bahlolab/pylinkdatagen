@@ -1,14 +1,8 @@
 """BRLMM and CRLMM call matrices: Affymetrix calls and vcf2linkdatagen output.
 
-Follows r997 `read_in_brlmm` (linkdatagen.pl L1940-2007). Each line is a marker ID
-followed by one call per sample; whitespace separated, no header. BRLMM codes are
--1 (missing), 0, 1, 2; CRLMM codes are one higher. Differences from r997: blank lines
-are skipped, and a short row or a call outside the code set is an error rather than
-being counted as homozygous.
-
-Polars reads files with one separator character straight to integers, keeping only
-the requested columns. A file it cannot read cleanly is read again line by line, which
-splits on any whitespace as r997 does and names the line of any error.
+BRLMM codes are -1 (missing), 0, 1, 2; CRLMM codes are one higher. Unlike r997, blank
+lines are skipped, and a short row or a call outside the code set is an error rather
+than being counted as homozygous.
 """
 
 from collections.abc import Sequence
@@ -37,11 +31,7 @@ def separator(source: Path | bytes) -> str:
 def read_call_columns(
     source: Path | bytes, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], np.ndarray] | None:
-    """Marker IDs and the requested call columns as int16, read by Polars.
-
-    None if any kept row is irregular (a doubled separator, a short row, a call that
-    is not a 16-bit integer), so the caller can fall back to `read_call_lines`.
-    """
+    """Marker IDs and the requested call columns as int16, or None if a row is irregular."""
     wanted = sorted(set(columns))
     schema = {"column_0": pl.String} | {f"column_{c}": pl.Int16 for c in wanted}
     try:
@@ -70,8 +60,7 @@ def read_call_columns(
 def read_call_lines(
     path: Path, columns: Sequence[int], affy_only: bool
 ) -> tuple[list[str], list[list[str]], list[int]]:
-    """Marker IDs, the requested call columns (1-based after the ID) as text, and
-    the file line number of each row, streamed from the file."""
+    """Marker IDs, text call columns (1-based after the ID) and each row's line number."""
     ids = []
     rows = []
     lines = []
@@ -95,7 +84,6 @@ def read_call_lines(
 
 
 def valid_codes(calls: np.ndarray) -> bool:
-    """Whether every integer call is in the BRLMM code set."""
     return bool(np.isin(calls, CODES).all())
 
 
@@ -118,7 +106,6 @@ def to_codes(
 
 
 def is_code(call: str, shift: int) -> bool:
-    """Whether a text call is an integer in the BRLMM code set once shifted."""
     try:
         return int(call) - shift in CODES
     except ValueError:
@@ -140,8 +127,7 @@ def first_invalid_call(
 def read_calls(
     path: Path, columns: Sequence[int], affy_only: bool, crlmm: bool
 ) -> tuple[list[str], np.ndarray]:
-    """Marker IDs and int8 BRLMM codes, by Polars where it can and line by line
-    otherwise."""
+    """Marker IDs and int8 BRLMM codes, by Polars where it can, else line by line."""
     shift = int(crlmm)
     # The decompressed bytes are freed before the fallback, which streams the file.
     fast = read_call_columns(csv_source(path), columns, affy_only)
@@ -180,9 +166,7 @@ def read_brlmm(
 ) -> tuple[Genotypes, CallTallies]:
     """Read a call matrix for the given 1-based sample columns.
 
-    `affy_only` keeps only lines containing `SNP_A`, as r997 does for `-data a`.
-    Tallies count every row read, before duplicate markers are collapsed; the last
-    row of a duplicated marker wins.
+    Tallies count every row read. The last row of a duplicated marker wins.
     """
     ids, calls = read_calls(path, columns, affy_only, crlmm)
     keep = last_occurrences(ids)

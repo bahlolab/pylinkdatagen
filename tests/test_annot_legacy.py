@@ -9,12 +9,13 @@ import pytest
 from oracle_support import ILLUMINA_610
 from typer.testing import CliRunner
 
-from pylinkdatagen.annot.legacy import convert_legacy, file_sha256
+from pylinkdatagen.annot.legacy import convert_legacy
 from pylinkdatagen.annot.output import write_legacy_conversion
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import read_annotation
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
+from pylinkdatagen.io.compressed import file_sha256
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.model import HAPMAP_POPULATIONS, Markers
 

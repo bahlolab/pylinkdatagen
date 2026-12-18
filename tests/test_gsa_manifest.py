@@ -757,6 +757,115 @@ def test_a_plus_strand_probe_at_another_position_still_conflicts(
     assert result.union.conflicting_names == 1
 
 
+def test_a_minus_strand_probe_with_the_complement_bases_does_not_conflict(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1000 is TOP [A/G]; on the minus strand the same SNV reads [T/C].
+    minus = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "MINUS", 3: "[T/C]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", minus))
+
+    # Assert
+    assert "rs1000" in set(result.annotation["id"])
+    assert result.union.conflicting_names == 0
+
+
+@pytest.mark.parametrize("strand", ["PLUS", "MINUS"])
+def test_a_plus_or_minus_probe_with_other_bases_conflicts_with_a_top_one(
+    tmp_path: Path, strand: str
+) -> None:
+    # Arrange: [A/C] and its complement [T/G] are both unlike the Top pair A/G.
+    other = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: strand, 3: "[A/C]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", other))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_probe_with_an_empty_strand_is_counted_as_having_no_alleles(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "blank.csv", {"rs1000": {2: ""}})
+    probes = read_manifest(path)
+
+    # Act
+    _, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert
+    assert dropped["unsupported_strand"] == 0
+    assert dropped["no_snv_alleles"] == 2  # the blank strand and the insertion
+
+
+def test_a_failed_annotation_write_leaves_no_report_and_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse(path: Path, annotation: pl.DataFrame, meta: dict[str, str]) -> None:
+        path.write_bytes(b"partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pylinkdatagen.annot.output.write_annotation_v2", refuse)
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(report))
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--out" in result.output
+    assert not out.exists()
+    assert not report.exists()
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_a_report_that_fails_keeps_the_older_annotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def refuse(path: Path, result: ManifestResult) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pylinkdatagen.annot.output.write_manifest_report", refuse)
+    out = tmp_path / "gsa.tsv.gz"
+    out.write_bytes(b"older")
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(tmp_path / "r.json"))
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--report" in result.output
+    assert out.read_bytes() == b"older"
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_a_successful_write_leaves_the_report_and_the_annotation_only(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(report))
+    )
+
+    # Assert
+    assert result.exit_code == 0
+    assert out.exists()
+    assert report.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gsa.tsv.gz", "r.json"]
+
+
 def test_a_probe_without_a_build_is_counted_as_dropped(tmp_path: Path) -> None:
     # Arrange
     path = edited_manifest(tmp_path, "nobuild.csv", {"rs1000": {8: ""}})

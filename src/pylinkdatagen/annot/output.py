@@ -83,7 +83,28 @@ def write_manifest_report(path: Path, result: ManifestResult) -> None:
     path.write_text(json.dumps(summary, indent=2) + "\n")
 
 
-def write_manifest_annotation(path: Path, result: ManifestResult) -> None:
-    """Write the manifest annotation as deterministic gzip."""
+class ReportWriteError(OSError):
+    """The `--report` file could not be written."""
+
+
+def write_manifest_annotation(
+    path: Path, result: ManifestResult, report: Path | None = None
+) -> None:
+    """Write the manifest annotation as deterministic gzip, and the report if given.
+
+    The annotation goes to a temporary file beside `path` first and is renamed into
+    place last, so a failed write leaves no new report beside a missing or older
+    annotation. The temporary file is removed on failure.
+    """
     require_gzip_name(path)
-    write_annotation_v2(path, result.annotation, result.meta)
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        write_annotation_v2(temporary, result.annotation, result.meta)
+        if report is not None:
+            try:
+                write_manifest_report(report, result)
+            except OSError as error:
+                raise ReportWriteError(str(error)) from error
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)

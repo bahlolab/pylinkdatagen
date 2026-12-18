@@ -293,8 +293,9 @@ def select_markers(
     stranded = keep(
         built,
         "unsupported_strand",
-        pl.col("IlmnStrand").is_in(("TOP", "BOT"))
-        | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$"),
+        # A probe with no strand is not unsupported; it has no alleles (next step).
+        pl.col("IlmnStrand").fill_null("").is_in(("", "TOP", "BOT"))
+        | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$").fill_null(False),
     )
     typed = keep(
         top_alleles(stranded),
@@ -389,14 +390,37 @@ def duplicate_positions(markers: pl.DataFrame) -> int:
     return markers.select((pl.len().over("chrom", "pos") > 1).sum()).item()
 
 
+def base_set() -> pl.Expr:
+    """Strand-free key of the two `SNP` bases: the lesser of the pair and its complement.
+
+    The `SNP` bases of a TOP or BOT probe give the Top pair as they are or complemented;
+    those of a PLUS probe are forward bases and those of a MINUS probe are reverse
+    bases, so the forward pair is the bases or their complement. In every case two
+    probes of one SNV have `SNP` pairs that are equal or complements, so equal keys.
+    Null for a probe that has no `[A/C/G/T/A/C/G/T]` pair.
+    """
+    snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
+    one, two = snp.struct.field("1"), snp.struct.field("2")
+    same = pl.min_horizontal(one, two) + pl.max_horizontal(one, two)
+    flipped = pl.min_horizontal(complement(one), complement(two)) + (
+        pl.max_horizontal(complement(one), complement(two))
+    )
+    return pl.min_horizontal(same, flipped)
+
+
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
-    """Place, Top alleles, `repeated` and `snv` of every probe, before any filtering."""
+    """Place, Top alleles, `bases`, `repeated` and `snv` of every probe, unfiltered.
+
+    `bases` is the strand-free key of `base_set`. It is the only allele evidence of a
+    PLUS or MINUS probe, which has no Top alleles.
+    """
     return top_alleles(probes).select(
         pl.col("Name").alias("id"),
         bare_chroms(pl.col("Chr")).alias("chrom"),
         pl.col("MapInfo").cast(pl.Int64, strict=False).alias("pos"),
         pl.col("first").alias("allele_a"),
         pl.col("second").alias("allele_b"),
+        base_set().alias("bases"),
         pl.col("Name").is_duplicated().alias("repeated"),
         pl.col("SNP")
         .str.contains(r"^\[[ACGT]/[ACGT]\]$")
@@ -425,11 +449,13 @@ def union_markers(
             .filter(pl.col("allele_a").is_not_null())
             .n_unique()
             .alias("alleles"),
+            pl.col("bases").drop_nulls().n_unique().alias("base_sets"),
         )
         .filter(
             pl.col("repeated")
             | (pl.col("places") > 1)
             | (pl.col("alleles") > 1)
+            | (pl.col("base_sets") > 1)
             | (pl.col("kinds") > 1)
         )
         .select("id", "repeated")

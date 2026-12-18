@@ -311,10 +311,10 @@ def annot_from_manifest(
     """Build a version-2 array annotation from an Illumina manifest CSV."""
     from pylinkdatagen.annot.manifest import ManifestConfig, build_from_manifest
     from pylinkdatagen.annot.output import (
+        ReportWriteError,
         count_lines,
         require_gzip_name,
         write_manifest_annotation,
-        write_manifest_report,
     )
     from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.errors import InputError
@@ -369,14 +369,10 @@ def annot_from_manifest(
     except InputError as error:
         hint = getattr(error, "param_hint", "--manifest")
         raise typer.BadParameter(str(error), param_hint=hint) from error
-    # The report goes first, so that a failed report leaves no finished annotation.
-    if report is not None:
-        try:
-            write_manifest_report(report, result)
-        except OSError as error:
-            raise typer.BadParameter(str(error), param_hint="--report") from error
     try:
-        write_manifest_annotation(out, result)
+        write_manifest_annotation(out, result, report)
+    except ReportWriteError as error:
+        raise typer.BadParameter(str(error), param_hint="--report") from error
     except OSError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
     for line in count_lines(result):

@@ -37,16 +37,16 @@ The header names the manifests (`##manifest`) and their SHA-256 (`##manifest_sha
 
 ## Several manifests
 
-If you give several manifests, the annotation holds the markers of all of them. A name must have the same chromosome, position and alleles in every manifest that holds it. If it does not, the command leaves the marker out, because a FinalReport does not show which place it means.
+If you give several manifests, the annotation holds the markers of all of them. A name must have the same chromosome, position and alleles in every manifest that holds it. If it does not, the command leaves the marker out, because a FinalReport does not show which place it means. A PLUS or MINUS probe has no Top alleles, so its two bases are compared with those of the same name in another manifest, up to the strand.
 
 A sample that was typed on one version lacks the markers of the other versions. For such samples, use `linkdatagen run --finalreport --common-snps`, which keeps the markers that every typed sample reports. See [Linkage from Illumina FinalReports](../../finalreport.md#one-annotation-for-every-version).
 
 ## Markers that are left out
 
-The command counts each probe once, for the first reason that applies. It prints the counts, and `--report` writes them as JSON.
+The command counts each probe once, for the first reason that applies. It prints the counts, and `--report` writes them as JSON. The command writes the annotation to a temporary file beside `--out`, then the report, and renames the annotation into place last.
 
 - The name repeats in the manifest.
-- The probe has no `GenomeBuild`, or its strand is `PLUS` or `MINUS`.
+- The probe has no `GenomeBuild`, or its strand is `PLUS` or `MINUS`. A probe with no strand is counted with the SNPs that have no two different bases.
 - The probe is an insertion or deletion, or does not have two different bases.
 - The marker is not on chromosomes 1 to 22 or X, or has no position.
 - The SNP is strand-ambiguous (A/T or C/G).

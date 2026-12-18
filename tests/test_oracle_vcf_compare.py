@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from oracle_vcf import compare_readme, compare_script
+from oracle_vcf import compare_missing_file, compare_readme, compare_script
 
 from pylinkdatagen.writers.merlin import (
     PASTE_NOTE,
@@ -221,3 +221,93 @@ def test_compare_script_handles_a_stem_that_holds_wiped(tmp_path: Path) -> None:
 
     # Assert
     assert report.startswith("known divergence: genome.in (divergences 61 and 63")
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_is_known_when_the_r997_map_has_no_marker(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    write(tmp_path / "merlin_23_fam.map", "CHROMOSOME\tMARKER\tPOSITION\n")
+    perl_file = write(tmp_path / "merlin_23_fam.in", "")
+    port = tmp_path / "port"
+    port.mkdir()
+
+    # Act
+    report = compare_missing_file(
+        perl_file, "merlin/merlin_23_fam.in", port / "merlin_23_fam.in"
+    )
+
+    # Assert
+    assert report.startswith("known divergence: merlin/merlin_23_fam.in")
+    assert "divergence 64" in report
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_fails_when_the_r997_map_has_markers(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    write(tmp_path / "merlin_1_fam.map", "CHROMOSOME\tMARKER\tPOSITION\n1\tm1\t0.5\n")
+    perl_file = write(tmp_path / "merlin_1_fam.in", "")
+    port = tmp_path / "port"
+    port.mkdir()
+
+    # Act
+    report = compare_missing_file(
+        perl_file, "merlin/merlin_1_fam.in", port / "merlin_1_fam.in"
+    )
+
+    # Assert
+    assert report.startswith("DIFF: merlin/merlin_1_fam.in")
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_is_plain_when_the_port_wrote_no_merlin_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    write(tmp_path / "merlin_23_fam.map", "CHROMOSOME\tMARKER\tPOSITION\n")
+    perl_file = write(tmp_path / "merlin_23_fam.in", "")
+    other = tmp_path / "no_port" / "merlin_23_fam.in"
+
+    # Act
+    report = compare_missing_file(perl_file, "merlin/merlin_23_fam.in", other)
+
+    # Assert
+    assert report == "r997 only: merlin/merlin_23_fam.in"
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_is_plain_when_the_r997_map_is_missing(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    perl_file = write(tmp_path / "merlin_23_fam.in", "")
+    port = tmp_path / "port"
+    port.mkdir()
+
+    # Act
+    report = compare_missing_file(
+        perl_file, "merlin/merlin_23_fam.in", port / "merlin_23_fam.in"
+    )
+
+    # Assert
+    assert report == "r997 only: merlin/merlin_23_fam.in"
+
+
+@pytest.mark.divergence(64)
+def test_compare_missing_file_fails_when_the_r997_map_is_empty(tmp_path: Path) -> None:
+    # Arrange
+    write(tmp_path / "merlin_23_fam.map", "")
+    perl_file = write(tmp_path / "merlin_23_fam.in", "")
+    port = tmp_path / "port"
+    port.mkdir()
+
+    # Act
+    report = compare_missing_file(
+        perl_file, "merlin/merlin_23_fam.in", port / "merlin_23_fam.in"
+    )
+
+    # Assert
+    assert report.startswith("DIFF: merlin/merlin_23_fam.in")

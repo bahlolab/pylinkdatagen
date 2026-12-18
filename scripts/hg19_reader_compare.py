@@ -257,10 +257,14 @@ def port_genotypes(args: argparse.Namespace) -> tuple[pl.DataFrame, dict[str, ob
     return markers.frame, calls
 
 
+HET_LOST = "r997 het lookup (A sorts after B)"
+
 NOTE = (
     "Both programs read the same three VCFs and the same markers (the version-2 "
-    "annotation, written for r997 in its own format with A and B swapped). The calls "
-    "are diploid on X for the male, as the calls were made.\n\n"
+    "annotation). r997's `vcf2linkdatagen.pl` read a copy with A and B in alphabetical "
+    "order; its codes were then recoded to the orientation of the run annotation (A and "
+    "B swapped), which the port's calls are compared in. The calls are diploid on X for "
+    "the male, as the calls were made.\n\n"
 )
 
 
@@ -280,6 +284,9 @@ def compare(args: argparse.Namespace) -> None:
         pl.col("A").alias("r_a"),
         pl.col("B").alias("r_b"),
     )
+    reader = pl.read_csv(
+        args.reader_annot, separator="\t", comment_prefix="#", infer_schema_length=0
+    ).select(pl.col("rs_name"), pl.col("A").alias("rd_a"), pl.col("B").alias("rd_b"))
     brlmm = pl.read_csv(
         args.brlmm,
         separator="\t",
@@ -292,6 +299,7 @@ def compare(args: argparse.Namespace) -> None:
         frame.select("chrom", "pos", "ref", "allele_a", "allele_b")
         .with_columns(pl.col("pos").cast(pl.Int64), pl.arange(0, pl.len()).alias("i"))
         .join(r997_annot, on=["chrom", "pos"], how="left")
+        .join(reader, on="rs_name", how="left")
         .join(brlmm, on="rs_name", how="left")
     )
     rows: list[dict[str, str]] = []
@@ -314,9 +322,9 @@ def compare(args: argparse.Namespace) -> None:
                 if (
                     not r_reason
                     and rec
-                    and het_key_lost(rec.gt, row["r_a"], row["r_b"])
+                    and het_key_lost(rec.gt, row["rd_a"], row["rd_b"])
                 ):
-                    r_reason = "r997 het lookup (A sorts after B)"
+                    r_reason = HET_LOST
                 r_reason = r_reason or "kept by filters, not coded"
             rows.append(
                 {
@@ -338,12 +346,19 @@ def compare(args: argparse.Namespace) -> None:
     )
     Path(args.out).write_text(text)
     print(text)
+    lost = sum(1 for r in rows if r["r997"] == HET_LOST)
+    if lost:
+        raise SystemExit(
+            f"{lost} calls lost to the r997 heterozygote lookup: the reader annotation "
+            "is not in alphabetical order"
+        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--brlmm", type=Path, required=True)
     parser.add_argument("--r997-annot", type=Path, required=True)
+    parser.add_argument("--reader-annot", type=Path, required=True)
     parser.add_argument(
         "--fields", nargs="+", required=True, help="SAMPLE=table.tsv.gz"
     )

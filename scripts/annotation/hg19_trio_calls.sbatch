@@ -10,8 +10,10 @@
 #
 # CASE=prep downloads the hs37d5 reference (size checked; its SHA-256 is recorded because
 # the server publishes none), and runs `oracle_vcf.py annot` on ANNOT37 for chromosomes
-# 22 and X. That writes r997's annotation (annotHapMap2U.txt, the same markers with A and
-# B swapped), names.tsv, and the call targets (targets.tsv.gz, contigs named as in the BAM).
+# 22 and X. That writes two r997 annotations from the same markers: annot/annotHapMap2U.txt
+# (A and B swapped, for linkdatagen.pl) and annot/reader/annotHapMap2U.txt (A before B, for
+# vcf2linkdatagen.pl), plus names.tsv, flipped.txt and the call targets (targets.tsv.gz,
+# contigs named as in the BAM).
 # Array task 0, 1, 2 is NA12891 (father), NA12892 (mother), NA12878 (daughter). Each task
 # (1) checks the BAM header and reads chromosomes 22 and X of the sample's public BAM over
 # HTTP with the index, never the whole file; (2) calls every target site with bcftools

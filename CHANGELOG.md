@@ -30,7 +30,6 @@ This release adds GRCh37 and SNP array data. Array data come as a VCF exported f
 
 ### Added
 
-- `annot from-manifest` keeps the probe names that it drops as copies of another marker at the same position and alleles in a new `aliases` column of the annotation, and counts them in its report (`union.alias_names`). `linkdatagen run --finalreport` reads a row under an alias name as a row of its marker, so a family typed on several chip versions keeps one marker per site, and `run.json` counts these rows in `finalreport.rows_read_through_alias`, `finalreport.alias_rows_with_kept_name` and `finalreport.alias_conflicts` (#PR).
 - GRCh37 annotation. The release holds `grch37_1kg_p3_decode2019.tsv.gz`, built from the 1000 Genomes phase 3 panel with the deCODE 2019 map lifted to hg19. `docs/annotations.md` describes the build, and `linkdatagen annot build` has a new option, `--phase3-deletions`, for that panel (#158, #167).
 - PLINK data. `docs/plink.md` gives the plink2 export that sets the REF allele from a FASTA. When a VCF from PLINK fails the REF check, the error message now names this route (#161).
 - `linkdatagen annot from-manifest` builds an array annotation from Illumina manifest CSV files, such as the public Global Screening Array (GSA) files. One annotation can hold several chip versions (#152, #163).

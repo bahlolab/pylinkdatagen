@@ -103,20 +103,22 @@ class _Calls:
         """Hold a row named by an alias of `marker` until the whole sample is read."""
         self.alias_rows.setdefault(marker, []).append((a1, a2))
 
-    def set_missing(self, snp: str) -> None:
-        """Replace the call of `snp` by `--`, undoing its tallies."""
+    def replace_call(self, snp: str, a1: str, a2: str) -> None:
+        """Replace the call of `snp` by `a1 a2`, moving its hom, het and miss tallies."""
         old = self.calls[snp]
         self.miss -= old == "--"
         self.hom -= old[0] != "-" and old[0] == old[1:]
         self.het -= old[0] != old[1:]
-        self.calls[snp] = "--"
-        self.miss += 1
+        self.calls[snp] = a1 + a2
+        self.miss += a1 + a2 == "--"
+        self.hom += a1 != "-" and a1 == a2
+        self.het += a1 != a2
 
     def resolve_aliases(self) -> None:
         """Give each marker the call of its kept name, else of its alias.
 
-        A kept-name call stays when an alias reports the same alleles; when the
-        alleles differ the call is set missing.
+        A no-call under one name gives way to a real call under the other. Two real
+        calls with different alleles are a conflict, and the call is set missing.
         """
         for marker, rows in self.alias_rows.items():
             conflicted = False
@@ -127,15 +129,18 @@ class _Calls:
                 if "I" in pair or "D" in pair or marker not in self.calls:
                     self.via_alias += marker not in self.calls
                     self.add(marker, a1, a2)
-                elif conflicted:
                     continue
-                elif "".join(sorted(pair)) == "".join(sorted(self.calls[marker])):
-                    self.alias_with_kept += 1
-                else:
-                    self.alias_with_kept += 1
+                self.alias_with_kept += 1
+                kept = self.calls[marker]
+                if conflicted or pair == "--":
+                    continue
+                if kept == "--":
+                    self.via_alias += 1
+                    self.replace_call(marker, a1, a2)
+                elif "".join(sorted(pair)) != "".join(sorted(kept)):
                     self.alias_conflicts += 1
                     conflicted = True
-                    self.set_missing(marker)
+                    self.replace_call(marker, "-", "-")
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
         """Add one row. False when the SNP was already seen (call or indel)."""

@@ -172,6 +172,40 @@ def test_both_names_with_the_same_call_count_once_and_keep_the_call(
     assert (call.hom, call.het, call.miss, call.rows) == (1, 1, 0, 2)
 
 
+def test_a_no_call_under_the_alias_leaves_the_kept_call(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(report_text([("rs2", "S", "AG"), ("GSA-B", "S", "--")]))
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs2", "GSA-B"}, aliases={"GSA-B": "rs2"}
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": "AG"}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (0, 1, 0)
+    assert (call.hom, call.het, call.miss, call.rows) == (0, 1, 0, 1)
+
+
+def test_a_real_call_under_the_alias_replaces_a_kept_no_call(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(report_text([("rs2", "S", "--"), ("GSA-B", "S", "AG")]))
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs2", "GSA-B"}, aliases={"GSA-B": "rs2"}
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": "AG"}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (1, 1, 0)
+    assert (call.hom, call.het, call.miss, call.rows) == (0, 1, 0, 1)
+
+
 def test_both_names_with_different_calls_give_a_missing_genotype(
     tmp_path: Path,
 ) -> None:

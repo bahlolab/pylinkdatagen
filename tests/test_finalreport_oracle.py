@@ -89,6 +89,8 @@ class Family:
     """The `--max-maf` that `args` give, which `run.json` records."""
     args: tuple[str, ...] = ()
     """Further options of `linkdatagen run`, such as the r997 options of the scenario."""
+    calls: str = ""
+    """Folder of the oracle run that holds the FinalReports, instead of the public data."""
 
 
 FAMILIES = [
@@ -564,9 +566,15 @@ COMMON_SNPS_FAMILIES = [
         "famT.ped",
         exact_annotation("illumina_famT_610_removeais_exact"),
         args=("--common-snps",),
+        calls="calls",
     ),
 ]
-"""The run with `-removeAIS` and `--common-snps`, which equal-sized reports leave as is."""
+"""Two FinalReports with different SNPs, read with `-removeAIS` and `--common-snps`.
+
+The scenario writes the report of individual 9 as a copy of T-1's, and trims T-1's to
+98% of its SNPs. r997 reads 9 first and T-1 last and removes only the SNPs absent from the last report
+it read (entry 30), so both programs keep the SNPs of T-1, which are 98% of the markers.
+"""
 READ_RS_NAMES_EXACT = "illumina_famT_610_exact"
 """The `_exact` run that reads annotation names equal to rs names."""
 R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
@@ -608,12 +616,13 @@ class ExactRuns:
 
 
 def invoke_run(family: Family, run: Path, out: Path) -> None:
+    reports = f"{run / family.calls}/" if family.calls else f"{SMITH}/{family.typed}"
     result = CliRunner().invoke(
         app,
         [
             "run",
             "--ped", str(run / family.ped),
-            "--finalreport", f"{SMITH}/{family.typed}",
+            "--finalreport", reports,
             "--annot", str(family.annot),
             "--pop", "CEU",
             "--out", str(out),
@@ -928,9 +937,7 @@ def test_exact_runs_keep_genotypes_that_r997_loses_when_probe_ids_differ(
     assert r997_genotypes == {"1 1"}
 
 
-@pytest.mark.parametrize(
-    "family", [*MAF_FAMILIES, *COMMON_SNPS_FAMILIES], ids=lambda f: f.name
-)
+@pytest.mark.parametrize("family", MAF_FAMILIES, ids=lambda f: f.name)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
 def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
@@ -954,6 +961,30 @@ def test_maf_filtered_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
         "SNP_SelectedCountPerChromosome.txt",
         "plink/plink.map",
     } <= set(names)
+    assert differing == []
+    assert script_differences == []
+
+
+@pytest.mark.parametrize("family", COMMON_SNPS_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(30)
+@pytest.mark.divergence(4)
+@pytest.mark.divergence(44)
+def test_common_snps_run_matches_r997_with_remove_ais_byte_for_byte(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = r997_outputs(runs.run)
+    ours = output_files(runs.r997_bins)
+    names = [n for n in theirs if n in ours and not exempt_from_bytes(family, n)]
+
+    # Act
+    differing = [n for n in names if r997_bytes(theirs[n]) != ours[n].read_bytes()]
+    scripts = scripted_names(theirs, ours)
+    script_differences = differing_scripts(scripts, theirs, ours)
+
+    # Assert
+    assert len(names) + len(scripts) > 100
     assert differing == []
     assert script_differences == []
 

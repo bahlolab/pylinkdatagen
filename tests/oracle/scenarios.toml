@@ -301,18 +301,6 @@ steps = [
 # -minMAF and -maxMAF for `linkdatagen run --finalreport`, on the annotation of the
 # `_exact` scenarios so that both programs bin the same markers. r997 drops annotation
 # SNPs by the minor allele frequency of the chosen population before any selection.
-# -removeAIS for `linkdatagen run --finalreport --common-snps`, on the same exact annotation.
-# r997 drops the SNPs absent from any FinalReport when the samples report different
-# numbers of SNPs. These reports are equal in size, so the option must change nothing and
-# both programs must still agree byte for byte.
-[[scenario]]
-name = "illumina_famT_610_removeais_exact"
-copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
-steps = [
-  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
-  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -removeAIS -outputDir out",
-]
-
 [[scenario]]
 name = "illumina_famT_610_minmaf_exact"
 copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
@@ -338,4 +326,24 @@ copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
 steps = [
   "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -minMAF 0.07 -maxMAF 0.33 -outputDir out",
+]
+
+# -removeAIS for `linkdatagen run --finalreport --common-snps`, on the exact annotation.
+# r997 stops when the FinalReports of a run hold different numbers of SNPs, and -removeAIS
+# drops the SNPs absent from any of them instead. Family T has one public FinalReport, so
+# the first step derives two reports that differ in their SNPs. The report of individual
+# 9 is T-1's report with the sample ID changed. The report of T-1 is the public one with
+# every 50th data row removed, so it holds 98% of the SNPs. The header block is kept as it
+# is. r997 reads the reports in pedigree order (9, then T-1) and removes the SNPs absent
+# from the last one it read, which is the shorter file here, so both programs keep the
+# SNPs of the shorter file. The test reads the reports from the run folder, so it and
+# r997 use the same bytes.
+[[scenario]]
+name = "illumina_famT_610_removeais_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot calls && awk -F'\\t' -v OFS='\\t' '/^\\[Data\\]/ {{ print; state = 1; next }} state == 1 {{ print; state = 2; next }} state == 2 {{ $1 = \"9\"; print; next }} {{ print }}' /data/smith/smith_kr_et_al_2011_test_data/T-1.FinalReport.txt > calls/9.FinalReport.txt && awk '/^\\[Data\\]/ {{ print; state = 1; next }} state == 1 {{ print; state = 2; next }} state == 2 {{ if (++n % 50 != 0) print; next }} {{ print }}' /data/smith/smith_kr_et_al_2011_test_data/T-1.FinalReport.txt > calls/T-1.FinalReport.txt",
+  "awk 'NR == 8 {{ print \"9.FinalReport.txt\"; next }} {{ print }}' famT.wsl > famT2.wsl",
+  "perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt calls/ famT2.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT2.wsl -callDir calls/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -removeAIS -outputDir out",
 ]

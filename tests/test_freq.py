@@ -8,13 +8,21 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+from builders import markers_from
 from test_run import AUTOSOMAL, X_SITES, make_inputs, run_args
 from typer.testing import CliRunner
 
+from pylinkdatagen import founder_freqs
 from pylinkdatagen.cli import app
-from pylinkdatagen.founder_freqs import HEADER, FounderCounts, founder_counts
+from pylinkdatagen.founder_freqs import (
+    HEADER,
+    FounderCounts,
+    founder_counts,
+    write_allele_freqs,
+)
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.model import Genotypes, SampleMap
+from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
+from pylinkdatagen.selection import OrderedMarkers, sort_markers
 
 PEDIGREE = pl.DataFrame(
     {
@@ -384,3 +392,80 @@ def test_plink_2_skips_markers_with_one_allele_when_reading_the_ped_directly(
     # Assert
     assert code == 0, plink.said["direct"]
     assert "mismatching allele" in plink.said["direct"]
+
+
+def legacy_ordered() -> OrderedMarkers:
+    """Three legacy Illumina markers whose probe IDs differ from their rs names."""
+    pos = [1000, 2000, 3000]
+    columns = {
+        "id": ["rs1", "rs2", "rs3"],
+        "rsid": ["probe1", "probe2", "probe3"],
+        "chrom": ["1", "1", "X"],
+        "pos": pos,
+        "cm": [0.5, 1.0, 2.0],
+        "pos_text": [str(p) for p in pos],
+        "cm_text": ["0.5", "1", "2"],
+        "snp_type": ["[A/G]"] * 3,
+        "ALL": [0.25, 0.5, 0.75],
+        "ALL_text": ["0.25", "0.5", "0.75"],
+    }
+    markers = markers_from(columns, AnnotationFormat.ILLUMINA_LEGACY, "A")
+    return sort_markers(markers)
+
+
+@pytest.mark.divergence(48)
+def test_allele_freqs_name_legacy_markers_by_rs_name_with_founder_counts(
+    tmp_path: Path,
+) -> None:
+    # Arrange: r997 prints the probe ID and finds no counts; the port prints the rs
+    # name and the counts of the two genotyped founders (P1 male, P2 female)
+    ordered = legacy_ordered()
+    counts = counts_for([[0, 1, 1], [2, 2, 0], [0, 2, 0]], [False, False, True])
+
+    # Act
+    write_allele_freqs(tmp_path / "a.txt", ordered, counts, "ALL")
+
+    # Assert
+    rows = rows_of(tmp_path / "a.txt")
+    assert [r[1] for r in rows] == ["rs1", "rs2", "rs3"]
+    assert [r[6:10] for r in rows] == [
+        ["3", "1", "1", "0"],
+        ["0", "0", "4", "0"],
+        ["1", "0", "2", "0"],
+    ]
+    assert [r[5] for r in rows] == ["0.7500", "0.0000", "0.3333"]
+
+
+def test_allele_freqs_lines_do_not_depend_on_the_chunk_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    ordered = legacy_ordered()
+    counts = counts_for([[0, 1, 1], [2, 2, 0], [0, 2, 0]], [False, False, True])
+    write_allele_freqs(tmp_path / "whole.txt", ordered, counts, "ALL")
+
+    # Act
+    monkeypatch.setattr(founder_freqs, "CHUNK", 1)
+    write_allele_freqs(tmp_path / "chunks.txt", ordered, counts, "ALL")
+
+    # Assert
+    assert (tmp_path / "chunks.txt").read_bytes() == (
+        tmp_path / "whole.txt"
+    ).read_bytes()
+
+
+def test_run_json_records_whether_freq_was_given(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+
+    # Act
+    first = CliRunner().invoke(app, run_args(inputs))
+    plain = json.loads((inputs["out"] / "run.json").read_text())
+    second = CliRunner().invoke(app, run_args(inputs, "--freq"))
+    asked = json.loads((inputs["out"] / "run.json").read_text())
+
+    # Assert
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
+    assert plain["founder_frequencies"] is False
+    assert asked["founder_frequencies"] is True

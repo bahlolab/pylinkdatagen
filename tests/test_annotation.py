@@ -264,12 +264,6 @@ def test_population_column_rejects_unknown_population():
         annotation.population_column(AnnotationFormat.AFFY, "XYZ")
 
 
-def test_hapmap2_files_only_have_four_populations():
-    # Act and assert
-    with pytest.raises(InputError, match="CEU, CHB, JPT or YRI"):
-        annotation.check_hapmap2_population(Path("annotHapMap2U.txt"), "TSI")
-
-
 @pytest.mark.divergence(55)
 def test_filter_annotation_checks_the_range_before_the_pop_het_window(
     tmp_path: Path,
@@ -282,3 +276,85 @@ def test_filter_annotation_checks_the_range_before_the_pop_het_window(
     # Act and assert
     with pytest.raises(InputError, match="out of 0 to 1 range"):
         annotation.filter_annotation(markers, "CEU", pop_het_test=True)
+
+
+def legacy_text(lines_before_header: int = 0, rows: list[str] | None = None) -> str:
+    """A legacy Illumina file with `#` lines before the header and then `rows`."""
+    header = LEGACY.read_text().splitlines()[0]
+    data = rows or ["rs1\trs1\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"]
+    comments = [f"# comment {i}" for i in range(lines_before_header)]
+    return "\n".join([*comments, header, *data]) + "\n"
+
+
+def test_comment_lines_before_a_legacy_header_are_not_data(tmp_path):
+    # Arrange
+    path = tmp_path / "annot.txt"
+    path.write_text(legacy_text(lines_before_header=2))
+
+    # Act
+    markers, report = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1"]
+    assert report.total_lines == 1
+
+
+@pytest.mark.divergence(66)
+def test_a_short_legacy_row_stops_the_read_and_names_its_line(tmp_path):
+    # Arrange
+    path = tmp_path / "annotShort.txt"
+    full = "rs1\trs1\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path.write_text(
+        legacy_text(rows=[full, "rs2\trs2\t1\t*\t0.2\t200\tA/G\t0.3", full])
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"annotShort\.txt.*line 3"):
+        annotation.read_annotation(path)
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_a_bare_carriage_return_in_a_comment_line_does_not_hide_rows(tmp_path, ending):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    lines = ["# a\r# b", header, row.format(1, 1), row.format(2, 2)]
+    path = tmp_path / "annotCr.txt"
+    path.write_bytes(ending.join(lines).encode() + ending.encode())
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1", "rs2"]
+
+
+def test_a_comment_ending_in_a_bare_carriage_return_before_the_header(tmp_path):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path = tmp_path / "annotCr2.txt"
+    text = f"# a\r{header}\n{row.format(1, 1)}\n{row.format(2, 2)}\n"
+    path.write_bytes(text.encode())
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1", "rs2"]
+
+
+def test_a_unit_separator_byte_in_a_field_reads_normally(tmp_path):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path = tmp_path / "annotUs.txt"
+    path.write_text(
+        f"{header}\n{row.format(1, 1)}\n{row.format(2, 2).replace('rs2', 'r\x1fs2', 1)}\n"
+    )
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame.height == 2

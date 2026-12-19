@@ -207,7 +207,9 @@ def v2_array_annotation(
     in_run = in_regions(frame, regions) if regions else frame
     # The range check reads the stored frequencies of every row a run can use, so its
     # message quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(on_chromosomes(in_run, AUTOSOMES_AND_X), pop)
+    used = on_chromosomes(in_run, AUTOSOMES_AND_X)
+    reject_bottom_strand(path, used)
+    check_frequency_range(used, pop)
     converted = allele_a_frequencies(markers.with_frame(frame), header)
     positions = position_table(filter_maf(converted.frame, pop, min_maf, max_maf))
     if regions:
@@ -278,6 +280,17 @@ def warn_if_rsid_differs(
         FinalReportWarning,
         stacklevel=2,
     )
+
+
+def reject_bottom_strand(path: Path, frame: pl.DataFrame) -> None:
+    """Stop on a `topbot` of B: a version-2 file must hold Top-strand alleles."""
+    bottom = frame.filter(pl.col("topbot") == "B")
+    if bottom.height:
+        raise InputError(
+            f"{path}: SNP {bottom['id'][0]} has a topbot value of B ({bottom.height} "
+            "rows in all). A version-2 array annotation must give its alleles on "
+            "the Top strand; complement them and remove the topbot column."
+        )
 
 
 def require_a_first(frame: pl.DataFrame) -> None:

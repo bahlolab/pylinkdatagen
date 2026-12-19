@@ -320,17 +320,22 @@ def deletion_spans(
     return spans
 
 
+def cells_of(rows: np.ndarray, out: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Open-mesh index of `rows` by `out`, as `np.ix_` gives for integer arrays, faster."""
+    return rows[:, None], out[None, :]
+
+
 def store(
     matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, calls: np.ndarray
 ) -> None:
     """Write calls for the given annotation rows and output sample columns."""
-    matrix.alt[np.ix_(rows, out)] = calls
+    matrix.alt[cells_of(rows, out)] = calls
     mark_seen(matrix, rows, out)
 
 
 def mark_seen(matrix: CallMatrix, rows: np.ndarray, out: np.ndarray) -> None:
     """Record that these calls were observed, so they are never treated as absent."""
-    cells = np.ix_(rows, out)
+    cells = cells_of(rows, out)
     claim_calls(matrix, cells)
     matrix.seen[cells] = True
 
@@ -358,7 +363,7 @@ def flag_unusable(
     matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, flagged: np.ndarray
 ) -> int:
     """Mark the flagged samples' calls at `rows` unusable; return how many are new."""
-    cells = np.ix_(rows, out)
+    cells = cells_of(rows, out)
     before = matrix.unusable[cells]
     new = flagged[None, :] & ~before
     matrix.unusable[cells] = before | new
@@ -421,7 +426,7 @@ def ref_only_calls(
         return
     matrix.report.ref_only_matched += 1
     rows = sites.row[i : i + 1]
-    cells = np.ix_(rows, out)
+    cells = cells_of(rows, out)
     calls = missing_unless(passing, ref_copies(gt))
     matrix.report.other_allele_calls += flag_unusable(matrix, rows, out, carriers(gt))
     keep = ~matrix.snp_stored[cells]
@@ -458,8 +463,151 @@ def site_calls(
     calls = missing_unless(passing, alt_copies(gt, alt_index))
     report.failed_calls += int((~passing).sum())
     store(matrix, row, out, calls[None, :])
-    matrix.snp_stored[np.ix_(row, out)] = True
+    matrix.snp_stored[cells_of(row, out)] = True
     report.sites_called += 1
+
+
+NO_SITE = -1
+# A depth or quality that passes any threshold, for a record lacking the field.
+PASSES_ANY = np.iinfo(np.int32).max
+# Most calls held before a batch is written, and most array cells it may hold.
+BATCH_RECORDS = 4_096
+BATCH_CELLS = 2_000_000
+
+
+def plain_site(variant: Variant, sites: SiteIndex) -> int | None:
+    """Index of the one annotation site at a plain SNP-style record's POS, else None.
+
+    A plain record has a one-base REF, no symbolic ALT and a passing FILTER, so it
+    only calls the site at its POS. `NO_SITE` means no annotation site is there.
+    """
+    ref, alts = variant.REF, variant.ALT
+    if len(ref) != 1 or any(alt.startswith("<") for alt in alts):
+        return None
+    if classify_record(ref, alts) is not RecordKind.SITE:
+        return None
+    pos = variant.POS
+    lo = int(np.searchsorted(sites.pos, pos, side="left"))
+    if lo == sites.pos.size or sites.pos[lo] != pos:
+        return NO_SITE
+    if lo + 1 < sites.pos.size and sites.pos[lo + 1] == pos:
+        return None
+    return lo
+
+
+@dataclass
+class SiteBatch:
+    """Plain SNP-style calls held back so one set of array operations writes them all.
+
+    The records held call distinct annotation sites, so writing them together gives
+    the same matrix as writing them one by one. Any other record is read with
+    `read_record` after `flush`, which keeps the file's order.
+    """
+
+    matrix: CallMatrix
+    columns: np.ndarray
+    out: np.ndarray
+    filters: VcfFilters
+    limit: int
+    anywhere: np.ndarray
+    rows: list[int] = field(default_factory=list)
+    alt_index: list[int] = field(default_factory=list)
+    genotypes: list[np.ndarray] = field(default_factory=list)
+    depths: list[np.ndarray] = field(default_factory=list)
+    qualities: list[np.ndarray] = field(default_factory=list)
+    held: set[int] = field(default_factory=set)
+    rejected: np.ndarray | None = None
+    """The genotype array of the record `take` last turned down, if it built one."""
+
+    @classmethod
+    def start(
+        cls,
+        matrix: CallMatrix,
+        columns: np.ndarray,
+        out: np.ndarray,
+        filters: VcfFilters,
+        file_samples: int,
+    ) -> "SiteBatch":
+        limit = max(1, min(BATCH_RECORDS, BATCH_CELLS // max(file_samples, 1)))
+        anywhere = np.full(file_samples, PASSES_ANY, np.int32)
+        return cls(matrix, columns, out, filters, limit, anywhere)
+
+    def take(self, variant: Variant, sites: SiteIndex) -> bool:
+        """Hold a plain record's calls, or note it needs none; False for any other record."""
+        self.rejected = None
+        i = plain_site(variant, sites)
+        if i is None or not record_passes(variant, self.filters):
+            return False
+        if i == NO_SITE:
+            return True
+        row = int(sites.row[i])
+        alts = [alt.upper() for alt in variant.ALT]
+        if (
+            variant.REF.upper() != sites.ref[i]
+            or sites.alt[i] not in alts
+            or row in self.held
+        ):
+            return False
+        genotypes = variant.genotype.array()
+        if genotypes.shape[1] != 3:
+            self.rejected = genotypes
+            return False
+        self.hold(row, alts.index(sites.alt[i]) + 1, genotypes, variant)
+        return True
+
+    def hold(
+        self, row: int, alt_index: int, genotypes: np.ndarray, variant: Variant
+    ) -> None:
+        self.rows.append(row)
+        self.held.add(row)
+        self.alt_index.append(alt_index)
+        self.genotypes.append(genotypes)
+        if self.filters.min_dp > 0:
+            depth = call_depth(variant)
+            self.depths.append(self.anywhere if depth is None else depth[:, 0])
+        if self.filters.min_gq > 0:
+            quality = variant.format("GQ")
+            self.qualities.append(self.anywhere if quality is None else quality[:, 0])
+        if len(self.rows) >= self.limit:
+            self.flush()
+
+    def passing(self) -> np.ndarray:
+        """Records by samples: whether each call meets the depth and quality limits."""
+        keep = np.ones((len(self.rows), self.columns.size), dtype=bool)
+        if self.depths:
+            keep &= np.stack(self.depths)[:, self.columns] >= self.filters.min_dp
+        if self.qualities:
+            keep &= np.stack(self.qualities)[:, self.columns] >= self.filters.min_gq
+        return keep
+
+    def calls(self, passing: np.ndarray) -> np.ndarray:
+        """ALT copies per held record and sample, missing where unusable or failing."""
+        pair = np.stack(self.genotypes)[:, self.columns, :2]
+        first = pair[..., 0]
+        second = np.where(pair[..., 1] == HAPLOID_PAD, first, pair[..., 1])
+        wanted = np.asarray(self.alt_index)[:, None]
+        hits = (first == wanted).astype(np.int8) + (second == wanted)
+        usable = ((first == 0) | (first == wanted)) & (
+            (second == 0) | (second == wanted)
+        )
+        return missing_unless(usable & passing, hits)
+
+    def flush(self) -> None:
+        """Write the held calls into the matrix, as `site_calls` does for each record."""
+        if not self.rows:
+            return
+        matrix, report = self.matrix, self.matrix.report
+        passing = self.passing()
+        calls = self.calls(passing)
+        cells = cells_of(np.asarray(self.rows), self.out)
+        matrix.alt[cells] = calls
+        claim_calls(matrix, cells)
+        matrix.seen[cells] = True
+        matrix.snp_stored[cells] = True
+        report.failed_calls += int((~passing).sum())
+        report.sites_called += len(self.rows)
+        self.rows, self.alt_index, self.held = [], [], set()
+        self.genotypes, self.depths, self.qualities = [], [], []
 
 
 def read_record(
@@ -469,8 +617,12 @@ def read_record(
     out: np.ndarray,
     filters: VcfFilters,
     matrix: CallMatrix,
+    batch: SiteBatch | None = None,
 ) -> None:
-    """Fill in calls from one record at the annotation sites it covers or deletes."""
+    """Fill in calls from one record at the annotation sites it covers or deletes.
+
+    A `batch` of held calls is written first once the record is known to change the matrix.
+    """
     ref, alts = variant.REF, variant.ALT
     kind = classify_record(ref, alts)
     end = variant.end if kind is RecordKind.BLOCK else variant.POS
@@ -479,6 +631,10 @@ def read_record(
     deletions = deletion_spans(variant, kind, ref, alts, sites)
     if not at_site and not deletions:
         return
+    genotypes = None
+    if batch is not None:
+        batch.flush()
+        genotypes = batch.rejected
     if not record_passes(variant, filters):
         if at_site:
             matrix.report.failed_filter += 1
@@ -490,7 +646,9 @@ def read_record(
             mark_seen(matrix, sites.row[span], out)
         if not deletions:
             return
-    gt = allele_columns(variant.genotype.array()[columns])
+    if genotypes is None:
+        genotypes = variant.genotype.array()
+    gt = allele_columns(genotypes[columns])
     passing = passing_calls(variant, columns, filters)
     if deletions:
         deletion_calls(matrix, sites, deletions, out, gt, passing)
@@ -857,6 +1015,7 @@ def read_file(
         if evidence
         else None
     )
+    batch = SiteBatch.start(matrix, columns, out, usable, len(vcf.samples))
     for variant in records(vcf, path, set(index)):
         matrix.report.records += 1
         chrom = bare_chrom(variant.CHROM)
@@ -866,10 +1025,12 @@ def read_file(
         if evidence and is_gvcf_record(variant):
             raise gvcf_error(path)
         chroms.add(chrom)
-        read_record(variant, sites, columns, out, usable, matrix)
+        if not batch.take(variant, sites):
+            read_record(variant, sites, columns, out, usable, matrix, batch)
         guard.see()
         if tracker:
             tracker.see(variant, chrom)
+    batch.flush()
     guard.check()
     if tracker:
         tracker.finish()

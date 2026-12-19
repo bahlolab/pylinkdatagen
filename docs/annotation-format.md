@@ -94,7 +94,7 @@ An array annotation has no panel alleles: the columns `ref` and `alt` are presen
 
 `linkdatagen annot convert-legacy` and `linkdatagen run --finalreport` read one kind of file from the original Perl LINKDATAGEN: the legacy Illumina annotation, such as `annot610.txt`. No other original layout is accepted. The code can parse the Affymetrix and the universal (MPS) layouts, which the tests use to compare with the Perl, but both commands stop with an error on them.
 
-A legacy Illumina file is tab-separated and has one header line. The reader uses that line to recognise the layout, so its first field must be `Probe_set_ID` and one field must be named `SNP_type`. It reads the rows after it by position, not by name, The number of fields comes from the first data row. The reader stops if that number is not the number of columns below, or if a later row has more fields. A later row with fewer fields is accepted, and its missing fields are empty. The columns are, in this order:
+A legacy Illumina file is tab-separated and has one header line. The reader uses that line to recognise the layout, so its first field must be `Probe_set_ID` and one field must be named `SNP_type`. It reads the rows after it by position, not by name, The number of fields comes from the first data row. The reader stops if that number is not the number of columns below, or if a later row has more fields. A later row with fewer fields also stops the read, and the message names the file and the line. Lines that start with `#` may come before the header line. The columns are, in this order:
 
 1. the probe ID (`rsid`, the name the reader gives this column);
 2. the rs name (`id`, the name the reader gives this column);
@@ -118,4 +118,4 @@ It writes the frequencies of allele B as one minus the source text, calculated i
 
 ## The columns `snp_type`, `strand` and `topbot`
 
-The builders do not write `snp_type`, `strand` or `topbot`, and a version-2 file needs none of them. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`. If a hand-made file has them, the reader keeps them as text, and a run does nothing with `snp_type` or `strand`. Do not give such a file `topbot` = `B`: a FinalReport run then complements the alleles of that marker, and the run either stops or loses the calls of that marker.
+The builders do not write `snp_type`, `strand` or `topbot`, and a version-2 file needs none of them. If a version-2 file lacks them, the reader fills them with `NA`, as it does for a missing `rsid`. If a hand-made file has them, the reader keeps them as text, and a run does nothing with `snp_type` or `strand`. A FinalReport run stops, and names the file and the first marker, if a marker that the run uses has `topbot` = `B` (a marker with no frequency for `--pop`, on Y or MT, with a non-rs name in a file that keeps only rs names, or outside `--regions` is not used), because a version-2 file must give its alleles on the Top strand.

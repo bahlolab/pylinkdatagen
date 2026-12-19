@@ -52,7 +52,6 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `does not have A as its first Top-strand allele` | Write the annotation with `annot convert-legacy` or `annot from-manifest`. |
 | `has a topbot value of B` | A version-2 annotation must give Top-strand alleles. Complement the alleles of those rows and remove the `topbot` column. |
 | `has fewer fields on line` | A legacy annotation row is short. Repair or remove that line of the file. |
-| `the only choice is the CEU, CHB, JPT or YRI` | An `annotHapMap2` file has frequencies for those four populations only. Give one of them to `--pop`. |
 
 Two warnings also need attention:
 

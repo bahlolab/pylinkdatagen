@@ -18,7 +18,6 @@ from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
     Regions,
     check_frequency_range,
-    check_hapmap2_population,
     dedupe_last,
     drop_indels_and_ambiguous,
     filter_annotation,
@@ -294,7 +293,6 @@ def legacy_array_annotation(
     The header names the build, which the annotation files do not state.
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
-    check_hapmap2_population(path, pop)
     markers, _ = read_annotation(path)
     usable_rows = usable(markers, pop).frame
     stop_if_regions_match_nothing(usable_rows, regions)

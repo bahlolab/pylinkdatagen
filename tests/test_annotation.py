@@ -264,12 +264,6 @@ def test_population_column_rejects_unknown_population():
         annotation.population_column(AnnotationFormat.AFFY, "XYZ")
 
 
-def test_hapmap2_files_only_have_four_populations():
-    # Act and assert
-    with pytest.raises(InputError, match="CEU, CHB, JPT or YRI"):
-        annotation.check_hapmap2_population(Path("annotHapMap2U.txt"), "TSI")
-
-
 @pytest.mark.divergence(55)
 def test_filter_annotation_checks_the_range_before_the_pop_het_window(
     tmp_path: Path,
@@ -317,3 +311,19 @@ def test_a_short_legacy_row_stops_the_read_and_names_its_line(tmp_path):
     # Act and assert
     with pytest.raises(InputError, match=r"annotShort\.txt.*line 3"):
         annotation.read_annotation(path)
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_a_bare_carriage_return_in_a_comment_line_does_not_hide_rows(tmp_path, ending):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    lines = ["# a\r# b", header, row.format(1, 1), row.format(2, 2)]
+    path = tmp_path / "annotCr.txt"
+    path.write_bytes(ending.join(lines).encode() + ending.encode())
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1", "rs2"]

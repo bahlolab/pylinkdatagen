@@ -15,7 +15,7 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation_v2 import MAGIC
-from pylinkdatagen.io.compressed import open_text, read_text, read_tsv
+from pylinkdatagen.io.compressed import open_binary, open_text, read_text, read_tsv
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     TEXT_SUFFIX,
@@ -30,7 +30,6 @@ CHIPS = {
     "i": ("370", "610", "660", "Cyto12", "OmniEx", "1m", "HapMap2U", "HapMap3U"),
     "m": ("HapMap2U", "HapMap3U"),
 }
-HAPMAP2_POPULATIONS = ("CEU", "CHB", "JPT", "YRI")
 # 0-based file column of the first (CEU) frequency, for r997's -popCol.
 FIRST_FREQ_COLUMN = {
     AnnotationFormat.AFFY: 6,
@@ -156,10 +155,14 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
 
 
 def header_line_count(path: Path) -> int:
-    """Lines up to and including the header line `sniff_format` recognises."""
-    with open_text(path) as handle:
+    """Lines up to and including the header line `sniff_format` recognises.
+
+    Lines end at `\\n` only, as polars counts the lines it skips; `sniff_format` splits
+    on a bare `\\r` too, but only to find the same header line.
+    """
+    with open_binary(path) as handle:
         for number, line in enumerate(handle, start=1):
-            if not line.startswith("#") or line.startswith("#Probe_set_ID"):
+            if not line.startswith(b"#") or line.startswith(b"#Probe_set_ID"):
                 return number
     return 1
 
@@ -301,15 +304,6 @@ def population_column(
     if pop not in HAPMAP_POPULATIONS:
         raise InputError(f"The population {pop} is not known by LINKDATAGEN")
     return pop
-
-
-def check_hapmap2_population(path: Path, pop: str) -> None:
-    """HapMap2 universal files only have CEU, CHB, JPT and YRI frequencies."""
-    if "annotHapMap2" in path.name and pop not in HAPMAP2_POPULATIONS:
-        raise InputError(
-            "For MPS data, currently the only choice is the CEU, CHB, JPT or YRI for "
-            "HapMap2 data."
-        )
 
 
 def has_rs_id() -> pl.Expr:

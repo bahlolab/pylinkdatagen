@@ -2110,12 +2110,12 @@ def test_a_version_2_topbot_t_is_not_a_stop(inputs: dict[str, Path]) -> None:
     assert result.exit_code == 0, result.output
 
 
-def test_a_legacy_hapmap2u_annotation_with_another_population_is_a_stop(
-    inputs: dict[str, Path],
+def test_a_universal_hapmap2u_annotation_is_refused_for_any_population(
+    inputs: dict[str, Path], tmp_path: Path
 ) -> None:
     # Arrange
-    hapmap2 = inputs["annot"].with_name("annotHapMap2U.txt")
-    write_annotation(hapmap2)
+    hapmap2 = tmp_path / "annotHapMap2U.txt"
+    hapmap2.write_text("# Minimum LINKDATAGEN revision 1\nrs1\t1\n")
     inputs["annot"] = hapmap2
     args = run_args(inputs, *OPTIONS)
     args[args.index("--pop") + 1] = "TSI"
@@ -2125,17 +2125,4 @@ def test_a_legacy_hapmap2u_annotation_with_another_population_is_a_stop(
 
     # Assert
     assert isinstance(result.exception, InputError)
-    assert "CEU, CHB, JPT or YRI" in str(result.exception)
-
-
-def test_a_legacy_hapmap2u_annotation_with_ceu_runs(inputs: dict[str, Path]) -> None:
-    # Arrange
-    hapmap2 = inputs["annot"].with_name("annotHapMap2U.txt")
-    write_annotation(hapmap2)
-    inputs["annot"] = hapmap2
-
-    # Act
-    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
-
-    # Assert
-    assert result.exit_code == 0, result.output
+    assert "is not an array annotation for --finalreport" in str(result.exception)

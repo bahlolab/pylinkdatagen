@@ -20,16 +20,22 @@ shared and only the build, marker panel and genetic map differ:
 
 `vcf` writes a GRCh38 VCF of the r997 calls at sites where the lifted position and
 alleles (complemented when the annotation or the chain is on the minus strand) match
-the GRCh38 annotation, and a table of every lifted marker. `lods` adds the affection
+the annotation, and a table of every lifted marker (with alleles A and B on the
+forward strand of the port's build). Without `--chain`, the positions stay on hg19 and
+`--grch38` names a GRCh37 annotation, so only the marker panel and the genetic map
+differ. When the annotation has a `##build=` line, `vcf` stops if it says GRCh38
+without `--chain` or GRCh37 with `--chain`. `lods` adds the affection
 status from the pedigree to each autosome's MERLIN files and runs MERLIN with a fully
 penetrant model and a disease allele frequency of 0.0001. `compare` places both LOD
-curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
+curves in the port's coordinates and compares their maxima and the intervals within 0.1
 of each maximum.
 
 `scripts/annotation/lod_check_smith.sbatch` runs the whole check on a Slurm cluster.
 """
 
 import argparse
+import gzip
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -39,9 +45,18 @@ from liftover import ChainFile
 
 BASES, COMPLEMENTS = ["A", "C", "G", "T"], ["T", "G", "C", "A"]
 MODELS = {"recessive": "0.0,0.0,1.0", "dominant": "0.0,1.0,1.0"}
+MINUS_INFINITY = ["-inf", "-infinity"]
 DISEASE_FREQ = "0.0001"
 PEAK_MARGIN = 0.1
 AUTOSOMES = [str(c) for c in range(1, 23)]
+BUILD_ALIASES = {
+    "grch37": "GRCh37",
+    "hg19": "GRCh37",
+    "b37": "GRCh37",
+    "hs37": "GRCh37",
+    "grch38": "GRCh38",
+    "hg38": "GRCh38",
+}
 
 
 def read_hg19(path: Path) -> pl.DataFrame:
@@ -73,8 +88,17 @@ def read_calls(path: Path, ws: Path, ped: Path) -> pl.DataFrame:
     )
 
 
-def lift(frame: pl.DataFrame, chain: Path) -> pl.DataFrame:
-    """Add GRCh38 chromosome, position and strand; rows that do not lift are dropped."""
+def lift(frame: pl.DataFrame, chain: Path | None) -> pl.DataFrame:
+    """Add GRCh38 chromosome, position and strand; rows that do not lift are dropped.
+
+    Without a chain the calls stay on hg19: each marker keeps its position.
+    """
+    if chain is None:
+        return frame.with_columns(
+            chrom38=pl.col("chrom"),
+            pos38=pl.col("pos").cast(pl.Int64),
+            chain_strand=pl.lit("+"),
+        )
     lifter = ChainFile(str(chain), "hg19", "hg38", one_based=True)
     hits = [lifter[f"chr{c}"][p] for c, p in zip(frame["chrom"], frame["pos"])]
     unique = [h[0] if len(h) == 1 else (None, None, None) for h in hits]
@@ -182,8 +206,55 @@ def vcf_lines(matched: pl.DataFrame, samples: list[str]) -> list[str]:
     return header + records
 
 
+def canonical_build(text: str) -> str | None:
+    """`GRCh37` or `GRCh38` for a build name or alias (`hg38`, `GRCh38.p14`), else None.
+
+    The aliases are those of `pylinkdatagen.chromosomes.canonical_build`; case and a
+    patch suffix do not matter.
+    """
+    found = re.match(r"[a-z]+\d+", text.strip().lower())
+    return BUILD_ALIASES.get(found[0]) if found else None
+
+
+def annotation_build(path: Path) -> str | None:
+    """The build named in the `##build=` line of a version-2 annotation, or None.
+
+    The name is turned to `GRCh37` or `GRCh38`; an unknown name gives None. The file
+    can be gzip or plain text. Only the leading `##` lines are read.
+    """
+    with open(path, "rb") as raw:
+        gzipped = raw.read(2) == b"\x1f\x8b"
+    with gzip.open(path, "rt") if gzipped else open(path) as handle:
+        for line in handle:
+            if not line.startswith("##"):
+                return None
+            if line.startswith("##build="):
+                return canonical_build(line.removeprefix("##build="))
+    return None
+
+
+def check_build_matches_chain(build: str | None, chain: Path | None) -> None:
+    """Stop when the annotation's build does not fit the use of `--chain`."""
+    if build is None and chain is None:
+        raise SystemExit(
+            "the build of the annotation is not known: give --chain for a GRCh38 "
+            "annotation, or add a ##build=GRCh37 line to a GRCh37 annotation"
+        )
+    if build == "GRCh38" and chain is None:
+        raise SystemExit(
+            "the annotation is GRCh38, so hg19 positions would not match it: "
+            "give --chain, or a GRCh37 annotation"
+        )
+    if build == "GRCh37" and chain is not None:
+        raise SystemExit(
+            "the annotation is GRCh37 and --chain lifts to GRCh38: "
+            "drop --chain, or give a GRCh38 annotation"
+        )
+
+
 def write_vcf(args: argparse.Namespace) -> None:
     """Lift r997's hg19 calls to GRCh38 and write them as a VCF."""
+    check_build_matches_chain(annotation_build(args.grch38), args.chain)
     calls = read_calls(args.calls, args.ws, args.ped)
     samples = calls.columns[1:]
     markers = read_hg19(args.hg19).join(calls, on="rs", how="inner")
@@ -191,7 +262,7 @@ def write_vcf(args: argparse.Namespace) -> None:
     sites = read_grch38_sites(args.grch38, AUTOSOMES + ["X"])
     matched = match_sites(lifted, sites)
     args.out.write_text("\n".join(vcf_lines(matched, samples)) + "\n")
-    lifted.select("rs", "chrom", "pos", "chrom38", "pos38").write_csv(
+    lifted.select("rs", "chrom", "pos", "chrom38", "pos38", "a38", "b38").write_csv(
         args.lifted, separator="\t"
     )
     print(
@@ -256,13 +327,18 @@ def run_merlin(stem: Path, work: Path, model: Path) -> Path:
 
 
 def read_lods(table: Path) -> pl.DataFrame:
-    """Chromosome, cM, marker and LOD from a MERLIN parametric table."""
+    """Chromosome, cM, marker and LOD from a MERLIN parametric table.
+
+    MERLIN's text for minus infinity (`-INF` or `-INFINITY`) becomes `-inf`.
+    """
     frame = pl.read_csv(table, separator="\t", infer_schema=False)
     return frame.select(
         chrom=pl.col("CHR"),
         cm=pl.col("POS").cast(pl.Float64),
         marker=pl.col("LABEL"),
-        lod=pl.col("LOD").cast(pl.Float64, strict=False),
+        lod=pl.when(pl.col("LOD").str.to_lowercase().is_in(MINUS_INFINITY))
+        .then(pl.lit(float("-inf")))
+        .otherwise(pl.col("LOD").cast(pl.Float64, strict=False)),
     )
 
 
@@ -363,18 +439,18 @@ def compare(args: argparse.Namespace) -> None:
         f"## Family {args.family}",
         "",
         (
-            f"Markers: hg19 r997 {hg19.height}, GRCh38 port {grch38.height}. "
-            f"Maximum LOD: hg19 {max19:.3f}, GRCh38 {max38:.3f}."
+            f"Markers: r997 {hg19.height}, port {grch38.height}. "
+            f"Maximum LOD: r997 {max19:.3f}, port {max38:.3f}."
         ),
         "",
         (
             f"Peaks within {PEAK_MARGIN} of the maximum cover {span_bp(peaks19):,} bp "
-            f"(hg19, in GRCh38 coordinates) and {span_bp(peaks38):,} bp (GRCh38); "
+            f"(r997, in the port's coordinates) and {span_bp(peaks38):,} bp (port); "
             f"{both:,} bp are shared (Jaccard {both / union if union else 1:.3f})."
         ),
         "",
     ]
-    for name, peaks in (("hg19 r997", peaks19), ("GRCh38 port", peaks38)):
+    for name, peaks in (("r997", peaks19), ("port", peaks38)):
         lines += [
             f"{name} peaks of 1 Mb or more:",
             "",
@@ -392,8 +468,11 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("vcf", help="Lift r997 hg19 calls to a GRCh38 VCF.")
-    for flag in ("calls", "ws", "ped", "hg19", "grch38", "chain", "out", "lifted"):
+    for flag in ("calls", "ws", "ped", "hg19", "grch38", "out", "lifted"):
         v.add_argument(f"--{flag}", type=Path, required=True)
+    v.add_argument(
+        "--chain", type=Path, help="hg19 to GRCh38 chain; omit to stay on hg19."
+    )
     v.set_defaults(func=write_vcf)
     lo = sub.add_parser("lods", help="Run parametric MERLIN on every autosome.")
     lo.add_argument("--merlin", type=Path, required=True)

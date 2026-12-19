@@ -46,6 +46,7 @@ cd "$w"
 
 REFURL=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/phase2_reference_assembly_sequence
 REFSIZE=892326179
+REFSHA=e9157e19a95e01dfc47080b5b6aa559c861de90b9934c2ea7c49cd5ec49e0285
 # The public S3 copy of the 1000 Genomes FTP tree; the EBI server holds the same files at
 # http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/phase3/data but drops long reads.
 BAMURL="${BAMURL:-https://1000genomes.s3.amazonaws.com/phase3/data}"
@@ -66,8 +67,11 @@ if [ "$CASE" = prep ]; then
         rm -f ref/hs37d5.fa.gz
         exit 1
     }
-    sha256sum ref/hs37d5.fa.gz > ref/hs37d5.fa.gz.sha256
-    cat ref/hs37d5.fa.gz.sha256
+    echo "$REFSHA  ref/hs37d5.fa.gz" | sha256sum -c - || {
+        echo "hs37d5.fa.gz has a wrong SHA-256; removing it so that the next run downloads it again" >&2
+        rm -f ref/hs37d5.fa.gz
+        exit 1
+    }
     samtools faidx ref/hs37d5.fa.gz 22:16050000-16050100 | awk 'NR <= 2'
     uv run "$SRC/scripts/oracle_vcf.py" annot --annot "$ANNOT37" --pop CEU --regions 22,X \
         --out annot

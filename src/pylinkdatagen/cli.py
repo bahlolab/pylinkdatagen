@@ -318,6 +318,7 @@ def annot_from_manifest(
     )
     from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.errors import InputError
+    from pylinkdatagen.io.output import part_path
 
     canonical = canonical_build(build)
     if canonical not in ("GRCh37", "GRCh38"):
@@ -334,8 +335,13 @@ def annot_from_manifest(
     ]
     check_phase3_deletions(phase3_deletions, panel_vcf)
     check_output_file(out, "--out", inputs)
+    staging = [part_path(out), part_path(part_path(out))]
+    if any(p.resolve() == s.resolve() for p in inputs for s in staging):
+        raise typer.BadParameter(
+            "an input file has the name of the staging file", param_hint="--out"
+        )
     if report is not None:
-        check_output_file(report, "--report", [*inputs, out])
+        check_output_file(report, "--report", [*inputs, out, *staging])
     try:
         require_gzip_name(out)
     except InputError as error:

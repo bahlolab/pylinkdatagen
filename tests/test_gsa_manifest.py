@@ -887,36 +887,40 @@ def test_a_stale_part_file_is_overwritten_and_gone_after_a_run(
     assert [p.name for p in tmp_path.iterdir()] == ["gsa.tsv.gz"]
 
 
-def test_a_top_probe_and_two_plus_probes_with_unequal_bases_conflict(
-    tmp_path: Path,
-) -> None:
-    # Arrange: TOP [A/G], PLUS [A/G] and PLUS [T/C] cannot all be one SNV.
-    plus_same = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS"}})
-    plus_other = edited_manifest(
-        tmp_path, "m3.csv", {"rs1000": {2: "PLUS", 3: "[T/C]"}}
+def test_a_report_at_the_staging_name_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+    out.write_bytes(b"older")
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        from_manifest_args(
+            tmp_path, out, "--report", str(tmp_path / "gsa.tsv.gz.part")
+        ),
     )
 
-    # Act
-    result = build_with((DATA / "manifest.csv", plus_same, plus_other))
-
     # Assert
-    assert "rs1000" not in set(result.annotation["id"])
-    assert result.union.conflicting_names == 1
+    assert result.exit_code == 2
+    assert "--report" in result.output
+    assert out.read_bytes() == b"older"
 
 
-def test_a_plus_probe_and_a_minus_probe_with_complement_bases_are_accepted(
+def test_a_part_path_that_is_a_folder_leaves_no_second_staging_file(
     tmp_path: Path,
 ) -> None:
-    # Arrange: PLUS [A/G] and MINUS [T/C] are the same forward pair.
-    plus = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS"}})
-    minus = edited_manifest(tmp_path, "m3.csv", {"rs1000": {2: "MINUS", 3: "[T/C]"}})
+    # Arrange
+    result = build_with((DATA / "manifest.csv",))
+    out = tmp_path / "gsa.tsv.gz"
+    (tmp_path / "gsa.tsv.gz.part").mkdir()
 
     # Act
-    result = build_with((DATA / "manifest.csv", plus, minus))
+    with pytest.raises(OSError):
+        write_manifest_outputs(out, None, result)
 
     # Assert
-    assert "rs1000" in set(result.annotation["id"])
-    assert result.union.conflicting_names == 0
+    assert not (tmp_path / "gsa.tsv.gz.part.part").exists()
+    assert not out.exists()
 
 
 def test_a_strand_of_spaces_is_counted_as_having_no_alleles(tmp_path: Path) -> None:

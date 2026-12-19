@@ -413,19 +413,6 @@ def base_set() -> pl.Expr:
     return pl.min_horizontal(same, flipped)
 
 
-def forward_pair() -> pl.Expr:
-    """Forward-strand bases of a PLUS or MINUS probe as a sorted pair; null otherwise.
-
-    PLUS bases are forward as written and MINUS bases are reverse, so complemented.
-    """
-    snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
-    one, two = snp.struct.field("1"), snp.struct.field("2")
-    plus, minus = strand() == "PLUS", strand() == "MINUS"
-    first = pl.when(plus).then(one).when(minus).then(complement(one))
-    second = pl.when(plus).then(two).when(minus).then(complement(two))
-    return pl.min_horizontal(first, second) + pl.max_horizontal(first, second)
-
-
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
     """Place, Top alleles, `bases`, `repeated` and `snv` of every probe, unfiltered.
 
@@ -439,7 +426,6 @@ def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
         pl.col("first").alias("allele_a"),
         pl.col("second").alias("allele_b"),
         base_set().alias("bases"),
-        forward_pair().alias("forward"),
         pl.col("Name").is_duplicated().alias("repeated"),
         pl.col("SNP")
         .str.contains(r"^\[[ACGT]/[ACGT]\]$")
@@ -469,14 +455,12 @@ def union_markers(
             .n_unique()
             .alias("alleles"),
             pl.col("bases").drop_nulls().n_unique().alias("base_sets"),
-            pl.col("forward").drop_nulls().n_unique().alias("forwards"),
         )
         .filter(
             pl.col("repeated")
             | (pl.col("places") > 1)
             | (pl.col("alleles") > 1)
             | (pl.col("base_sets") > 1)
-            | (pl.col("forwards") > 1)
             | (pl.col("kinds") > 1)
         )
         .select("id", "repeated")

@@ -1,6 +1,7 @@
 """Messages and files written by the `annot` commands."""
 
 import json
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 
@@ -109,5 +110,7 @@ def write_manifest_outputs(
         part.replace(out)
     finally:
         # The annotation writer stages its own file beside `part`.
-        part.unlink(missing_ok=True)
-        part_path(part).unlink(missing_ok=True)
+        with suppress(OSError):
+            part.unlink(missing_ok=True)
+        with suppress(OSError):
+            part_path(part).unlink(missing_ok=True)

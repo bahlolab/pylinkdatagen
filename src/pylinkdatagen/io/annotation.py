@@ -15,7 +15,13 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation_v2 import MAGIC
-from pylinkdatagen.io.compressed import open_binary, open_text, read_text, read_tsv
+from pylinkdatagen.io.compressed import (
+    open_binary,
+    open_text,
+    read_text,
+    read_tsv,
+    wrong_width_line,
+)
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     TEXT_SUFFIX,
@@ -30,6 +36,8 @@ CHIPS = {
     "i": ("370", "610", "660", "Cyto12", "OmniEx", "1m", "HapMap2U", "HapMap3U"),
     "m": ("HapMap2U", "HapMap3U"),
 }
+CHECK_BYTES = 64 * 1024 * 1024
+
 # 0-based file column of the first (CEU) frequency, for r997's -popCol.
 FIRST_FREQ_COLUMN = {
     AnnotationFormat.AFFY: 6,
@@ -157,38 +165,37 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
 def header_line_count(path: Path) -> int:
     """Lines up to and including the header line `sniff_format` recognises.
 
-    Lines end at `\\n` only, as polars counts the lines it skips; `sniff_format` splits
-    on a bare `\\r` too, but only to find the same header line.
+    The count is in `\\n` lines, as polars counts the lines it skips. `sniff_format`
+    also ends a line at a bare `\\r`, so each segment of a line is tested too.
     """
     with open_binary(path) as handle:
         for number, line in enumerate(handle, start=1):
-            if not line.startswith(b"#") or line.startswith(b"#Probe_set_ID"):
-                return number
+            for segment in line.split(b"\r"):
+                if not segment.strip(b"\n"):
+                    continue
+                if not segment.startswith(b"#") or segment.startswith(b"#Probe_set_ID"):
+                    return number
     return 1
 
 
-def stop_on_short_row(path: Path, frame: pl.DataFrame, skipped: int) -> None:
-    """Raise, naming the file and line, on a row with fewer fields than the first.
+def stop_on_short_row(path: Path, width: int, skipped: int) -> None:
+    """Raise, naming the file and line, on a row whose field count is not `width`.
 
-    The lines are read again whole, because an empty field and a missing one both
-    read as null in `frame`.
+    The raw lines are checked, because an empty field and a missing one both read as
+    null in the frame.
     """
-    lines = read_tsv(
-        path,
-        has_header=False,
-        skip_rows=skipped,
-        separator="\x1f",
-        new_columns=["line"],
-    )
-    short = lines.with_row_index().filter(
-        pl.col("line").str.count_matches("\t") < frame.width - 1
-    )
-    if short.height:
-        line = short["index"][0] + skipped + 1
-        raise InputError(
-            f"Annotation file {path} has fewer fields on line {line} than on its "
-            "first data row."
-        )
+    seen = skipped
+    with open_binary(path) as handle:
+        for _ in range(skipped):
+            handle.readline()
+        while lines := handle.readlines(CHECK_BYTES):
+            bad = wrong_width_line(lines, width)
+            if bad is not None:
+                raise InputError(
+                    f"Annotation file {path} has fewer fields on line "
+                    f"{seen + bad + 1} than on its first data row."
+                )
+            seen += len(lines)
 
 
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
@@ -201,7 +208,7 @@ def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."
         )
-    stop_on_short_row(path, frame, skipped)
+    stop_on_short_row(path, frame.width, skipped)
     return frame.rename(dict(zip(frame.columns, columns, strict=True)))
 
 

@@ -327,3 +327,34 @@ def test_a_bare_carriage_return_in_a_comment_line_does_not_hide_rows(tmp_path, e
 
     # Assert
     assert markers.frame["id"].to_list() == ["rs1", "rs2"]
+
+
+def test_a_comment_ending_in_a_bare_carriage_return_before_the_header(tmp_path):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path = tmp_path / "annotCr2.txt"
+    text = f"# a\r{header}\n{row.format(1, 1)}\n{row.format(2, 2)}\n"
+    path.write_bytes(text.encode())
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1", "rs2"]
+
+
+def test_a_unit_separator_byte_in_a_field_reads_normally(tmp_path):
+    # Arrange
+    header = LEGACY.read_text().splitlines()[0]
+    row = "rs{}\trs{}\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path = tmp_path / "annotUs.txt"
+    path.write_text(
+        f"{header}\n{row.format(1, 1)}\n{row.format(2, 2).replace('rs2', 'r\x1fs2', 1)}\n"
+    )
+
+    # Act
+    markers, _ = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame.height == 2

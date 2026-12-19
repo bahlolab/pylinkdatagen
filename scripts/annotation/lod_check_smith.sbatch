@@ -52,6 +52,7 @@ run_checks() {
     chain_option=()
     if [ "$BUILD" = GRCh38 ]; then
         chain=meta/hg19ToHg38.over.chain.gz
+        mkdir -p meta
         [ -s "$chain" ] || curl -fsSL -o "$chain" \
             https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
         gzip -t "$chain"

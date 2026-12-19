@@ -50,6 +50,8 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `no SNP in the FinalReports is in the annotation` | Use the annotation for your chip. |
 | `is a version-2 annotation of a sequenced panel` | Use an array annotation (see [What you need](finalreport.md#what-you-need)). |
 | `does not have A as its first Top-strand allele` | Write the annotation with `annot convert-legacy` or `annot from-manifest`. |
+| `has a topbot value of B` | A version-2 annotation must give Top-strand alleles. Complement the alleles of those rows and remove the `topbot` column. |
+| `has fewer fields on line` | A legacy annotation row is short. Repair or remove that line of the file. |
 
 Two warnings also need attention:
 

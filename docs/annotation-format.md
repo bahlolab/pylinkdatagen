@@ -54,7 +54,7 @@ The builders write these lines, in this order.
 
 ## Columns
 
-The column line starts with `#`, and the names are separated by tabs. The fixed columns come first, then the optional sex-specific maps, then one column for each population.
+The column line starts with `#`, and the names are separated by tabs. The fixed columns come first, then the optional sex-specific maps, then the optional `aliases` column, then one column for each population.
 
 | Column | Required | Meaning |
 | --- | --- | --- |
@@ -69,6 +69,7 @@ The column line starts with `#`, and the names are separated by tabs. The fixed 
 | `cm` | yes | The genetic position in centimorgans, from the sex-averaged map. |
 | `cm_male` | no | The genetic position on the paternal map. It is `NA` where the map has no points, such as X. |
 | `cm_female` | no | The genetic position on the maternal map. |
+| `aliases` | no | Other probe names of the marker, sorted and joined by `;`, or `NA`. `annot from-manifest` writes it for the names it dropped as copies of the marker at one position and pair of alleles. A FinalReport run reads a row under an alias name as a row of the marker. If the column is missing, the reader fills it with `NA`. |
 | a population name | one or more | The frequency of allele B in that population. The names are the ones in `##populations`. |
 
 `annot build` and `annot from-manifest` round `cm`, `cm_male`, `cm_female` and the frequencies to six decimals. `convert-legacy` rounds the genetic positions only, and writes each frequency as one minus the source text, exactly.

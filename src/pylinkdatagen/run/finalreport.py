@@ -31,6 +31,8 @@ from pylinkdatagen.io.annotation import (
     usable,
 )
 from pylinkdatagen.io.annotation_v2 import (
+    ALIAS_SEPARATOR,
+    ALIASES_COLUMN,
     MANIFEST_KEY,
     SOURCE_SHA256_KEY,
     AnnotationHeader,
@@ -80,6 +82,12 @@ class FinalReportReport:
     indel_snps: int = 0
     skipped_names: int = 0
     """Names neither `rs` and digits nor an annotation marker; rows not read."""
+    rows_read_through_alias: int = 0
+    """Rows, over the used samples, that gave a marker's call through an alias name."""
+    alias_rows_with_kept_name: int = 0
+    """Alias rows of a marker the sample also reports by its kept name (call kept)."""
+    alias_conflicts: int = 0
+    """Of those, markers where the two calls differ, so the genotype is missing."""
     repeated_samples: dict[str, list[str]] = field(default_factory=dict)
     """Files of each sample that several files hold, when no individual uses it."""
     duplicate_files: list[str] = field(default_factory=list)
@@ -179,7 +187,11 @@ def v2_array_annotation(
     # other than `rs123`; every other file, `annot convert-legacy` output included,
     # follows r997's rs-only rule.
     native = is_native_array(header)
-    everything = frozenset(markers.frame["id"].to_list()) if native else None
+    everything = (
+        frozenset(markers.frame["id"].to_list()) | frozenset(alias_map(markers.frame))
+        if native
+        else None
+    )
     frame = markers.frame.filter(
         (pl.lit(native) | has_rs_id())
         & pl.col(pop).is_not_null()
@@ -211,9 +223,23 @@ def v2_array_annotation(
             "selected population."
         )
     markers = keep_used_chromosomes(dedupe_last(markers.with_frame(frame)))
-    markers = dataclasses.replace(markers, unfiltered_ids=everything)
+    markers = dataclasses.replace(
+        markers, unfiltered_ids=everything, aliases=alias_map(markers.frame)
+    )
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header, overlay_kept(positions, markers)
+
+
+def alias_map(frame: pl.DataFrame) -> dict[str, str]:
+    """Marker ID by alias name, from the `aliases` column (empty without values)."""
+    named = frame.filter(pl.col(ALIASES_COLUMN).is_not_null()).select(
+        "id", pl.col(ALIASES_COLUMN).str.split(ALIAS_SEPARATOR).alias("alias")
+    )
+    return {
+        alias: marker
+        for marker, alias in zip(named["id"], named["alias"], strict=True)
+        for alias in alias
+    }
 
 
 def warn_if_rsid_differs(
@@ -406,7 +432,11 @@ def read_files(
     for path in paths:
         try:
             parsed = parse_final_report(
-                path, wanted, reference, pass_through=markers.unfiltered_ids
+                path,
+                wanted,
+                reference,
+                pass_through=markers.unfiltered_ids,
+                aliases=markers.aliases,
             )
             if not parsed.names:
                 raise InputError(f"{path}: no data rows after the [Data] header")
@@ -553,6 +583,9 @@ def read_genotypes(
         position_agreement=found.position_agreement,
         indel_snps=in_indels,
         skipped_names=found.skipped_names,
+        rows_read_through_alias=sum(r.via_alias for r in reports),
+        alias_rows_with_kept_name=sum(r.alias_with_kept for r in reports),
+        alias_conflicts=sum(r.alias_conflicts for r in reports),
         repeated_samples=repeated,
     )
     return recoded, genotypes, report

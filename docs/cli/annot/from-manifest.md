@@ -61,7 +61,7 @@ If any placed probe is on a build other than `--build`, the command stops.
 
 A chip can hold one SNP under two names, such as `rs123` and `GSA-rs123`. The annotation keeps one name for each position and pair of alleles. It prefers the name that most of the given manifests hold, then a plain rs name, then the first name in alphabetical order.
 
-A FinalReport that has only the other name loses that marker. We measured this with all four public GSA manifests on GRCh38. A family typed on v1.0 loses 0.08% of the markers of that version, and a family typed on v4.0 loses 3.0%. If all your families come from one version, build the annotation from that manifest only.
+The other names are not lost. The command writes them to the `aliases` column of the kept marker, sorted and joined by `;`, and the column is `NA` for a marker with no other name. `linkdatagen run --finalreport` reads a row under an alias name as a row of its marker, so a sample typed on another chip version still gives its call. The run counts these rows in `finalreport.rows_read_through_alias` (see [Outputs](../../outputs.md)). The command prints the number of alias names, and `--report` writes it as `union.alias_names`. An alias is lost with its marker when the marker gets no frequency or is left out for another reason.
 
 The `--out` name must end in `.gz`, and a manifest file name must not contain a comma.
 

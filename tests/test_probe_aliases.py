@@ -1,0 +1,241 @@
+"""Probe names that two chip versions give to one site are kept as aliases.
+
+Two synthetic manifests share `rs1` and name the other two sites differently: version 1
+has `rs2` and `rs3`, version 2 has `GSA-B` and `GSA-C`. The annotation keeps `rs2` and
+`rs3` (plain rs names win) and holds the other names in its `aliases` column.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner, Result
+
+from pylinkdatagen.cli import app
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    read_annotation_v2,
+    write_annotation_v2,
+)
+from pylinkdatagen.io.genotypes.illumina import parse_final_report
+
+DATA = Path(__file__).parent / "data" / "gsa"
+PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\n"
+OPTIONS = ("--sex-check", "off", "--relatedness-check", "off")
+SITES = {
+    "A": (1_000_000, "[A/G]"),
+    "B": (1_100_000, "[A/G]"),
+    "C": (1_200_000, "[A/C]"),
+}
+HEADER = (
+    "IlmnID,Name,IlmnStrand,SNP,AddressA_ID,AlleleA_ProbeSeq,AddressB_ID,"
+    "AlleleB_ProbeSeq,GenomeBuild,Chr,MapInfo,Ploidy,Species,Source,SourceVersion,"
+    "SourceStrand,SourceSeq,TopGenomicSeq,BeadSetID,Exp_Clusters,Intensity_Only,RefStrand"
+)
+REPORT_HEAD = "[Data]\nSNP Name\tSample ID\tAllele1 - Top\tAllele2 - Top\n"
+
+
+def manifest_text(names: dict[str, str]) -> str:
+    """A manifest with a TOP probe at each site, named by `names` (site letter to name)."""
+    rows = [
+        f"{name}-0_T_F_1,{name},TOP,{SITES[site][1]},0001,AAAA,,,38,1,"
+        f"{SITES[site][0]},diploid,Homo sapiens,test,0,TOP,ACGTACGTAC{SITES[site][1]}"
+        f"GTACGTACGT,ACGTACGTAC{SITES[site][1]}GTACGTACGT,1,3,0,+"
+        for site, name in names.items()
+    ]
+    return "\n".join(
+        [
+            "Illumina, Inc.",
+            "[Heading]",
+            "Descriptor File Name,synthetic.bpm",
+            f"Loci Count ,{len(rows)}",
+            "[Assay]",
+            HEADER,
+            *rows,
+            "[Controls]",
+            "",
+        ]
+    )
+
+
+def report_text(rows: list[tuple[str, str, str]]) -> str:
+    """A FinalReport from (name, sample, Top alleles) rows, in the order given."""
+    return REPORT_HEAD + "".join(f"{n}\t{s}\t{a[0]}\t{a[1]}\n" for n, s, a in rows)
+
+
+@pytest.fixture
+def versions(tmp_path: Path) -> dict[str, Path]:
+    first = tmp_path / "v1.csv"
+    first.write_text(manifest_text({"A": "rs1", "B": "rs2", "C": "rs3"}))
+    second = tmp_path / "v2.csv"
+    second.write_text(manifest_text({"A": "rs1", "B": "GSA-B", "C": "GSA-C"}))
+    return {"v1": first, "v2": second, "dir": tmp_path}
+
+
+def build(versions: dict[str, Path], out: Path, report: Path | None = None) -> Result:
+    args = [
+        "annot", "from-manifest", str(DATA / "sites.tsv"),
+        "--manifest", str(versions["v1"]), "--manifest", str(versions["v2"]),
+        "--map", str(DATA / "map.txt"), "--out", str(out),
+    ]  # fmt: skip
+    if report is not None:
+        args += ["--report", str(report)]
+    return CliRunner().invoke(app, args)
+
+
+def run_with(annot: Path, reports: dict[str, str], tmp_path: Path) -> Result:
+    folder = tmp_path / "reports"
+    folder.mkdir()
+    for name, text in reports.items():
+        (folder / f"{name}_FinalReport.txt").write_text(text)
+    ped = tmp_path / "fam.ped"
+    ped.write_text(PEDIGREE)
+    return CliRunner().invoke(
+        app,
+        [
+            "run", "--ped", str(ped), "--finalreport", f"{folder}/",
+            "--annot", str(annot), "--pop", "CEU", "--out", str(tmp_path / "out"),
+            *OPTIONS,
+        ],
+    )  # fmt: skip
+
+
+def finalreport_summary(tmp_path: Path) -> dict[str, int]:
+    return json.loads((tmp_path / "out" / "run.json").read_text())["finalreport"]
+
+
+def test_the_dropped_names_are_kept_as_aliases_and_counted(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    out = tmp_path / "a.tsv.gz"
+
+    # Act
+    result = build(versions, out, tmp_path / "report.json")
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    markers, header = read_annotation_v2(out)
+    by_id = dict(zip(markers.frame["id"], markers.frame["aliases"], strict=True))
+    assert by_id == {"rs1": None, "rs2": "GSA-B", "rs3": "GSA-C"}
+    assert header.populations == ("ALL", "EUR", "CEU")
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["union"]["alias_names"] == 2
+    assert "aliases of a marker" in result.output
+
+
+def test_a_sample_that_reports_only_alias_names_is_read(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: P1 and C1 report the kept names, P2 only the names of chip version 2.
+    out = tmp_path / "a.tsv.gz"
+    assert build(versions, out).exit_code == 0
+    kept = [("rs1", "AA"), ("rs2", "AG"), ("rs3", "AA")]
+    renamed = [("rs1", "AA"), ("GSA-B", "AG"), ("GSA-C", "AA")]
+    reports = {
+        "v1": report_text([(n, s, a) for s in ("P1", "C1") for n, a in kept]),
+        "v2": report_text([(n, "P2", a) for n, a in renamed]),
+    }
+
+    # Act
+    result = run_with(out, reports, tmp_path)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = finalreport_summary(tmp_path)
+    assert summary["matched"] == 3
+    assert summary["rows_read_through_alias"] == 2
+    assert summary["alias_rows_with_kept_name"] == 0
+    assert summary["alias_conflicts"] == 0
+    assert summary["skipped_names"] == 0
+    assert summary["absent_from_annotation"] == 0
+
+
+def test_both_names_with_the_same_call_count_once_and_keep_the_call(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(
+        report_text([("rs2", "S", "AG"), ("GSA-B", "S", "GA"), ("rs1", "S", "AA")])
+    )
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs1", "rs2", "GSA-B"}, aliases={"GSA-B": "rs2"}
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": "AG", "rs1": "AA"}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (0, 1, 0)
+    assert (call.hom, call.het, call.miss, call.rows) == (1, 1, 0, 2)
+
+
+def test_both_names_with_different_calls_give_a_missing_genotype(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the alias row comes first in the file.
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(report_text([("GSA-B", "S", "AA"), ("rs2", "S", "AG")]))
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs2", "GSA-B"}, aliases={"GSA-B": "rs2"}
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": "--"}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (0, 1, 1)
+    assert (call.hom, call.het, call.miss, call.rows) == (0, 0, 1, 1)
+
+
+def test_the_run_counts_a_conflict_between_the_two_names(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: P2 reports rs2 as AG and its alias as AA.
+    out = tmp_path / "a.tsv.gz"
+    assert build(versions, out).exit_code == 0
+    common = [("rs1", "AA"), ("rs2", "AG"), ("rs3", "AA")]
+    rows = [(n, s, a) for s in ("P1", "P2", "C1") for n, a in common]
+    rows.append(("GSA-B", "P2", "AA"))
+
+    # Act
+    result = run_with(out, {"all": report_text(rows)}, tmp_path)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = finalreport_summary(tmp_path)
+    assert summary["rows_read_through_alias"] == 0
+    assert summary["alias_rows_with_kept_name"] == 1
+    assert summary["alias_conflicts"] == 1
+
+
+def test_an_annotation_without_the_column_reads_as_before(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: the same annotation with the `aliases` column removed.
+    full = tmp_path / "full.tsv.gz"
+    assert build(versions, full).exit_code == 0
+    markers, header = read_annotation_v2(full)
+    old = tmp_path / "old.tsv.gz"
+    write_annotation_v2(
+        old, markers.frame.select(*COLUMNS, *header.populations), header.meta
+    )
+    common = [("rs1", "AA"), ("rs2", "AG"), ("rs3", "AA")]
+    rows = [(n, s, a) for s in ("P1", "P2", "C1") for n, a in common]
+
+    # Act
+    result = run_with(old, {"all": report_text(rows)}, tmp_path)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "aliases" not in old_columns(old)
+    summary = finalreport_summary(tmp_path)
+    assert summary["matched"] == 3
+    assert summary["rows_read_through_alias"] == 0
+
+
+def old_columns(path: Path) -> tuple[str, ...]:
+    return read_annotation_v2(path)[1].columns

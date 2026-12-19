@@ -42,6 +42,12 @@ class FinalReport:
     het: int
     miss: int
     indels: frozenset[str] = frozenset()  # left out of `calls`
+    via_alias: int = 0
+    """Rows whose call is at a marker the report names only through an alias."""
+    alias_with_kept: int = 0
+    """Alias rows of a marker that the report also names by its kept name."""
+    alias_conflicts: int = 0
+    """Markers whose kept-name call and alias call differ; the call is set missing."""
 
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
@@ -88,6 +94,48 @@ class _Calls:
     hom: int = 0
     het: int = 0
     miss: int = 0
+    alias_rows: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    via_alias: int = 0
+    alias_with_kept: int = 0
+    alias_conflicts: int = 0
+
+    def add_alias(self, marker: str, a1: str, a2: str) -> None:
+        """Hold a row named by an alias of `marker` until the whole sample is read."""
+        self.alias_rows.setdefault(marker, []).append((a1, a2))
+
+    def set_missing(self, snp: str) -> None:
+        """Replace the call of `snp` by `--`, undoing its tallies."""
+        old = self.calls[snp]
+        self.miss -= old == "--"
+        self.hom -= old[0] != "-" and old[0] == old[1:]
+        self.het -= old[0] != old[1:]
+        self.calls[snp] = "--"
+        self.miss += 1
+
+    def resolve_aliases(self) -> None:
+        """Give each marker the call of its kept name, else of its alias.
+
+        A kept-name call stays when an alias reports the same alleles; when the
+        alleles differ the call is set missing.
+        """
+        for marker, rows in self.alias_rows.items():
+            conflicted = False
+            for a1, a2 in rows:
+                pair = a1 + a2
+                if marker in self.indels:
+                    break
+                if "I" in pair or "D" in pair or marker not in self.calls:
+                    self.via_alias += marker not in self.calls
+                    self.add(marker, a1, a2)
+                elif conflicted:
+                    continue
+                elif "".join(sorted(pair)) == "".join(sorted(self.calls[marker])):
+                    self.alias_with_kept += 1
+                else:
+                    self.alias_with_kept += 1
+                    self.alias_conflicts += 1
+                    conflicted = True
+                    self.set_missing(marker)
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
         """Add one row. False when the SNP was already seen (call or indel)."""
@@ -104,8 +152,17 @@ class _Calls:
         return not repeated
 
     def freeze(self) -> FinalReport:
+        self.resolve_aliases()
         return FinalReport(
-            self.calls, self.rows, self.hom, self.het, self.miss, frozenset(self.indels)
+            self.calls,
+            self.rows,
+            self.hom,
+            self.het,
+            self.miss,
+            frozenset(self.indels),
+            self.via_alias,
+            self.alias_with_kept,
+            self.alias_conflicts,
         )
 
 
@@ -133,11 +190,14 @@ def parse_final_report(
     reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
     pass_through: Collection[str] | None = None,
+    aliases: Mapping[str, str] | None = None,
 ) -> ParsedFinalReport:
     """Read a FinalReport once, keeping non-indel SNPs named `rs123` or in `pass_through`.
 
     Samples are told apart by `Sample ID` (else one sample named from the file).
     `pass_through` (version-2 annotation IDs, None for legacy) keeps e.g. GSA probes.
+    `aliases` maps other probe names to the marker they stand for; a row under an alias
+    name counts as a row of that marker (the names must also be in `pass_through`).
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -202,9 +262,12 @@ def parse_final_report(
                     parsed.skipped.add(snp)
                 continue
             first = sample if first is None else first
+            marker = aliases.get(snp) if aliases else None
             if compare and reference is not None and sample == first:
-                compare_position(parsed, reference, snp, fields, place)
-            if kept:
+                compare_position(parsed, reference, marker or snp, fields, place)
+            if kept and marker is not None:
+                accumulated[sample].add_alias(marker, fields[a1_col], fields[a2_col])
+            elif kept:
                 new = accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
                 if by_sample and not new:
                     raise InputError(

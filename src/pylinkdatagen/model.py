@@ -53,6 +53,8 @@ class Markers:
     freq_allele: str = "A"
     # Every marker ID of a filtered version-2 array annotation, None otherwise.
     unfiltered_ids: frozenset[str] | None = None
+    # Marker ID by alias name, from the `aliases` column of a version-2 annotation.
+    aliases: dict[str, str] = dataclasses.field(default_factory=dict)
 
     def with_frame(self, frame: pl.DataFrame) -> "Markers":
         return dataclasses.replace(self, frame=frame)

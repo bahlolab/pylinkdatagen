@@ -18,6 +18,8 @@ from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import (
+    ALIAS_SEPARATOR,
+    ALIASES_COLUMN,
     COLUMNS,
     MANIFEST_KEY,
     MANIFEST_SHA256_KEY,
@@ -119,6 +121,7 @@ class UnionCounts:
     repeated_names: int  # not counted in `conflicting_names`
     reduced_markers: int
     dropped: dict[str, int]
+    alias_names: int = 0  # names kept as aliases of the markers in the annotation
 
 
 @dataclass(frozen=True)
@@ -499,15 +502,23 @@ def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
     """One marker for each chromosome, position and pair of Top alleles.
 
     Otherwise the run treats copies as independent markers. Prefers the name most
-    manifests hold, then plain `rs123`, then the first by name. Returns the count dropped.
+    manifests hold, then plain `rs123`, then the first by name. The names of the copies
+    go to the `aliases` column of the kept marker, sorted and joined by `;`, or null
+    when there are none. Returns the count dropped.
     """
     plain = pl.col("id").str.contains(r"^rs\d+$")
+    key = ["chrom", "pos", "allele_a", "allele_b"]
+    ranked = markers.with_row_index("order").sort(
+        ["manifests", plain, "id"],
+        descending=[True, True, False],
+        maintain_order=True,
+    )
+    copies = pl.col("id").slice(1).over(key, mapping_strategy="join")
     kept = (
-        markers.with_row_index("order")
-        .sort(
-            ["manifests", plain, "id"],
-            descending=[True, True, False],
-            maintain_order=True,
+        ranked.with_columns(
+            pl.when(copies.list.len() > 0)
+            .then(copies.list.sort().list.join(ALIAS_SEPARATOR))
+            .alias(ALIASES_COLUMN)
         )
         .unique(
             subset=["chrom", "pos", "allele_a", "allele_b"],
@@ -518,6 +529,13 @@ def reduce_shared_positions(markers: pl.DataFrame) -> tuple[pl.DataFrame, int]:
         .drop("order")
     )
     return kept, markers.height - kept.height
+
+
+def count_alias_names(annotation: pl.DataFrame) -> int:
+    """The alias names in the `aliases` column of the annotation."""
+    return annotation.select(
+        pl.col(ALIASES_COLUMN).str.split(ALIAS_SEPARATOR).list.len().fill_null(0).sum()
+    ).item()
 
 
 def manifest_counts(
@@ -668,7 +686,7 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     annotation = chromosome_order(
         mapped.with_columns(
             pl.lit(None, pl.String).alias("ref"), pl.lit(None, pl.String).alias("alt")
-        ).select(*COLUMNS, *sex_columns, *pops)
+        ).select(*COLUMNS, *sex_columns, ALIASES_COLUMN, *pops)
     )
     info = BuildInfo(
         build=build,
@@ -683,5 +701,12 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
         MANIFEST_KEY: ",".join(names),
         MANIFEST_SHA256_KEY: ",".join(file_sha256(p) for p in config.manifests),
     }
-    union = UnionCounts(in_manifests, conflicting, repeated, reduced, left_out)
+    union = UnionCounts(
+        in_manifests,
+        conflicting,
+        repeated,
+        reduced,
+        left_out,
+        count_alias_names(annotation),
+    )
     return ManifestResult(annotation, meta, counts, union)

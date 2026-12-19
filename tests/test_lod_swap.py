@@ -370,3 +370,65 @@ def test_distances_stops_when_cm_not_in_order(tmp_path: Path) -> None:
                 str(tmp_path / "c"),
             ]
         )
+
+
+def run_distances_on(tmp_path: Path, run: Path) -> Path:
+    annot = write_tsv(tmp_path / "a.tsv.gz", HEADER, ANNOT_COLUMNS, base_annot())
+    hm = write_tsv(tmp_path / "hm.txt", [], HAPMAP_COLUMNS, base_hapmap())
+    out_dir = tmp_path / "o"
+    ls.main(
+        ["annot", "--annot", str(annot), "--hapmap", str(hm), "--out-dir", str(out_dir)]
+    )
+    out = tmp_path / "copy"
+    ls.main(
+        [
+            "distances",
+            "--run",
+            str(run),
+            "--annot",
+            str(out_dir / "map.tsv.gz"),
+            "--out",
+            str(out),
+        ]
+    )
+    return out
+
+
+def test_distances_stops_without_map_files_and_leaves_no_copy(tmp_path: Path) -> None:
+    # Arrange
+    run = tmp_path / "run"
+    (run / "famA").mkdir(parents=True)
+    out = tmp_path / "copy"
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        ls.run_distances(run, tmp_path / "missing.tsv.gz", out)
+
+    # Assert
+    assert "nothing to remap" in str(stop.value)
+    assert not out.exists()
+
+
+def test_distances_removes_results_from_the_old_distances(tmp_path: Path) -> None:
+    # Arrange
+    run = tmp_path / "run"
+    fam = run / "famA"
+    (fam / "port" / "merlin").mkdir(parents=True)
+    (fam / "port" / "merlin" / "merlin_1.map").write_text(
+        "CHROMOSOME\tMARKER\tPOSITION\n1\tm1_1000\t10\n"
+    )
+    (fam / "lods_grch38.tsv").write_text("old\n")
+    (fam / "lods_hg19.tsv").write_text("keep\n")
+    (fam / "lods_grch38_work").mkdir()
+    (run / "report.md").write_text("old\n")
+    (run / "regions").mkdir()
+
+    # Act
+    out = run_distances_on(tmp_path, run)
+
+    # Assert
+    assert not (out / "famA/lods_grch38.tsv").exists()
+    assert not (out / "famA/lods_grch38_work").exists()
+    assert not (out / "report.md").exists()
+    assert not (out / "regions").exists()
+    assert (out / "famA/lods_hg19.tsv").exists()

@@ -235,6 +235,11 @@ def annotation_build(path: Path) -> str | None:
 
 def check_build_matches_chain(build: str | None, chain: Path | None) -> None:
     """Stop when the annotation's build does not fit the use of `--chain`."""
+    if build is None and chain is None:
+        raise SystemExit(
+            "the build of the annotation is not known: give --chain for a GRCh38 "
+            "annotation, or add a ##build=GRCh37 line to a GRCh37 annotation"
+        )
     if build == "GRCh38" and chain is None:
         raise SystemExit(
             "the annotation is GRCh38, so hg19 positions would not match it: "

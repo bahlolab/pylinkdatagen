@@ -72,21 +72,40 @@ def test_read_curve_stops_on_a_lod_that_is_not_usable(tmp_path: Path, bad: str) 
 
     # Act
     with pytest.raises(SystemExit) as stop:
-        lr.read_curve(path, None, -2.0)
+        lr.read_curve(path, None)
 
     # Assert
     assert "lods.tsv" in str(stop.value) and "1 autosomal" in str(stop.value)
 
 
-def test_read_curve_sets_minus_infinity_to_the_floor(tmp_path: Path) -> None:
+def test_read_curve_reads_minus_infinity_far_below_the_floor(tmp_path: Path) -> None:
     # Arrange
     path = lod_file(tmp_path, "-inf")
 
     # Act
-    curve = lr.read_curve(path, None, -2.0)
+    curve = lr.read_curve(path, None)
 
     # Assert
-    assert curve["lod"].to_list() == [0.5, -2.0]
+    assert curve["lod"].to_list() == [0.5, lr.MINUS_INFINITY_LOD]
+
+
+def test_minus_infinity_trough_is_at_least_as_wide_as_minus_ten() -> None:
+    # Arrange
+    def curve(middle: float) -> pl.DataFrame:
+        return pl.DataFrame(
+            {"chrom": ["1"] * 3, "pos38": [0, 1000, 2000], "lod": [1.0, middle, 1.0]}
+        )
+
+    flat = curve(1.0)
+
+    # Act
+    widths = []
+    for middle in (-10.0, lr.MINUS_INFINITY_LOD):
+        points = lr.apply_floor(lr.common_grid(curve(middle), flat, 10), -2.0)
+        widths.append(points.filter(pl.col("lod_hg19") <= -2.0).height)
+
+    # Assert
+    assert widths[1] >= widths[0] > 0
 
 
 def test_interpolate_does_not_extrapolate() -> None:
@@ -1124,11 +1143,20 @@ def test_a_grch37_annotation_with_a_chain_stops() -> None:
     assert "drop --chain" in str(stop.value)
 
 
+def test_a_missing_build_without_a_chain_stops() -> None:
+    # Arrange, Act
+    with pytest.raises(SystemExit) as stop:
+        lod_check.check_build_matches_chain(None, None)
+
+    # Assert
+    assert "not known" in str(stop.value) and "--chain" in str(stop.value)
+
+
 @pytest.mark.parametrize(
     ("build", "chain"),
-    [("GRCh38", True), ("GRCh37", False), (None, False), (None, True)],
+    [("GRCh38", True), ("GRCh37", False), (None, True)],
 )
-def test_matching_builds_and_a_missing_build_do_not_stop(
+def test_matching_builds_and_a_missing_build_with_a_chain_do_not_stop(
     build: str | None, chain: bool
 ) -> None:
     # Arrange

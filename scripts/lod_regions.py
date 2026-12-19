@@ -23,8 +23,9 @@ orderedSNPs.txt,MendelErrors.txt}`.
    comparison, because a LOD below -2 excludes linkage whatever its value is. The
    report gives the share of compared points where the curves are more than
    `--threshold` LOD apart, the same share without the floor, and the Pearson
-   correlation. A LOD of minus infinity counts as the floor, also in the share without
-   the floor; a null, NaN or plus infinity LOD stops the script.
+   correlation. A LOD of minus infinity is read as -1000, far below the floor, so it is
+   interpolated like any finite value and clipped afterwards, also in the share
+   without the floor; a null, NaN or plus infinity LOD stops the script.
 2. Regions. Adjacent grid points that are more than the threshold apart form a region.
    Each point stands for the window of one grid width centred on it. Regions are ranked
    by the largest difference times the length, ties by chromosome and start. Every region gets the marker table and a
@@ -122,10 +123,14 @@ MARKER_COLUMNS = [
 # Curves
 
 
-def read_curve(path: Path, lifted: pl.DataFrame | None, floor: float) -> pl.DataFrame:
+MINUS_INFINITY_LOD = -1000.0
+
+
+def read_curve(path: Path, lifted: pl.DataFrame | None) -> pl.DataFrame:
     """Autosomal LOD curve on GRCh38 positions: chrom, pos38, lod, sorted, one row per position.
 
-    A LOD of minus infinity counts as `floor`. Stops when an autosomal marker has a
+    A LOD of minus infinity is read as `MINUS_INFINITY_LOD`, far below any floor, so it
+    is interpolated like a finite value and clipped later by `apply_floor`. Stops when an autosomal marker has a
     null, NaN or plus infinity LOD.
     """
     table = pl.read_csv(path, separator="\t", schema_overrides={"chrom": pl.String})
@@ -135,7 +140,10 @@ def read_curve(path: Path, lifted: pl.DataFrame | None, floor: float) -> pl.Data
     if bad:
         raise SystemExit(f"{path}: {bad} autosomal markers have no usable LOD value")
     curve = curve.with_columns(
-        pl.when(lod == float("-inf")).then(floor).otherwise(lod).alias("lod")
+        pl.when(lod == float("-inf"))
+        .then(MINUS_INFINITY_LOD)
+        .otherwise(lod)
+        .alias("lod")
     )
     return (
         curve.select("chrom", "pos38", "lod")
@@ -859,8 +867,8 @@ def run(args: argparse.Namespace) -> None:
     """Write `regions.tsv`, `markers.tsv` and `report.md` for one family."""
     fam = args.family_dir
     lifted = read_lifted(fam / "lifted.tsv")
-    curve_h = read_curve(fam / "lods_hg19.tsv", lifted, args.floor)
-    curve_p = read_curve(fam / "lods_grch38.tsv", None, args.floor)
+    curve_h = read_curve(fam / "lods_hg19.tsv", lifted)
+    curve_p = read_curve(fam / "lods_grch38.tsv", None)
     raw_points = common_grid(curve_h, curve_p, args.grid)
     raw_share, _ = agreement(raw_points, args.threshold)
     points = apply_floor(raw_points, args.floor)

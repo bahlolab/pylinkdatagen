@@ -23,6 +23,14 @@ annotation. The selected markers stay and only the distances change:
 
   uv run scripts/lod_swap.py distances --run lod_smith --annot swap/annot/map.tsv.gz \\
       --out lod_smith_map
+
+The copy holds no LOD tables or reports, since they came from the old distances. Run
+the LOD step and the regions step on it for each family F:
+
+  uv run scripts/lod_check.py lods --merlin lod_smith_map/famF/port/merlin --ped ... \\
+      --model ... --out lod_smith_map/famF/lods_grch38.tsv
+  uv run scripts/lod_regions.py --family-dir lod_smith_map/famF --family F \\
+      --out lod_smith_map/regions/famF
 """
 
 import argparse
@@ -36,6 +44,7 @@ import polars as pl
 AUTOSOMES = [str(c) for c in range(1, 23)]
 MAP_COLUMNS = ("cm", "cm_male", "cm_female")
 MIN_CORRELATION = 0.9
+MAP_GLOB = "fam*/port/merlin/merlin_*.map"
 
 
 def read_hapmap(path: Path) -> pl.DataFrame:
@@ -243,11 +252,23 @@ def remap_map_file(map_file: Path, cm: pl.DataFrame) -> None:
     ).write_csv(map_file, separator="\t")
 
 
+def remove_stale_results(copy: Path) -> None:
+    """Delete the LOD tables and reports computed from the old distances."""
+    for fam in copy.glob("fam*"):
+        (fam / "lods_grch38.tsv").unlink(missing_ok=True)
+        shutil.rmtree(fam / "lods_grch38_work", ignore_errors=True)
+    (copy / "report.md").unlink(missing_ok=True)
+    shutil.rmtree(copy / "regions", ignore_errors=True)
+
+
 def run_distances(run: Path, annot: Path, out: Path) -> None:
-    """Copy the run folder and remap every MERLIN map file in the copy."""
+    """Copy the run folder, drop the stale results and remap every MERLIN map file."""
+    if not any(run.glob(MAP_GLOB)):
+        raise SystemExit(f"no file matches {MAP_GLOB} in {run}: nothing to remap")
     cm = read_cm(annot)
     shutil.copytree(run, out, symlinks=True)
-    for map_file in sorted(out.glob("fam*/port/merlin/merlin_*.map")):
+    remove_stale_results(out)
+    for map_file in sorted(out.glob(MAP_GLOB)):
         remap_map_file(map_file, cm)
     print("remapped", out)
 

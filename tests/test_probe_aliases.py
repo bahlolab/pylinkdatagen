@@ -332,3 +332,44 @@ def test_a_blank_call_under_one_name_gives_way_to_the_real_call(
         conflicts,
     )
     assert (call.hom, call.het, call.miss, call.rows) == (0, 1, 0, 1)
+
+
+TWO_ALIASES = {"GSA-B": "rs2", "seq-B": "rs2"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected", "via", "kept", "conflicts"),
+    [
+        ([("GSA-B", "--"), ("seq-B", "AG")], "AG", 1, 0, 0),
+        ([("GSA-B", "AG"), ("seq-B", "GA")], "AG", 1, 0, 0),
+        ([("GSA-B", "AA"), ("seq-B", "AG")], "--", 1, 0, 1),
+        ([("rs2", "AG"), ("GSA-B", "AG"), ("seq-B", "AG")], "AG", 0, 1, 0),
+    ],
+    ids=["no-call and call", "equal calls", "different calls", "kept and two aliases"],
+)
+def test_two_aliases_of_one_marker_count_once(
+    tmp_path: Path,
+    rows: list[tuple[str, str]],
+    expected: str,
+    via: int,
+    kept: int,
+    conflicts: int,
+) -> None:
+    # Arrange
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(report_text([(name, "S", call) for name, call in rows]))
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs2", *TWO_ALIASES}, aliases=TWO_ALIASES
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": expected}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (
+        via,
+        kept,
+        conflicts,
+    )
+    assert call.rows == 1

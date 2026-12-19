@@ -49,9 +49,9 @@ class FinalReport:
     miss: int
     indels: frozenset[str] = frozenset()  # left out of `calls`
     via_alias: int = 0
-    """Rows whose call is at a marker the report names only through an alias."""
+    """Markers whose call came from a row under an alias name."""
     alias_with_kept: int = 0
-    """Alias rows of a marker that the report also names by its kept name."""
+    """Markers reported under the kept name and under at least one alias."""
     alias_conflicts: int = 0
     """Markers whose kept-name call and alias call differ; the call is set missing."""
 
@@ -125,30 +125,34 @@ class _Calls:
         """Give each marker the call of its kept name, else of its alias.
 
         A no-call (anything that is not two bases) under one name gives way to a
-        real call under the other. Two real calls with different alleles are a
-        conflict, and the call is set missing.
+        real call under another. Two real calls with different alleles are a
+        conflict, and the call is set missing. The counters are per marker.
         """
         for marker, rows in self.alias_rows.items():
-            conflicted = False
+            if marker in self.indels:
+                continue
+            had_kept = marker in self.calls
+            current = self.calls.get(marker)
+            from_alias = conflicted = False
             for a1, a2 in rows:
                 pair = a1 + a2
-                if marker in self.indels:
-                    break
-                if "I" in pair or "D" in pair or marker not in self.calls:
-                    self.via_alias += marker not in self.calls
+                if "I" in pair or "D" in pair:
                     self.add(marker, a1, a2)
+                    break
+                if current is None:
+                    self.add(marker, a1, a2)
+                    current, from_alias = pair, True
+                elif conflicted or not is_base_call(pair):
                     continue
-                self.alias_with_kept += 1
-                kept = self.calls[marker]
-                if conflicted or not is_base_call(pair):
-                    continue
-                if not is_base_call(kept):
-                    self.via_alias += 1
+                elif not is_base_call(current):
                     self.replace_call(marker, a1, a2)
-                elif "".join(sorted(pair)) != "".join(sorted(kept)):
-                    self.alias_conflicts += 1
-                    conflicted = True
+                    current, from_alias = pair, True
+                elif "".join(sorted(pair)) != "".join(sorted(current)):
                     self.replace_call(marker, "-", "-")
+                    current, conflicted = "--", True
+            self.via_alias += from_alias
+            self.alias_with_kept += had_kept
+            self.alias_conflicts += conflicted
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
         """Add one row. False when the SNP was already seen (call or indel)."""

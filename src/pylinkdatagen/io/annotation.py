@@ -15,7 +15,13 @@ import polars as pl
 
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation_v2 import MAGIC
-from pylinkdatagen.io.compressed import open_text, read_text, read_tsv
+from pylinkdatagen.io.compressed import (
+    open_binary,
+    open_text,
+    read_text,
+    read_tsv,
+    wrong_width_line,
+)
 from pylinkdatagen.model import (
     HAPMAP_POPULATIONS,
     TEXT_SUFFIX,
@@ -30,7 +36,8 @@ CHIPS = {
     "i": ("370", "610", "660", "Cyto12", "OmniEx", "1m", "HapMap2U", "HapMap3U"),
     "m": ("HapMap2U", "HapMap3U"),
 }
-HAPMAP2_POPULATIONS = ("CEU", "CHB", "JPT", "YRI")
+CHECK_BYTES = 64 * 1024 * 1024
+
 # 0-based file column of the first (CEU) frequency, for r997's -popCol.
 FIRST_FREQ_COLUMN = {
     AnnotationFormat.AFFY: 6,
@@ -155,13 +162,53 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
             )
 
 
+def header_line_count(path: Path) -> int:
+    """Lines up to and including the header line `sniff_format` recognises.
+
+    The count is in `\\n` lines, as polars counts the lines it skips. `sniff_format`
+    also ends a line at a bare `\\r`, so each segment of a line is tested too.
+    """
+    with open_binary(path) as handle:
+        for number, line in enumerate(handle, start=1):
+            for segment in line.split(b"\r"):
+                if not segment.strip(b"\n"):
+                    continue
+                if not segment.startswith(b"#") or segment.startswith(b"#Probe_set_ID"):
+                    return number
+    return 1
+
+
+def stop_on_short_row(path: Path, width: int, skipped: int) -> None:
+    """Raise, naming the file and line, on a row whose field count is not `width`.
+
+    The raw lines are checked, because an empty field and a missing one both read as
+    null in the frame.
+    """
+    seen = skipped
+    with open_binary(path) as handle:
+        for _ in range(skipped):
+            handle.readline()
+        while lines := handle.readlines(CHECK_BYTES):
+            bad = wrong_width_line(lines, width)
+            if bad is not None:
+                raise InputError(
+                    f"Annotation file {path} has fewer fields on line "
+                    f"{seen + bad + 1} than on its first data row."
+                )
+            seen += len(lines)
+
+
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
-    frame = read_tsv(path, has_header=False, skip_rows=1, truncate_ragged_lines=False)
+    skipped = header_line_count(path)
+    frame = read_tsv(
+        path, has_header=False, skip_rows=skipped, truncate_ragged_lines=False
+    )
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."
         )
+    stop_on_short_row(path, frame.width, skipped)
     return frame.rename(dict(zip(frame.columns, columns, strict=True)))
 
 
@@ -264,15 +311,6 @@ def population_column(
     if pop not in HAPMAP_POPULATIONS:
         raise InputError(f"The population {pop} is not known by LINKDATAGEN")
     return pop
-
-
-def check_hapmap2_population(path: Path, pop: str) -> None:
-    """HapMap2 universal files only have CEU, CHB, JPT and YRI frequencies."""
-    if "annotHapMap2" in path.name and pop not in HAPMAP2_POPULATIONS:
-        raise InputError(
-            "For MPS data, currently the only choice is the CEU, CHB, JPT or YRI for "
-            "HapMap2 data."
-        )
 
 
 def has_rs_id() -> pl.Expr:

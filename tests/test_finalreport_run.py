@@ -1,5 +1,6 @@
 """`linkdatagen run --finalreport` on a synthetic trio of Illumina FinalReports."""
 
+import gzip
 import json
 import warnings
 from pathlib import Path
@@ -2061,3 +2062,86 @@ def test_without_regions_the_position_reference_is_that_of_the_kept_markers(
         zip(markers.frame["id"], zip(markers.frame["chrom"], markers.frame["pos"]))
     )
     assert positions == kept
+
+
+def add_topbot_column(path: Path, value: str, only: str | None = None) -> Path:
+    """A plain-text copy of the version-2 file `path` with a `topbot` column.
+
+    With `only`, just the marker of that name gets `value`; the others get `T`.
+    """
+    lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+    out = []
+    for line in lines:
+        if line.startswith("##"):
+            out.append(line)
+        elif line.startswith("#"):
+            out.append(f"{line}\ttopbot")
+        else:
+            mine = only is None or line.split("\t")[2] == only
+            out.append(f"{line}\t{value if mine else 'T'}")
+    plain = path.with_name("topbot.annot.tsv")
+    plain.write_text("\n".join(out) + "\n")
+    return plain
+
+
+def test_a_version_2_topbot_b_row_that_the_run_uses_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    inputs["annot"] = add_topbot_column(v2, "B")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = flat(str(result.exception))
+    assert "topbot.annot.tsv" in message
+    assert "topbot" in message
+    assert "rs1" in message
+
+
+def test_a_version_2_topbot_b_row_outside_the_regions_is_not_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs120 is at 120 kb, outside the region
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    path = add_topbot_column(v2, "B", only="rs120")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 50000)]})
+
+    # Assert
+    assert "rs120" not in markers.frame["id"].to_list()
+    assert markers.frame.height == 50
+
+
+def test_a_version_2_topbot_t_is_not_a_stop(inputs: dict[str, Path]) -> None:
+    # Arrange
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    inputs["annot"] = add_topbot_column(v2, "T")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+def test_a_universal_hapmap2u_annotation_is_refused_for_any_population(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    hapmap2 = tmp_path / "annotHapMap2U.txt"
+    hapmap2.write_text("# Minimum LINKDATAGEN revision 1\nrs1\t1\n")
+    inputs["annot"] = hapmap2
+    args = run_args(inputs, *OPTIONS)
+    args[args.index("--pop") + 1] = "TSI"
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "is not an array annotation for --finalreport" in str(result.exception)

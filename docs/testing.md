@@ -34,17 +34,13 @@ Outside the peaks, the two curves differ more. We put both curves on a 50 kb gri
 
 The choice of markers is the cause. The two annotations give different genetic maps and allele frequencies, so the two programs select different markers in many 0.3 cM bins. Each program selected 6,600 to 7,600 markers in a family, and 4,200 to 4,300 of them are the same in both. Families A and T each have one genotyped child, whose parents are cousins. One heterozygous marker in that child brings the LOD score below -2 around the marker. A heterozygous marker that only one program selected therefore makes a trough in one curve only. In family M, a marker at which the two genotyped siblings share no allele lowers the score in the same way.
 
-`scripts/lod_regions.py` shows this region by region. It joins adjacent grid points that are more than 0.5 apart into a region and lists the selected markers of both programs in it. A region has the cause "marker on one side" when one program selected a marker whose genotype pattern no marker of the other program within 500 kb shows.
-
-| Family | Regions | Marker on one side | Share of the length of all regions |
-| --- | ---: | ---: | ---: |
-| A | 237 | 118 | 83% |
-| T | 275 | 132 | 77% |
-| M | 37 | 28 | 99% |
+`scripts/lod_regions.py` shows this region by region. It joins adjacent grid points that are more than 0.5 apart into a region: 237 regions in family A, 275 in family T and 37 in family M. For each region it lists the selected markers of both programs with their genotypes. For a marker that only one program selected, it shows what the other program did with the marker.
 
 For example, in family A on chromosome 3 from 100.5 to 109.2 Mb, the port selected three markers at which the child is heterozygous. r997 had calls at these markers and selected other markers in their bins, all homozygous. The LOD score is near 0.5 for r997 and near -1.2 for the port. The reverse occurs on chromosome 6 from 155.4 to 159.7 Mb, where only r997 selected a heterozygous marker.
 
-The other regions are shorter, with a mean length of 0.2 to 0.6 Mb. In 12 of them, one program selected a marker where the other program has no marker within 500 kb. In 34, the map distance between two shared markers differs by more than 0.1 cM, and in 1 the allele frequency of a shared marker differs by more than 0.1. In the other 224, both programs show the same genotype patterns within 500 kb at different markers, and the rules of the script name no single cause. The markers that both programs selected have the same genotypes in every region, so no difference comes from the genotype reading of either program.
+Two facts hold in every region. First, the markers that both programs selected have the same genotypes, so no difference comes from the genotype reading of either program. Second, 94% to 95% of the markers that only one program selected had a call in the other program too, which selected another marker in the bin. The other 5% to 6% are markers of r997 that the 1000 Genomes panel does not hold.
+
+The script also gives each region a label from simple rules, for example that one program selected a marker whose genotype pattern the other program does not show within 500 kb. The labels help a reader to inspect a region. They do not prove a cause. The swap of the map and the frequencies below does that.
 
 The genome build is not the cause. We repeated the check with the GRCh37 annotation of `linkdatagen` on the same hg19 calls, with no liftover (`BUILD=GRCh37` in the job). The highest LOD scores agreed again, and the curves were more than 0.5 apart on 13.6% (A), 13.8% (T) and 5.3% (M) of the grid points. When `linkdatagen` reads the annotation of r997 itself, it writes the same MERLIN files as r997 (see [Comparison with the Perl](#comparison-with-the-perl)), so the two curves are then the same.
 

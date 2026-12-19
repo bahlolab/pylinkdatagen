@@ -13,18 +13,26 @@ from pathlib import Path
 
 import polars as pl
 
+from pylinkdatagen.chromosomes import AUTOSOMES_AND_X
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
+    Regions,
     check_frequency_range,
     dedupe_last,
+    drop_indels_and_ambiguous,
     filter_annotation,
     filter_maf,
     has_rs_id,
+    in_regions,
+    on_chromosomes,
     read_annotation,
     sniff_format,
     stop_if_maf_emptied,
+    usable,
 )
 from pylinkdatagen.io.annotation_v2 import (
+    MANIFEST_KEY,
+    SOURCE_SHA256_KEY,
     AnnotationHeader,
     complement_text,
     read_annotation_v2,
@@ -78,13 +86,41 @@ class FinalReportReport:
     """Paths that named a file already given, for example through a link; not read."""
 
 
+Positions = dict[str, tuple[str, int | None]]
+"""Chromosome and position by marker ID, for the build check of FinalReports."""
+
+NO_MARKERS_MESSAGE = "no annotation markers left after filtering"
+
+
 def array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
 ) -> tuple[Markers, AnnotationHeader]:
     """A legacy Illumina or version-2 array annotation as the markers of a run."""
+    markers, header, _ = read_array_annotation(path, pop, min_maf, max_maf, regions)
+    return markers, header
+
+
+def read_array_annotation(
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
+) -> tuple[Markers, AnnotationHeader, Positions]:
+    """An array annotation as the markers of a run, and its position reference.
+
+    As r997 does, `regions` and the MAF options drop rows before a repeated marker ID
+    keeps its last row, so the last row inside the regions wins. The reference holds
+    the positions of the usable rows before `--regions`, with each kept marker at its
+    own position; the caller drops it once the FinalReports are read.
+    """
     fmt = sniff_format(path)
     if fmt is AnnotationFormat.LINKDATAGEN:
-        return v2_array_annotation(path, pop, min_maf, max_maf)
+        return v2_array_annotation(path, pop, min_maf, max_maf, regions)
     if fmt is not AnnotationFormat.ILLUMINA_LEGACY:
         raise InputError(
             f"{path} is not an array annotation for --finalreport "
@@ -92,7 +128,7 @@ def array_annotation(
             "original LINKDATAGEN, such as annotIllumina/annot610.txt, or a "
             "version-2 one made by `linkdatagen annot convert-legacy`"
         )
-    return legacy_array_annotation(path, pop, min_maf, max_maf)
+    return legacy_array_annotation(path, pop, min_maf, max_maf, regions)
 
 
 def check_array_population(pop: str, populations: Collection[str]) -> None:
@@ -114,16 +150,21 @@ def is_array_annotation(markers: Markers) -> bool:
 
 def is_native_array(header: AnnotationHeader) -> bool:
     """Whether `annot from-manifest` wrote the file (it has `##manifest`)."""
-    return "manifest" in header.meta
+    return MANIFEST_KEY in header.meta
 
 
 def v2_array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
-) -> tuple[Markers, AnnotationHeader]:
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
+) -> tuple[Markers, AnnotationHeader, Positions]:
     """A version-2 array annotation as markers, frequencies of allele A.
 
-    Filtered as r997 does for `-data i`, with the MAF filter on the allele-A frequency
-    before dedupe, so a marker is kept or dropped exactly as r997 does for the same text.
+    Filtered as r997 does for `-data i`, with the regions and the MAF filter on the
+    allele-A frequency before dedupe, so a marker is kept or dropped exactly as r997
+    does for the same text.
     """
     markers, header = read_annotation_v2(path)
     if not is_array_annotation(markers):
@@ -147,22 +188,32 @@ def v2_array_annotation(
         & (pl.col("allele_a") != pl.col("allele_b"))
         & (pl.col("allele_b") != complement(pl.col("allele_a")))
     )
-    # The range check reads the stored frequencies of every usable row, so its message
-    # quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(frame, pop)
-    markers = allele_a_frequencies(markers.with_frame(frame), header)
-    before = markers.frame.height
+    # r997 drops rows by chromosome only through `--regions`, so rows on Y or MT stay
+    # for the dedupe, as in the Perl; the checks below look at the used rows only.
+    stop_if_regions_match_nothing(frame, regions)
+    in_run = in_regions(frame, regions) if regions else frame
+    # The range check reads the stored frequencies of every row a run can use, so its
+    # message quotes the file and does not depend on `min_maf` or `max_maf`.
+    check_frequency_range(on_chromosomes(in_run, AUTOSOMES_AND_X), pop)
+    converted = allele_a_frequencies(markers.with_frame(frame), header)
+    positions = position_table(filter_maf(converted.frame, pop, min_maf, max_maf))
+    if regions:
+        converted = allele_a_frequencies(markers.with_frame(in_run), header)
+    markers = converted
+    before = on_chromosomes(markers.frame, AUTOSOMES_AND_X).height
     frame = filter_maf(markers.frame, pop, min_maf, max_maf)
-    stop_if_maf_emptied(before, frame, min_maf, max_maf)
+    stop_if_maf_emptied(
+        before, on_chromosomes(frame, AUTOSOMES_AND_X), min_maf, max_maf
+    )
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "
             "selected population."
         )
-    markers = dedupe_last(markers.with_frame(frame))
+    markers = keep_used_chromosomes(dedupe_last(markers.with_frame(frame)))
     markers = dataclasses.replace(markers, unfiltered_ids=everything)
     warn_if_rsid_differs(markers.frame, path, header)
-    return markers, header
+    return markers, header, overlay_kept(positions, markers)
 
 
 def warn_if_rsid_differs(
@@ -175,7 +226,7 @@ def warn_if_rsid_differs(
     differing = frame.filter(
         pl.col("rsid").is_not_null() & (pl.col("rsid") != pl.col("id"))
     )
-    if "source_sha256" not in header.meta or differing.is_empty():
+    if SOURCE_SHA256_KEY not in header.meta or differing.is_empty():
         return
     snp, rsid = differing.select("id", "rsid").row(0)
     warnings.warn(
@@ -219,24 +270,40 @@ def allele_a_frequencies(markers: Markers, header: AnnotationHeader) -> Markers:
 
 
 def legacy_array_annotation(
-    path: Path, pop: str, min_maf: float | None = None, max_maf: float | None = None
-) -> tuple[Markers, AnnotationHeader]:
+    path: Path,
+    pop: str,
+    min_maf: float | None = None,
+    max_maf: float | None = None,
+    regions: Regions | None = None,
+) -> tuple[Markers, AnnotationHeader, Positions]:
     """The original Illumina annotation, filtered as r997 does for `-data i`.
 
     The header names the build, which the annotation files do not state.
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
     markers, _ = read_annotation(path)
-    markers = dedupe_last(
-        filter_annotation(markers, pop, min_maf=min_maf, max_maf=max_maf)
+    usable_rows = usable(markers, pop).frame
+    stop_if_regions_match_nothing(usable_rows, regions)
+    positions = position_table(
+        filter_maf(drop_indels_and_ambiguous(usable_rows), pop, min_maf, max_maf)
     )
+    del usable_rows
+    filtered = filter_annotation(
+        markers,
+        pop,
+        regions=regions,
+        chromosomes=AUTOSOMES_AND_X,
+        min_maf=min_maf,
+        max_maf=max_maf,
+    )
+    markers = keep_used_chromosomes(dedupe_last(filtered))
     header = AnnotationHeader(
         meta={"format": "illumina_legacy", "build": ARRAY_BUILD},
         columns=tuple(markers.frame.columns),
         populations=HAPMAP_POPULATIONS,
         lines=1,
     )
-    return markers, header
+    return markers, header, overlay_kept(positions, markers)
 
 
 @dataclass(frozen=True)
@@ -261,9 +328,37 @@ def position_share(compared: int, agreeing: int) -> float | None:
     return agreeing / compared
 
 
-def reference_positions(markers: Markers) -> dict[str, tuple[str, int | None]]:
-    frame = markers.frame
+def position_table(frame: pl.DataFrame) -> Positions:
+    """Chromosome and position by marker ID; a repeated ID keeps its last row."""
     return dict(zip(frame["id"], zip(frame["chrom"], frame["pos"], strict=True)))
+
+
+def overlay_kept(positions: Positions, markers: Markers) -> Positions:
+    """`positions` with each kept marker at its own chromosome and position."""
+    positions.update(position_table(markers.frame))
+    return positions
+
+
+def reference_positions(markers: Markers) -> Positions:
+    """The positions of `markers`, for a caller with no wider reference."""
+    return position_table(markers.frame)
+
+
+def stop_if_regions_match_nothing(frame: pl.DataFrame, regions: Regions | None) -> None:
+    """Stop when `--regions` holds none of the usable rows of `frame`."""
+    if regions and not frame.is_empty() and in_regions(frame, regions).is_empty():
+        raise InputError(NO_MARKERS_MESSAGE)
+
+
+def keep_used_chromosomes(markers: Markers) -> Markers:
+    """The markers on autosomes and X, after repeated IDs kept their last row.
+
+    Stops when none is left, as the run does for an annotation with no usable marker.
+    """
+    kept = on_chromosomes(markers.frame, AUTOSOMES_AND_X)
+    if kept.is_empty():
+        raise InputError(NO_MARKERS_MESSAGE)
+    return markers.with_frame(kept)
 
 
 def warn_of_build(off_build: dict[Path, tuple[int, float]], build: str) -> None:
@@ -295,12 +390,13 @@ def read_files(
     wanted: Collection[str],
     markers: Markers,
     build: str = ARRAY_BUILD,
+    positions: Positions | None = None,
 ) -> FinalReportFiles:
     """Read each FinalReport once, keeping calls of `wanted` samples only.
 
     Unreadable files are collected so that one message names them all.
     """
-    reference = reference_positions(markers)
+    reference = positions if positions is not None else reference_positions(markers)
     files: dict[str, list[Path]] = {}
     reports: dict[tuple[str, Path], FinalReport] = {}
     unreadable: dict[Path, str] = {}

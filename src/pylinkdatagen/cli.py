@@ -311,13 +311,14 @@ def annot_from_manifest(
     """Build a version-2 array annotation from an Illumina manifest CSV."""
     from pylinkdatagen.annot.manifest import ManifestConfig, build_from_manifest
     from pylinkdatagen.annot.output import (
+        ReportWriteError,
         count_lines,
         require_gzip_name,
-        write_manifest_annotation,
-        write_manifest_report,
+        write_manifest_outputs,
     )
     from pylinkdatagen.chromosomes import canonical_build
     from pylinkdatagen.errors import InputError
+    from pylinkdatagen.io.output import part_path
 
     canonical = canonical_build(build)
     if canonical not in ("GRCh37", "GRCh38"):
@@ -334,8 +335,13 @@ def annot_from_manifest(
     ]
     check_phase3_deletions(phase3_deletions, panel_vcf)
     check_output_file(out, "--out", inputs)
+    staging = [part_path(out), part_path(part_path(out))]
+    if any(p.resolve() == s.resolve() for p in inputs for s in staging):
+        raise typer.BadParameter(
+            "an input file has the name of the staging file", param_hint="--out"
+        )
     if report is not None:
-        check_output_file(report, "--report", [*inputs, out])
+        check_output_file(report, "--report", [*inputs, out, *staging])
     try:
         require_gzip_name(out)
     except InputError as error:
@@ -369,14 +375,10 @@ def annot_from_manifest(
     except InputError as error:
         hint = getattr(error, "param_hint", "--manifest")
         raise typer.BadParameter(str(error), param_hint=hint) from error
-    # The report goes first, so that a failed report leaves no finished annotation.
-    if report is not None:
-        try:
-            write_manifest_report(report, result)
-        except OSError as error:
-            raise typer.BadParameter(str(error), param_hint="--report") from error
     try:
-        write_manifest_annotation(out, result)
+        write_manifest_outputs(out, report, result)
+    except ReportWriteError as error:
+        raise typer.BadParameter(str(error), param_hint="--report") from error
     except OSError as error:
         raise typer.BadParameter(str(error), param_hint="--out") from error
     for line in count_lines(result):
@@ -781,6 +783,7 @@ def run(
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
+    from pylinkdatagen.writers.merlin import empty_chromosome_warning
 
     require_one_genotype_input(vcf, finalreport)
     try:
@@ -887,6 +890,10 @@ def run(
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):
             typer.echo(f"Warning: {warning}", err=True)
+    if Program.MERLIN in programs:
+        empty = empty_chromosome_warning(result.linkage)
+        if empty:
+            typer.echo(f"Warning: {empty}", err=True)
     write_run(out, result, config, summary, programs)
     counts = summary.markers
     wfhbs_note = (

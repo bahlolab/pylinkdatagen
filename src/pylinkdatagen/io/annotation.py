@@ -7,7 +7,7 @@ rather than `-chip` (avoids bug 28). An empty result is an error for every layou
 
 import re
 import warnings
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -318,7 +318,11 @@ def stop_if_maf_emptied(
 
 
 def check_frequency_range(frame: pl.DataFrame, pop: str) -> None:
-    """Raise on a frequency outside [0, 1]. Run before the MAF filter (divergence 55)."""
+    """Raise on a frequency outside [0, 1] in `frame`.
+
+    Call it on the rows that remain after the region and chromosome filters and before
+    the MAF filter and `pop_het_window` (divergence 55).
+    """
     out_of_range = frame.filter(~pl.col(pop).is_between(0, 1))
     if out_of_range.height:
         raise InputError(
@@ -423,28 +427,46 @@ def pop_het_window(frame: pl.DataFrame, pop: str) -> pl.DataFrame:
     return frame.filter(pl.col(pop).is_between(*WINDOW))
 
 
+def on_chromosomes(
+    frame: pl.DataFrame, chromosomes: Collection[str] | None
+) -> pl.DataFrame:
+    """The rows on `chromosomes`, or all rows when `chromosomes` is None."""
+    if chromosomes is None:
+        return frame
+    return frame.filter(pl.col("chrom").is_in(list(chromosomes)))
+
+
 def filter_annotation(
     markers: Markers,
     pop: str,
     *,
     regions: Regions | None = None,
+    chromosomes: Collection[str] | None = None,
     min_maf: float | None = None,
     max_maf: float | None = None,
     pop_het_test: bool = False,
     keep_ambiguous: bool = False,
 ) -> Markers:
-    """Apply r997's annotation filters, keeping file order and duplicate rows."""
+    """Apply r997's annotation filters, keeping file order and duplicate rows.
+
+    The order is r997's: regions first, then the indel and ambiguous filter, the
+    `-popHetTest` window and the MAF filter, each on every remaining row. r997 drops
+    rows by chromosome only through regions, so rows on other chromosomes stay for
+    `dedupe_last`, and the caller then keeps `chromosomes` with `on_chromosomes`.
+    Given `chromosomes`, the range check and the stop on an emptied annotation look
+    only at the rows on them.
+    """
     frame = usable(markers, pop).frame
     if regions:
         frame = in_regions(frame, regions)
     if markers.format is AnnotationFormat.ILLUMINA_LEGACY:
         frame = drop_indels_and_ambiguous(frame, keep_ambiguous)
+    check_frequency_range(on_chromosomes(frame, chromosomes), pop)
     if pop_het_test:
         frame = pop_het_window(frame, pop)
-    check_frequency_range(frame, pop)
-    before = frame.height
+    before = on_chromosomes(frame, chromosomes).height
     frame = filter_maf(frame, pop, min_maf, max_maf)
-    stop_if_maf_emptied(before, frame, min_maf, max_maf)
+    stop_if_maf_emptied(before, on_chromosomes(frame, chromosomes), min_maf, max_maf)
     if frame.is_empty():
         raise InputError(
             "Can not continue as the annotation file contains no usable SNPs for the "

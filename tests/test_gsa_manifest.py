@@ -10,9 +10,11 @@ Top alleles A/G or A/C, from a TOP or BOT probe.
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from typing import TextIO
 
 import polars as pl
 import pytest
@@ -29,7 +31,11 @@ from pylinkdatagen.annot.manifest import (
     select_markers,
     top_alleles,
 )
-from pylinkdatagen.annot.output import count_lines
+from pylinkdatagen.annot.output import (
+    ReportWriteError,
+    count_lines,
+    write_manifest_outputs,
+)
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
@@ -755,6 +761,196 @@ def test_a_plus_strand_probe_at_another_position_still_conflicts(
     # Assert
     assert "rs1000" not in set(result.annotation["id"])
     assert result.union.conflicting_names == 1
+
+
+def test_a_minus_strand_probe_with_the_complement_bases_does_not_conflict(
+    tmp_path: Path,
+) -> None:
+    # Arrange: rs1000 is TOP [A/G]; on the minus strand the same SNV reads [T/C].
+    minus = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "MINUS", 3: "[T/C]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", minus))
+
+    # Assert
+    assert "rs1000" in set(result.annotation["id"])
+    assert result.union.conflicting_names == 0
+
+
+@pytest.mark.parametrize("strand", ["PLUS", "MINUS"])
+def test_a_plus_or_minus_probe_with_other_bases_conflicts_with_a_top_one(
+    tmp_path: Path, strand: str
+) -> None:
+    # Arrange: [A/C] and its complement [T/G] are both unlike the Top pair A/G.
+    other = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: strand, 3: "[A/C]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", other))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_probe_with_an_empty_strand_is_counted_as_having_no_alleles(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "blank.csv", {"rs1000": {2: ""}})
+    probes = read_manifest(path)
+
+    # Act
+    _, dropped, _ = select_markers(probes, "GRCh38")
+
+    # Assert
+    assert dropped["unsupported_strand"] == 0
+    assert dropped["no_snv_alleles"] == 2  # the blank strand and the insertion
+
+
+def test_a_failure_inside_the_annotation_writer_leaves_no_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: the real writer starts its `.part` file, then fails part-way.
+    @contextmanager
+    def cut_off(path: Path, *, compress: bool) -> Generator[TextIO]:
+        path.write_bytes(b"partial")
+        raise OSError("disk full")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr("pylinkdatagen.io.output.open_text", cut_off)
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(report))
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--out" in result.output
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_report_that_cannot_be_written_leaves_an_older_annotation_and_no_part_file(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the report path is a folder, which the write fails on.
+    result = build_with((DATA / "manifest.csv",))
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
+    out.write_bytes(b"older")
+    report.mkdir()
+
+    # Act
+    with pytest.raises(ReportWriteError):
+        write_manifest_outputs(out, report, result)
+
+    # Assert
+    assert out.read_bytes() == b"older"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gsa.tsv.gz", "r.json"]
+
+
+def test_the_report_is_written_through_a_symlink(tmp_path: Path) -> None:
+    # Arrange
+    result = build_with((DATA / "manifest.csv",))
+    target = tmp_path / "target.json"
+    target.write_text("older")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    write_manifest_outputs(out, link, result)
+
+    # Assert
+    assert link.is_symlink()
+    assert json.loads(target.read_text())["union"]
+    assert out.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "gsa.tsv.gz",
+        "link.json",
+        "target.json",
+    ]
+
+
+def test_a_stale_part_file_is_overwritten_and_gone_after_a_run(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    result = build_with((DATA / "manifest.csv",))
+    out = tmp_path / "gsa.tsv.gz"
+    (tmp_path / "gsa.tsv.gz.part").write_bytes(b"killed run")
+
+    # Act
+    write_manifest_outputs(out, None, result)
+
+    # Assert
+    assert [p.name for p in tmp_path.iterdir()] == ["gsa.tsv.gz"]
+
+
+def test_a_report_at_the_staging_name_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    out = tmp_path / "gsa.tsv.gz"
+    out.write_bytes(b"older")
+
+    # Act
+    result = CliRunner().invoke(
+        app,
+        from_manifest_args(
+            tmp_path, out, "--report", str(tmp_path / "gsa.tsv.gz.part")
+        ),
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--report" in result.output
+    assert out.read_bytes() == b"older"
+
+
+def test_a_part_path_that_is_a_folder_leaves_no_second_staging_file(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    result = build_with((DATA / "manifest.csv",))
+    out = tmp_path / "gsa.tsv.gz"
+    (tmp_path / "gsa.tsv.gz.part").mkdir()
+
+    # Act
+    with pytest.raises(OSError):
+        write_manifest_outputs(out, None, result)
+
+    # Assert
+    assert not (tmp_path / "gsa.tsv.gz.part.part").exists()
+    assert not out.exists()
+
+
+def test_a_strand_of_spaces_is_counted_as_having_no_alleles(tmp_path: Path) -> None:
+    # Arrange
+    path = edited_manifest(tmp_path, "space.csv", {"rs1000": {2: " "}})
+
+    # Act
+    _, dropped, _ = select_markers(read_manifest(path), "GRCh38")
+
+    # Assert
+    assert dropped["unsupported_strand"] == 0
+    assert dropped["no_snv_alleles"] == 2
+
+
+def test_a_successful_write_leaves_the_report_and_the_annotation_only(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
+
+    # Act
+    result = CliRunner().invoke(
+        app, from_manifest_args(tmp_path, out, "--report", str(report))
+    )
+
+    # Assert
+    assert result.exit_code == 0
+    assert out.exists()
+    assert report.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gsa.tsv.gz", "r.json"]
 
 
 def test_a_probe_without_a_build_is_counted_as_dropped(tmp_path: Path) -> None:

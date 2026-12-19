@@ -17,7 +17,12 @@ from pylinkdatagen import tool_version
 from pylinkdatagen.annot.pipeline import panel_conflicts
 from pylinkdatagen.chromosomes import AUTOSOMES_AND_X, bare_chroms, canonical_build
 from pylinkdatagen.errors import InputError
-from pylinkdatagen.io.annotation_v2 import COLUMNS, SEX_MAP_COLUMNS
+from pylinkdatagen.io.annotation_v2 import (
+    COLUMNS,
+    MANIFEST_KEY,
+    MANIFEST_SHA256_KEY,
+    SEX_MAP_COLUMNS,
+)
 from pylinkdatagen.io.compressed import file_sha256, open_text, read_tsv
 from pylinkdatagen.match import complement
 from pylinkdatagen.options import MIN_SPAN_AF
@@ -51,7 +56,6 @@ REQUIRED_COLUMNS = (
     "MapInfo",
     "TopGenomicSeq",
 )
-MANIFEST_KEYS = ("manifest", "manifest_sha256")  # header lines that name the manifests
 BUILD_NUMBERS = {"GRCh37": "37", "GRCh38": "38"}
 # `rs123`, `GSA-rs123`, `rs123.1`, `ilmnseq_rs123`, `exm123`, `kgp123`,
 # `1kg_6_30053363`, `1:103380393`, everything else.
@@ -204,6 +208,11 @@ def rs_id() -> pl.Expr:
     )
 
 
+def strand() -> pl.Expr:
+    """The probe strand with surrounding spaces removed; empty when missing."""
+    return pl.col("IlmnStrand").fill_null("").str.strip_chars()
+
+
 def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
     """Add sorted Top alleles `first`, `second` and `bracket_first`, `bracket_second`.
 
@@ -212,7 +221,7 @@ def top_alleles(frame: pl.DataFrame) -> pl.DataFrame:
     snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
     bracket = pl.col("TopGenomicSeq").str.extract_groups(BRACKET.pattern)
     one, two = snp.struct.field("1"), snp.struct.field("2")
-    top = pl.col("IlmnStrand")
+    top = strand()
     same = top == "TOP"
     flipped = top == "BOT"
     first = pl.when(same).then(one).when(flipped).then(complement(one))
@@ -293,8 +302,9 @@ def select_markers(
     stranded = keep(
         built,
         "unsupported_strand",
-        pl.col("IlmnStrand").is_in(("TOP", "BOT"))
-        | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$"),
+        # A probe with no strand is not unsupported; it has no alleles (next step).
+        strand().is_in(("", "TOP", "BOT"))
+        | ~pl.col("SNP").str.contains(r"^\[[ACGT]/[ACGT]\]$").fill_null(False),
     )
     typed = keep(
         top_alleles(stranded),
@@ -389,14 +399,37 @@ def duplicate_positions(markers: pl.DataFrame) -> int:
     return markers.select((pl.len().over("chrom", "pos") > 1).sum()).item()
 
 
+def base_set() -> pl.Expr:
+    """Strand-free key of the two `SNP` bases: the lesser of the pair and its complement.
+
+    The `SNP` bases of a TOP or BOT probe give the Top pair as they are or complemented;
+    those of a PLUS probe are forward bases and those of a MINUS probe are reverse
+    bases, so the forward pair is the bases or their complement. In every case two
+    probes of one SNV have `SNP` pairs that are equal or complements, so equal keys.
+    Null for a probe that has no `[A/C/G/T/A/C/G/T]` pair.
+    """
+    snp = pl.col("SNP").str.extract_groups(r"^\[([ACGT])/([ACGT])\]$")
+    one, two = snp.struct.field("1"), snp.struct.field("2")
+    same = pl.min_horizontal(one, two) + pl.max_horizontal(one, two)
+    flipped = pl.min_horizontal(complement(one), complement(two)) + (
+        pl.max_horizontal(complement(one), complement(two))
+    )
+    return pl.min_horizontal(same, flipped)
+
+
 def probe_places(probes: pl.DataFrame) -> pl.DataFrame:
-    """Place, Top alleles, `repeated` and `snv` of every probe, before any filtering."""
+    """Place, Top alleles, `bases`, `repeated` and `snv` of every probe, unfiltered.
+
+    `bases` is the strand-free key of `base_set`. It is the only allele evidence of a
+    PLUS or MINUS probe, which has no Top alleles.
+    """
     return top_alleles(probes).select(
         pl.col("Name").alias("id"),
         bare_chroms(pl.col("Chr")).alias("chrom"),
         pl.col("MapInfo").cast(pl.Int64, strict=False).alias("pos"),
         pl.col("first").alias("allele_a"),
         pl.col("second").alias("allele_b"),
+        base_set().alias("bases"),
         pl.col("Name").is_duplicated().alias("repeated"),
         pl.col("SNP")
         .str.contains(r"^\[[ACGT]/[ACGT]\]$")
@@ -425,11 +458,13 @@ def union_markers(
             .filter(pl.col("allele_a").is_not_null())
             .n_unique()
             .alias("alleles"),
+            pl.col("bases").drop_nulls().n_unique().alias("base_sets"),
         )
         .filter(
             pl.col("repeated")
             | (pl.col("places") > 1)
             | (pl.col("alleles") > 1)
+            | (pl.col("base_sets") > 1)
             | (pl.col("kinds") > 1)
         )
         .select("id", "repeated")
@@ -645,8 +680,8 @@ def build_from_manifest(config: ManifestConfig) -> ManifestResult:
     )
     meta = {
         **metadata(info, pops),
-        MANIFEST_KEYS[0]: ",".join(names),
-        MANIFEST_KEYS[1]: ",".join(file_sha256(p) for p in config.manifests),
+        MANIFEST_KEY: ",".join(names),
+        MANIFEST_SHA256_KEY: ",".join(file_sha256(p) for p in config.manifests),
     }
     union = UnionCounts(in_manifests, conflicting, repeated, reduced, left_out)
     return ManifestResult(annotation, meta, counts, union)

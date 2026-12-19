@@ -386,6 +386,22 @@ def test_a_one_sided_marker_next_to_the_same_pattern_is_not_the_cause() -> None:
     assert cause == "unexplained"
 
 
+def test_a_far_marker_with_the_same_pattern_does_not_count() -> None:
+    # Arrange: r997's heterozygous marker is more than 500 kb from the port's
+    rows = [
+        one_sided(100_000, "hg19", "3=1/2") | {"role": "left_flank"},
+        one_sided(900_000, "grch38", "3=1/2"),
+        shared(1_000_000, 1.0, 0.5, 0.5),
+    ]
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_one_side"
+    assert "m900000" in detail
+
+
 def test_siblings_with_different_alleles_are_a_pattern_of_their_own() -> None:
     # Arrange: r997 alone selected a marker where the two siblings share no allele
     rows = [

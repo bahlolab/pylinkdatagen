@@ -39,7 +39,8 @@ orderedSNPs.txt,MendelErrors.txt}`.
    (a) marker_one_side: a marker that only one pipeline selected has a genotype pattern
    (the genotypes of the genotyped members, whichever allele is called 1) that differs
    from the pattern of the nearest marker on each side that the other pipeline selected.
-   The other pipeline therefore does not see that pattern at that place;
+   A marker of the other pipeline more than 500 kb away does not count. The other
+   pipeline therefore does not see that pattern at that place;
    (b) frequency: markers selected by both have the same genotypes, and the frequency
    of allele 1 differs by more than 0.1 at one or more of them;
    (c) map: markers selected by both have the same genotypes and frequencies, and the
@@ -63,6 +64,7 @@ from lod_check import AUTOSOMES, grch38_positions, read_calls
 
 FREQ_DIFF = 0.1
 CM_DIFF = 0.1
+NEAR_BP = 500_000
 CAUSES = ["marker_one_side", "frequency", "map", "unexplained"]
 MISSING_GT = "0/0"
 REGION_COLUMNS = [
@@ -512,10 +514,18 @@ def region_markers(
 
 
 def neighbour_genotypes(rows: list[dict], index: int, column: str) -> list[str]:
-    """Genotypes in `column` of the nearest row on each side of `index` that has one."""
-    left = next((r[column] for r in reversed(rows[:index]) if r[column]), None)
-    right = next((r[column] for r in rows[index + 1 :] if r[column]), None)
-    return [gt for gt in (left, right) if gt is not None]
+    """Genotypes in `column` of the nearest row on each side of `index` that has one.
+
+    A row more than `NEAR_BP` away is left out.
+    """
+    pos = rows[index]["pos38"]
+    left = next((r for r in reversed(rows[:index]) if r[column]), None)
+    right = next((r for r in rows[index + 1 :] if r[column]), None)
+    return [
+        r[column]
+        for r in (left, right)
+        if r is not None and abs(r["pos38"] - pos) <= NEAR_BP
+    ]
 
 
 def one_sided_markers(rows: list[dict]) -> list[dict]:
@@ -680,7 +690,13 @@ def format_report(
             f"{r['max_diff']:.2f} | {r['cause']} | {r['detail']} |"
         )
     lines += ["", "Regions by cause (those with a marker table):", ""]
-    lines += [f"- {cause}: {counts.get(cause, 0)}" for cause in CAUSES]
+    lengths = dict(
+        regions.group_by("cause").agg(pl.col("length").cast(pl.Int64).sum()).iter_rows()
+    )
+    lines += [
+        f"- {cause}: {counts.get(cause, 0)} regions, {lengths.get(cause, 0) / 1e6:.1f} Mb"
+        for cause in CAUSES
+    ]
     return "\n".join(lines) + "\n"
 
 

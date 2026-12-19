@@ -462,15 +462,14 @@ def parse_callable(specs: list[str]) -> "CallableBeds":
 
 
 def population_test_warning(
-    note: str, read_vcfs: bool, tested: int | None = None
+    note: str, named: int, read_vcfs: bool, tested: int | None = None
 ) -> str:
     """The warning for a population test on poorly covered individuals.
 
     A variant-only VCF is named as the cause only when the run read VCFs and most
-    of the `tested` individuals are below the threshold. One or two named
-    individuals usually mean a poor sample.
+    of the `tested` individuals are below the threshold. `named` is the number of
+    individuals in `note`. One or two named individuals usually mean a poor sample.
     """
-    named = note.count("; ") + 1
     variant_only = read_vcfs and tested is not None and 2 * named > tested
     cause = (
         ", which is few on a variant-only VCF"
@@ -876,11 +875,12 @@ def run(
     if fit_message := fit_warning(result.population_fit):
         typer.echo(f"Warning: {fit_message}", err=True)
     summary = summarise(result, config)
-    if summary.population_test_note:
+    if (test_note := result.population_test_note) is not None:
         typer.echo(
             "Warning: "
             + population_test_warning(
-                summary.population_test_note,
+                test_note.text,
+                test_note.individuals,
                 result.vcf_report is not None,
                 len(result.inputs.samples.genotyped()),
             ),

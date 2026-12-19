@@ -27,7 +27,12 @@ class MendelAction(StrEnum):
 
 
 class PopHetMode(StrEnum):
-    """How much `--pop-het-test` reports (r997 `-popHetTest`)."""
+    """How much `--pop-het-test` reports (r997 `-popHetTest`).
+
+    Every detail mode (all but `summary`) writes the autosome and genome rows. The
+    `per-chr` modes add a row for each chromosome and the `verbose` modes add the
+    observed counts.
+    """
 
     SUMMARY = "summary"
     VERBOSE = "verbose"

@@ -8,6 +8,7 @@ has `rs2` and `rs3`, version 2 has `GSA-B` and `GSA-C`. The annotation keeps `rs
 import json
 from pathlib import Path
 
+import polars as pl
 import pytest
 from typer.testing import CliRunner, Result
 
@@ -18,6 +19,7 @@ from pylinkdatagen.io.annotation_v2 import (
     write_annotation_v2,
 )
 from pylinkdatagen.io.genotypes.illumina import parse_final_report
+from pylinkdatagen.run.finalreport import alias_map
 
 DATA = Path(__file__).parent / "data" / "gsa"
 PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 1 2\n"
@@ -373,3 +375,57 @@ def test_two_aliases_of_one_marker_count_once(
         conflicts,
     )
     assert call.rows == 1
+
+
+def annotation_with_aliases(
+    versions: dict[str, Path], tmp_path: Path, aliases: dict[str, str]
+) -> Path:
+    """The built annotation with `aliases` replaced for the markers given."""
+    built = tmp_path / "built.tsv.gz"
+    assert build(versions, built).exit_code == 0
+    markers, header = read_annotation_v2(built)
+    frame = markers.frame.with_columns(
+        pl.col("id").replace_strict(aliases, default=None).alias("aliases")
+    )
+    out = tmp_path / "bad.tsv.gz"
+    write_annotation_v2(
+        out, frame.select(*COLUMNS, "aliases", *header.populations), header.meta
+    )
+    return out
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [{"rs2": "rs3"}, {"rs2": "seq-X", "rs3": "seq-X"}],
+    ids=["alias is a row id", "alias under two markers"],
+)
+def test_an_ambiguous_alias_stops_the_run(
+    versions: dict[str, Path], tmp_path: Path, aliases: dict[str, str]
+) -> None:
+    # Arrange
+    annot = annotation_with_aliases(versions, tmp_path, aliases)
+    rows = [(n, s, "AA") for s in ("P1", "P2", "C1") for n in ("rs1", "rs2", "rs3")]
+
+    # Act
+    result = run_with(annot, {"all": report_text(rows)}, tmp_path)
+
+    # Assert
+    assert result.exit_code != 0
+    message = str(result.exception).replace("\n", "")
+    assert "alias names are the ID of another row" in message
+    assert "bad.tsv.gz" in message
+
+
+def test_the_aliases_of_from_manifest_pass_the_check(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    out = tmp_path / "a.tsv.gz"
+    assert build(versions, out).exit_code == 0
+    markers, _ = read_annotation_v2(out)
+
+    # Act
+    mapping = alias_map(markers.frame, out)
+
+    # Assert
+    assert mapping == {"GSA-B": "rs2", "GSA-C": "rs3"}

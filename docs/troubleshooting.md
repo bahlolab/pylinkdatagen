@@ -50,6 +50,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `no SNP in the FinalReports is in the annotation` | Use the annotation for your chip. |
 | `is a version-2 annotation of a sequenced panel` | Use an array annotation (see [What you need](finalreport.md#what-you-need)). |
 | `does not have A as its first Top-strand allele` | Write the annotation with `annot convert-legacy` or `annot from-manifest`. |
+| `alias names are the ID of another row or are listed under more than one marker` | The `aliases` column of the annotation is wrong. Build the annotation again with [`annot from-manifest`](cli/annot/from-manifest.md), or remove the column. |
 
 Two warnings also need attention:
 

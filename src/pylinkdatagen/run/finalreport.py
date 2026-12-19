@@ -187,7 +187,7 @@ def v2_array_annotation(
     # other than `rs123`; every other file, `annot convert-legacy` output included,
     # follows r997's rs-only rule.
     native = is_native_array(header)
-    aliases = alias_map(markers.frame)
+    aliases = alias_map(markers.frame, path)
     everything = (
         frozenset(markers.frame["id"].to_list()) | frozenset(aliases)
         if native
@@ -229,16 +229,32 @@ def v2_array_annotation(
     return markers, header, overlay_kept(positions, markers)
 
 
-def alias_map(frame: pl.DataFrame) -> dict[str, str]:
-    """Marker ID by alias name, from the `aliases` column (empty without values)."""
-    named = frame.filter(pl.col(ALIASES_COLUMN).is_not_null()).select(
-        "id", pl.col(ALIASES_COLUMN).str.split(ALIAS_SEPARATOR).alias("alias")
+def alias_map(frame: pl.DataFrame, path: Path) -> dict[str, str]:
+    """Marker ID by alias name, from the `aliases` column (empty without values).
+
+    Stops when an alias is the ID of a row or is listed under more than one marker,
+    because a FinalReport row could then belong to either marker.
+    """
+    named = (
+        frame.filter(pl.col(ALIASES_COLUMN).is_not_null())
+        .select("id", pl.col(ALIASES_COLUMN).str.split(ALIAS_SEPARATOR).alias("alias"))
+        .explode("alias")
     )
-    return {
-        alias: marker
-        for marker, alias in zip(named["id"], named["alias"], strict=True)
-        for alias in alias
-    }
+    owners = named.group_by("alias").agg(pl.col("id").unique().sort().alias("markers"))
+    bad = owners.filter(
+        pl.col("alias").is_in(frame["id"].implode())
+        | (pl.col("markers").list.len() > 1)
+    ).sort("alias")
+    if not bad.is_empty():
+        alias, markers = bad.row(0)
+        raise InputError(
+            f"{path}: {bad.height} alias names are the ID of another row or are "
+            f"listed under more than one marker (for example {alias}, listed under "
+            f"{', '.join(markers)}); each alias must belong to one marker and must "
+            "not be the ID of a row. Build the annotation again with "
+            "`annot from-manifest`"
+        )
+    return dict(zip(named["alias"], named["id"], strict=True))
 
 
 def warn_if_rsid_differs(

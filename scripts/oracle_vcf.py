@@ -221,6 +221,39 @@ def swapped_calls(names: pl.Series, calls: np.ndarray) -> pl.DataFrame:
     return pl.DataFrame({"name": names}).with_columns(columns)
 
 
+def usable_sites(args: argparse.Namespace) -> pl.DataFrame:
+    """The annotation's sites on the run's chromosomes, without pseudoautosomal ones."""
+    markers, header = read_annotation_v2(args.annot, text_populations=(args.pop,))
+    regions = parse_regions(args.regions) if args.regions else None
+    usable = filter_chromosomes(markers, args.pop, regions)
+    kept, _ = drop_pseudoautosomal(usable, header.meta.get("build", ""))
+    return kept.frame
+
+
+def write_r997_annotations(
+    out: Path, frame: pl.DataFrame, names: pl.Series, pop: str, perl_pop: str
+) -> pl.Series:
+    """Write r997's annotation and the reader's copy; return which markers were flipped."""
+    swapped = universal_annotation(frame, names, pop, perl_pop)
+    reader, flipped = reader_annotation(swapped, perl_pop)
+    for path, table, header_text in (
+        (out / "annotHapMap2U.txt", swapped, ANNOTATION_HEADER),
+        (out / "reader" / "annotHapMap2U.txt", reader, READER_HEADER),
+    ):
+        with path.open("w") as handle:
+            handle.write(header_text)
+            table.write_csv(handle, separator="\t", null_value="NA")
+    return flipped
+
+
+def write_targets(path: Path, frame: pl.DataFrame) -> None:
+    """Write the (chromosome, position) of each site in r997's chromosome order."""
+    ordered = frame.with_columns(
+        pl.col("chrom").replace(CHROM_CODE).cast(pl.Int64).alias("code")
+    ).sort("code", "pos")
+    ordered.select("chrom", "pos").write_csv(path, separator="\t", include_header=False)
+
+
 def write_annotation(args: argparse.Namespace) -> None:
     """Write r997's annotation and the call targets from a version-2 annotation alone.
 
@@ -229,33 +262,16 @@ def write_annotation(args: argparse.Namespace) -> None:
     `annotHapMap2U.txt` and `names.tsv`, and `targets.tsv` (chromosome, position) for
     calling.
     """
-    markers, header = read_annotation_v2(args.annot, text_populations=(args.pop,))
-    regions = parse_regions(args.regions) if args.regions else None
-    usable = filter_chromosomes(markers, args.pop, regions)
-    kept, _ = drop_pseudoautosomal(usable, header.meta.get("build", ""))
-    frame = kept.frame
+    frame = usable_sites(args)
     out: Path = args.out
     (out / "reader").mkdir(parents=True, exist_ok=True)
     names = rs_names(frame)
-    swapped = universal_annotation(frame, names, args.pop, args.perl_pop)
-    reader, flipped = reader_annotation(swapped, args.perl_pop)
-    for path, table, header_text in (
-        (out / "annotHapMap2U.txt", swapped, ANNOTATION_HEADER),
-        (out / "reader" / "annotHapMap2U.txt", reader, READER_HEADER),
-    ):
-        with path.open("w") as handle:
-            handle.write(header_text)
-            table.write_csv(handle, separator="\t", null_value="NA")
+    flipped = write_r997_annotations(out, frame, names, args.pop, args.perl_pop)
     pl.DataFrame({"rs_name": names, "id": frame["id"]}).write_csv(
         out / "names.tsv", separator="\t"
     )
     (out / "flipped.txt").write_text("".join(f"{n}\n" for n in names.filter(flipped)))
-    ordered = frame.with_columns(
-        pl.col("chrom").replace(CHROM_CODE).cast(pl.Int64).alias("code")
-    ).sort("code", "pos")
-    ordered.select("chrom", "pos").write_csv(
-        out / "targets.tsv", separator="\t", include_header=False
-    )
+    write_targets(out / "targets.tsv", frame)
     print(f"{frame.height} markers written to {out}")
 
 

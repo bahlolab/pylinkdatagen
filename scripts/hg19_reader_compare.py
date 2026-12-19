@@ -22,6 +22,7 @@ FORMAT DP, a multi-base ALT, FORMAT GQ, a missing GT), for the port the filters 
 `linkdatagen run` (FILTER, depth, GQ, REF differing from the annotation).
 
   uv run scripts/hg19_reader_compare.py --brlmm calls.brlmm --r997-annot annotHapMap2U.txt \\
+      --reader-annot reader/annotHapMap2U.txt \\
       --fields NA12891=f1.tsv.gz NA12892=f2.tsv.gz NA12878=f3.tsv.gz \\
       --ped ceu_trio.ped --vcf v1.vcf.gz v2.vcf.gz v3.vcf.gz --annot v2.tsv.gz --pop CEU \\
       --out report.md
@@ -48,9 +49,10 @@ FIELD_COLUMNS = [
     "gt",
     "dp",
     "gq",
+    "pv4",
 ]
 """Columns of the per-sample table: `bcftools query -f` with
-'%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO/MQ\\t%INFO/INDEL\\t[%GT\\t%DP\\t%GQ]\\n'."""
+'%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO/MQ\\t%INFO/INDEL\\t[%GT\\t%DP\\t%GQ]\\t%INFO/PV4\\n'."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class Record:
     gt: str
     dp: str
     gq: str
+    pv4: str = "."
 
 
 def number(text: str) -> float | None:
@@ -75,6 +78,23 @@ def number(text: str) -> float | None:
         return None
 
 
+PV4_MINIMA = (0.0001, 1e-100, 0.0, 0.0001)
+"""r997's default minimum P values for the PV4 strand, base quality, mapping quality and
+tail distance biases (`-minP_strandbias` and its three siblings)."""
+
+
+def pv4_below_minimum(pv4: str) -> bool:
+    """Whether a PV4 value ('p1,p2,p3,p4') has a P value under r997's minimum.
+
+    r997 applies the test only when all four values are present.
+    """
+    values = [number(v) for v in pv4.split(",")]
+    present = [v for v in values if v is not None]
+    if len(values) != 4 or len(present) != 4:
+        return False
+    return any(v < low for v, low in zip(present, PV4_MINIMA, strict=True))
+
+
 def r997_reason(
     rec: Record | None, min_mq: float = 10, min_dp: float = 10, min_gq: float = 20
 ) -> str:
@@ -82,7 +102,8 @@ def r997_reason(
 
     The tests are those of the Perl, in its order: an INDEL flag; MQ below the minimum,
     where a missing MQ reads as 0; FORMAT/DP missing or below the minimum; an ALT longer
-    than one character; GQ below the minimum when present; a `./.` genotype.
+    than one character; GQ below the minimum when present (a genotype without GQ is
+    kept); a PV4 bias P value below its minimum; a `./.` genotype.
     """
     if rec is None:
         return "no record"
@@ -100,6 +121,8 @@ def r997_reason(
     gq = number(rec.gq)
     if gq is not None and gq < min_gq:
         return "GQ below minimum"
+    if pv4_below_minimum(rec.pv4):
+        return "PV4 bias below minimum"
     if rec.gt.startswith("."):
         return "missing GT"
     return ""
@@ -279,7 +302,6 @@ def port_genotypes(args: argparse.Namespace) -> tuple[pl.DataFrame, dict[str, ob
     """
     from contextlib import ExitStack
 
-    from pylinkdatagen.chromosomes import AUTOSOMES_AND_X  # noqa: F401
     from pylinkdatagen.io.annotation import parse_regions
     from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
     from pylinkdatagen.io.pedigree import read_sample_names
@@ -329,15 +351,18 @@ NOTE = (
 )
 
 
-def compare(args: argparse.Namespace) -> None:
-    """Join r997's BRLMM calls with the port's calls and write the report."""
-    samples = [spec.split("=", 1)[0] for spec in args.fields]
-    fields = {
-        s: read_fields(Path(spec.split("=", 1)[1]))
-        for s, spec in zip(samples, args.fields, strict=True)
+def read_all_fields(specs: list[str]) -> dict[str, dict[tuple[str, int], Record]]:
+    """The per-sample record tables from `SAMPLE=table.tsv.gz` arguments, in order."""
+    return {
+        name: read_fields(Path(path))
+        for name, path in (spec.split("=", 1) for spec in specs)
     }
-    r997_annot = pl.read_csv(
-        args.r997_annot, separator="\t", comment_prefix="#", infer_schema_length=0
+
+
+def read_r997_annotation(path: Path) -> pl.DataFrame:
+    """r997's annotation as chrom, pos, rs_name and its A and B alleles."""
+    return pl.read_csv(
+        path, separator="\t", comment_prefix="#", infer_schema_length=0
     ).select(
         pl.col("Chrom").str.replace("^chr", "").alias("chrom"),
         pl.col("physical_position_build37").cast(pl.Int64).alias("pos"),
@@ -345,81 +370,142 @@ def compare(args: argparse.Namespace) -> None:
         pl.col("A").alias("r_a"),
         pl.col("B").alias("r_b"),
     )
-    reader = pl.read_csv(
-        args.reader_annot, separator="\t", comment_prefix="#", infer_schema_length=0
+
+
+def read_reader_annotation(path: Path) -> pl.DataFrame:
+    """The annotation r997's reader saw, as rs_name and its A and B alleles."""
+    return pl.read_csv(
+        path, separator="\t", comment_prefix="#", infer_schema_length=0
     ).select(pl.col("rs_name"), pl.col("A").alias("rd_a"), pl.col("B").alias("rd_b"))
-    brlmm = pl.read_csv(
-        args.brlmm,
+
+
+def read_brlmm(path: Path, samples: list[str]) -> pl.DataFrame:
+    """r997's BRLMM calls: one rs_name column and one column for each sample."""
+    return pl.read_csv(
+        path,
         separator="\t",
         has_header=False,
         infer_schema_length=0,
         new_columns=["rs_name", *samples],
     )
-    frame, port_calls = port_genotypes(args)
-    sites = (
+
+
+def join_sites(
+    frame: pl.DataFrame,
+    r997_annot: pl.DataFrame,
+    reader: pl.DataFrame,
+    brlmm: pl.DataFrame,
+) -> pl.DataFrame:
+    """The port's markers with r997's names, reader alleles and calls, and a row index."""
+    return (
         frame.select("chrom", "pos", "ref", "allele_a", "allele_b")
         .with_columns(pl.col("pos").cast(pl.Int64), pl.arange(0, pl.len()).alias("i"))
         .join(r997_annot, on=["chrom", "pos"], how="left")
         .join(reader, on="rs_name", how="left")
         .join(brlmm, on="rs_name", how="left")
     )
+
+
+def r997_bases(row: dict[str, object], sample: str) -> str | None:
+    """r997's genotype of a sample at a site, or None when it made no call."""
+    code = row.get(sample)
+    if code is None or int(str(code)) < 0:
+        return None
+    return brlmm_bases(int(str(code)), str(row["r_a"]), str(row["r_b"]))
+
+
+def r997_missing_reason(rec: Record | None, row: dict[str, object]) -> str:
+    """Why r997 made no call at a site where the record is as given."""
+    reason = r997_reason(rec)
+    if not reason and rec and het_key_lost(rec.gt, str(row["rd_a"]), str(row["rd_b"])):
+        reason = HET_LOST
+    return reason or "kept by filters, not coded"
+
+
+def classify_call(
+    row: dict[str, object], sample: str, port_call: int, rec: Record | None
+) -> dict[str, str]:
+    """The class of one sample's call at one site, with each reader's reason."""
+    r_bases = r997_bases(row, sample)
+    p_bases = port_bases(port_call, str(row["allele_a"]), str(row["allele_b"]))
+    port_why = ""
+    if not p_bases:
+        port_why = port_reason(rec, str(row["ref"]), annotation_alt(row)) or "other"
+    return {
+        "sample": sample,
+        "class": agreement(r_bases, p_bases),
+        "r997": "" if r_bases is not None else r997_missing_reason(rec, row),
+        "port": port_why,
+    }
+
+
+def classify_sites(
+    sites: pl.DataFrame,
+    samples: list[str],
+    fields: dict[str, dict[tuple[str, int], Record]],
+    port_calls: dict[str, object],
+) -> tuple[list[dict[str, str]], list[str]]:
+    """The class of every sample's call at every site, and the detail lines."""
     rows: list[dict[str, str]] = []
     details: list[str] = []
     for row in sites.iter_rows(named=True):
         key = (row["chrom"], row["pos"])
         for sample in samples:
-            code = row.get(sample)
-            r_bases = (
-                brlmm_bases(int(code), row["r_a"], row["r_b"])
-                if code is not None and int(code) >= 0
-                else None
-            )
-            p_bases = port_bases(
-                int(port_calls[sample][row["i"]]), row["allele_a"], row["allele_b"]
-            )
             rec = fields[sample].get(key)
-            r_reason = ""
-            if r_bases is None:
-                r_reason = r997_reason(rec)
-                if (
-                    not r_reason
-                    and rec
-                    and het_key_lost(rec.gt, row["rd_a"], row["rd_b"])
-                ):
-                    r_reason = HET_LOST
-                r_reason = r_reason or "kept by filters, not coded"
-            rows.append(
-                {
-                    "sample": sample,
-                    "class": agreement(r_bases, p_bases),
-                    "r997": r_reason,
-                    "port": ""
-                    if p_bases
-                    else (port_reason(rec, row["ref"], annotation_alt(row)) or "other"),
-                }
+            result = classify_call(
+                row,
+                sample,
+                int(port_calls[sample][row["i"]]),
+                rec,  # ty: ignore[not-subscriptable]
             )
-            if needs_detail(rows[-1]):
-                details.append(detail_line(rows[-1], row, rec))
-    if args.details:
-        Path(args.details).write_text(
-            "\t".join(DETAIL_COLUMNS) + "\n" + "".join(details)
-        )
-    table = tabulate(rows)
-    text = (
+            rows.append(result)
+            if needs_detail(result):
+                details.append(detail_line(result, row, rec))
+    return rows, details
+
+
+def report_text(rows: list[dict[str, str]], markers: int, r997_markers: int) -> str:
+    """The Markdown report: a note, the marker counts and the table of classes."""
+    return (
         "# r997 and port readers on the same VCFs\n\n"
         + NOTE
-        + f"Markers in the port's annotation on the run's chromosomes: {frame.height:,}. "
-        f"Markers in the r997 annotation: {r997_annot.height:,}.\n\n"
-        + to_markdown(table)
+        + f"Markers in the port's annotation on the run's chromosomes: {markers:,}. "
+        f"Markers in the r997 annotation: {r997_markers:,}.\n\n"
+        + to_markdown(tabulate(rows))
     )
-    Path(args.out).write_text(text)
-    print(text)
+
+
+def check_het_lookup(rows: list[dict[str, str]]) -> None:
+    """Stop when r997 lost calls to its heterozygote lookup."""
     lost = sum(1 for r in rows if r["r997"] == HET_LOST)
     if lost:
         raise SystemExit(
             f"{lost} calls lost to the r997 heterozygote lookup: the reader annotation "
             "is not in alphabetical order"
         )
+
+
+def compare(args: argparse.Namespace) -> None:
+    """Join r997's BRLMM calls with the port's calls and write the report."""
+    fields = read_all_fields(args.fields)
+    samples = list(fields)
+    r997_annot = read_r997_annotation(args.r997_annot)
+    frame, port_calls = port_genotypes(args)
+    sites = join_sites(
+        frame,
+        r997_annot,
+        read_reader_annotation(args.reader_annot),
+        read_brlmm(args.brlmm, samples),
+    )
+    rows, details = classify_sites(sites, samples, fields, port_calls)
+    if args.details:
+        Path(args.details).write_text(
+            "\t".join(DETAIL_COLUMNS) + "\n" + "".join(details)
+        )
+    text = report_text(rows, frame.height, r997_annot.height)
+    Path(args.out).write_text(text)
+    print(text)
+    check_het_lookup(rows)
 
 
 def main() -> None:

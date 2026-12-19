@@ -56,7 +56,48 @@ def test_r997_reason(changes: dict[str, str], reason: str) -> None:
 
 
 def test_r997_reason_no_record() -> None:
-    assert r997_reason(None) == "no record"
+    # Arrange
+    rec = None
+
+    # Act
+    result = r997_reason(rec)
+
+    # Assert
+    assert result == "no record"
+
+
+@pytest.mark.parametrize(
+    ("pv4", "reason"),
+    [
+        ("0.5,0.5,0.5,0.5", ""),
+        ("0.00001,0.5,0.5,0.5", "PV4 bias below minimum"),
+        ("0.5,1e-101,0.5,0.5", "PV4 bias below minimum"),
+        ("0.5,0.5,0,0.5", ""),
+        ("0.5,0.5,0.5,0.00001", "PV4 bias below minimum"),
+        ("0.00001,0.5", ""),
+        (".", ""),
+    ],
+)
+def test_r997_reason_pv4(pv4: str, reason: str) -> None:
+    # Arrange
+    rec = record(pv4=pv4)
+
+    # Act
+    result = r997_reason(rec)
+
+    # Assert
+    assert result == reason
+
+
+def test_r997_reason_keeps_a_genotype_without_gq() -> None:
+    # Arrange
+    rec = record(gq=".")
+
+    # Act
+    result = r997_reason(rec)
+
+    # Assert
+    assert result == ""
 
 
 @pytest.mark.parametrize(
@@ -82,29 +123,70 @@ def test_port_reason(changes: dict[str, str], reason: str) -> None:
     assert result == reason
 
 
-def test_codes_to_bases() -> None:
-    # Arrange, act, assert
-    assert brlmm_bases(1, "G", "A") == "AG"
-    assert brlmm_bases(2, "G", "A") == "AA"
-    assert brlmm_bases(-1, "G", "A") is None
-    assert port_bases(0, "A", "G") == "AA"
-    assert port_bases(-1, "A", "G") is None
+@pytest.mark.parametrize(
+    ("code", "bases"),
+    [(1, "AG"), (2, "AA"), (-1, None)],
+)
+def test_brlmm_bases(code: int, bases: str | None) -> None:
+    # Arrange
+    allele_a, allele_b = "G", "A"
+
+    # Act
+    result = brlmm_bases(code, allele_a, allele_b)
+
+    # Assert
+    assert result == bases
 
 
-def test_het_key_lost() -> None:
-    # Arrange, act, assert
-    assert het_key_lost("0/1", "G", "A")
-    assert not het_key_lost("0/1", "A", "G")
-    assert not het_key_lost("1/1", "G", "A")
-    assert not het_key_lost("0|0", "G", "A")
+@pytest.mark.parametrize(("count", "bases"), [(0, "AA"), (-1, None)])
+def test_port_bases(count: int, bases: str | None) -> None:
+    # Arrange
+    allele_a, allele_b = "A", "G"
+
+    # Act
+    result = port_bases(count, allele_a, allele_b)
+
+    # Assert
+    assert result == bases
 
 
-def test_agreement_classes() -> None:
-    assert agreement(None, None) == "neither"
-    assert agreement("AG", None) == "r997 only"
-    assert agreement(None, "AG") == "port only"
-    assert agreement("AG", "AG") == "both, same genotype"
-    assert agreement("AG", "AA") == "both, different genotype"
+@pytest.mark.parametrize(
+    ("gt", "allele_a", "allele_b", "lost"),
+    [
+        ("0/1", "G", "A", True),
+        ("0/1", "A", "G", False),
+        ("1/1", "G", "A", False),
+        ("0|0", "G", "A", False),
+    ],
+)
+def test_het_key_lost(gt: str, allele_a: str, allele_b: str, lost: bool) -> None:
+    # Arrange: the parameters
+
+    # Act
+    result = het_key_lost(gt, allele_a, allele_b)
+
+    # Assert
+    assert result is lost
+
+
+@pytest.mark.parametrize(
+    ("r997", "port", "label"),
+    [
+        (None, None, "neither"),
+        ("AG", None, "r997 only"),
+        (None, "AG", "port only"),
+        ("AG", "AG", "both, same genotype"),
+        ("AG", "AA", "both, different genotype"),
+    ],
+)
+def test_agreement_classes(r997: str | None, port: str | None, label: str) -> None:
+    # Arrange: the parameters
+
+    # Act
+    result = agreement(r997, port)
+
+    # Assert
+    assert result == label
 
 
 def test_read_fields_strips_chr_and_keeps_first(tmp_path: Path) -> None:

@@ -62,12 +62,13 @@ if [ "$CASE" = prep ]; then
         fi
     done
     [ "$(stat -c %s ref/hs37d5.fa.gz)" = "$REFSIZE" ] || {
-        echo "hs37d5.fa.gz is not $REFSIZE bytes" >&2
+        echo "hs37d5.fa.gz is not $REFSIZE bytes; removing it so that the next run downloads it again" >&2
+        rm -f ref/hs37d5.fa.gz
         exit 1
     }
     sha256sum ref/hs37d5.fa.gz > ref/hs37d5.fa.gz.sha256
     cat ref/hs37d5.fa.gz.sha256
-    samtools faidx ref/hs37d5.fa.gz 22:16050000-16050100 | head -2
+    samtools faidx ref/hs37d5.fa.gz 22:16050000-16050100 | awk 'NR <= 2'
     uv run "$SRC/scripts/oracle_vcf.py" annot --annot "$ANNOT37" --pop CEU --regions 22,X \
         --out annot
     bgzip -f annot/targets.tsv
@@ -85,12 +86,12 @@ ref=ref/hs37d5.fa.gz
 
 # 1. Header check, then the two chromosomes.
 samtools view -H "$bam" > "logs/$s.header.txt"
-grep '^@SQ' "logs/$s.header.txt" | head -3
-grep '^@SQ' "logs/$s.header.txt" | grep -q 'SN:hs37d5' || {
+grep '^@SQ' "logs/$s.header.txt" | awk 'NR <= 3'
+grep '^@SQ' "logs/$s.header.txt" | awk '/SN:hs37d5/ {found = 1} END {exit !found}' || {
     echo "no hs37d5 contig: not the expected reference" >&2
     exit 1
 }
-if grep '^@SQ' "logs/$s.header.txt" | grep -q 'SN:chr'; then
+if grep '^@SQ' "logs/$s.header.txt" | awk '/SN:chr/ {found = 1} END {exit !found}'; then
     echo "contigs carry a chr prefix" >&2
     exit 1
 fi
@@ -164,7 +165,7 @@ bcftools query -f '%INFO/MQ\t[%DP]\n' "vcf/$s.raw.vcf" \
 # 4. One VCF for both programs, with the contig names r997 needs.
 bcftools annotate --rename-chrs annot/rename_chr.txt -Oz -o "vcf/$s.vcf.gz" "vcf/$s.raw.vcf"
 tabix -f -p vcf "vcf/$s.vcf.gz"
-bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%FILTER\t%INFO/MQ\t%INFO/INDEL\t[%GT\t%DP\t%GQ]\n' \
+bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%FILTER\t%INFO/MQ\t%INFO/INDEL\t[%GT\t%DP\t%GQ]\t%INFO/PV4\n' \
     "vcf/$s.vcf.gz" | gzip -c > "fields/$s.tsv.gz"
 printf '%s: %s records\n' "$s" "$(bcftools view -H "vcf/$s.vcf.gz" | wc -l)"
 rm -f "vcf/$s.raw.vcf"

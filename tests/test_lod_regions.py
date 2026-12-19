@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import lod_check
 import lod_regions as lr
 import numpy as np
 import polars as pl
@@ -885,3 +886,16 @@ def test_readers_on_real_r997_output() -> None:
     assert set(markers["marker"]) <= ordered
     assert [r[3] for r in mendel] == ["rs2238867"]
     assert lr.pattern(markers["gt"][0]).count("=") == 2
+
+
+def test_lift_without_a_chain_keeps_every_position() -> None:
+    # Arrange
+    markers = pl.DataFrame({"chrom": ["1", "22"], "pos": [1000, 2000]})
+
+    # Act
+    lifted = lod_check.lift(markers, None)
+
+    # Assert
+    assert lifted["chrom38"].to_list() == ["1", "22"]
+    assert lifted["pos38"].to_list() == [1000, 2000]
+    assert lifted["chain_strand"].to_list() == ["+", "+"]

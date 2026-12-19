@@ -20,7 +20,7 @@ shared and only the build, marker panel and genetic map differ:
 
 `vcf` writes a GRCh38 VCF of the r997 calls at sites where the lifted position and
 alleles (complemented when the annotation or the chain is on the minus strand) match
-the GRCh38 annotation, and a table of every lifted marker (with alleles A and B on the GRCh38 forward strand). `lods` adds the affection
+the GRCh38 annotation, and a table of every lifted marker (with alleles A and B on the GRCh38 forward strand). Without `--chain`, the positions stay on hg19, and `--grch38` names a GRCh37 annotation, so only the marker panel and the genetic map differ. `lods` adds the affection
 status from the pedigree to each autosome's MERLIN files and runs MERLIN with a fully
 penetrant model and a disease allele frequency of 0.0001. `compare` places both LOD
 curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
@@ -73,8 +73,17 @@ def read_calls(path: Path, ws: Path, ped: Path) -> pl.DataFrame:
     )
 
 
-def lift(frame: pl.DataFrame, chain: Path) -> pl.DataFrame:
-    """Add GRCh38 chromosome, position and strand; rows that do not lift are dropped."""
+def lift(frame: pl.DataFrame, chain: Path | None) -> pl.DataFrame:
+    """Add GRCh38 chromosome, position and strand; rows that do not lift are dropped.
+
+    Without a chain the calls stay on hg19: each marker keeps its position.
+    """
+    if chain is None:
+        return frame.with_columns(
+            chrom38=pl.col("chrom"),
+            pos38=pl.col("pos").cast(pl.Int64),
+            chain_strand=pl.lit("+"),
+        )
     lifter = ChainFile(str(chain), "hg19", "hg38", one_based=True)
     hits = [lifter[f"chr{c}"][p] for c, p in zip(frame["chrom"], frame["pos"])]
     unique = [h[0] if len(h) == 1 else (None, None, None) for h in hits]
@@ -392,8 +401,11 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("vcf", help="Lift r997 hg19 calls to a GRCh38 VCF.")
-    for flag in ("calls", "ws", "ped", "hg19", "grch38", "chain", "out", "lifted"):
+    for flag in ("calls", "ws", "ped", "hg19", "grch38", "out", "lifted"):
         v.add_argument(f"--{flag}", type=Path, required=True)
+    v.add_argument(
+        "--chain", type=Path, help="hg19 to GRCh38 chain; omit to stay on hg19."
+    )
     v.set_defaults(func=write_vcf)
     lo = sub.add_parser("lods", help="Run parametric MERLIN on every autosome.")
     lo.add_argument("--merlin", type=Path, required=True)

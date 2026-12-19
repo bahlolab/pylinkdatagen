@@ -16,7 +16,9 @@
 # runs scripts/lod_regions.py on each family and writes $OUT/lod_smith/regions/fam<F>/
 # (regions.tsv, markers.tsv, report.md): where the two curves differ outside the peaks
 # and why. MODE=regions (default all) runs only that step on outputs that are already
-# in $OUT/lod_smith; it needs only OUT and SRC.
+# in $OUT/lod_smith; it needs only OUT and SRC. BUILD=GRCh37 (default GRCh38) runs the
+# port on hg19 with a GRCh37 annotation in ANNOT and no liftover, so that only the
+# marker panel and the genetic map differ. The file names keep `grch38` for the port.
 #SBATCH --job-name=lod-smith
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=48G
@@ -31,6 +33,11 @@ case "$MODE" in
     regions) ;;
     *) echo "MODE must be all or regions, not $MODE" >&2; exit 1 ;;
 esac
+BUILD="${BUILD:-GRCh38}"
+case "$BUILD" in
+    GRCh38 | GRCh37) ;;
+    *) echo "BUILD must be GRCh38 or GRCh37, not $BUILD" >&2; exit 1 ;;
+esac
 module load apptainer uv
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 export PYLINKDATAGEN_CACHE="$OUT/cache" PATH="$HOME/bin:$PATH"
@@ -41,14 +48,18 @@ work=lod_smith
 run_checks() {
     uv run "$SRC/scripts/fetch_data.py" smith2011 annot_hapmap2u
     data="$PYLINKDATAGEN_CACHE/data"
-    chain=meta/hg19ToHg38.over.chain.gz
-    [ -s "$chain" ] || curl -fsSL -o "$chain" \
-        https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
-    gzip -t "$chain"
+    chain_option=()
+    if [ "$BUILD" = GRCh38 ]; then
+        chain=meta/hg19ToHg38.over.chain.gz
+        [ -s "$chain" ] || curl -fsSL -o "$chain" \
+            https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
+        gzip -t "$chain"
+        chain_option=(--chain "$chain")
+    fi
 
     rm -rf "$work" && mkdir -p "$work"
     report="$work/report.md"
-    printf '# Smith families: MERLIN LOD, r997 hg19 vs linkdatagen GRCh38\n\n' > "$report"
+    printf '# Smith families: MERLIN LOD, r997 hg19 vs linkdatagen %s\n\n' "$BUILD" > "$report"
     autosomes=$(seq -s, 1 22)
     smith=/data/smith/smith_kr_et_al_2011_test_data
 
@@ -73,7 +84,8 @@ run_checks() {
         # The same calls on GRCh38.
         uv run "$SRC/scripts/lod_check.py" vcf --calls "$dir/perl/calls.brlmm" \
             --ws "$dir/perl/fam$fam.ws" --ped "$dir/perl/fam$fam.ped" \
-            --hg19 "$data/annot/mps/annotHapMap2U.txt" --grch38 "$ANNOT" --chain "$chain" \
+            --hg19 "$data/annot/mps/annotHapMap2U.txt" --grch38 "$ANNOT" \
+            ${chain_option[@]+"${chain_option[@]}"} \
             --out "$dir/fam$fam.grch38.vcf" --lifted "$dir/lifted.tsv"
         uv run --project "$SRC" linkdatagen run --ped "$dir/perl/fam$fam.ped" \
             --vcf "$dir/fam$fam.grch38.vcf" --annot "$ANNOT" --pop CEU \

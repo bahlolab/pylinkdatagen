@@ -23,6 +23,8 @@ SUPPORTED_VERSIONS = (VERSION,)
 # Fixed columns in file order. Sex-specific maps and population frequencies follow.
 COLUMNS = ("chrom", "pos", "id", "rsid", "ref", "alt", "allele_a", "allele_b", "cm")
 SEX_MAP_COLUMNS = ("cm_male", "cm_female")
+ALIASES_COLUMN = "aliases"  # optional: other probe names of the marker, joined by ";"
+ALIAS_SEPARATOR = ";"
 MAP_COLUMNS = ("cm", *SEX_MAP_COLUMNS)
 REQUIRED_COLUMNS = ("chrom", "pos", "id", "ref", "alt", "allele_a", "allele_b", "cm")
 MAP_DECIMALS = 6
@@ -106,7 +108,7 @@ def read_annotation_v2(
             pl.col(*maps, *kept).cast(pl.Float64),
             *(
                 pl.lit(None, pl.String).alias(c)
-                for c in ("rsid", *LEGACY_ONLY_COLUMNS)
+                for c in ("rsid", ALIASES_COLUMN, *LEGACY_ONLY_COLUMNS)
                 if c not in header.columns
             ),
         )
@@ -128,7 +130,7 @@ def read_annotation_v2(
 
 def annotation_populations(annotation: pl.DataFrame) -> list[str]:
     """Population frequency columns: those after the fixed and map columns."""
-    fixed = (*COLUMNS, *SEX_MAP_COLUMNS)
+    fixed = (*COLUMNS, *SEX_MAP_COLUMNS, ALIASES_COLUMN)
     return [c for c in annotation.columns if c not in fixed]
 
 

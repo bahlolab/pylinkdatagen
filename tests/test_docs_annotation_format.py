@@ -9,6 +9,7 @@ from pylinkdatagen.annot.legacy import header_lines
 from pylinkdatagen.annot.manifest import ManifestConfig, build_from_manifest
 from pylinkdatagen.io.annotation import ILLUMINA_LEGACY_COLUMNS
 from pylinkdatagen.io.annotation_v2 import (
+    ALIASES_COLUMN,
     COLUMNS,
     LEGACY_ONLY_COLUMNS,
     MAGIC,
@@ -80,7 +81,7 @@ def test_header_table_matches_the_header_lines_of_the_builders() -> None:
 
 def test_column_table_matches_the_columns_of_the_reader() -> None:
     # Arrange
-    in_code = {*COLUMNS, *SEX_MAP_COLUMNS, POPULATION_ROW}
+    in_code = {*COLUMNS, *SEX_MAP_COLUMNS, ALIASES_COLUMN, POPULATION_ROW}
 
     # Act
     rows = table_rows("Columns")

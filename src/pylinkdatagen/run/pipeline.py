@@ -68,6 +68,7 @@ from pylinkdatagen.pop_tests import (
     window_rows,
 )
 from pylinkdatagen.population_fit import (
+    MIN_COVERAGE,
     PopulationFit,
     autosomal_rows,
     call_coverage,
@@ -250,6 +251,14 @@ class PedigreeInput:
 
 
 @dataclass(frozen=True)
+class PopulationTestNote:
+    """Why the population tests cannot be trusted, and how many individuals it names."""
+
+    text: str
+    individuals: int
+
+
+@dataclass(frozen=True)
 class RunResult:
     """Everything the writers need, plus counts for the log."""
 
@@ -275,7 +284,7 @@ class RunResult:
     relatedness: RelatednessCheck | None = None
     pop_het: PopHetTest | None = None
     best_pop: BestPopTest | None = None
-    population_test_note: str | None = None
+    population_test_note: PopulationTestNote | None = None
 
 
 @dataclass(frozen=True)
@@ -508,7 +517,7 @@ def genotyped_individuals(inputs: PedigreeInput) -> tuple[Individual, ...]:
 def population_tests(
     markers: Markers,
     genotypes: Genotypes,
-    inputs: PedigreeInput,
+    people: tuple[Individual, ...],
     header: AnnotationHeader,
     config: RunConfig,
 ) -> tuple[PopHetTest | None, BestPopTest | None]:
@@ -516,7 +525,6 @@ def population_tests(
 
     They run before sex masking, relatedness and Mendel (divergences 2 and 14).
     """
-    people = genotyped_individuals(inputs)
     het = None
     if config.pop_het_test is not None:
         het = pop_het_test(markers, genotypes, people, config.pop)
@@ -538,24 +546,28 @@ def population_test_note(
     people: tuple[Individual, ...],
     usable_sites: int,
     config: RunConfig,
-) -> str | None:
+    autosomal: bool = True,
+) -> PopulationTestNote | None:
     """Why the population tests cannot be trusted, if one was asked for.
 
     The tests count only called markers, so a variant-only VCF makes them meaningless.
+    Coverage is measured on the autosomal sites, or on every site when `autosomal` is
+    false (the run has no autosomal site, as with `--regions X`).
     """
     if config.pop_het_test is None and not config.best_pop_test:
         return None
     if usable_sites == 0:
         return None
     columns = [person.column for person in people]
-    covered = call_coverage(
-        genotypes.calls[autosomal_rows(markers)][:, columns], usable_sites
-    )
+    calls = genotypes.calls[autosomal_rows(markers)] if autosomal else genotypes.calls
+    covered = call_coverage(calls[:, columns], usable_sites)
     coverage = {
         f"{person.fid} {person.iid}": float(value)
         for person, value in zip(people, covered, strict=True)
     }
-    return low_coverage(coverage, every=True)
+    text = low_coverage(coverage, every=True)
+    named = sum(value < MIN_COVERAGE for value in coverage.values())
+    return None if text is None else PopulationTestNote(text, named)
 
 
 # Called with the relatedness check before its policy is applied.
@@ -715,15 +727,18 @@ def run_pipeline(
     sex = sex_check(qc, config.sex_check)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
+    people = genotyped_individuals(inputs)
     pop_het, best_pop = population_tests(
-        called, called_genotypes, inputs, raw.header, config
+        called, called_genotypes, people, raw.header, config
     )
+    autosomal_sites = autosomal_rows(read.markers).size
     test_note = population_test_note(
         called,
         called_genotypes,
-        genotyped_individuals(inputs),
-        autosomal_rows(read.markers).size,
+        people,
+        autosomal_sites or len(read.markers.frame),
         config,
+        autosomal=autosomal_sites > 0,
     )
     masked_x: list[MaskedX] = []
     if config.sex_check is SexCheckPolicy.WARN:
@@ -827,6 +842,10 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         relatedness=summarise_relatedness(result.relatedness, config.relatedness_check),
         pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
         best_pop_test=config.best_pop_test,
-        population_test_note=result.population_test_note,
+        population_test_note=(
+            None
+            if result.population_test_note is None
+            else result.population_test_note.text
+        ),
         merlin_bits=family_bits(result.linkage.pedigree),
     )

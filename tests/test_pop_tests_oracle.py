@@ -180,4 +180,3 @@ def test_best_pop_test_alone_leaves_no_pop_het_table(
     assert (run / "out_tables" / POP_HET_TABLE).exists()
     assert (tmp_path / BEST_POP_TABLE).exists()
     assert not (tmp_path / POP_HET_TABLE).exists()
-    assert (run / "out_tables" / POP_HET_TABLE).exists()

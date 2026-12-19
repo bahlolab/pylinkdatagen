@@ -6,6 +6,7 @@ short deletion, MNP or SVTYPE=DEL span with AF >= `min_af` covering the site. Wi
 END; off by default because other callers write `<CN0>` as total copy number.
 """
 
+import math
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
@@ -46,15 +47,20 @@ def allele_frequency(value: object, index: int) -> float | None:
 
 
 def allele_length(value: object, index: int, n_alts: int) -> int | None:
-    """|SVLEN| of the `index`-th ALT. A scalar counts only for a single-ALT record."""
+    """|SVLEN| of the `index`-th ALT, or None if it is missing, fractional or not finite.
+
+    A scalar counts only for a single-ALT record."""
     if isinstance(value, tuple):
         value = value[index] if index < len(value) else None
     elif n_alts > 1:
         value = None
+    if value is None:
+        return None
     try:
-        return None if value is None else abs(int(value))  # ty: ignore[invalid-argument-type]
+        length = float(value)  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError):
         return None
+    return int(abs(length)) if math.isfinite(length) and length.is_integer() else None
 
 
 def read_panel_file(path: Path, read_svlen: bool = False) -> pl.DataFrame:

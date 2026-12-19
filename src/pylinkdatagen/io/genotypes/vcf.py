@@ -1126,8 +1126,9 @@ def ref_mismatch_message(
         f"{source}: {counts.mismatched} of {counts.compared} SNP and one-base reference records at "
         f"annotation sites ({counts.fraction:.1%}) have a REF base differing from "
         f"the annotation, more than {max_fraction:.1%}{limit_note}. If the VCF was "
-        "exported from PLINK, its REF base is usually wrong, and raising "
-        "--max-ref-mismatch would give wrong calls; see the PLINK data page in the "
+        "exported from PLINK, its REF base is usually wrong. Raising "
+        "--max-ref-mismatch does not repair it, because the run never calls a record "
+        "with a wrong REF and those sites are lost; see the PLINK data page in the "
         "documentation. Otherwise check that the VCFs and the annotation are on the "
         "same build, or raise --max-ref-mismatch"
     )

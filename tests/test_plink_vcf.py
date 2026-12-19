@@ -1,10 +1,13 @@
 """A VCF written by plink2 runs through `linkdatagen run --vcf`."""
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 import test_run
+import yaml
 from test_run import app, make_inputs, run_args, vcf_lines, write_lines
 from typer.testing import CliRunner
 
@@ -66,11 +69,11 @@ def rename_samples(path: Path, names: dict[str, str]) -> None:
 
 
 def swap_ref_and_alt(path: Path) -> None:
-    """Write the other allele as REF at every site, as PLINK does."""
+    """Write the other allele as REF at every site with an ALT allele, as PLINK does."""
     lines = []
     for line in vcf_lines(path):
-        if not line.startswith("#"):
-            fields = line.split("\t")
+        fields = line.split("\t")
+        if not line.startswith("#") and fields[4] != ".":
             fields[3], fields[4] = fields[4], fields[3]
             line = "\t".join(fields)
         lines.append(line)
@@ -135,7 +138,6 @@ def test_plink2_export_keeps_the_calls(tmp_path: Path) -> None:
     assert run["vcf"]["block_sites"] == 1
 
 
-@pytest.mark.usefixtures("few_records_enforced")
 def test_swapped_ref_and_alt_stop_the_run_with_a_pointer_to_the_plink_page(
     tmp_path: Path,
 ) -> None:
@@ -165,7 +167,8 @@ def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> N
     message = str(caught[0].message)
     assert "more than 1.0% (not enforced below 1000 records). If the VCF" in message
     assert message.index("not enforced") < message.index("PLINK data")
-    assert "raising --max-ref-mismatch would give wrong calls" in message
+    assert "never calls a record with a wrong REF and those sites are lost" in message
+    assert "no ALT" not in message
 
 
 def test_header_with_some_contig_lengths_missing_passes_the_build_check(
@@ -202,10 +205,56 @@ def test_sample_names_equal_to_iids_need_no_sample_names_file(tmp_path: Path) ->
 
 def test_mkdocs_enables_fences_inside_list_items() -> None:
     # Arrange: the PLINK page indents its code fences inside numbered steps
-    config = (Path(__file__).parents[1] / "mkdocs.yml").read_text()
+    config = yaml.safe_load((Path(__file__).parents[1] / "mkdocs.yml").read_text())
 
     # Act
-    enabled = "pymdownx.superfences" in config
+    enabled = config["markdown_extensions"]
 
     # Assert
-    assert enabled
+    assert "pymdownx.superfences" in enabled
+
+
+def declare_contigs(path: Path, names: list[str]) -> None:
+    """Add a ##contig line with no length for each name, as plink2 does."""
+    lines = vcf_lines(path)
+    first = next(i for i, x in enumerate(lines) if x.startswith("##contig="))
+    extra = [f"##contig=<ID={name}>" for name in names]
+    write_lines(path, [*lines[:first], *extra, *lines[first:]])
+
+
+def sort_records(path: Path) -> None:
+    """Sort the records by contig and position, as tabix needs."""
+    lines = vcf_lines(path)
+    header = [x for x in lines if x.startswith("#")]
+    records = [x.split("\t") for x in lines if not x.startswith("#")]
+    records.sort(key=lambda fields: (fields[0], int(fields[1])))
+    write_lines(path, [*header, *("\t".join(fields) for fields in records)])
+
+
+def bgzip_and_index(path: Path) -> Path:
+    """Compress a VCF with bgzip and write its tabix index; returns the new path."""
+    sort_records(path)
+    subprocess.run(["bgzip", "-f", str(path)], check=True)
+    packed = path.with_name(path.name + ".gz")
+    subprocess.run(["tabix", "-f", "-p", "vcf", str(packed)], check=True)
+    return packed
+
+
+@pytest.mark.skipif(
+    shutil.which("bgzip") is None or shutil.which("tabix") is None,
+    reason="bgzip and tabix are needed to index a VCF",
+)
+def test_indexed_plink2_export_with_contigs_0_and_chrxy_runs(tmp_path: Path) -> None:
+    # Arrange: a bgzipped, indexed export that declares the contigs 0 and chrXY
+    inputs = plink_inputs(tmp_path)
+    declare_contigs(inputs["vcf"], ["0", "chrXY"])
+    inputs["vcf"] = bgzip_and_index(inputs["vcf"])
+
+    # Act
+    result = CliRunner().invoke(app, plink_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    run = json.loads((inputs["out"] / "run.json").read_text())
+    assert run["markers"]["called"] == test_run.AUTOSOMAL + test_run.X_SITES
+    assert run["vcf"]["ref_mismatch"] == 0

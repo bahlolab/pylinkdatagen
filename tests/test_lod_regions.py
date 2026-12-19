@@ -100,6 +100,25 @@ def test_agreement_gives_share_and_correlation() -> None:
     assert corr == pytest.approx(np.corrcoef([0, 1, 2, 3], [0, 1, 2, 0])[0, 1])
 
 
+def test_apply_floor_raises_low_values_of_both_curves() -> None:
+    # Arrange
+    points = pl.DataFrame(
+        {
+            "chrom": ["1", "1"],
+            "pos": [100, 200],
+            "lod_hg19": [-2.8, 0.4],
+            "lod_grch38": [-1.7, -3.0],
+        }
+    )
+
+    # Act
+    floored = lr.apply_floor(points, -2.0)
+
+    # Assert
+    assert floored["lod_hg19"].to_list() == [-2.0, 0.4]
+    assert floored["lod_grch38"].to_list() == [-1.7, -2.0]
+
+
 def test_find_regions_joins_adjacent_points_and_ranks_by_size() -> None:
     # Arrange: points 2 and 3 differ by 1.0, point 6 by 3.0, and 4 and 5 are close
     points = pl.DataFrame(
@@ -163,7 +182,8 @@ def test_pick_markers_adds_the_nearest_marker_on_each_side() -> None:
 def test_genotype_helpers() -> None:
     assert lr.canonical_gt("2/1") == "1/2"
     assert lr.flip_gt("3=1/1;4=2/1;5=0/0") == "3=2/2;4=1/2;5=0/0"
-    assert lr.zygosity("3=1/1;4=2/1;5=0/0") == "3:hom;4:het;5:mis"
+    assert lr.pattern("3=1/1;4=2/2") == lr.pattern("3=2/2;4=1/1")
+    assert lr.pattern("3=1/1;4=2/2") != lr.pattern("3=1/1;4=1/1")
 
 
 def marker_frame(**columns: list) -> pl.DataFrame:
@@ -325,6 +345,74 @@ def test_one_sided_marker_with_a_pattern_the_other_side_has_is_not_the_cause() -
 
     # Assert
     assert cause == "unexplained"
+
+
+def one_sided(pos: int, pipeline: str, gt: str) -> dict:
+    """A marker that only `pipeline` (hg19 or grch38) selected."""
+    return row(pos38=pos, **{f"marker_{pipeline}": f"m{pos}", f"gt_{pipeline}": gt})
+
+
+def test_each_pipeline_can_have_a_heterozygous_marker_that_the_other_lacks() -> None:
+    # Arrange: both pipelines selected one heterozygous marker, at different places
+    rows = [
+        shared(100, 0.1, 0.5, 0.5),
+        one_sided(200, "grch38", "3=1/2"),
+        shared(300, 0.3, 0.5, 0.5),
+        one_sided(400, "hg19", "3=1/2"),
+        shared(500, 0.5, 0.5, 0.5),
+    ]
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_one_side"
+    assert "m200" in detail
+    assert "2 such markers, 1 of them only in r997" in detail
+
+
+def test_a_one_sided_marker_next_to_the_same_pattern_is_not_the_cause() -> None:
+    # Arrange: the port's heterozygous marker lies next to r997's heterozygous flank
+    rows = [
+        one_sided(100, "hg19", "3=1/2") | {"role": "left_flank"},
+        one_sided(200, "grch38", "3=1/2"),
+        shared(300, 0.3, 0.5, 0.5),
+    ]
+
+    # Act
+    cause, _ = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "unexplained"
+
+
+def test_siblings_with_different_alleles_are_a_pattern_of_their_own() -> None:
+    # Arrange: r997 alone selected a marker where the two siblings share no allele
+    rows = [
+        shared(100, 0.1, 0.5, 0.5, gt="3=1/1;4=1/1"),
+        one_sided(200, "hg19", "3=1/1;4=2/2"),
+        shared(300, 0.3, 0.5, 0.5, gt="3=2/2;4=2/2"),
+    ]
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_one_side"
+    assert "selected only by r997" in detail
+
+
+def test_a_shared_marker_with_different_genotypes_is_named() -> None:
+    # Arrange
+    rows = [shared(100, 0.1, 0.5, 0.5)]
+    rows[0]["gt_hg19"] = "3=1/2"
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "unexplained"
+    assert "1:100:A:G has different genotypes" in detail
 
 
 def test_cause_frequency() -> None:
@@ -511,6 +599,21 @@ def test_main_runs_end_to_end_on_a_synthetic_family(tmp_path: Path) -> None:
     assert het["gt_hg19"] == "3=1/2"
     report = (out / "report.md").read_text()
     assert "marker_one_side: 1" in report and "Pearson" in report
+    assert "floor of -2" in report
+
+
+def test_selected_port_takes_the_alphabetically_first_allele_as_allele_1(
+    tmp_path: Path,
+) -> None:
+    # Arrange: REF is T, so allele 1 (A) is the ALT allele C
+    write_merlin(tmp_path, "famA", [("1:500:T:C", 0.5, "1/1")])
+
+    # Act
+    markers = lr.selected_port(tmp_path, "1")
+
+    # Assert
+    assert markers["pos38"].to_list() == [500]
+    assert markers["allele1"].to_list() == ["C"]
 
 
 def test_main_with_curves_that_agree_writes_no_regions(tmp_path: Path) -> None:
@@ -555,4 +658,4 @@ def test_readers_on_real_r997_output() -> None:
     assert [item.split("=")[0] for item in first] == ["M-3", "M-4"]
     assert set(markers["marker"]) <= ordered
     assert [r[3] for r in mendel] == ["rs2238867"]
-    assert lr.zygosity(markers["gt"][0]).count(":") == 2
+    assert lr.pattern(markers["gt"][0]).count("=") == 2

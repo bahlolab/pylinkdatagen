@@ -16,24 +16,30 @@ orderedSNPs.txt,MendelErrors.txt}`.
 1. Curves. Both curves are put on GRCh38 positions and interpolated onto a common grid
    (`--grid`, default 50,000 bp) over the autosomes. A grid point is compared only
    between the first and last marker that both curves have on its chromosome (no
-   extrapolation). The report gives the share of compared points where the curves are
-   more than `--threshold` LOD apart and the Pearson correlation.
+   extrapolation). Each curve gets a floor of `--floor` (default -2) before the
+   comparison, because a LOD below -2 excludes linkage whatever its value is. The
+   report gives the share of compared points where the curves are more than
+   `--threshold` LOD apart, the same share without the floor, and the Pearson
+   correlation.
 2. Regions. Adjacent grid points that are more than the threshold apart form a region.
    Each point stands for the window of one grid width centred on it. Regions are ranked
    by the largest difference times the length. The `--top` highest get the marker table.
 3. Markers. For each of those regions, the selected markers of each pipeline inside it
    and the nearest selected marker on each side are listed side by side, matched by
    GRCh38 position. Genotypes of the hg19 markers are turned to the port's allele
-   order (allele 1 is the REF allele in the port) when both pipelines have the marker.
+   order when both pipelines have the marker. Allele 1 of the port is the first of REF
+   and ALT in alphabetical order, which is the rule of the panel annotations that
+   `linkdatagen annot` builds.
    A marker that only one pipeline selected gets a fate in the other pipeline: not_lifted,
    not_in_annotation (no site with the same position and alleles in the GRCh38 VCF),
    no_call (every genotyped member missing), removed_mendel, ordered_not_selected, or
    not_ordered (called, but not among the markers available for selection). A marker
    of the port without an hg19 counterpart is no_hg19_marker.
 4. Cause. Each region gets the first rule that holds, from its inside markers:
-   (a) marker_one_side: a marker that only one pipeline selected has a zygosity pattern
-   (heterozygous, homozygous or missing for each genotyped member) that the other
-   pipeline has at no selected marker of the region;
+   (a) marker_one_side: a marker that only one pipeline selected has a genotype pattern
+   (the genotypes of the genotyped members, whichever allele is called 1) that differs
+   from the pattern of the nearest marker on each side that the other pipeline selected.
+   The other pipeline therefore does not see that pattern at that place;
    (b) frequency: markers selected by both have the same genotypes, and the frequency
    of allele 1 differs by more than 0.1 at one or more of them;
    (c) map: markers selected by both have the same genotypes and frequencies, and the
@@ -153,6 +159,11 @@ def common_grid(first: pl.DataFrame, second: pl.DataFrame, grid: int) -> pl.Data
     return pl.concat(rows).with_columns(pl.col("pos").cast(pl.Int64))
 
 
+def apply_floor(points: pl.DataFrame, floor: float) -> pl.DataFrame:
+    """Both curves with every value below `floor` raised to it."""
+    return points.with_columns(pl.col("lod_hg19", "lod_grch38").clip(lower_bound=floor))
+
+
 def agreement(points: pl.DataFrame, threshold: float) -> tuple[float, float]:
     """Share of grid points more than `threshold` apart, and the Pearson correlation."""
     if points.is_empty():
@@ -234,15 +245,13 @@ def flip_gt(gt: str) -> str:
     return ";".join(out)
 
 
-def zygosity(gt: str) -> str:
-    """Hom, het or missing for each member, which does not depend on allele order."""
-    out = []
-    for item in gt.split(";"):
-        iid, token = item.split("=")
-        a, b = token.split("/")
-        kind = "mis" if token == MISSING_GT else "het" if a != b else "hom"
-        out.append(f"{iid}:{kind}")
-    return ";".join(out)
+def pattern(gt: str) -> str:
+    """A genotype string that does not depend on which allele is called 1.
+
+    Two members who are homozygous for the same allele keep a pattern that differs
+    from two members who are homozygous for different alleles.
+    """
+    return min(gt, flip_gt(gt))
 
 
 def merlin_files(merlin: Path, chrom: str) -> tuple[Path, Path, Path]:
@@ -313,12 +322,17 @@ def selected_hg19(merlin: Path, chrom: str, lifted: pl.DataFrame) -> pl.DataFram
 
 
 def selected_port(merlin: Path, chrom: str) -> pl.DataFrame:
-    """The port's selected markers: position and REF allele come from `chr:pos:ref:alt`."""
+    """The port's selected markers with position and allele 1, from `chr:pos:ref:alt`.
+
+    Allele 1 (A) is the first of REF and ALT in alphabetical order, as in a panel
+    annotation that `linkdatagen annot` built.
+    """
     markers = read_merlin(merlin, chrom)
     parts = pl.col("marker").str.split(":")
     return (
         markers.with_columns(
-            pos38=parts.list.get(1).cast(pl.Int64), allele1=parts.list.get(2)
+            pos38=parts.list.get(1).cast(pl.Int64),
+            allele1=pl.min_horizontal(parts.list.get(2), parts.list.get(3)),
         )
         .unique("pos38", keep="first", maintain_order=True)
         .sort("pos38")
@@ -497,33 +511,66 @@ def region_markers(
 # Cause
 
 
+def neighbour_genotypes(rows: list[dict], index: int, column: str) -> list[str]:
+    """Genotypes in `column` of the nearest row on each side of `index` that has one."""
+    left = next((r[column] for r in reversed(rows[:index]) if r[column]), None)
+    right = next((r[column] for r in rows[index + 1 :] if r[column]), None)
+    return [gt for gt in (left, right) if gt is not None]
+
+
+def one_sided_markers(rows: list[dict]) -> list[dict]:
+    """Inside markers of one pipeline whose pattern the other pipeline lacks there.
+
+    `rows` are in position order. The pattern of such a marker differs from the
+    pattern of the nearest marker on each side that the other pipeline selected.
+    """
+    found = []
+    for index, r in enumerate(rows):
+        if r["role"] != "inside" or (r["marker_hg19"] and r["marker_grch38"]):
+            continue
+        own, other = "gt_hg19", "gt_grch38"
+        if r["marker_hg19"] is None:
+            own, other = other, own
+        near = neighbour_genotypes(rows, index, other)
+        if all(pattern(r[own]) != pattern(gt) for gt in near):
+            found.append(r)
+    return found
+
+
+def describe_one_sided(found: list[dict]) -> str:
+    """The detail text of a region whose cause is marker_one_side."""
+    r = found[0]
+    if r["marker_grch38"] is None:
+        text = (
+            f"{r['marker_hg19']} at {r['pos38']} ({r['gt_hg19']}) selected only by "
+            f"r997; in the other pipeline: {r['fate_in_grch38']}"
+        )
+    else:
+        text = (
+            f"{r['marker_grch38']} at {r['pos38']} ({r['gt_grch38']}) selected only "
+            f"by the port; in the other pipeline: {r['fate_in_hg19']}"
+        )
+    if len(found) == 1:
+        return text
+    by_r997 = sum(r["marker_grch38"] is None for r in found)
+    return f"{text}; {len(found)} such markers, {by_r997} of them only in r997"
+
+
 def classify_region(rows: list[dict]) -> tuple[str, str]:
     """The cause of one region and a sentence of detail, by the rules in the docstring."""
+    found = one_sided_markers(rows)
+    if found:
+        return "marker_one_side", describe_one_sided(found)
     inside = [r for r in rows if r["role"] == "inside"]
-    only_h = [r for r in inside if r["marker_grch38"] is None]
-    only_p = [r for r in inside if r["marker_hg19"] is None]
     both = [r for r in inside if r["marker_hg19"] and r["marker_grch38"]]
-    patterns = {
-        "gt_hg19": {zygosity(r["gt_hg19"]) for r in inside if r["gt_hg19"]},
-        "gt_grch38": {zygosity(r["gt_grch38"]) for r in inside if r["gt_grch38"]},
-    }
-    for side, other, name, fate in (
-        (only_h, "gt_grch38", "marker_hg19", "fate_in_grch38"),
-        (only_p, "gt_hg19", "marker_grch38", "fate_in_hg19"),
-    ):
-        own = "gt_hg19" if other == "gt_grch38" else "gt_grch38"
-        for r in side:
-            if zygosity(r[own]) not in patterns[other]:
-                pipeline = "r997" if own == "gt_hg19" else "the port"
-                return (
-                    "marker_one_side",
-                    (
-                        f"{r[name]} at {r['pos38']} ({r[own]}) selected only by "
-                        f"{pipeline}; in the other pipeline: {r[fate]}"
-                    ),
-                )
-    if not both or any(r["gt_hg19"] != r["gt_grch38"] for r in both):
-        return "unexplained", "no shared marker with equal genotypes"
+    if not both:
+        return "unexplained", "no marker selected by both pipelines"
+    differ = [r for r in both if r["gt_hg19"] != r["gt_grch38"]]
+    if differ:
+        return (
+            "unexplained",
+            f"{differ[0]['marker_grch38']} has different genotypes in the two pipelines",
+        )
     far = [r for r in both if abs(r["freq1_hg19"] - r["freq1_grch38"]) > FREQ_DIFF]
     if far:
         r = far[0]
@@ -602,6 +649,7 @@ def format_report(
     args: argparse.Namespace,
     points: pl.DataFrame,
     share: float,
+    raw_share: float,
     corr: float,
     regions: pl.DataFrame,
 ) -> str:
@@ -612,8 +660,9 @@ def format_report(
         "",
         (
             f"Grid {args.grid:,} bp, {points.height:,} points on the autosomes where both "
-            f"curves are defined. The curves are more than {args.threshold} LOD apart at "
-            f"{share:.1%} of them. Pearson correlation {corr:.3f}. "
+            f"curves are defined. Each curve has a floor of {args.floor:g}. The curves "
+            f"are more than {args.threshold} LOD apart at {share:.1%} of the points "
+            f"({raw_share:.1%} without the floor). Pearson correlation {corr:.3f}. "
             f"{regions.height} regions; the {min(args.top, regions.height)} highest "
             "by largest difference times length have a marker table and a cause."
         ),
@@ -641,14 +690,16 @@ def run(args: argparse.Namespace) -> None:
     lifted = pl.read_csv(fam / "lifted.tsv", separator="\t", infer_schema=False)
     curve_h = read_curve(fam / "lods_hg19.tsv", lifted)
     curve_p = read_curve(fam / "lods_grch38.tsv", None)
-    points = common_grid(curve_h, curve_p, args.grid)
+    raw_points = common_grid(curve_h, curve_p, args.grid)
+    raw_share, _ = agreement(raw_points, args.threshold)
+    points = apply_floor(raw_points, args.floor)
     share, corr = agreement(points, args.threshold)
     regions = find_regions(points, args.threshold, args.grid)
     described, markers = describe_regions(regions, args.top, fam, args.family, lifted)
     args.out.mkdir(parents=True, exist_ok=True)
     described.write_csv(args.out / "regions.tsv", separator="\t")
     markers.write_csv(args.out / "markers.tsv", separator="\t")
-    report = format_report(args.family, args, points, share, corr, described)
+    report = format_report(args.family, args, points, share, raw_share, corr, described)
     (args.out / "report.md").write_text(report)
     print(report)
 
@@ -661,6 +712,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--family", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--floor", type=float, default=-2.0)
     parser.add_argument("--grid", type=int, default=50_000)
     parser.add_argument("--top", type=int, default=20)
     return parser.parse_args(argv)

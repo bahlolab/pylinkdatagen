@@ -6,7 +6,7 @@ If your array data are PLINK files (`.bed`, `.bim` and `.fam`), export them to a
 
 By default, PLINK 1.9 and plink2 write allele A2, usually the major allele, as REF in a VCF. This is often not the reference allele. The run compares REF with the annotation and stops if more than 1% of the records differ. With fewer than 1,000 records, it only warns.
 
-Do not raise `--max-ref-mismatch` for a PLINK export. The run never calls a record whose REF differs from the annotation, so a higher limit does not repair the data. It only lets the run go on after it has lost those sites, and it calls records with no ALT allele homozygous reference with no check. Fix the export instead.
+Do not raise `--max-ref-mismatch` for a PLINK export. The run never calls a record whose REF differs from the annotation, so a higher limit does not repair the data. It only lets the run go on after it has lost those sites. Fix the export instead.
 
 ## Steps
 

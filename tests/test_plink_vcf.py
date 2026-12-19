@@ -167,7 +167,8 @@ def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> N
     message = str(caught[0].message)
     assert "more than 1.0% (not enforced below 1000 records). If the VCF" in message
     assert message.index("not enforced") < message.index("PLINK data")
-    assert "records with no ALT allele are called homozygous reference" in message
+    assert "never calls a record with a wrong REF and those sites are lost" in message
+    assert "no ALT" not in message
 
 
 def test_header_with_some_contig_lengths_missing_passes_the_build_check(

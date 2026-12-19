@@ -83,7 +83,9 @@ def build(versions: dict[str, Path], out: Path, report: Path | None = None) -> R
     return CliRunner().invoke(app, args)
 
 
-def run_with(annot: Path, reports: dict[str, str], tmp_path: Path) -> Result:
+def run_with(
+    annot: Path, reports: dict[str, str], tmp_path: Path, *extra: str
+) -> Result:
     folder = tmp_path / "reports"
     folder.mkdir()
     for name, text in reports.items():
@@ -95,7 +97,7 @@ def run_with(annot: Path, reports: dict[str, str], tmp_path: Path) -> Result:
         [
             "run", "--ped", str(ped), "--finalreport", f"{folder}/",
             "--annot", str(annot), "--pop", "CEU", "--out", str(tmp_path / "out"),
-            *OPTIONS,
+            *OPTIONS, *extra,
         ],
     )  # fmt: skip
 
@@ -273,3 +275,60 @@ def test_an_annotation_without_the_column_reads_as_before(
 
 def old_columns(path: Path) -> tuple[str, ...]:
     return read_annotation_v2(path)[1].columns
+
+
+def test_an_alias_of_a_marker_outside_the_regions_counts_with_its_marker(
+    versions: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange: rs2 lies outside --regions; P2 reports it only as GSA-B.
+    out = tmp_path / "a.tsv.gz"
+    assert build(versions, out).exit_code == 0
+    kept = [("rs1", "AA"), ("rs2", "AG"), ("rs3", "AA")]
+    renamed = [("rs1", "AA"), ("GSA-B", "AG"), ("rs3", "AA")]
+    reports = {
+        "v1": report_text([(n, s, a) for s in ("P1", "C1") for n, a in kept]),
+        "v2": report_text([(n, "P2", a) for n, a in renamed]),
+    }
+
+    # Act
+    result = run_with(
+        out, reports, tmp_path, "--regions", "1:900000-1050000,1:1150000-1300000"
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    summary = finalreport_summary(tmp_path)
+    assert summary["snps_in_reports"] == 3
+    assert summary["absent_from_annotation"] == 1
+    assert summary["matched"] == 2
+
+
+@pytest.mark.parametrize(
+    ("kept", "alias", "expected", "via", "conflicts"),
+    [("AG", "\t", "AG", 0, 0), ("\t", "AG", "AG", 1, 0)],
+)
+def test_a_blank_call_under_one_name_gives_way_to_the_real_call(
+    tmp_path: Path, kept: str, alias: str, expected: str, via: int, conflicts: int
+) -> None:
+    # Arrange: blank allele fields are a no-call, whichever name carries them.
+    def row(name: str, call: str) -> str:
+        alleles = call if call == "\t" else "\t".join(call)
+        return f"{name}\tS\t{alleles}\n"
+
+    path = tmp_path / "r_FinalReport.txt"
+    path.write_text(REPORT_HEAD + row("rs2", kept) + row("GSA-B", alias))
+
+    # Act
+    parsed = parse_final_report(
+        path, {"S"}, pass_through={"rs2", "GSA-B"}, aliases={"GSA-B": "rs2"}
+    )
+
+    # Assert
+    call = parsed.samples["S"]
+    assert call.calls == {"rs2": expected}
+    assert (call.via_alias, call.alias_with_kept, call.alias_conflicts) == (
+        via,
+        1,
+        conflicts,
+    )
+    assert (call.hom, call.het, call.miss, call.rows) == (0, 1, 0, 1)

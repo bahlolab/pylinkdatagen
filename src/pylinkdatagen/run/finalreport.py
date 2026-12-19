@@ -187,8 +187,9 @@ def v2_array_annotation(
     # other than `rs123`; every other file, `annot convert-legacy` output included,
     # follows r997's rs-only rule.
     native = is_native_array(header)
+    aliases = alias_map(markers.frame)
     everything = (
-        frozenset(markers.frame["id"].to_list()) | frozenset(alias_map(markers.frame))
+        frozenset(markers.frame["id"].to_list()) | frozenset(aliases)
         if native
         else None
     )
@@ -223,9 +224,7 @@ def v2_array_annotation(
             "selected population."
         )
     markers = keep_used_chromosomes(dedupe_last(markers.with_frame(frame)))
-    markers = dataclasses.replace(
-        markers, unfiltered_ids=everything, aliases=alias_map(markers.frame)
-    )
+    markers = dataclasses.replace(markers, unfiltered_ids=everything, aliases=aliases)
     warn_if_rsid_differs(markers.frame, path, header)
     return markers, header, overlay_kept(positions, markers)
 

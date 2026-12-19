@@ -18,6 +18,7 @@ import polars as pl
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import open_text
 from pylinkdatagen.model import AlleleCalls, CallTallies, SampleMap
+from pylinkdatagen.resources.panel import BASES
 
 SNP_COLUMN = "SNP Name"
 SAMPLE_COLUMN = "Sample ID"
@@ -30,6 +31,11 @@ FINAL_REPORT_NAME = re.compile(r"[._-]*final_?report[._-]*", re.IGNORECASE)
 ALLELE_COLUMNS = ("Allele1 - Top", "Allele2 - Top")
 FALLBACK_COLUMNS = (1, 3, 4)
 RS_ID = re.compile(r"rs\d+")
+
+
+def is_base_call(pair: str) -> bool:
+    """True for a call of two bases (A, C, G or T); a blank or `--` call is not."""
+    return len(pair) == 2 and all(base in BASES for base in pair)
 
 
 @dataclass(frozen=True)
@@ -106,9 +112,10 @@ class _Calls:
     def replace_call(self, snp: str, a1: str, a2: str) -> None:
         """Replace the call of `snp` by `a1 a2`, moving its hom, het and miss tallies."""
         old = self.calls[snp]
+        first, second = old[:1], old[1:]
         self.miss -= old == "--"
-        self.hom -= old[0] != "-" and old[0] == old[1:]
-        self.het -= old[0] != old[1:]
+        self.hom -= first != "-" and first == second
+        self.het -= first != second
         self.calls[snp] = a1 + a2
         self.miss += a1 + a2 == "--"
         self.hom += a1 != "-" and a1 == a2
@@ -117,8 +124,9 @@ class _Calls:
     def resolve_aliases(self) -> None:
         """Give each marker the call of its kept name, else of its alias.
 
-        A no-call under one name gives way to a real call under the other. Two real
-        calls with different alleles are a conflict, and the call is set missing.
+        A no-call (anything that is not two bases) under one name gives way to a
+        real call under the other. Two real calls with different alleles are a
+        conflict, and the call is set missing.
         """
         for marker, rows in self.alias_rows.items():
             conflicted = False
@@ -132,9 +140,9 @@ class _Calls:
                     continue
                 self.alias_with_kept += 1
                 kept = self.calls[marker]
-                if conflicted or pair == "--":
+                if conflicted or not is_base_call(pair):
                     continue
-                if kept == "--":
+                if not is_base_call(kept):
                     self.via_alias += 1
                     self.replace_call(marker, a1, a2)
                 elif "".join(sorted(pair)) != "".join(sorted(kept)):

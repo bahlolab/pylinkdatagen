@@ -482,9 +482,9 @@ def plain_site(variant: Variant, sites: SiteIndex) -> int | None:
     only calls the site at its POS. `NO_SITE` means no annotation site is there.
     """
     ref, alts = variant.REF, variant.ALT
-    if len(ref) != 1 or classify_record(ref, alts) is not RecordKind.SITE:
+    if len(ref) != 1 or any(alt.startswith("<") for alt in alts):
         return None
-    if any(alt.startswith("<") for alt in alts):
+    if classify_record(ref, alts) is not RecordKind.SITE:
         return None
     pos = variant.POS
     lo = int(np.searchsorted(sites.pos, pos, side="left"))
@@ -516,6 +516,8 @@ class SiteBatch:
     depths: list[np.ndarray] = field(default_factory=list)
     qualities: list[np.ndarray] = field(default_factory=list)
     held: set[int] = field(default_factory=set)
+    rejected: np.ndarray | None = None
+    """The genotype array of the record `take` last turned down, if it built one."""
 
     @classmethod
     def start(
@@ -532,6 +534,7 @@ class SiteBatch:
 
     def take(self, variant: Variant, sites: SiteIndex) -> bool:
         """Hold a plain record's calls, or note it needs none; False for any other record."""
+        self.rejected = None
         i = plain_site(variant, sites)
         if i is None or not record_passes(variant, self.filters):
             return False
@@ -539,13 +542,15 @@ class SiteBatch:
             return True
         row = int(sites.row[i])
         alts = [alt.upper() for alt in variant.ALT]
-        genotypes = variant.genotype.array()
         if (
             variant.REF.upper() != sites.ref[i]
             or sites.alt[i] not in alts
-            or genotypes.shape[1] != 3
             or row in self.held
         ):
+            return False
+        genotypes = variant.genotype.array()
+        if genotypes.shape[1] != 3:
+            self.rejected = genotypes
             return False
         self.hold(row, alts.index(sites.alt[i]) + 1, genotypes, variant)
         return True
@@ -605,17 +610,6 @@ class SiteBatch:
         self.genotypes, self.depths, self.qualities = [], [], []
 
 
-def reaches_sites(variant: Variant, sites: SiteIndex) -> bool:
-    """Whether `read_record` can change the matrix: the record covers or deletes a site."""
-    ref, alts = variant.REF, variant.ALT
-    kind = classify_record(ref, alts)
-    end = variant.end if kind is RecordKind.BLOCK else variant.POS
-    span = covered_sites(sites, variant.POS, end)
-    return span.start != span.stop or bool(
-        deletion_spans(variant, kind, ref, alts, sites)
-    )
-
-
 def read_record(
     variant: Variant,
     sites: SiteIndex,
@@ -623,8 +617,12 @@ def read_record(
     out: np.ndarray,
     filters: VcfFilters,
     matrix: CallMatrix,
+    batch: SiteBatch | None = None,
 ) -> None:
-    """Fill in calls from one record at the annotation sites it covers or deletes."""
+    """Fill in calls from one record at the annotation sites it covers or deletes.
+
+    A `batch` of held calls is written first once the record is known to change the matrix.
+    """
     ref, alts = variant.REF, variant.ALT
     kind = classify_record(ref, alts)
     end = variant.end if kind is RecordKind.BLOCK else variant.POS
@@ -633,6 +631,10 @@ def read_record(
     deletions = deletion_spans(variant, kind, ref, alts, sites)
     if not at_site and not deletions:
         return
+    genotypes = None
+    if batch is not None:
+        batch.flush()
+        genotypes = batch.rejected
     if not record_passes(variant, filters):
         if at_site:
             matrix.report.failed_filter += 1
@@ -644,7 +646,9 @@ def read_record(
             mark_seen(matrix, sites.row[span], out)
         if not deletions:
             return
-    gt = allele_columns(variant.genotype.array()[columns])
+    if genotypes is None:
+        genotypes = variant.genotype.array()
+    gt = allele_columns(genotypes[columns])
     passing = passing_calls(variant, columns, filters)
     if deletions:
         deletion_calls(matrix, sites, deletions, out, gt, passing)
@@ -1022,9 +1026,7 @@ def read_file(
             raise gvcf_error(path)
         chroms.add(chrom)
         if not batch.take(variant, sites):
-            if reaches_sites(variant, sites):
-                batch.flush()
-            read_record(variant, sites, columns, out, usable, matrix)
+            read_record(variant, sites, columns, out, usable, matrix, batch)
         guard.see()
         if tracker:
             tracker.see(variant, chrom)

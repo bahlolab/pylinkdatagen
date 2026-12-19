@@ -51,6 +51,7 @@ import polars as pl
 
 from pylinkdatagen.cli import parse_callable
 from pylinkdatagen.io.annotation import parse_regions
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.io.genotypes.vcf import peek_vcfs, read_vcf
 from pylinkdatagen.io.pedigree import read_sample_names
 from pylinkdatagen.model import MISSING, TEXT_SUFFIX, Genotypes, Markers
@@ -157,11 +158,121 @@ def universal_annotation(
     )
 
 
+READER_HEADER = (
+    "# LINKDATAGEN annotation file for MPS and Illumina SNP chip data (rs numbers only)\n"
+    "# Converted from a version-2 annotation by scripts/oracle_vcf.py; alleles A and B in\n"
+    "# alphabetical order, as in the original annotations\n"
+    "# Minimum LINKDATAGEN revision: 788\n"
+)
+
+
+def reader_annotation(
+    swapped: pl.DataFrame, perl_pop: str
+) -> tuple[pl.DataFrame, pl.Series]:
+    """The annotation `vcf2linkdatagen.pl` reads, and which markers differ from `swapped`.
+
+    The Perl codes a heterozygote by looking up the alphabetically sorted pair as A then
+    B, so it needs A before B, as every original annotation has. Where the swapped file
+    has A after B, the two alleles are exchanged and the frequency becomes that of the
+    new A allele, one minus the written value. The second result is True at those markers.
+    """
+    column = frequency_column(perl_pop)
+    flipped = swapped["A"] > swapped["B"]
+    frequency = pl.col(column).cast(pl.Float64, strict=False)
+    reader = swapped.with_columns(
+        pl.when(flipped).then(pl.col("B")).otherwise(pl.col("A")).alias("A"),
+        pl.when(flipped).then(pl.col("A")).otherwise(pl.col("B")).alias("B"),
+        pl.when(flipped)
+        .then((1 - frequency).round(10).cast(pl.String))
+        .otherwise(pl.col(column))
+        .alias(column),
+    )
+    return reader, flipped
+
+
+def recode_flipped(lines: list[str], flipped: set[str]) -> list[str]:
+    """BRLMM lines with the codes 0 and 2 exchanged at the flipped markers.
+
+    A line is a marker name and one code per sample, tab separated, with no header.
+    Codes 1 and -1 stay. A line of a marker that is not flipped is returned as it was.
+    """
+    swap = {"0": "2", "2": "0"}
+    recoded = []
+    for line in lines:
+        name, *codes = line.rstrip("\n").split("\t")
+        if name in flipped:
+            codes = [swap.get(code, code) for code in codes]
+        recoded.append("\t".join([name, *codes]))
+    return recoded
+
+
+def recode_brlmm(args: argparse.Namespace) -> None:
+    """Write the call file `linkdatagen.pl` reads, in the swapped orientation."""
+    flipped = set(args.flipped.read_text().split())
+    lines = args.brlmm.read_text().splitlines()
+    args.out.write_text("".join(f"{line}\n" for line in recode_flipped(lines, flipped)))
+    print(f"{len(lines)} markers read, {len(flipped)} flipped markers in the list")
+
+
 def swapped_calls(names: pl.Series, calls: np.ndarray) -> pl.DataFrame:
     """BRLMM rows: name then, per sample, the count of the swapped B allele."""
     swapped = np.where(calls == MISSING, MISSING, 2 - calls).astype(np.int64)
     columns = [pl.Series(f"s{i}", swapped[:, i]) for i in range(swapped.shape[1])]
     return pl.DataFrame({"name": names}).with_columns(columns)
+
+
+def usable_sites(args: argparse.Namespace) -> pl.DataFrame:
+    """The annotation's sites on the run's chromosomes, without pseudoautosomal ones."""
+    markers, header = read_annotation_v2(args.annot, text_populations=(args.pop,))
+    regions = parse_regions(args.regions) if args.regions else None
+    usable = filter_chromosomes(markers, args.pop, regions)
+    kept, _ = drop_pseudoautosomal(usable, header.meta.get("build", ""))
+    return kept.frame
+
+
+def write_r997_annotations(
+    out: Path, frame: pl.DataFrame, names: pl.Series, pop: str, perl_pop: str
+) -> pl.Series:
+    """Write r997's annotation and the reader's copy; return which markers were flipped."""
+    swapped = universal_annotation(frame, names, pop, perl_pop)
+    reader, flipped = reader_annotation(swapped, perl_pop)
+    for path, table, header_text in (
+        (out / "annotHapMap2U.txt", swapped, ANNOTATION_HEADER),
+        (out / "reader" / "annotHapMap2U.txt", reader, READER_HEADER),
+    ):
+        with path.open("w") as handle:
+            handle.write(header_text)
+            table.write_csv(handle, separator="\t", null_value="NA")
+    return flipped
+
+
+def write_targets(path: Path, frame: pl.DataFrame) -> None:
+    """Write the (chromosome, position) of each site in r997's chromosome order."""
+    ordered = frame.with_columns(
+        pl.col("chrom").replace(CHROM_CODE).cast(pl.Int64).alias("code")
+    ).sort("code", "pos")
+    ordered.select("chrom", "pos").write_csv(path, separator="\t", include_header=False)
+
+
+def write_annotation(args: argparse.Namespace) -> None:
+    """Write r997's annotation and the call targets from a version-2 annotation alone.
+
+    This is the first half of `write_inputs`, for runs where r997 calls the genotypes
+    itself (`vcf2linkdatagen.pl`) and no port run exists yet. It writes the same
+    `annotHapMap2U.txt` and `names.tsv`, and `targets.tsv` (chromosome, position) for
+    calling.
+    """
+    frame = usable_sites(args)
+    out: Path = args.out
+    (out / "reader").mkdir(parents=True, exist_ok=True)
+    names = rs_names(frame)
+    flipped = write_r997_annotations(out, frame, names, args.pop, args.perl_pop)
+    pl.DataFrame({"rs_name": names, "id": frame["id"]}).write_csv(
+        out / "names.tsv", separator="\t"
+    )
+    (out / "flipped.txt").write_text("".join(f"{n}\n" for n in names.filter(flipped)))
+    write_targets(out / "targets.tsv", frame)
+    print(f"{frame.height} markers written to {out}")
 
 
 def write_inputs(args: argparse.Namespace) -> None:
@@ -642,6 +753,22 @@ def main() -> None:
         "--sample-names", type=Path, help="as linkdatagen run --sample-names"
     )
     inputs.add_argument("--out", type=Path, required=True)
+    annot = sub.add_parser(
+        "annot", help="Write r997's annotation and call targets from a v2 annotation."
+    )
+    annot.add_argument("--annot", type=Path, required=True)
+    annot.add_argument("--pop", default="CEU", help="population in the v2 annotation")
+    annot.add_argument(
+        "--perl-pop", default="CEU", help="HapMap2 population name to give r997 (-pop)"
+    )
+    annot.add_argument("--regions", default=None, help="e.g. 22,X; default all")
+    annot.add_argument("--out", type=Path, required=True)
+    recode = sub.add_parser(
+        "recode", help="Exchange codes 0 and 2 at flipped markers of a BRLMM file."
+    )
+    recode.add_argument("--brlmm", type=Path, required=True)
+    recode.add_argument("--flipped", type=Path, required=True, help="flipped.txt")
+    recode.add_argument("--out", type=Path, required=True)
     cmp = sub.add_parser("compare", help="Compare r997 outputs with the port's.")
     cmp.add_argument("--perl", type=Path, required=True, help="r997 -outputDir parent")
     cmp.add_argument("--port", type=Path, required=True, help="linkdatagen run --out")
@@ -649,6 +776,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "inputs":
         write_inputs(args)
+    elif args.command == "annot":
+        write_annotation(args)
+    elif args.command == "recode":
+        recode_brlmm(args)
     else:
         compare(args)
 

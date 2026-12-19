@@ -26,6 +26,18 @@ The tests compare `--pop-het-test` and `--best-pop-test` with r997 on the same t
 
 r997 cannot read the new annotations, so we give it the genotypes that `linkdatagen` called. Both programs then start from the same markers. We compared chromosomes 22 and X of seven whole-genome data sets. All outputs match, except for the last marker of a chromosome (entry 4 in [Differences from the Perl](divergences.md)).
 
+### The two VCF readers on the same calls
+
+r997 reads a VCF with `vcf2linkdatagen.pl`, and `linkdatagen run` reads it directly. We gave both readers the same calls. The calls come from the public high-coverage hg19 BAM files of the 1000 Genomes CEU trio (NA12878, NA12891 and NA12892). We made them with bcftools at the 509,635 markers of the GRCh37 release annotation on chromosomes 22 and X. r997 read a copy of that annotation in its own format.
+
+The two readers gave the same genotype at 504,731 to 507,786 markers for each person, which is 99.0% to 99.6% of the markers. They gave different genotypes at no marker. The other markers fall in three groups.
+
+- Neither reader made a call at 1,387 to 4,443 markers for each person. The most common reason is a depth below 10.
+- Only `linkdatagen` made a call at 443 to 485 markers for each person. r997 skips these records because their mapping quality is below 10 (entry 40).
+- Only r997 made a call at 17 to 20 markers for each person. Each of these records names an ALT allele that is not the allele of the annotation. r997 codes such a call with a table left over from another site (entry 20), and `linkdatagen` sets it missing.
+
+The jobs are `scripts/annotation/hg19_trio_calls.sbatch` and `scripts/annotation/hg19_trio_compare.sbatch`, and `scripts/hg19_reader_compare.py` writes the table.
+
 ## LOD scores on two genome builds
 
 We analysed the Smith et al. (2011) families with r997 on hg19 and with `linkdatagen` on GRCh38. The genotypes were the same, but the build, the markers and the genetic map differed. The highest LOD score agreed to 0.001 in each family: 1.204 (A), 1.504 (T) and 0.301 (M). The peaks overlapped with a Jaccard index (the shared part of two regions) of 0.92, 0.91 and 0.93.

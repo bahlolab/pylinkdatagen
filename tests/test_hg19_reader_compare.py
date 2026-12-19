@@ -66,29 +66,6 @@ def test_r997_reason_no_record() -> None:
     assert result == "no record"
 
 
-@pytest.mark.parametrize(
-    ("pv4", "reason"),
-    [
-        ("0.5,0.5,0.5,0.5", ""),
-        ("0.00001,0.5,0.5,0.5", "PV4 bias below minimum"),
-        ("0.5,1e-101,0.5,0.5", "PV4 bias below minimum"),
-        ("0.5,0.5,0,0.5", ""),
-        ("0.5,0.5,0.5,0.00001", "PV4 bias below minimum"),
-        ("0.00001,0.5", ""),
-        (".", ""),
-    ],
-)
-def test_r997_reason_pv4(pv4: str, reason: str) -> None:
-    # Arrange
-    rec = record(pv4=pv4)
-
-    # Act
-    result = r997_reason(rec)
-
-    # Assert
-    assert result == reason
-
-
 def test_r997_reason_keeps_a_genotype_without_gq() -> None:
     # Arrange
     rec = record(gq=".")

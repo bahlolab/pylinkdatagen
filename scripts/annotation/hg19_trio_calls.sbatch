@@ -165,7 +165,7 @@ bcftools query -f '%INFO/MQ\t[%DP]\n' "vcf/$s.raw.vcf" \
 # 4. One VCF for both programs, with the contig names r997 needs.
 bcftools annotate --rename-chrs annot/rename_chr.txt -Oz -o "vcf/$s.vcf.gz" "vcf/$s.raw.vcf"
 tabix -f -p vcf "vcf/$s.vcf.gz"
-bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%FILTER\t%INFO/MQ\t%INFO/INDEL\t[%GT\t%DP\t%GQ]\t%INFO/PV4\n' \
+bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%FILTER\t%INFO/MQ\t%INFO/INDEL\t[%GT\t%DP\t%GQ]\n' \
     "vcf/$s.vcf.gz" | gzip -c > "fields/$s.tsv.gz"
 printf '%s: %s records\n' "$s" "$(bcftools view -H "vcf/$s.vcf.gz" | wc -l)"
 rm -f "vcf/$s.raw.vcf"

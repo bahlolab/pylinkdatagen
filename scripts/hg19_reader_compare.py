@@ -49,10 +49,9 @@ FIELD_COLUMNS = [
     "gt",
     "dp",
     "gq",
-    "pv4",
 ]
 """Columns of the per-sample table: `bcftools query -f` with
-'%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO/MQ\\t%INFO/INDEL\\t[%GT\\t%DP\\t%GQ]\\t%INFO/PV4\\n'."""
+'%CHROM\\t%POS\\t%REF\\t%ALT\\t%FILTER\\t%INFO/MQ\\t%INFO/INDEL\\t[%GT\\t%DP\\t%GQ]\\n'."""
 
 
 @dataclass(frozen=True)
@@ -67,7 +66,6 @@ class Record:
     gt: str
     dp: str
     gq: str
-    pv4: str = "."
 
 
 def number(text: str) -> float | None:
@@ -78,23 +76,6 @@ def number(text: str) -> float | None:
         return None
 
 
-PV4_MINIMA = (0.0001, 1e-100, 0.0, 0.0001)
-"""r997's default minimum P values for the PV4 strand, base quality, mapping quality and
-tail distance biases (`-minP_strandbias` and its three siblings)."""
-
-
-def pv4_below_minimum(pv4: str) -> bool:
-    """Whether a PV4 value ('p1,p2,p3,p4') has a P value under r997's minimum.
-
-    r997 applies the test only when all four values are present.
-    """
-    values = [number(v) for v in pv4.split(",")]
-    present = [v for v in values if v is not None]
-    if len(values) != 4 or len(present) != 4:
-        return False
-    return any(v < low for v, low in zip(present, PV4_MINIMA, strict=True))
-
-
 def r997_reason(
     rec: Record | None, min_mq: float = 10, min_dp: float = 10, min_gq: float = 20
 ) -> str:
@@ -103,7 +84,9 @@ def r997_reason(
     The tests are those of the Perl, in its order: an INDEL flag; MQ below the minimum,
     where a missing MQ reads as 0; FORMAT/DP missing or below the minimum; an ALT longer
     than one character; GQ below the minimum when present (a genotype without GQ is
-    kept); a PV4 bias P value below its minimum; a `./.` genotype.
+    kept); a `./.` genotype. r997 also skips a record whose PV4 values are below its
+    minima, and the comparison leaves this test out, because `bcftools call` writes no
+    PV4 field.
     """
     if rec is None:
         return "no record"
@@ -121,8 +104,6 @@ def r997_reason(
     gq = number(rec.gq)
     if gq is not None and gq < min_gq:
         return "GQ below minimum"
-    if pv4_below_minimum(rec.pv4):
-        return "PV4 bias below minimum"
     if rec.gt.startswith("."):
         return "missing GT"
     return ""

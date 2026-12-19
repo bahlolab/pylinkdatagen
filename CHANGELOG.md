@@ -9,6 +9,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
 - The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
 - The testing page reports how the VCF readers of r997 and of `linkdatagen` compare on the same hg19 calls of the 1000 Genomes CEU trio. The two readers give the same genotype at 99.0% to 99.6% of the markers and different genotypes at none. (#202)
+- The testing page explains where the LOD curves of r997 on hg19 and of `linkdatagen` on GRCh38 differ outside the peaks. The two programs select different markers in many bins, with the same genotypes at the markers that both select. The differences stay when both programs work on hg19, and they fall from 5% to 14% of the genome to about 1% when `linkdatagen` gets the genetic map and the CEU frequencies of the r997 annotation. The newer map and frequencies are therefore the cause, through the choice of markers, and not the genome build (#206).
 
 ### Changed
 

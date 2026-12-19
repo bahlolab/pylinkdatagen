@@ -20,16 +20,21 @@ shared and only the build, marker panel and genetic map differ:
 
 `vcf` writes a GRCh38 VCF of the r997 calls at sites where the lifted position and
 alleles (complemented when the annotation or the chain is on the minus strand) match
-the GRCh38 annotation, and a table of every lifted marker (with alleles A and B on the GRCh38 forward strand). Without `--chain`, the positions stay on hg19, and `--grch38` names a GRCh37 annotation, so only the marker panel and the genetic map differ. `lods` adds the affection
+the annotation, and a table of every lifted marker (with alleles A and B on the
+forward strand of the port's build). Without `--chain`, the positions stay on hg19 and
+`--grch38` names a GRCh37 annotation, so only the marker panel and the genetic map
+differ. When the annotation has a `##build=` line, `vcf` stops if it says GRCh38
+without `--chain` or GRCh37 with `--chain`. `lods` adds the affection
 status from the pedigree to each autosome's MERLIN files and runs MERLIN with a fully
 penetrant model and a disease allele frequency of 0.0001. `compare` places both LOD
-curves on GRCh38 coordinates and compares their maxima and the intervals within 0.1
+curves in the port's coordinates and compares their maxima and the intervals within 0.1
 of each maximum.
 
 `scripts/annotation/lod_check_smith.sbatch` runs the whole check on a Slurm cluster.
 """
 
 import argparse
+import gzip
 import subprocess
 import sys
 from pathlib import Path
@@ -191,8 +196,39 @@ def vcf_lines(matched: pl.DataFrame, samples: list[str]) -> list[str]:
     return header + records
 
 
+def annotation_build(path: Path) -> str | None:
+    """The build named in the `##build=` line of a version-2 annotation, or None.
+
+    The file can be gzip or plain text. Only the leading `##` lines are read.
+    """
+    with open(path, "rb") as raw:
+        gzipped = raw.read(2) == b"\x1f\x8b"
+    with gzip.open(path, "rt") if gzipped else open(path) as handle:
+        for line in handle:
+            if not line.startswith("##"):
+                return None
+            if line.startswith("##build="):
+                return line.removeprefix("##build=").strip()
+    return None
+
+
+def check_build_matches_chain(build: str | None, chain: Path | None) -> None:
+    """Stop when the annotation's build does not fit the use of `--chain`."""
+    if build == "GRCh38" and chain is None:
+        raise SystemExit(
+            "the annotation is GRCh38, so hg19 positions would not match it: "
+            "give --chain, or a GRCh37 annotation"
+        )
+    if build == "GRCh37" and chain is not None:
+        raise SystemExit(
+            "the annotation is GRCh37 and --chain lifts to GRCh38: "
+            "drop --chain, or give a GRCh38 annotation"
+        )
+
+
 def write_vcf(args: argparse.Namespace) -> None:
     """Lift r997's hg19 calls to GRCh38 and write them as a VCF."""
+    check_build_matches_chain(annotation_build(args.grch38), args.chain)
     calls = read_calls(args.calls, args.ws, args.ped)
     samples = calls.columns[1:]
     markers = read_hg19(args.hg19).join(calls, on="rs", how="inner")
@@ -372,18 +408,18 @@ def compare(args: argparse.Namespace) -> None:
         f"## Family {args.family}",
         "",
         (
-            f"Markers: hg19 r997 {hg19.height}, GRCh38 port {grch38.height}. "
-            f"Maximum LOD: hg19 {max19:.3f}, GRCh38 {max38:.3f}."
+            f"Markers: r997 {hg19.height}, port {grch38.height}. "
+            f"Maximum LOD: r997 {max19:.3f}, port {max38:.3f}."
         ),
         "",
         (
             f"Peaks within {PEAK_MARGIN} of the maximum cover {span_bp(peaks19):,} bp "
-            f"(hg19, in GRCh38 coordinates) and {span_bp(peaks38):,} bp (GRCh38); "
+            f"(r997, in the port's coordinates) and {span_bp(peaks38):,} bp (port); "
             f"{both:,} bp are shared (Jaccard {both / union if union else 1:.3f})."
         ),
         "",
     ]
-    for name, peaks in (("hg19 r997", peaks19), ("GRCh38 port", peaks38)):
+    for name, peaks in (("r997", peaks19), ("port", peaks38)):
         lines += [
             f"{name} peaks of 1 Mb or more:",
             "",

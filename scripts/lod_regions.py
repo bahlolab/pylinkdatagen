@@ -4,6 +4,9 @@
 # ///
 """Explain, region by region, where two MERLIN LOD curves differ outside the peaks.
 
+Texts say "r997" and "the port", because the port's build is GRCh38 or, with a GRCh37
+annotation, hg19. Column and file names keep the names `hg19` and `grch38`.
+
 The input is one family folder of `scripts/annotation/lod_check_smith.sbatch`: r997 on
 hg19 (`perl/`) against `linkdatagen run` on the same calls lifted to GRCh38 (`port/`):
 
@@ -23,17 +26,21 @@ orderedSNPs.txt,MendelErrors.txt}`.
    correlation.
 2. Regions. Adjacent grid points that are more than the threshold apart form a region.
    Each point stands for the window of one grid width centred on it. Regions are ranked
-   by the largest difference times the length. Every region gets the marker table and a
+   by the largest difference times the length, ties by chromosome and start. Every region gets the marker table and a
    cause, or the `--top` highest when that option is given. The report lists the first
    20 regions.
 3. Markers. For each of those regions, the selected markers of each pipeline inside it
    and the nearest selected marker on each side are listed side by side, matched by
    GRCh38 position. An r997 marker without a GRCh38 position is not in the table. Selected
    markers of either pipeline within 500 kb outside each end of the region are listed
-   as flanks, or the nearest one on that side when none is that close. Genotypes of the hg19 markers are turned to the port's allele
+   as flanks, or the nearest one on that side when none is that close. A position that
+   one pipeline's list lacks is looked up in the other pipeline's whole selected table
+   before it gets a fate. Genotypes of the hg19 markers are turned to the port's allele
    order when both pipelines have the marker. Allele 1 of the port is the first of REF
    and ALT in alphabetical order, which is the rule of the panel annotations that
    `linkdatagen annot` builds.
+   The rs name of a site in the evidence is the ID of the VCF row at that site, which
+   names the marker that the port's genotype came from.
    A marker that only one pipeline selected gets a fate in the other pipeline:
    not_in_annotation (no site with the same position and alleles in the GRCh38 VCF,
    port only), no_call (every genotyped member missing), removed_mendel,
@@ -236,7 +243,12 @@ def find_regions(points: pl.DataFrame, threshold: float, grid: int) -> pl.DataFr
         .with_columns(length=pl.col("end") - pl.col("start"))
         .with_columns(score=pl.col("max_diff") * pl.col("length"))
     )
-    return regions.select(list(schema)).sort("score", descending=True)
+    return regions.select(list(schema)).sort(
+        pl.col("score"),
+        pl.col("chrom").cast(pl.Int32),
+        pl.col("start"),
+        descending=[True, False, False],
+    )
 
 
 # MERLIN files
@@ -403,12 +415,14 @@ def table_rows(path: Path, width: int) -> list[list[str]]:
     return [r for r in rows if len(r) >= width and (r[0].isdigit() or r[0] == "X")]
 
 
-def ordered_sites(path: Path, chroms_by_name: bool) -> set[str] | set[tuple[str, int]]:
-    """Marker names (r997) or (chrom, bp) pairs (port) of `orderedSNPs.txt`."""
-    rows = table_rows(path, 9)
-    if chroms_by_name:
-        return {r[1] for r in rows}
-    return {(r[0], int(r[8])) for r in rows}
+def ordered_names(path: Path) -> set[str]:
+    """Marker names in r997's `orderedSNPs.txt`."""
+    return {r[1] for r in table_rows(path, 9)}
+
+
+def ordered_positions(path: Path) -> set[tuple[str, int]]:
+    """(chrom, bp) pairs in the port's `orderedSNPs.txt`."""
+    return {(r[0], int(r[8])) for r in table_rows(path, 9)}
 
 
 def read_vcf_sites(path: Path) -> tuple[set[tuple[str, int]], set[tuple[str, int]]]:
@@ -426,7 +440,16 @@ def read_vcf_sites(path: Path) -> tuple[set[tuple[str, int]], set[tuple[str, int
     return every, set(zip(none["chrom"], none["pos"]))
 
 
-def read_evidence(family_dir: Path, family: str, lifted: pl.DataFrame) -> Evidence:
+def read_vcf_ids(path: Path) -> dict[tuple[str, int], str]:
+    """The ID (the r997 marker name) of each site of the GRCh38 VCF, by (chrom, bp)."""
+    vcf = pl.read_csv(
+        path, separator="\t", comment_prefix="##", infer_schema=False
+    ).rename({"#CHROM": "chrom"})
+    chrom = vcf["chrom"].str.strip_prefix("chr")
+    return dict(zip(zip(chrom, vcf["POS"].cast(pl.Int64)), vcf["ID"]))
+
+
+def read_evidence(family_dir: Path, family: str) -> Evidence:
     """Read the files that tell what happened to a marker in each pipeline."""
     perl, port = family_dir / "perl", family_dir / "port"
     calls = read_calls(
@@ -434,20 +457,19 @@ def read_evidence(family_dir: Path, family: str, lifted: pl.DataFrame) -> Eviden
     )
     samples = calls.columns[1:]
     empty = calls.filter(pl.all_horizontal([pl.col(s) < 0 for s in samples]))
-    placed = lifted.filter(pl.col("pos38").is_not_null())
-    keys = list(zip(placed["chrom38"], placed["pos38"].cast(pl.Int64)))
-    vcf_sites, vcf_no_call = read_vcf_sites(family_dir / f"fam{family}.grch38.vcf")
+    vcf_path = family_dir / f"fam{family}.grch38.vcf"
+    vcf_sites, vcf_no_call = read_vcf_sites(vcf_path)
     hg19_mendel = {r[3] for r in table_rows(perl / "out_tables/MendelErrors.txt", 4)}
     port_mendel = {(r[0], int(r[2])) for r in table_rows(port / "MendelErrors.txt", 4)}
     return Evidence(
-        rs_at=dict(zip(keys, placed["rs"])),
+        rs_at=read_vcf_ids(vcf_path),
         hg19_no_call=set(empty["rs"]),
         hg19_mendel=hg19_mendel,
-        hg19_ordered=ordered_sites(perl / "out_tables/orderedSNPs.txt", True),  # ty: ignore[invalid-argument-type]
+        hg19_ordered=ordered_names(perl / "out_tables/orderedSNPs.txt"),
         vcf_sites=vcf_sites,
         vcf_no_call=vcf_no_call,
         port_mendel=port_mendel,
-        port_ordered=ordered_sites(port / "orderedSNPs.txt", False),  # ty: ignore[invalid-argument-type]
+        port_ordered=ordered_positions(port / "orderedSNPs.txt"),
     )
 
 
@@ -515,6 +537,14 @@ def to_port_order(row: dict, port_allele1: str) -> dict:
     }
 
 
+def find_marker(selected: pl.DataFrame, pos: int, role: str) -> dict | None:
+    """The selected marker at `pos` with the given role, or None when there is none."""
+    found = selected.filter(pl.col("pos38") == pos).head(1)
+    if found.is_empty():
+        return None
+    return {**found.row(0, named=True), "role": role}
+
+
 def region_markers(
     region: int,
     chrom: str,
@@ -530,6 +560,10 @@ def region_markers(
     rows = []
     for pos in sorted(h.keys() | p.keys()):
         hr, pr = h.get(pos), p.get(pos)
+        if hr is None and pr is not None:
+            hr = find_marker(hg19, pos, pr["role"])
+        elif pr is None and hr is not None:
+            pr = find_marker(port, pos, hr["role"])
         if hr is not None and pr is not None:
             hr = to_port_order(hr, pr["allele1"])
         roles = [r["role"] for r in (hr, pr) if r is not None]
@@ -635,8 +669,8 @@ def classify_region(rows: list[dict]) -> tuple[str, str]:
         return (
             "frequency",
             (
-                f"{r['marker_grch38']}: allele 1 frequency {r['freq1_hg19']} (hg19) "
-                f"against {r['freq1_grch38']} (GRCh38)"
+                f"{r['marker_grch38']}: allele 1 frequency {r['freq1_hg19']} (r997) "
+                f"against {r['freq1_grch38']} (port)"
             ),
         )
     for a, b in pairwise(both):
@@ -646,8 +680,8 @@ def classify_region(rows: list[dict]) -> tuple[str, str]:
             return (
                 "map",
                 (
-                    f"{a['pos38']} to {b['pos38']}: {gap_h:.3f} cM (hg19) against "
-                    f"{gap_p:.3f} cM (GRCh38)"
+                    f"{a['pos38']} to {b['pos38']}: {gap_h:.3f} cM (r997) against "
+                    f"{gap_p:.3f} cM (port)"
                 ),
             )
     return "unexplained", "shared markers agree in genotype, frequency and spacing"
@@ -656,15 +690,15 @@ def classify_region(rows: list[dict]) -> tuple[str, str]:
 # Output
 
 
-def describe_regions(
+def classify_regions(
     regions: pl.DataFrame,
     top: int | None,
     family_dir: Path,
     family: str,
     lifted: pl.DataFrame,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Rank the regions, classify the `top` highest (all when None) and collect marker rows."""
-    ev = read_evidence(family_dir, family, lifted)
+) -> tuple[list[dict], list[dict]]:
+    """Give the `top` highest regions (all when None) a cause; return regions and marker rows."""
+    ev = read_evidence(family_dir, family)
     perl_merlin = family_dir / "perl" / "out_merlin"
     port_merlin = family_dir / "port" / "merlin"
     cache: dict[str, tuple[pl.DataFrame, pl.DataFrame]] = {}
@@ -682,14 +716,21 @@ def describe_regions(
             cause, detail = classify_region(rows)
             marker_rows += rows
         described.append({"rank": rank, **r, "cause": cause, "detail": detail})
-    return (
-        pl.DataFrame(described, schema_overrides={"detail": pl.String}).select(
-            REGION_COLUMNS
-        )
-        if described
-        else pl.DataFrame(schema={c: pl.String for c in REGION_COLUMNS}),
-        pl.DataFrame(marker_rows, schema=marker_schema()).select(MARKER_COLUMNS),
-    )
+    return described, marker_rows
+
+
+def region_frames(
+    described: list[dict], marker_rows: list[dict]
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The tables of `regions.tsv` and `markers.tsv`."""
+    if described:
+        regions = pl.DataFrame(
+            described, schema_overrides={"detail": pl.String}
+        ).select(REGION_COLUMNS)
+    else:
+        regions = pl.DataFrame(schema={c: pl.String for c in REGION_COLUMNS})
+    markers = pl.DataFrame(marker_rows, schema=marker_schema()).select(MARKER_COLUMNS)
+    return regions, markers
 
 
 def marker_schema() -> dict[str, type[pl.DataType]]:
@@ -728,7 +769,7 @@ def format_report(
         ),
         "",
         (
-            "| rank | chrom | start | end | mean LOD hg19 | mean LOD GRCh38 "
+            "| rank | chrom | start | end | mean LOD r997 | mean LOD port "
             "| max diff | cause | detail |"
         ),
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
@@ -771,7 +812,10 @@ def run(args: argparse.Namespace) -> None:
     points = apply_floor(raw_points, args.floor)
     share, corr = agreement(points, args.threshold)
     regions = find_regions(points, args.threshold, args.grid)
-    described, markers = describe_regions(regions, args.top, fam, args.family, lifted)
+    described, marker_rows = classify_regions(
+        regions, args.top, fam, args.family, lifted
+    )
+    described, markers = region_frames(described, marker_rows)
     args.out.mkdir(parents=True, exist_ok=True)
     described.write_csv(args.out / "regions.tsv", separator="\t")
     markers.write_csv(args.out / "markers.tsv", separator="\t")

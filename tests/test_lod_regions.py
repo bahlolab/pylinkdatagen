@@ -1,5 +1,6 @@
 """Tests for scripts/lod_regions.py: where two LOD curves differ and why."""
 
+import gzip
 from pathlib import Path
 
 import lod_check
@@ -270,10 +271,6 @@ def test_has_pattern_needs_a_call_for_every_called_member() -> None:
     assert not nothing_called
 
 
-def marker_frame(**columns: list) -> pl.DataFrame:
-    return pl.DataFrame(columns)
-
-
 def selected(name: str, pos: int, allele1: str, gt: str, f1: float) -> pl.DataFrame:
     return pl.DataFrame(
         {
@@ -390,6 +387,63 @@ def test_fate_in_hg19(evidence: dict, fate: str) -> None:
 
     # Assert
     assert result == fate
+
+
+def test_a_marker_both_selected_is_not_shown_as_selected_by_one() -> None:
+    # Arrange: r997's fallback flank is at 9.2 Mb; the port has flanks at 9.7 Mb
+    # and, as its own marker, at 9.2 Mb
+    hg19 = selected("rs92", 9_200_000, "A", "3=1/1", 0.5)
+    port = pl.concat(
+        [
+            selected("1:9200000:A:G", 9_200_000, "A", "3=1/1", 0.5),
+            selected("1:9700000:A:G", 9_700_000, "A", "3=1/1", 0.5),
+        ]
+    )
+    ev = empty_evidence(rs_at={("1", 9_700_000): "rs97"})
+
+    # Act
+    rows = lr.region_markers(1, "1", 10_000_000, 10_100_000, hg19, port, ev)
+
+    # Assert
+    by_pos = {r["pos38"]: r for r in rows}
+    assert by_pos[9_200_000]["marker_hg19"] == "rs92"
+    assert by_pos[9_200_000]["marker_grch38"] == "1:9200000:A:G"
+    assert by_pos[9_200_000]["fate_in_hg19"] == "selected"
+    assert by_pos[9_200_000]["fate_in_grch38"] == "selected"
+    assert by_pos[9_700_000]["marker_hg19"] is None
+
+
+def test_the_rs_name_of_a_site_is_the_id_of_the_vcf_row(tmp_path: Path) -> None:
+    # Arrange: two r997 markers lift to one position, and the VCF holds the first
+    fam = make_family(tmp_path)
+    pos = POSITIONS[0]
+    with (fam / "lifted.tsv").open("a") as handle:
+        handle.write(f"rsOther\t1\t{pos - 4}\t1\t{pos}\tA\tG\n")
+
+    # Act
+    ev = lr.read_evidence(fam, "A")
+
+    # Assert
+    assert ev.rs_at[("1", pos)] == f"rs{pos}"
+
+
+def test_regions_of_equal_score_are_ranked_by_chromosome_and_start() -> None:
+    # Arrange: equal differences and lengths on chromosome 2 and then chromosome 1
+    points = pl.DataFrame(
+        {
+            "chrom": ["2", "1", "1"],
+            "pos": [100_000, 100_000, 500_000],
+            "lod_hg19": [0.0, 0.0, 0.0],
+            "lod_grch38": [1.0, 1.0, 1.0],
+        }
+    )
+
+    # Act
+    regions = lr.find_regions(points, 0.5, GRID)
+
+    # Assert
+    assert regions["chrom"].to_list() == ["1", "1", "2"]
+    assert regions["start"].to_list() == [50_000, 450_000, 50_000]
 
 
 # Causes
@@ -856,12 +910,12 @@ def test_describe_regions_limits_the_causes_to_top(tmp_path: Path) -> None:
     )
 
     # Act
-    every, _ = lr.describe_regions(regions, None, fam, "A", lifted)
-    first, _ = lr.describe_regions(regions, 1, fam, "A", lifted)
+    every, _ = lr.classify_regions(regions, None, fam, "A", lifted)
+    first, _ = lr.classify_regions(regions, 1, fam, "A", lifted)
 
     # Assert
-    assert "not_examined" not in every["cause"].to_list()
-    assert first["cause"].to_list()[1] == "not_examined"
+    assert "not_examined" not in [r["cause"] for r in every]
+    assert first[1]["cause"] == "not_examined"
 
 
 # The real r997 files
@@ -874,7 +928,7 @@ def test_readers_on_real_r997_output() -> None:
 
     # Act
     markers = lr.read_merlin(run / "out_merlin", "22")
-    ordered = lr.ordered_sites(run / "out_tables" / "orderedSNPs.txt", True)
+    ordered = lr.ordered_names(run / "out_tables" / "orderedSNPs.txt")
     mendel = lr.table_rows(run / "out_tables" / "MendelErrors.txt", 4)
 
     # Assert
@@ -888,6 +942,9 @@ def test_readers_on_real_r997_output() -> None:
     assert lr.pattern(markers["gt"][0]).count("=") == 2
 
 
+# The lift of scripts/lod_check.py
+
+
 def test_lift_without_a_chain_keeps_every_position() -> None:
     # Arrange
     markers = pl.DataFrame({"chrom": ["1", "22"], "pos": [1000, 2000]})
@@ -899,3 +956,67 @@ def test_lift_without_a_chain_keeps_every_position() -> None:
     assert lifted["chrom38"].to_list() == ["1", "22"]
     assert lifted["pos38"].to_list() == [1000, 2000]
     assert lifted["chain_strand"].to_list() == ["+", "+"]
+
+
+def write_annotation(path: Path, lines: list[str]) -> Path:
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+@pytest.mark.parametrize("gzipped", [False, True])
+def test_annotation_build_reads_the_build_line(tmp_path: Path, gzipped: bool) -> None:
+    # Arrange
+    lines = ["##format=2", "##build=GRCh38", "#chrom\tpos"]
+    path = write_annotation(tmp_path / "a.tsv", lines)
+    if gzipped:
+        gz = tmp_path / "a.tsv.gz"
+        gz.write_bytes(gzip.compress(path.read_bytes()))
+        path = gz
+
+    # Act
+    build = lod_check.annotation_build(path)
+
+    # Assert
+    assert build == "GRCh38"
+
+
+def test_annotation_build_is_none_without_a_build_line(tmp_path: Path) -> None:
+    # Arrange
+    path = write_annotation(tmp_path / "a.tsv", ["##format=2", "#chrom\tpos"])
+
+    # Act
+    build = lod_check.annotation_build(path)
+
+    # Assert
+    assert build is None
+
+
+def test_a_grch38_annotation_without_a_chain_stops() -> None:
+    # Arrange, Act
+    with pytest.raises(SystemExit) as stop:
+        lod_check.check_build_matches_chain("GRCh38", None)
+
+    # Assert
+    assert "give --chain" in str(stop.value)
+
+
+def test_a_grch37_annotation_with_a_chain_stops() -> None:
+    # Arrange, Act
+    with pytest.raises(SystemExit) as stop:
+        lod_check.check_build_matches_chain("GRCh37", Path("hg19ToHg38.chain"))
+
+    # Assert
+    assert "drop --chain" in str(stop.value)
+
+
+def test_matching_builds_and_a_missing_build_pass() -> None:
+    # Arrange
+    chain = Path("hg19ToHg38.chain")
+
+    # Act
+    lod_check.check_build_matches_chain("GRCh38", chain)
+    lod_check.check_build_matches_chain("GRCh37", None)
+    lod_check.check_build_matches_chain(None, None)
+    lod_check.check_build_matches_chain(None, chain)
+
+    # Assert: no stop

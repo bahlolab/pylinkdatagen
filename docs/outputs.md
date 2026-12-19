@@ -155,6 +155,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `wfhbs` | text | The `--wfhbs` mode: `off`, `union` or `intersection`. |
 | `pop_het_test` | text | The `--pop-het-test` mode: `summary`, `verbose`, `per-chr` or `per-chr-verbose`. `null` when the test was not asked for. |
 | `best_pop_test` | boolean | Whether `--best-pop-test` was used. |
+| `founder_frequencies` | boolean | Whether `--freq` was used. |
 | `population_test_note` | text | A warning that names the genotyped individuals with calls at less than 80% of the usable autosomal sites. The population tests are not reliable for them. `null` if there are none, or if you did not ask for a test. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |

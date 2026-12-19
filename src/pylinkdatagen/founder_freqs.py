@@ -15,13 +15,19 @@ from pylinkdatagen.io.output import write_lines
 from pylinkdatagen.model import MISSING, Genotypes, Markers, Pedigree, SampleMap
 from pylinkdatagen.qc import MALE, pedigree_sexes
 from pylinkdatagen.selection import OrderedMarkers, heterozygosity
-from pylinkdatagen.tables import format_field, sex_chromosome_fields
+from pylinkdatagen.tables import sex_chromosome_fields
 from pylinkdatagen.writers.common import allele_one_frequency
 
 HEADER = (
     "Chr\tSNP\tbp\tcM\tpopAlleleFreq\tfndrsAlleleFreq\tcntAllele1\tcntHets\t"
     "cntAllele2\tcntMiss\tpopHetero"
 )
+
+
+COUNT_TYPE = np.int32
+COUNT_FIELDS = ("allele1", "hets", "allele2", "missing")
+CHUNK = 200_000
+"""Markers formatted at a time, so no list of every line is held."""
 
 
 @dataclass(frozen=True)
@@ -54,18 +60,33 @@ def founder_counts(
     """Count alleles among the genotyped founders; males count one allele on `on_x` rows."""
     rows = np.array(samples.genotyped(), dtype=int)
     founder = pedigree.father_idx[rows] < 0
-    male = (pedigree_sexes(pedigree) == MALE)[rows]
+    male = (pedigree_sexes(pedigree) == MALE)[rows][founder]
     calls = genotypes.calls[:, founder]
-    hemizygous = on_x[:, None] & male[founder][None, :]
-    ploidy = np.where(hemizygous, 1, 2)
+    n = calls.shape[0]
+    counts = {k: np.zeros(n, dtype=COUNT_TYPE) for k in COUNT_FIELDS}
+    # Autosomes first with every founder diploid; only the X rows need the males.
+    for selected, hemizygous in ((~on_x, np.zeros_like(male)), (on_x, male)):
+        block = count_block(calls[selected], hemizygous)
+        for key in COUNT_FIELDS:
+            counts[key][selected] = block[key]
+    return FounderCounts(**counts)
+
+
+def count_block(calls: np.ndarray, hemizygous: np.ndarray) -> dict[str, np.ndarray]:
+    """Counts for rows of `calls`; founders in `hemizygous` add one allele, not two."""
+    ploidy = np.where(hemizygous, 1, 2).astype(np.int8)
     diploid = ~hemizygous
-    het = diploid & (calls == 1)
-    return FounderCounts(
-        allele1=(ploidy * (calls == 0) + het).sum(axis=1),
-        hets=het.sum(axis=1),
-        allele2=(ploidy * (calls == 2) + het).sum(axis=1),
-        missing=(ploidy * (calls == MISSING)).sum(axis=1),
-    )
+
+    def total(call: np.ndarray) -> np.ndarray:
+        return (call * ploidy).sum(axis=1, dtype=COUNT_TYPE)
+
+    het = ((calls == 1) & diploid).sum(axis=1, dtype=COUNT_TYPE)
+    return {
+        "allele1": total(calls == 0) + het,
+        "hets": het,
+        "allele2": total(calls == 2) + het,
+        "missing": total(calls == MISSING),
+    }
 
 
 def on_x_chromosome(markers: Markers) -> np.ndarray:
@@ -78,30 +99,55 @@ def allele_freq_lines(
     ordered: OrderedMarkers, counts: FounderCounts, pop: str
 ) -> Iterator[str]:
     """`alleleFreqs.txt` lines after the header; `counts` align with `ordered.markers`."""
-    fields = sex_chromosome_fields(ordered.markers, pop)
-    name, cm, pos = (fields[c].to_list() for c in ("f0", "f3", "f7"))
+    fields = sex_chromosome_fields(ordered.markers, pop).select(
+        pl.col("f0").alias("name"), pl.col("f3").alias("cm"), pl.col("f7").alias("pos")
+    )
     freq = ordered.markers.frame[pop].to_numpy()
     panel = allele_one_frequency(freq, ordered.markers.freq_allele)
     het = heterozygosity(ordered.markers, pop)
     founders = counts.frequency()
     for chrom in ordered.included:
-        for row in ordered.rows(chrom):
-            observed = "NA" if np.isnan(founders[row]) else f"{founders[row]:1.4f}"
-            yield "\t".join(
-                (
-                    str(chrom),
-                    format_field(name[row]),
-                    format_field(pos[row]),
-                    format_field(cm[row]),
-                    f"{panel[row]:1.3f}",
-                    observed,
-                    str(counts.allele1[row]),
-                    str(counts.hets[row]),
-                    str(counts.allele2[row]),
-                    str(counts.missing[row]),
-                    f"{het[row]:f}",
-                )
+        rows = ordered.rows(chrom)
+        for start in range(rows.start, rows.stop, CHUNK):
+            span = slice(start, min(start + CHUNK, rows.stop))
+            yield from chunk_lines(
+                str(chrom),
+                fields[span],
+                panel[span],
+                founders[span],
+                het[span],
+                counts,
+                span,
             )
+
+
+def chunk_lines(
+    chrom: str,
+    fields: pl.DataFrame,
+    panel: np.ndarray,
+    founders: np.ndarray,
+    het: np.ndarray,
+    counts: FounderCounts,
+    span: slice,
+) -> list[str]:
+    """The lines of one chromosome's rows in `span`, formatted as vectors."""
+    observed = ["NA" if np.isnan(v) else f"{v:1.4f}" for v in founders.tolist()]
+    table = pl.DataFrame(
+        {
+            "name": fields["name"].fill_null("NA"),
+            "pos": fields["pos"].fill_null("NA"),
+            "cm": fields["cm"].fill_null("NA"),
+            "panel": [f"{v:1.3f}" for v in panel.tolist()],
+            "observed": observed,
+            "allele1": pl.Series(counts.allele1[span]).cast(pl.String),
+            "hets": pl.Series(counts.hets[span]).cast(pl.String),
+            "allele2": pl.Series(counts.allele2[span]).cast(pl.String),
+            "missing": pl.Series(counts.missing[span]).cast(pl.String),
+            "het": [f"{v:f}" for v in het.tolist()],
+        }
+    )
+    line = pl.concat_str(pl.lit(chrom), pl.all(), separator="\t")
+    return table.select(line.alias("line"))["line"].to_list()
 
 
 def write_allele_freqs(

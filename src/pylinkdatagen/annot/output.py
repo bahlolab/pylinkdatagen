@@ -1,6 +1,7 @@
 """Messages and files written by the `annot` commands."""
 
 import json
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from pylinkdatagen.annot.legacy import LegacyConversion
 from pylinkdatagen.annot.manifest import ManifestResult
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import write_annotation_v2
+from pylinkdatagen.io.output import part_path
 from pylinkdatagen.resources.panel import exclusion_counts
 
 
@@ -83,7 +85,32 @@ def write_manifest_report(path: Path, result: ManifestResult) -> None:
     path.write_text(json.dumps(summary, indent=2) + "\n")
 
 
-def write_manifest_annotation(path: Path, result: ManifestResult) -> None:
-    """Write the manifest annotation as deterministic gzip."""
-    require_gzip_name(path)
-    write_annotation_v2(path, result.annotation, result.meta)
+class ReportWriteError(OSError):
+    """The `--report` file could not be written."""
+
+
+def write_manifest_outputs(
+    out: Path, report: Path | None, result: ManifestResult
+) -> None:
+    """Write the annotation and then the report, and give the annotation its name last.
+
+    The annotation goes to `<out>.part` and the report is written in place. When the
+    report cannot be written, the annotation at `out` is not replaced. A failed run
+    removes its `.part` files.
+    """
+    require_gzip_name(out)
+    part = part_path(out)
+    try:
+        write_annotation_v2(part, result.annotation, result.meta)
+        if report is not None:
+            try:
+                write_manifest_report(report, result)
+            except OSError as error:
+                raise ReportWriteError(str(error)) from error
+        part.replace(out)
+    finally:
+        # The annotation writer stages its own file beside `part`.
+        with suppress(OSError):
+            part.unlink(missing_ok=True)
+        with suppress(OSError):
+            part_path(part).unlink(missing_ok=True)

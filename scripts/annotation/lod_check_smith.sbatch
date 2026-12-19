@@ -19,6 +19,7 @@
 # in $OUT/lod_smith; it needs only OUT and SRC. BUILD=GRCh37 (default GRCh38) runs the
 # port on hg19 with a GRCh37 annotation in ANNOT and no liftover, so that only the
 # marker panel and the genetic map differ. The file names keep `grch38` for the port.
+# Give each build its own OUT, because a run removes $OUT/lod_smith first.
 #SBATCH --job-name=lod-smith
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=48G

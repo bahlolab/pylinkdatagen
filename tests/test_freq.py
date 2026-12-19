@@ -459,11 +459,13 @@ def test_run_json_records_whether_freq_was_given(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
 
     # Act
-    CliRunner().invoke(app, run_args(inputs))
+    first = CliRunner().invoke(app, run_args(inputs))
     plain = json.loads((inputs["out"] / "run.json").read_text())
-    CliRunner().invoke(app, run_args(inputs, "--freq"))
+    second = CliRunner().invoke(app, run_args(inputs, "--freq"))
     asked = json.loads((inputs["out"] / "run.json").read_text())
 
     # Assert
+    assert first.exit_code == 0, first.output
+    assert second.exit_code == 0, second.output
     assert plain["founder_frequencies"] is False
     assert asked["founder_frequencies"] is True

@@ -394,7 +394,8 @@ def write_maps(
 def allele_frequencies(freq: np.ndarray, freq_allele: str) -> tuple[np.ndarray, ...]:
     """Allele 1 (A) and 2 (B) frequencies plus 0.001, so frequency 0 stays usable."""
     one = allele_one_frequency(freq, freq_allele)
-    return one + 0.001, 1 - one + 0.001
+    two = allele_one_frequency(freq, "B" if freq_allele == "A" else "A")
+    return one + 0.001, two + 0.001
 
 
 def frequency_lines(data: LinkageData, chrom: int) -> list[str]:

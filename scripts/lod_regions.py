@@ -23,7 +23,8 @@ orderedSNPs.txt,MendelErrors.txt}`.
    comparison, because a LOD below -2 excludes linkage whatever its value is. The
    report gives the share of compared points where the curves are more than
    `--threshold` LOD apart, the same share without the floor, and the Pearson
-   correlation.
+   correlation. A LOD of minus infinity counts as the floor, also in the share without
+   the floor; a null, NaN or plus infinity LOD stops the script.
 2. Regions. Adjacent grid points that are more than the threshold apart form a region.
    Each point stands for the window of one grid width centred on it. Regions are ranked
    by the largest difference times the length, ties by chromosome and start. Every region gets the marker table and a
@@ -35,7 +36,11 @@ orderedSNPs.txt,MendelErrors.txt}`.
    markers of either pipeline within 500 kb outside each end of the region are listed
    as flanks, or the nearest one on that side when none is that close. A position that
    one pipeline's list lacks is looked up in the other pipeline's whole selected table
-   before it gets a fate. Genotypes of the hg19 markers are turned to the port's allele
+   before it gets a fate. An r997 marker and a port marker at one position are one row
+   only when the ID of the VCF row there is the r997 marker's name; otherwise they are
+   two rows, and the r997 marker's fate in the port is not_in_annotation. The report
+   counts the distinct markers that both selected among the rows and those whose
+   genotypes differ. Genotypes of the hg19 markers are turned to the port's allele
    order when both pipelines have the marker. Allele 1 of the port is the first of REF
    and ALT in alphabetical order, which is the rule of the panel annotations that
    `linkdatagen annot` builds.
@@ -117,16 +122,21 @@ MARKER_COLUMNS = [
 # Curves
 
 
-def read_curve(path: Path, lifted: pl.DataFrame | None) -> pl.DataFrame:
+def read_curve(path: Path, lifted: pl.DataFrame | None, floor: float) -> pl.DataFrame:
     """Autosomal LOD curve on GRCh38 positions: chrom, pos38, lod, sorted, one row per position.
 
-    Stops when an autosomal marker has a null or non-finite LOD.
+    A LOD of minus infinity counts as `floor`. Stops when an autosomal marker has a
+    null, NaN or plus infinity LOD.
     """
     table = pl.read_csv(path, separator="\t", schema_overrides={"chrom": pl.String})
     curve = grch38_positions(table, lifted).filter(pl.col("chrom").is_in(AUTOSOMES))
-    bad = curve.filter(pl.col("lod").is_null() | ~pl.col("lod").is_finite()).height
+    lod = pl.col("lod")
+    bad = curve.filter(lod.is_null() | lod.is_nan() | (lod == float("inf"))).height
     if bad:
-        raise SystemExit(f"{path}: {bad} autosomal markers have no finite LOD value")
+        raise SystemExit(f"{path}: {bad} autosomal markers have no usable LOD value")
+    curve = curve.with_columns(
+        pl.when(lod == float("-inf")).then(floor).otherwise(lod).alias("lod")
+    )
     return (
         curve.select("chrom", "pos38", "lod")
         .unique(["chrom", "pos38"], keep="last")
@@ -564,28 +574,56 @@ def region_markers(
             hr = find_marker(hg19, pos, pr["role"])
         elif pr is None and hr is not None:
             pr = find_marker(port, pos, hr["role"])
-        if hr is not None and pr is not None:
-            hr = to_port_order(hr, pr["allele1"])
-        roles = [r["role"] for r in (hr, pr) if r is not None]
-        rows.append(
-            {
-                "region": region,
-                "chrom": chrom,
-                "pos38": pos,
-                "role": "inside" if "inside" in roles else roles[0],
-                "marker_hg19": hr["marker"] if hr else None,
-                "marker_grch38": pr["marker"] if pr else None,
-                "cm_hg19": hr["cm"] if hr else None,
-                "cm_grch38": pr["cm"] if pr else None,
-                "freq1_hg19": hr["freq1"] if hr else None,
-                "freq1_grch38": pr["freq1"] if pr else None,
-                "gt_hg19": hr["gt"] if hr else None,
-                "gt_grch38": pr["gt"] if pr else None,
-                "fate_in_hg19": "selected" if hr else fate_in_hg19((chrom, pos), ev),
-                "fate_in_grch38": "selected" if pr else fate_in_port((chrom, pos), ev),
-            }
-        )
+        if hr is not None and pr is not None and not same_marker(hr, chrom, pos, ev):
+            rows.append(marker_row(region, chrom, pos, hr, None, ev))
+            rows.append(marker_row(region, chrom, pos, None, pr, ev))
+        else:
+            rows.append(marker_row(region, chrom, pos, hr, pr, ev))
     return rows
+
+
+def same_marker(hg19_row: dict, chrom: str, pos: int, ev: Evidence) -> bool:
+    """True when the VCF row at the site, which the port's genotype came from, is r997's."""
+    return ev.rs_at.get((chrom, pos)) == hg19_row["marker"]
+
+
+def fate_of_hg19_marker(hr: dict, chrom: str, pos: int, ev: Evidence) -> str:
+    """The fate in the port of an r997 marker that the port did not select."""
+    if ev.rs_at.get((chrom, pos), hr["marker"]) != hr["marker"]:
+        return "not_in_annotation"
+    return fate_in_port((chrom, pos), ev)
+
+
+def marker_row(
+    region: int,
+    chrom: str,
+    pos: int,
+    hr: dict | None,
+    pr: dict | None,
+    ev: Evidence,
+) -> dict:
+    """One row of `markers.tsv`; a pair is turned to the port's allele order."""
+    if hr is not None and pr is not None:
+        hr = to_port_order(hr, pr["allele1"])
+    roles = [r["role"] for r in (hr, pr) if r is not None]
+    return {
+        "region": region,
+        "chrom": chrom,
+        "pos38": pos,
+        "role": "inside" if "inside" in roles else roles[0],
+        "marker_hg19": hr["marker"] if hr else None,
+        "marker_grch38": pr["marker"] if pr else None,
+        "cm_hg19": hr["cm"] if hr else None,
+        "cm_grch38": pr["cm"] if pr else None,
+        "freq1_hg19": hr["freq1"] if hr else None,
+        "freq1_grch38": pr["freq1"] if pr else None,
+        "gt_hg19": hr["gt"] if hr else None,
+        "gt_grch38": pr["gt"] if pr else None,
+        "fate_in_hg19": "selected" if hr else fate_in_hg19((chrom, pos), ev),
+        "fate_in_grch38": (
+            "selected" if pr else fate_of_hg19_marker(hr, chrom, pos, ev)
+        ),
+    }
 
 
 # Cause
@@ -743,6 +781,18 @@ def marker_schema() -> dict[str, type[pl.DataType]]:
     }
 
 
+def shared_genotype_counts(markers: pl.DataFrame) -> tuple[int, int]:
+    """Distinct markers that both pipelines selected, and how many differ in genotype.
+
+    Markers are distinct by chromosome and position; the rows of different regions can
+    repeat a marker. The genotypes are those after the turn to the port's allele order.
+    """
+    both = markers.filter(
+        pl.col("marker_hg19").is_not_null() & pl.col("marker_grch38").is_not_null()
+    ).unique(["chrom", "pos38"])
+    return both.height, both.filter(pl.col("gt_hg19") != pl.col("gt_grch38")).height
+
+
 def format_report(
     family: str,
     args: argparse.Namespace,
@@ -751,8 +801,10 @@ def format_report(
     raw_share: float,
     corr: float,
     regions: pl.DataFrame,
+    markers: pl.DataFrame,
 ) -> str:
     """The Markdown summary of one family."""
+    n_shared, n_differ = shared_genotype_counts(markers)
     counts = Counter(regions["cause"])
     n_caused = regions.filter(pl.col("cause") != "not_examined").height
     lines = [
@@ -765,7 +817,9 @@ def format_report(
             f"({raw_share:.1%} without the floor). Pearson correlation {corr:.3f}. "
             f"{regions.height} regions; {n_caused} have a marker table and a cause. "
             f"The table shows the first {min(REPORT_ROWS, regions.height)} by largest "
-            "difference times length."
+            "difference times length. "
+            f"Both programs selected {n_shared} distinct markers among the listed rows; "
+            f"the genotypes differ at {n_differ} of them."
         ),
         "",
         (
@@ -805,8 +859,8 @@ def run(args: argparse.Namespace) -> None:
     """Write `regions.tsv`, `markers.tsv` and `report.md` for one family."""
     fam = args.family_dir
     lifted = read_lifted(fam / "lifted.tsv")
-    curve_h = read_curve(fam / "lods_hg19.tsv", lifted)
-    curve_p = read_curve(fam / "lods_grch38.tsv", None)
+    curve_h = read_curve(fam / "lods_hg19.tsv", lifted, args.floor)
+    curve_p = read_curve(fam / "lods_grch38.tsv", None, args.floor)
     raw_points = common_grid(curve_h, curve_p, args.grid)
     raw_share, _ = agreement(raw_points, args.threshold)
     points = apply_floor(raw_points, args.floor)
@@ -819,7 +873,9 @@ def run(args: argparse.Namespace) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     described.write_csv(args.out / "regions.tsv", separator="\t")
     markers.write_csv(args.out / "markers.tsv", separator="\t")
-    report = format_report(args.family, args, points, share, raw_share, corr, described)
+    report = format_report(
+        args.family, args, points, share, raw_share, corr, described, markers
+    )
     (args.out / "report.md").write_text(report)
     print(report)
 

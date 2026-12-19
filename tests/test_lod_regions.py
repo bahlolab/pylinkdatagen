@@ -57,19 +57,36 @@ def shared(pos: int, cm: float, f_h: float, f_p: float, gt: str = "3=1/1") -> di
 # Curves and regions
 
 
-def test_read_curve_stops_on_a_lod_that_is_not_a_number(tmp_path: Path) -> None:
-    # Arrange
+def lod_file(tmp_path: Path, last: str) -> Path:
     path = tmp_path / "lods.tsv"
     path.write_text(
-        "chrom\tcm\tmarker\tlod\n1\t0.1\t1:100:A:G\t0.5\n1\t0.2\t1:200:A:G\tNaN\n"
+        f"chrom\tcm\tmarker\tlod\n1\t0.1\t1:100:A:G\t0.5\n1\t0.2\t1:200:A:G\t{last}\n"
     )
+    return path
+
+
+@pytest.mark.parametrize("bad", ["NaN", "inf"])
+def test_read_curve_stops_on_a_lod_that_is_not_usable(tmp_path: Path, bad: str) -> None:
+    # Arrange
+    path = lod_file(tmp_path, bad)
 
     # Act
     with pytest.raises(SystemExit) as stop:
-        lr.read_curve(path, None)
+        lr.read_curve(path, None, -2.0)
 
     # Assert
     assert "lods.tsv" in str(stop.value) and "1 autosomal" in str(stop.value)
+
+
+def test_read_curve_sets_minus_infinity_to_the_floor(tmp_path: Path) -> None:
+    # Arrange
+    path = lod_file(tmp_path, "-inf")
+
+    # Act
+    curve = lr.read_curve(path, None, -2.0)
+
+    # Assert
+    assert curve["lod"].to_list() == [0.5, -2.0]
 
 
 def test_interpolate_does_not_extrapolate() -> None:
@@ -98,9 +115,8 @@ def test_common_grid_covers_only_the_span_of_both_curves() -> None:
     assert points["lod_hg19"].to_list() == pytest.approx([0.8, 1.8, 2.8, 3.8])
 
 
-def test_agreement_gives_share_and_correlation() -> None:
-    # Arrange
-    points = pl.DataFrame(
+def agreement_points() -> pl.DataFrame:
+    return pl.DataFrame(
         {
             "chrom": "1",
             "pos": [1, 2, 3, 4],
@@ -109,11 +125,26 @@ def test_agreement_gives_share_and_correlation() -> None:
         }
     )
 
+
+def test_agreement_gives_the_share_of_points_that_differ() -> None:
+    # Arrange
+    points = agreement_points()
+
     # Act
-    share, corr = lr.agreement(points, 0.5)
+    share, _ = lr.agreement(points, 0.5)
 
     # Assert
     assert share == 0.25
+
+
+def test_agreement_gives_the_pearson_correlation() -> None:
+    # Arrange
+    points = agreement_points()
+
+    # Act
+    _, corr = lr.agreement(points, 0.5)
+
+    # Assert
     assert corr == pytest.approx(np.corrcoef([0, 1, 2, 3], [0, 1, 2, 0])[0, 1])
 
 
@@ -136,8 +167,8 @@ def test_apply_floor_raises_low_values_of_both_curves() -> None:
     assert floored["lod_grch38"].to_list() == [-1.7, -2.0]
 
 
-def test_find_regions_joins_adjacent_points_and_ranks_by_size() -> None:
-    # Arrange: points 2 and 3 differ by 1.0, point 6 by 3.0, and 4 and 5 are close
+def ranked_regions() -> pl.DataFrame:
+    # points 2 and 3 differ by 1.0, point 6 by 3.0, and 4 and 5 are close
     points = pl.DataFrame(
         {
             "chrom": "1",
@@ -146,14 +177,24 @@ def test_find_regions_joins_adjacent_points_and_ranks_by_size() -> None:
             "lod_grch38": [0.0, 1.0, -1.0, 0.0, 0.2, 3.0, 0.0],
         }
     )
+    return lr.find_regions(points, 0.5, GRID)
 
-    # Act
-    regions = lr.find_regions(points, 0.5, GRID)
+
+def test_find_regions_joins_adjacent_points() -> None:
+    # Arrange, Act
+    regions = ranked_regions()
 
     # Assert
     assert regions["start"].to_list() == [550_000, 150_000]
     assert regions["end"].to_list() == [650_000, 350_000]
     assert regions["length"].to_list() == [100_000, 200_000]
+
+
+def test_find_regions_ranks_by_difference_times_length() -> None:
+    # Arrange, Act
+    regions = ranked_regions()
+
+    # Assert
     assert regions["max_diff"].to_list() == [3.0, 1.0]
     assert regions["mean_lod_grch38"].to_list() == [3.0, 0.0]
 
@@ -299,22 +340,50 @@ def empty_evidence(**sets: object) -> lr.Evidence:
     return lr.Evidence(**(base | sets))  # ty: ignore[invalid-argument-type]
 
 
-def test_region_markers_match_by_position_and_put_hg19_in_the_ports_allele_order() -> (
-    None
-):
-    # Arrange: r997's allele 1 is G, the port's is A, so the genotype is flipped
+def paired_rows() -> list[dict]:
+    # r997's allele 1 is G, the port's is A, so the genotype is flipped
     hg19 = selected("rs5", 500, "G", "3=1/1", 0.8)
     port = selected("1:500:A:G", 500, "A", "3=2/2", 0.2)
-    ev = empty_evidence()
+    ev = empty_evidence(rs_at={("1", 500): "rs5"})
+    return lr.region_markers(1, "1", 400, 600, hg19, port, ev)
+
+
+def test_region_markers_pair_a_marker_by_position() -> None:
+    # Arrange, Act
+    rows = paired_rows()
+
+    # Assert
+    assert len(rows) == 1
+    assert rows[0]["fate_in_hg19"] == rows[0]["fate_in_grch38"] == "selected"
+
+
+def test_region_markers_put_hg19_in_the_ports_allele_order() -> None:
+    # Arrange, Act
+    rows = paired_rows()
+
+    # Assert
+    assert rows[0]["gt_hg19"] == rows[0]["gt_grch38"] == "3=2/2"
+    assert rows[0]["freq1_hg19"] == pytest.approx(0.2)
+
+
+def test_two_markers_at_one_position_are_not_paired_unless_the_vcf_names_r997s() -> (
+    None
+):
+    # Arrange: r997 selected rsA, but the VCF row and the port marker come from rsB
+    hg19 = selected("rsA", 500, "G", "3=1/1", 0.8)
+    port = selected("1:500:A:G", 500, "A", "3=1/1", 0.2)
+    ev = empty_evidence(rs_at={("1", 500): "rsB"}, vcf_sites={("1", 500)})
 
     # Act
     rows = lr.region_markers(1, "1", 400, 600, hg19, port, ev)
 
     # Assert
-    assert len(rows) == 1
-    assert rows[0]["gt_hg19"] == rows[0]["gt_grch38"] == "3=2/2"
-    assert rows[0]["freq1_hg19"] == pytest.approx(0.2)
-    assert rows[0]["fate_in_hg19"] == rows[0]["fate_in_grch38"] == "selected"
+    assert [r["pos38"] for r in rows] == [500, 500]
+    assert rows[0]["marker_hg19"] == "rsA" and rows[0]["marker_grch38"] is None
+    assert rows[0]["gt_hg19"] == "3=1/1"
+    assert rows[0]["fate_in_grch38"] == "not_in_annotation"
+    assert rows[1]["marker_hg19"] is None and rows[1]["marker_grch38"]
+    assert rows[1]["fate_in_hg19"] == "not_ordered"
 
 
 @pytest.mark.parametrize(
@@ -399,7 +468,7 @@ def test_a_marker_both_selected_is_not_shown_as_selected_by_one() -> None:
             selected("1:9700000:A:G", 9_700_000, "A", "3=1/1", 0.5),
         ]
     )
-    ev = empty_evidence(rs_at={("1", 9_700_000): "rs97"})
+    ev = empty_evidence(rs_at={("1", 9_700_000): "rs97", ("1", 9_200_000): "rs92"})
 
     # Act
     rows = lr.region_markers(1, "1", 10_000_000, 10_100_000, hg19, port, ev)
@@ -414,17 +483,63 @@ def test_a_marker_both_selected_is_not_shown_as_selected_by_one() -> None:
 
 
 def test_the_rs_name_of_a_site_is_the_id_of_the_vcf_row(tmp_path: Path) -> None:
-    # Arrange: two r997 markers lift to one position, and the VCF holds the first
+    # Arrange: the VCF row at the first position has an ID that lifted.tsv does not have
     fam = make_family(tmp_path)
     pos = POSITIONS[0]
-    with (fam / "lifted.tsv").open("a") as handle:
-        handle.write(f"rsOther\t1\t{pos - 4}\t1\t{pos}\tA\tG\n")
+    vcf = fam / "famA.grch38.vcf"
+    vcf.write_text(vcf.read_text().replace(f"rs{pos}", "rsFromVcf"))
 
     # Act
-    ev = lr.read_evidence(fam, "A")
+    ids = lr.read_vcf_ids(vcf)
 
     # Assert
-    assert ev.rs_at[("1", pos)] == f"rs{pos}"
+    assert ids[("1", pos)] == "rsFromVcf"
+    assert ids[("1", POSITIONS[1])] == f"rs{POSITIONS[1]}"
+
+
+def test_shared_genotype_counts_are_distinct_by_position() -> None:
+    # Arrange: one shared marker with equal genotypes listed twice, one that differs
+    rows = [
+        {
+            "chrom": "1",
+            "pos38": 100,
+            "marker_hg19": "a",
+            "marker_grch38": "b",
+            "gt_hg19": "3=1/1",
+            "gt_grch38": "3=1/1",
+        },
+        {
+            "chrom": "1",
+            "pos38": 100,
+            "marker_hg19": "a",
+            "marker_grch38": "b",
+            "gt_hg19": "3=1/1",
+            "gt_grch38": "3=1/1",
+        },
+        {
+            "chrom": "1",
+            "pos38": 200,
+            "marker_hg19": "c",
+            "marker_grch38": "d",
+            "gt_hg19": "3=1/1",
+            "gt_grch38": "3=2/2",
+        },
+        {
+            "chrom": "1",
+            "pos38": 300,
+            "marker_hg19": "e",
+            "marker_grch38": None,
+            "gt_hg19": "3=1/1",
+            "gt_grch38": None,
+        },
+    ]
+    markers = pl.DataFrame(rows)
+
+    # Act
+    counts = lr.shared_genotype_counts(markers)
+
+    # Assert
+    assert counts == (2, 1)
 
 
 def test_regions_of_equal_score_are_ranked_by_chromosome_and_start() -> None:
@@ -1009,14 +1124,61 @@ def test_a_grch37_annotation_with_a_chain_stops() -> None:
     assert "drop --chain" in str(stop.value)
 
 
-def test_matching_builds_and_a_missing_build_pass() -> None:
+@pytest.mark.parametrize(
+    ("build", "chain"),
+    [("GRCh38", True), ("GRCh37", False), (None, False), (None, True)],
+)
+def test_matching_builds_and_a_missing_build_do_not_stop(
+    build: str | None, chain: bool
+) -> None:
     # Arrange
-    chain = Path("hg19ToHg38.chain")
+    path = Path("hg19ToHg38.chain") if chain else None
 
     # Act
-    lod_check.check_build_matches_chain("GRCh38", chain)
-    lod_check.check_build_matches_chain("GRCh37", None)
-    lod_check.check_build_matches_chain(None, None)
-    lod_check.check_build_matches_chain(None, chain)
+    lod_check.check_build_matches_chain(build, path)
 
     # Assert: no stop
+
+
+@pytest.mark.parametrize(
+    ("text", "build"),
+    [
+        ("hg38", "GRCh38"),
+        ("GRCh38.p14", "GRCh38"),
+        ("hg19", "GRCh37"),
+        ("b37", "GRCh37"),
+        ("GRCH37", "GRCh37"),
+        ("T2T-CHM13", None),
+    ],
+)
+def test_canonical_build_knows_the_aliases(text: str, build: str | None) -> None:
+    # Arrange, Act
+    result = lod_check.canonical_build(text)
+
+    # Assert
+    assert result == build
+
+
+def test_annotation_build_turns_an_alias_to_the_build(tmp_path: Path) -> None:
+    # Arrange
+    path = write_annotation(tmp_path / "a.tsv", ["##build=hg38", "#chrom\tpos"])
+
+    # Act
+    build = lod_check.annotation_build(path)
+
+    # Assert
+    assert build == "GRCh38"
+
+
+def test_read_lods_turns_minus_infinity_text_to_minus_inf(tmp_path: Path) -> None:
+    # Arrange
+    table = tmp_path / "t.tbl"
+    table.write_text(
+        "CHR\tPOS\tLABEL\tLOD\n1\t0.1\tm1\t-INFINITY\n1\t0.2\tm2\t-INF\n1\t0.3\tm3\t1.5\n"
+    )
+
+    # Act
+    lods = lod_check.read_lods(table)
+
+    # Assert
+    assert lods["lod"].to_list() == [float("-inf"), float("-inf"), 1.5]

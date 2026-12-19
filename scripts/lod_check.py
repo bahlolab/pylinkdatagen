@@ -35,6 +35,7 @@ of each maximum.
 
 import argparse
 import gzip
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -44,9 +45,18 @@ from liftover import ChainFile
 
 BASES, COMPLEMENTS = ["A", "C", "G", "T"], ["T", "G", "C", "A"]
 MODELS = {"recessive": "0.0,0.0,1.0", "dominant": "0.0,1.0,1.0"}
+MINUS_INFINITY = ["-inf", "-infinity"]
 DISEASE_FREQ = "0.0001"
 PEAK_MARGIN = 0.1
 AUTOSOMES = [str(c) for c in range(1, 23)]
+BUILD_ALIASES = {
+    "grch37": "GRCh37",
+    "hg19": "GRCh37",
+    "b37": "GRCh37",
+    "hs37": "GRCh37",
+    "grch38": "GRCh38",
+    "hg38": "GRCh38",
+}
 
 
 def read_hg19(path: Path) -> pl.DataFrame:
@@ -196,10 +206,21 @@ def vcf_lines(matched: pl.DataFrame, samples: list[str]) -> list[str]:
     return header + records
 
 
+def canonical_build(text: str) -> str | None:
+    """`GRCh37` or `GRCh38` for a build name or alias (`hg38`, `GRCh38.p14`), else None.
+
+    The aliases are those of `pylinkdatagen.chromosomes.canonical_build`; case and a
+    patch suffix do not matter.
+    """
+    found = re.match(r"[a-z]+\d+", text.strip().lower())
+    return BUILD_ALIASES.get(found[0]) if found else None
+
+
 def annotation_build(path: Path) -> str | None:
     """The build named in the `##build=` line of a version-2 annotation, or None.
 
-    The file can be gzip or plain text. Only the leading `##` lines are read.
+    The name is turned to `GRCh37` or `GRCh38`; an unknown name gives None. The file
+    can be gzip or plain text. Only the leading `##` lines are read.
     """
     with open(path, "rb") as raw:
         gzipped = raw.read(2) == b"\x1f\x8b"
@@ -208,7 +229,7 @@ def annotation_build(path: Path) -> str | None:
             if not line.startswith("##"):
                 return None
             if line.startswith("##build="):
-                return line.removeprefix("##build=").strip()
+                return canonical_build(line.removeprefix("##build="))
     return None
 
 
@@ -301,13 +322,18 @@ def run_merlin(stem: Path, work: Path, model: Path) -> Path:
 
 
 def read_lods(table: Path) -> pl.DataFrame:
-    """Chromosome, cM, marker and LOD from a MERLIN parametric table."""
+    """Chromosome, cM, marker and LOD from a MERLIN parametric table.
+
+    MERLIN's text for minus infinity (`-INF` or `-INFINITY`) becomes `-inf`.
+    """
     frame = pl.read_csv(table, separator="\t", infer_schema=False)
     return frame.select(
         chrom=pl.col("CHR"),
         cm=pl.col("POS").cast(pl.Float64),
         marker=pl.col("LABEL"),
-        lod=pl.col("LOD").cast(pl.Float64, strict=False),
+        lod=pl.when(pl.col("LOD").str.to_lowercase().is_in(MINUS_INFINITY))
+        .then(pl.lit(float("-inf")))
+        .otherwise(pl.col("LOD").cast(pl.Float64, strict=False)),
     )
 
 

@@ -30,6 +30,22 @@ r997 cannot read the new annotations, so we give it the genotypes that `linkdata
 
 We analysed the Smith et al. (2011) families with r997 on hg19 and with `linkdatagen` on GRCh38. The genotypes were the same, but the build, the markers and the genetic map differed. The highest LOD score agreed to 0.001 in each family: 1.204 (A), 1.504 (T) and 0.301 (M). The peaks overlapped with a Jaccard index (the shared part of two regions) of 0.92, 0.91 and 0.93.
 
+Outside the peaks, the two curves differ more. We put both curves on a 50 kb grid over the autosomes. Each curve got a floor of -2, because a LOD score below -2 excludes linkage whatever its value is. The curves were more than 0.5 apart on 14.0% (A), 13.4% (T) and 5.7% (M) of the grid points.
+
+The choice of markers is the cause. The two annotations hold different markers, so the two programs select different markers in many 0.3 cM bins. Each program selected 6,600 to 7,600 markers in a family, and 4,200 to 4,300 of them are the same in both. Families A and T each have one genotyped child, whose parents are cousins. One heterozygous marker in that child brings the LOD score below -2 around the marker. A heterozygous marker that only one program selected therefore makes a trough in one curve only. In family M, a marker at which the two genotyped siblings share no allele lowers the score in the same way.
+
+`scripts/lod_regions.py` shows this region by region. It joins adjacent grid points that are more than 0.5 apart into a region and lists the selected markers of both programs in it. A region has the cause "marker on one side" when one program selected a marker whose genotype pattern the other program does not have within 500 kb.
+
+| Family | Regions | Marker on one side | Share of the length of all regions |
+| --- | ---: | ---: | ---: |
+| A | 237 | 167 | 93% |
+| T | 275 | 197 | 94% |
+| M | 37 | 29 | 99% |
+
+For example, in family A on chromosome 3 from 100.5 to 109.2 Mb, the port selected three markers at which the child is heterozygous. r997 had calls at these markers and selected other markers in their bins, all homozygous. The LOD score is near 0.5 for r997 and near -1.2 for the port. The reverse occurs on chromosome 6 from 155.4 to 159.7 Mb, where only r997 selected a heterozygous marker.
+
+The regions without this cause are short, with a mean length of 0.2 to 0.4 Mb. In 7 of them the map distance between two shared markers differs by more than 0.1 cM, and in 1 the allele frequency of a shared marker differs by more than 0.1. For the other 148, the rules of the script give no cause. The markers that both programs selected have the same genotypes in every region, so no difference comes from the genotype reading of either program.
+
 ## Whole-genome families
 
 We ran the tool on the Platinum Pedigree (CEPH 1463, Porubsky et al., 2025) and on three families from the 1000 Genomes Project. The Platinum Pedigree has DeepVariant and DRAGEN calls. It also shows which haplotype each child inherited, so we can give the children a trait with a known locus.

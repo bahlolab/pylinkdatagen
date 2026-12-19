@@ -1,8 +1,6 @@
 """Messages and files written by the `annot` commands."""
 
 import json
-import shutil
-import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -12,6 +10,7 @@ from pylinkdatagen.annot.legacy import LegacyConversion
 from pylinkdatagen.annot.manifest import ManifestResult
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import write_annotation_v2
+from pylinkdatagen.io.output import part_path
 from pylinkdatagen.resources.panel import exclusion_counts
 
 
@@ -89,42 +88,26 @@ class ReportWriteError(OSError):
     """The `--report` file could not be written."""
 
 
-def write_manifest_annotation(path: Path, result: ManifestResult) -> None:
-    """Write the manifest annotation as deterministic gzip."""
-    require_gzip_name(path)
-    write_annotation_v2(path, result.annotation, result.meta)
-
-
 def write_manifest_outputs(
     out: Path, report: Path | None, result: ManifestResult
 ) -> None:
-    """Write the annotation and the report so that a failure leaves older files as they were.
+    """Write the annotation and then the report, and give the annotation its name last.
 
-    Both go to temporary folders beside their final names (unique names, so nothing
-    existing can be overwritten), and are renamed into place only when both are
-    complete, the annotation first. The temporary folders are removed on any outcome.
+    The annotation goes to `<out>.part` and the report is written in place. When the
+    report cannot be written, the annotation at `out` is not replaced. A failed run
+    removes its `.part` files.
     """
     require_gzip_name(out)
-    folders = [Path(tempfile.mkdtemp(prefix=".linkdatagen-", dir=out.parent))]
+    part = part_path(out)
     try:
-        staged_out = folders[0] / out.name
-        write_manifest_annotation(staged_out, result)
-        staged_report = None
+        write_annotation_v2(part, result.annotation, result.meta)
         if report is not None:
             try:
-                folders.append(
-                    Path(tempfile.mkdtemp(prefix=".linkdatagen-", dir=report.parent))
-                )
-                staged_report = folders[1] / report.name
-                write_manifest_report(staged_report, result)
+                write_manifest_report(report, result)
             except OSError as error:
                 raise ReportWriteError(str(error)) from error
-        staged_out.replace(out)
-        if report is not None and staged_report is not None:
-            try:
-                staged_report.replace(report)
-            except OSError as error:
-                raise ReportWriteError(str(error)) from error
+        part.replace(out)
     finally:
-        for folder in folders:
-            shutil.rmtree(folder, ignore_errors=True)
+        # The annotation writer stages its own file beside `part`.
+        part.unlink(missing_ok=True)
+        part_path(part).unlink(missing_ok=True)

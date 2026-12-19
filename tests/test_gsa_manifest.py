@@ -31,7 +31,11 @@ from pylinkdatagen.annot.manifest import (
     select_markers,
     top_alleles,
 )
-from pylinkdatagen.annot.output import count_lines
+from pylinkdatagen.annot.output import (
+    ReportWriteError,
+    count_lines,
+    write_manifest_outputs,
+)
 from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
@@ -827,46 +831,92 @@ def test_a_failure_inside_the_annotation_writer_leaves_no_new_file(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_report_that_fails_part_way_leaves_both_older_files_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_report_that_cannot_be_written_leaves_an_older_annotation_and_no_part_file(
+    tmp_path: Path,
 ) -> None:
-    # Arrange
-    def cut_off(path: Path, result: ManifestResult) -> None:
-        path.write_text("{")
-        raise OSError("disk full")
-
-    monkeypatch.setattr("pylinkdatagen.annot.output.write_manifest_report", cut_off)
+    # Arrange: the report path is a folder, which the write fails on.
+    result = build_with((DATA / "manifest.csv",))
     out, report = tmp_path / "gsa.tsv.gz", tmp_path / "r.json"
     out.write_bytes(b"older")
-    report.write_text("older report")
+    report.mkdir()
 
     # Act
-    result = CliRunner().invoke(
-        app, from_manifest_args(tmp_path, out, "--report", str(report))
-    )
+    with pytest.raises(ReportWriteError):
+        write_manifest_outputs(out, report, result)
 
     # Assert
-    assert result.exit_code == 2
-    assert "--report" in result.output
     assert out.read_bytes() == b"older"
-    assert report.read_text() == "older report"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["gsa.tsv.gz", "r.json"]
 
 
-def test_a_file_with_the_old_fixed_temporary_name_is_not_touched(
+def test_the_report_is_written_through_a_symlink(tmp_path: Path) -> None:
+    # Arrange
+    result = build_with((DATA / "manifest.csv",))
+    target = tmp_path / "target.json"
+    target.write_text("older")
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    out = tmp_path / "gsa.tsv.gz"
+
+    # Act
+    write_manifest_outputs(out, link, result)
+
+    # Assert
+    assert link.is_symlink()
+    assert json.loads(target.read_text())["union"]
+    assert out.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "gsa.tsv.gz",
+        "link.json",
+        "target.json",
+    ]
+
+
+def test_a_stale_part_file_is_overwritten_and_gone_after_a_run(
     tmp_path: Path,
 ) -> None:
     # Arrange
+    result = build_with((DATA / "manifest.csv",))
     out = tmp_path / "gsa.tsv.gz"
-    bystander = tmp_path / ".gsa.tsv.gz.tmp"
-    bystander.write_text("mine")
+    (tmp_path / "gsa.tsv.gz.part").write_bytes(b"killed run")
 
     # Act
-    result = CliRunner().invoke(app, from_manifest_args(tmp_path, out))
+    write_manifest_outputs(out, None, result)
 
     # Assert
-    assert result.exit_code == 0
-    assert bystander.read_text() == "mine"
+    assert [p.name for p in tmp_path.iterdir()] == ["gsa.tsv.gz"]
+
+
+def test_a_top_probe_and_two_plus_probes_with_unequal_bases_conflict(
+    tmp_path: Path,
+) -> None:
+    # Arrange: TOP [A/G], PLUS [A/G] and PLUS [T/C] cannot all be one SNV.
+    plus_same = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS"}})
+    plus_other = edited_manifest(
+        tmp_path, "m3.csv", {"rs1000": {2: "PLUS", 3: "[T/C]"}}
+    )
+
+    # Act
+    result = build_with((DATA / "manifest.csv", plus_same, plus_other))
+
+    # Assert
+    assert "rs1000" not in set(result.annotation["id"])
+    assert result.union.conflicting_names == 1
+
+
+def test_a_plus_probe_and_a_minus_probe_with_complement_bases_are_accepted(
+    tmp_path: Path,
+) -> None:
+    # Arrange: PLUS [A/G] and MINUS [T/C] are the same forward pair.
+    plus = edited_manifest(tmp_path, "m2.csv", {"rs1000": {2: "PLUS"}})
+    minus = edited_manifest(tmp_path, "m3.csv", {"rs1000": {2: "MINUS", 3: "[T/C]"}})
+
+    # Act
+    result = build_with((DATA / "manifest.csv", plus, minus))
+
+    # Assert
+    assert "rs1000" in set(result.annotation["id"])
+    assert result.union.conflicting_names == 0
 
 
 def test_a_strand_of_spaces_is_counted_as_having_no_alleles(tmp_path: Path) -> None:

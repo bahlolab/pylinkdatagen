@@ -11,7 +11,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Changed
 
-- `--freq` writes `alleleFreqs.txt` faster and with less memory on large runs, and `run.json` records whether `--freq` was given in the new field `founder_frequencies`. The output is unchanged (#155).
+- `--freq` writes `alleleFreqs.txt` faster and with less memory on large runs, and `run.json` records whether `--freq` was given in the new field `founder_frequencies`. The output is unchanged (#205).
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
 
 ### Fixed
@@ -42,7 +42,6 @@ This release adds GRCh37 and SNP array data. Array data come as a VCF exported f
 
 ### Changed
 
-- `--freq` writes `alleleFreqs.txt` faster and with less memory on large runs, and `run.json` records whether `--freq` was given in the new field `founder_frequencies`. The output is unchanged (#155).
 - The tutorial gives the browser download of the annotation first and has shorter steps (#169).
 - The README describes the install from the public repository at a release tag.
 - Each release from this one on holds all the annotations. The GRCh38 file, `grch38_1kg30x_decode2019.tsv.gz`, is the same file as in 0.1.0.

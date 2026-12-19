@@ -1977,3 +1977,69 @@ def test_open_vcf_stops_on_a_folder(tmp_path: Path) -> None:
 
     # Assert
     assert str(caught.value) == f"{path} is not a readable VCF or BCF file"
+
+
+MIXED_GENOTYPES = ("0/0", "0/1", "1/1", "1|0", "./.", "0/.", "1/2", "0/2", "1", ".")
+
+
+def mixed_records() -> list[str]:
+    """Plain SNVs of every genotype, with records that the batched reader hands on."""
+    records = []
+    for i in range(40):
+        pos = 1_000 + 10 * i
+        calls = [MIXED_GENOTYPES[(i + j) % 10] for j in range(3)]
+        depths = (30, 5 if i % 7 == 0 else 30, 30)
+        quality = (99, 99, 10 if i % 11 == 0 else 99)
+        row = "\t".join(f"{g}:{d}:{q}" for g, d, q in zip(calls, depths, quality))
+        alt = "A,T" if i % 5 == 0 else "A"
+        status = "LowQual" if i % 13 == 0 else "PASS"
+        records.append(f"chr1\t{pos}\t.\tG\t{alt}\t50\t{status}\t.\tGT:DP:GQ\t{row}")
+    records.append(
+        "chr1\t1105\t.\tGT\tG\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    records.append(
+        "chr1\t1210\t.\tG\t.\t.\t.\t.\tGT:DP:GQ\t0/0:30:99\t0/0:30:99\t0/0:3:99"
+    )
+    records.append(
+        "chr1\t1220\t.\tG\tT\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    records.append(
+        "chr1\t1220\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    records.append(
+        "chr1\t1500\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    return sorted(records, key=lambda line: int(line.split("\t")[1]))
+
+
+@pytest.mark.parametrize("limit", [1, 3, 4_096])
+def test_batched_reading_gives_the_same_calls_as_reading_record_by_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int
+) -> None:
+    # Arrange
+    path = tmp_path / "mixed.vcf"
+    path.write_text(HEADER + "\n".join(mixed_records()) + "\n")
+    positions = sorted({1_000 + 10 * i for i in range(40)} | {1105, 1210, 1220, 1500})
+    sites = make_markers(
+        {
+            "id": [f"1:{p}:G:A" for p in positions],
+            "chrom": ["1"] * len(positions),
+            "pos": positions,
+            "ref": ["G"] * len(positions),
+            "alt": ["A"] * len(positions),
+            "allele_a": ["A"] * len(positions),
+            "allele_b": ["G"] * len(positions),
+        }
+    )
+    samples = ["S1", "S2", "S3"]
+    with monkeypatch.context() as record_by_record:
+        record_by_record.setattr(vcf_io.SiteBatch, "take", lambda *_: False)
+        expected_calls, expected_report = read_vcf([path], sites, samples, ids())
+    monkeypatch.setattr(vcf_io, "BATCH_CELLS", 3 * limit)
+
+    # Act
+    genotypes, report = read_vcf([path], sites, samples, ids())
+
+    # Assert
+    assert np.array_equal(genotypes.calls, expected_calls.calls)
+    assert report == expected_report

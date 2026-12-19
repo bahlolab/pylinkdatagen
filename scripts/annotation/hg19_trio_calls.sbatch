@@ -44,9 +44,11 @@ w="$OUT/hg19_trio"
 mkdir -p "$w"/{ref,annot,bam,vcf,fields,logs}
 cd "$w"
 
-REFURL=http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/phase2_reference_assembly_sequence
+REFURL=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/technical/reference/phase2_reference_assembly_sequence
 REFSIZE=892326179
-REFSHA=e9157e19a95e01dfc47080b5b6aa559c861de90b9934c2ea7c49cd5ec49e0285
+REFSUMS="e9157e19a95e01dfc47080b5b6aa559c861de90b9934c2ea7c49cd5ec49e0285  hs37d5.fa.gz
+1eab7540d4b62ef0b43b50581d027be37c1ee57da9e9cb75957e750641c8630c  hs37d5.fa.gz.fai
+4542808776e9376b2593cf461987d567f4b08d05babb6373a716591297cc9805  hs37d5.fa.gz.gzi"
 # The public S3 copy of the 1000 Genomes FTP tree; the EBI server holds the same files at
 # http://ftp.1000genomes.ebi.ac.uk/vol1/ftp/phase3/data but drops long reads.
 BAMURL="${BAMURL:-https://1000genomes.s3.amazonaws.com/phase3/data}"
@@ -67,9 +69,9 @@ if [ "$CASE" = prep ]; then
         rm -f ref/hs37d5.fa.gz
         exit 1
     }
-    echo "$REFSHA  ref/hs37d5.fa.gz" | sha256sum -c - || {
-        echo "hs37d5.fa.gz has a wrong SHA-256; removing it so that the next run downloads it again" >&2
-        rm -f ref/hs37d5.fa.gz
+    (cd ref && echo "$REFSUMS" | sha256sum -c -) || {
+        echo "a reference file has a wrong SHA-256; removing all three so that the next run downloads them again" >&2
+        rm -f ref/hs37d5.fa.gz ref/hs37d5.fa.gz.fai ref/hs37d5.fa.gz.gzi
         exit 1
     }
     samtools faidx ref/hs37d5.fa.gz 22:16050000-16050100 | awk 'NR <= 2'

@@ -23,24 +23,32 @@ orderedSNPs.txt,MendelErrors.txt}`.
    correlation.
 2. Regions. Adjacent grid points that are more than the threshold apart form a region.
    Each point stands for the window of one grid width centred on it. Regions are ranked
-   by the largest difference times the length. The `--top` highest get the marker table.
+   by the largest difference times the length. Every region gets the marker table and a
+   cause, or the `--top` highest when that option is given. The report lists the first
+   20 regions.
 3. Markers. For each of those regions, the selected markers of each pipeline inside it
    and the nearest selected marker on each side are listed side by side, matched by
-   GRCh38 position. Genotypes of the hg19 markers are turned to the port's allele
+   GRCh38 position. An r997 marker without a GRCh38 position is not in the table. Selected
+   markers of either pipeline within 500 kb outside each end of the region are listed
+   as flanks, or the nearest one on that side when none is that close. Genotypes of the hg19 markers are turned to the port's allele
    order when both pipelines have the marker. Allele 1 of the port is the first of REF
    and ALT in alphabetical order, which is the rule of the panel annotations that
    `linkdatagen annot` builds.
-   A marker that only one pipeline selected gets a fate in the other pipeline: not_lifted,
-   not_in_annotation (no site with the same position and alleles in the GRCh38 VCF),
-   no_call (every genotyped member missing), removed_mendel, ordered_not_selected, or
-   not_ordered (called, but not among the markers available for selection). A marker
-   of the port without an hg19 counterpart is no_hg19_marker.
-4. Cause. Each region gets the first rule that holds, from its inside markers:
-   (a) marker_one_side: a marker that only one pipeline selected has a genotype pattern
-   (the genotypes of the genotyped members, whichever allele is called 1) that differs
-   from the pattern of the nearest marker on each side that the other pipeline selected.
-   A marker of the other pipeline more than 500 kb away does not count. The other
-   pipeline therefore does not see that pattern at that place;
+   A marker that only one pipeline selected gets a fate in the other pipeline:
+   not_in_annotation (no site with the same position and alleles in the GRCh38 VCF,
+   port only), no_call (every genotyped member missing), removed_mendel,
+   ordered_not_selected, or not_ordered (called, but not among the markers available
+   for selection).
+4. Cause. Each region gets the first rule that holds, from its inside markers. A marker
+   shows the pattern of another when every member with a call in the first has a call in
+   the other and the two genotypes of those members are alike, whichever allele is
+   called 1. A missing genotype is never part of a pattern:
+   (a) marker_one_side: a marker that only one pipeline selected has at least one call
+   and at least one marker of the other pipeline lies within 500 kb of it, but none of
+   them shows its pattern. The other pipeline therefore does not see that pattern at
+   that place;
+   (a2) marker_gap: such a marker has at least one call and no marker of the other
+   pipeline lies within 500 kb of it;
    (b) frequency: markers selected by both have the same genotypes, and the frequency
    of allele 1 differs by more than 0.1 at one or more of them;
    (c) map: markers selected by both have the same genotypes and frequencies, and the
@@ -65,7 +73,8 @@ from lod_check import AUTOSOMES, grch38_positions, read_calls
 FREQ_DIFF = 0.1
 CM_DIFF = 0.1
 NEAR_BP = 500_000
-CAUSES = ["marker_one_side", "frequency", "map", "unexplained"]
+REPORT_ROWS = 20
+CAUSES = ["marker_one_side", "marker_gap", "frequency", "map", "unexplained"]
 MISSING_GT = "0/0"
 REGION_COLUMNS = [
     "rank",
@@ -102,12 +111,15 @@ MARKER_COLUMNS = [
 
 
 def read_curve(path: Path, lifted: pl.DataFrame | None) -> pl.DataFrame:
-    """Autosomal LOD curve on GRCh38 positions: chrom, pos38, lod, sorted, one row per position."""
+    """Autosomal LOD curve on GRCh38 positions: chrom, pos38, lod, sorted, one row per position.
+
+    Stops when an autosomal marker has a null or non-finite LOD.
+    """
     table = pl.read_csv(path, separator="\t", schema_overrides={"chrom": pl.String})
-    curve = grch38_positions(table, lifted).filter(
-        pl.col("chrom").is_in(AUTOSOMES) & pl.col("lod").is_not_null()
-    )
-    curve = curve.filter(pl.col("lod").is_finite())
+    curve = grch38_positions(table, lifted).filter(pl.col("chrom").is_in(AUTOSOMES))
+    bad = curve.filter(pl.col("lod").is_null() | ~pl.col("lod").is_finite()).height
+    if bad:
+        raise SystemExit(f"{path}: {bad} autosomal markers have no finite LOD value")
     return (
         curve.select("chrom", "pos38", "lod")
         .unique(["chrom", "pos38"], keep="last")
@@ -256,6 +268,33 @@ def pattern(gt: str) -> str:
     return min(gt, flip_gt(gt))
 
 
+def calls_of(gt: str) -> dict[str, str]:
+    """The genotype of each member in a string `IID=a/b;IID=a/b`."""
+    return dict(item.split("=") for item in gt.split(";"))
+
+
+def has_call(gt: str) -> bool:
+    """True when at least one member has a genotype that is not missing."""
+    return any(token != MISSING_GT for token in calls_of(gt).values())
+
+
+def has_pattern(marker_gt: str, other_gt: str) -> bool:
+    """True when the other marker shows the pattern of the marker.
+
+    Only the members with a call in the marker count. A missing call of the other
+    marker for any of them means no pattern. Which allele is called 1 does not matter.
+    """
+    own, other = calls_of(marker_gt), calls_of(other_gt)
+    called = [iid for iid, token in own.items() if token != MISSING_GT]
+    if not called or any(other.get(iid, MISSING_GT) == MISSING_GT for iid in called):
+        return False
+
+    def restrict(calls: dict[str, str]) -> str:
+        return ";".join(f"{iid}={calls[iid]}" for iid in called)
+
+    return pattern(restrict(own)) == pattern(restrict(other))
+
+
 def merlin_files(merlin: Path, chrom: str) -> tuple[Path, Path, Path]:
     """The .map, .ped and .freq of one chromosome."""
     found = sorted(merlin.glob(f"merlin_{chrom}_*.map"))
@@ -308,12 +347,12 @@ def selected_hg19(merlin: Path, chrom: str, lifted: pl.DataFrame) -> pl.DataFram
     """r997's selected markers on one chromosome with GRCh38 position and allele 1.
 
     Markers that did not lift have no position and are dropped. Allele 1 is the A
-    allele on the GRCh38 forward strand, or null when `lifted.tsv` has no `a38`.
+    allele on the GRCh38 forward strand.
     """
     table = lifted.select(
         marker="rs",
         pos38=pl.col("pos38").cast(pl.Int64),
-        allele1=pl.col("a38") if "a38" in lifted.columns else pl.lit(None, pl.String),
+        allele1=pl.col("a38"),
     ).unique("marker")
     return (
         read_merlin(merlin, chrom)
@@ -414,8 +453,6 @@ def read_evidence(family_dir: Path, family: str, lifted: pl.DataFrame) -> Eviden
 
 def fate_in_port(site: tuple[str, int], ev: Evidence) -> str:
     """What happened in the port to a marker that r997 selected."""
-    if site not in ev.rs_at:
-        return "not_lifted"
     if site not in ev.vcf_sites:
         return "not_in_annotation"
     if site in ev.vcf_no_call:
@@ -429,9 +466,7 @@ def fate_in_port(site: tuple[str, int], ev: Evidence) -> str:
 
 def fate_in_hg19(site: tuple[str, int], ev: Evidence) -> str:
     """What happened in r997 to a marker that the port selected."""
-    rs = ev.rs_at.get(site)
-    if rs is None:
-        return "no_hg19_marker"
+    rs = ev.rs_at[site]
     if rs in ev.hg19_no_call:
         return "no_call"
     if rs in ev.hg19_mendel:
@@ -445,10 +480,20 @@ def fate_in_hg19(site: tuple[str, int], ev: Evidence) -> str:
 
 
 def pick_markers(selected: pl.DataFrame, start: int, end: int) -> pl.DataFrame:
-    """Selected markers inside [start, end], with the nearest one on each side."""
+    """Selected markers inside [start, end] and the flanks on each side.
+
+    A flank is every marker within `NEAR_BP` outside the region, or the nearest one on
+    that side when none is that close.
+    """
     inside = selected.filter(pl.col("pos38").is_between(start, end))
-    left = selected.filter(pl.col("pos38") < start).tail(1)
-    right = selected.filter(pl.col("pos38") > end).head(1)
+    before = selected.filter(pl.col("pos38") < start)
+    after = selected.filter(pl.col("pos38") > end)
+    left = before.filter(pl.col("pos38") >= start - NEAR_BP)
+    right = after.filter(pl.col("pos38") <= end + NEAR_BP)
+    if left.is_empty():
+        left = before.tail(1)
+    if right.is_empty():
+        right = after.head(1)
     return pl.concat(
         [
             left.with_columns(role=pl.lit("left_flank")),
@@ -460,8 +505,7 @@ def pick_markers(selected: pl.DataFrame, start: int, end: int) -> pl.DataFrame:
 
 def to_port_order(row: dict, port_allele1: str) -> dict:
     """The hg19 marker's genotype and frequencies with the port's allele 1."""
-    allele1 = row["allele1"]
-    if allele1 is None or allele1 == port_allele1:
+    if row["allele1"] == port_allele1:
         return row
     return {
         **row,
@@ -513,42 +557,42 @@ def region_markers(
 # Cause
 
 
-def neighbour_genotypes(rows: list[dict], index: int, column: str) -> list[str]:
-    """Genotypes in `column` of the nearest row on each side of `index` that has one.
-
-    A row more than `NEAR_BP` away is left out.
-    """
+def near_genotypes(rows: list[dict], index: int, column: str) -> list[str]:
+    """Genotypes in `column` of every other row within `NEAR_BP` of row `index`."""
     pos = rows[index]["pos38"]
-    left = next((r for r in reversed(rows[:index]) if r[column]), None)
-    right = next((r for r in rows[index + 1 :] if r[column]), None)
     return [
         r[column]
-        for r in (left, right)
-        if r is not None and abs(r["pos38"] - pos) <= NEAR_BP
+        for i, r in enumerate(rows)
+        if i != index and r[column] and abs(r["pos38"] - pos) <= NEAR_BP
     ]
 
 
-def one_sided_markers(rows: list[dict]) -> list[dict]:
-    """Inside markers of one pipeline whose pattern the other pipeline lacks there.
+def one_sided_markers(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Inside markers of one pipeline that the other pipeline lacks, as (one side, gap).
 
-    `rows` are in position order. The pattern of such a marker differs from the
-    pattern of the nearest marker on each side that the other pipeline selected.
+    `rows` are in position order. A marker with a call is on one side when markers of
+    the other pipeline lie within `NEAR_BP` and none shows its pattern, and in a gap
+    when none lies that close.
     """
-    found = []
+    one_side, gap = [], []
     for index, r in enumerate(rows):
         if r["role"] != "inside" or (r["marker_hg19"] and r["marker_grch38"]):
             continue
         own, other = "gt_hg19", "gt_grch38"
         if r["marker_hg19"] is None:
             own, other = other, own
-        near = neighbour_genotypes(rows, index, other)
-        if all(pattern(r[own]) != pattern(gt) for gt in near):
-            found.append(r)
-    return found
+        if not has_call(r[own]):
+            continue
+        near = near_genotypes(rows, index, other)
+        if not near:
+            gap.append(r)
+        elif not any(has_pattern(r[own], gt) for gt in near):
+            one_side.append(r)
+    return one_side, gap
 
 
-def describe_one_sided(found: list[dict]) -> str:
-    """The detail text of a region whose cause is marker_one_side."""
+def describe_one_sided(found: list[dict], gap: bool = False) -> str:
+    """The detail text of a region whose cause is marker_one_side or marker_gap."""
     r = found[0]
     if r["marker_grch38"] is None:
         text = (
@@ -560,6 +604,8 @@ def describe_one_sided(found: list[dict]) -> str:
             f"{r['marker_grch38']} at {r['pos38']} ({r['gt_grch38']}) selected only "
             f"by the port; in the other pipeline: {r['fate_in_hg19']}"
         )
+    if gap:
+        text += "; no marker of the other pipeline within 500 kb"
     if len(found) == 1:
         return text
     by_r997 = sum(r["marker_grch38"] is None for r in found)
@@ -568,9 +614,11 @@ def describe_one_sided(found: list[dict]) -> str:
 
 def classify_region(rows: list[dict]) -> tuple[str, str]:
     """The cause of one region and a sentence of detail, by the rules in the docstring."""
-    found = one_sided_markers(rows)
-    if found:
-        return "marker_one_side", describe_one_sided(found)
+    one_side, gap = one_sided_markers(rows)
+    if one_side:
+        return "marker_one_side", describe_one_sided(one_side)
+    if gap:
+        return "marker_gap", describe_one_sided(gap, gap=True)
     inside = [r for r in rows if r["role"] == "inside"]
     both = [r for r in inside if r["marker_hg19"] and r["marker_grch38"]]
     if not both:
@@ -610,12 +658,12 @@ def classify_region(rows: list[dict]) -> tuple[str, str]:
 
 def describe_regions(
     regions: pl.DataFrame,
-    top: int,
+    top: int | None,
     family_dir: Path,
     family: str,
     lifted: pl.DataFrame,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Rank the regions, classify the top ones and collect their marker rows."""
+    """Rank the regions, classify the `top` highest (all when None) and collect marker rows."""
     ev = read_evidence(family_dir, family, lifted)
     perl_merlin = family_dir / "perl" / "out_merlin"
     port_merlin = family_dir / "port" / "merlin"
@@ -623,7 +671,7 @@ def describe_regions(
     described, marker_rows = [], []
     for rank, r in enumerate(regions.iter_rows(named=True), start=1):
         cause, detail = "not_examined", ""
-        if rank <= top:
+        if top is None or rank <= top:
             chrom = r["chrom"]
             if chrom not in cache:
                 cache[chrom] = (
@@ -665,6 +713,7 @@ def format_report(
 ) -> str:
     """The Markdown summary of one family."""
     counts = Counter(regions["cause"])
+    n_caused = regions.filter(pl.col("cause") != "not_examined").height
     lines = [
         f"## Family {family}: LOD curves outside the peaks",
         "",
@@ -673,8 +722,9 @@ def format_report(
             f"curves are defined. Each curve has a floor of {args.floor:g}. The curves "
             f"are more than {args.threshold} LOD apart at {share:.1%} of the points "
             f"({raw_share:.1%} without the floor). Pearson correlation {corr:.3f}. "
-            f"{regions.height} regions; the {min(args.top, regions.height)} highest "
-            "by largest difference times length have a marker table and a cause."
+            f"{regions.height} regions; {n_caused} have a marker table and a cause. "
+            f"The table shows the first {min(REPORT_ROWS, regions.height)} by largest "
+            "difference times length."
         ),
         "",
         (
@@ -683,7 +733,7 @@ def format_report(
         ),
         "| ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
     ]
-    for r in regions.head(args.top).iter_rows(named=True):
+    for r in regions.head(REPORT_ROWS).iter_rows(named=True):
         lines.append(
             f"| {r['rank']} | {r['chrom']} | {r['start']:,} | {r['end']:,} | "
             f"{r['mean_lod_hg19']:.2f} | {r['mean_lod_grch38']:.2f} | "
@@ -700,10 +750,20 @@ def format_report(
     return "\n".join(lines) + "\n"
 
 
+def read_lifted(path: Path) -> pl.DataFrame:
+    """The lift table of the job; stops when it has no `a38` column."""
+    lifted = pl.read_csv(path, separator="\t", infer_schema=False)
+    if "a38" not in lifted.columns:
+        raise SystemExit(
+            f"{path} has no a38 column; run lod_check_smith.sbatch again with MODE=all"
+        )
+    return lifted
+
+
 def run(args: argparse.Namespace) -> None:
     """Write `regions.tsv`, `markers.tsv` and `report.md` for one family."""
     fam = args.family_dir
-    lifted = pl.read_csv(fam / "lifted.tsv", separator="\t", infer_schema=False)
+    lifted = read_lifted(fam / "lifted.tsv")
     curve_h = read_curve(fam / "lods_hg19.tsv", lifted)
     curve_p = read_curve(fam / "lods_grch38.tsv", None)
     raw_points = common_grid(curve_h, curve_p, args.grid)
@@ -730,7 +790,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--threshold", type=float, default=0.5)
     parser.add_argument("--floor", type=float, default=-2.0)
     parser.add_argument("--grid", type=int, default=50_000)
-    parser.add_argument("--top", type=int, default=20)
+    parser.add_argument("--top", type=int, default=None)
     return parser.parse_args(argv)
 
 

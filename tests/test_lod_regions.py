@@ -6,7 +6,7 @@ import lod_regions as lr
 import numpy as np
 import polars as pl
 import pytest
-from oracle_support import RUNS
+from oracle_support import oracle_run_dir
 
 GRID = 100_000
 POSITIONS = list(range(100_000, 2_000_000, GRID))
@@ -53,6 +53,21 @@ def shared(pos: int, cm: float, f_h: float, f_p: float, gt: str = "3=1/1") -> di
 
 
 # Curves and regions
+
+
+def test_read_curve_stops_on_a_lod_that_is_not_a_number(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "lods.tsv"
+    path.write_text(
+        "chrom\tcm\tmarker\tlod\n1\t0.1\t1:100:A:G\t0.5\n1\t0.2\t1:200:A:G\tNaN\n"
+    )
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        lr.read_curve(path, None)
+
+    # Assert
+    assert "lods.tsv" in str(stop.value) and "1 autosomal" in str(stop.value)
 
 
 def test_interpolate_does_not_extrapolate() -> None:
@@ -162,28 +177,96 @@ def test_find_regions_splits_at_a_gap_in_the_grid() -> None:
 # Markers
 
 
-def test_pick_markers_adds_the_nearest_marker_on_each_side() -> None:
-    # Arrange
-    selected = pl.DataFrame({"pos38": [10, 20, 30, 40, 50]})
+def test_pick_markers_adds_the_nearest_marker_when_none_is_near() -> None:
+    # Arrange: the neighbours are 600 kb and more away
+    selected = pl.DataFrame(
+        {"pos38": [100_000, 700_000, 1_000_000, 1_700_000, 2_400_000]}
+    )
 
     # Act
-    picked = lr.pick_markers(selected, 25, 45)
+    picked = lr.pick_markers(selected, 900_000, 1_100_000)
 
     # Assert
-    assert picked["pos38"].to_list() == [20, 30, 40, 50]
+    assert picked["pos38"].to_list() == [700_000, 1_000_000, 1_700_000]
+    assert picked["role"].to_list() == ["left_flank", "inside", "right_flank"]
+
+
+def test_pick_markers_adds_every_marker_within_500_kb_of_the_ends() -> None:
+    # Arrange
+    selected = pl.DataFrame(
+        {
+            "pos38": [
+                100_000,
+                600_000,
+                700_000,
+                1_000_000,
+                1_400_000,
+                1_550_000,
+                1_700_000,
+            ]
+        }
+    )
+
+    # Act
+    picked = lr.pick_markers(selected, 900_000, 1_100_000)
+
+    # Assert
+    assert picked["pos38"].to_list() == [
+        600_000, 700_000, 1_000_000, 1_400_000, 1_550_000,
+    ]  # fmt: skip
     assert picked["role"].to_list() == [
-        "left_flank",
-        "inside",
-        "inside",
-        "right_flank",
-    ]
+        "left_flank", "left_flank", "inside", "right_flank", "right_flank",
+    ]  # fmt: skip
 
 
-def test_genotype_helpers() -> None:
-    assert lr.canonical_gt("2/1") == "1/2"
-    assert lr.flip_gt("3=1/1;4=2/1;5=0/0") == "3=2/2;4=1/2;5=0/0"
-    assert lr.pattern("3=1/1;4=2/2") == lr.pattern("3=2/2;4=1/1")
-    assert lr.pattern("3=1/1;4=2/2") != lr.pattern("3=1/1;4=1/1")
+def test_canonical_gt_puts_the_smaller_allele_first() -> None:
+    # Arrange
+    token = "2/1"
+
+    # Act
+    result = lr.canonical_gt(token)
+
+    # Assert
+    assert result == "1/2"
+
+
+def test_flip_gt_swaps_alleles_1_and_2_and_keeps_missing() -> None:
+    # Arrange
+    gt = "3=1/1;4=2/1;5=0/0"
+
+    # Act
+    result = lr.flip_gt(gt)
+
+    # Assert
+    assert result == "3=2/2;4=1/2;5=0/0"
+
+
+def test_pattern_ignores_which_allele_is_called_1() -> None:
+    # Arrange
+    same_allele, other_allele = "3=1/1;4=2/2", "3=2/2;4=1/1"
+    different = "3=1/1;4=1/1"
+
+    # Act
+    flipped = lr.pattern(same_allele) == lr.pattern(other_allele)
+    distinct = lr.pattern(same_allele) != lr.pattern(different)
+
+    # Assert
+    assert flipped and distinct
+
+
+def test_has_pattern_needs_a_call_for_every_called_member() -> None:
+    # Arrange
+    marker = "3=1/1;4=0/0"
+
+    # Act
+    with_call = lr.has_pattern(marker, "3=2/2;4=1/1")
+    with_missing = lr.has_pattern("3=1/1;4=1/1", marker)
+    nothing_called = lr.has_pattern("3=0/0;4=0/0", "3=1/1;4=1/1")
+
+    # Assert
+    assert with_call
+    assert not with_missing
+    assert not nothing_called
 
 
 def marker_frame(**columns: list) -> pl.DataFrame:
@@ -239,7 +322,6 @@ def test_region_markers_match_by_position_and_put_hg19_in_the_ports_allele_order
 @pytest.mark.parametrize(
     ("site", "evidence", "fate"),
     [
-        (("1", 5), {}, "not_lifted"),
         (("1", 5), {"rs_at": {("1", 5): "rs5"}}, "not_in_annotation"),
         (
             ("1", 5),
@@ -289,7 +371,6 @@ def test_fate_in_port(site: tuple[str, int], evidence: dict, fate: str) -> None:
 @pytest.mark.parametrize(
     ("evidence", "fate"),
     [
-        ({}, "no_hg19_marker"),
         ({"rs_at": {("1", 5): "rs5"}, "hg19_no_call": {"rs5"}}, "no_call"),
         ({"rs_at": {("1", 5): "rs5"}, "hg19_mendel": {"rs5"}}, "removed_mendel"),
         (
@@ -355,11 +436,11 @@ def one_sided(pos: int, pipeline: str, gt: str) -> dict:
 def test_each_pipeline_can_have_a_heterozygous_marker_that_the_other_lacks() -> None:
     # Arrange: both pipelines selected one heterozygous marker, at different places
     rows = [
-        shared(100, 0.1, 0.5, 0.5),
-        one_sided(200, "grch38", "3=1/2"),
-        shared(300, 0.3, 0.5, 0.5),
-        one_sided(400, "hg19", "3=1/2"),
-        shared(500, 0.5, 0.5, 0.5),
+        shared(100_000, 0.1, 0.5, 0.5),
+        one_sided(400_000, "grch38", "3=1/2"),
+        shared(700_000, 0.7, 0.5, 0.5),
+        one_sided(1_000_000, "hg19", "3=1/2"),
+        shared(1_300_000, 1.3, 0.5, 0.5),
     ]
 
     # Act
@@ -367,7 +448,7 @@ def test_each_pipeline_can_have_a_heterozygous_marker_that_the_other_lacks() -> 
 
     # Assert
     assert cause == "marker_one_side"
-    assert "m200" in detail
+    assert "m400000" in detail
     assert "2 such markers, 1 of them only in r997" in detail
 
 
@@ -400,6 +481,95 @@ def test_a_far_marker_with_the_same_pattern_does_not_count() -> None:
     # Assert
     assert cause == "marker_one_side"
     assert "m900000" in detail
+
+
+def test_a_missing_genotype_is_not_a_pattern() -> None:
+    # Arrange: the shared marker has the call of member 3 but nothing for 4
+    rows = [
+        shared(100, 0.1, 0.5, 0.5, gt="3=1/1;4=1/1"),
+        one_sided(200, "hg19", "3=1/1;4=0/0"),
+    ]
+
+    # Act
+    cause, _ = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "unexplained"
+
+
+def test_a_pattern_missing_in_the_called_members_is_the_cause() -> None:
+    # Arrange: member 4 is homozygous 2/2 in r997 and has no call next to it
+    rows = [
+        shared(100, 0.1, 0.5, 0.5, gt="3=1/1;4=0/0"),
+        one_sided(200, "hg19", "3=1/1;4=2/2"),
+    ]
+
+    # Act
+    cause, _ = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_one_side"
+
+
+def test_a_one_sided_marker_without_a_call_is_never_a_cause() -> None:
+    # Arrange
+    rows = [shared(100, 0.1, 0.5, 0.5), one_sided(200, "hg19", "3=0/0")]
+
+    # Act
+    cause, _ = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "unexplained"
+
+
+def test_any_marker_within_500_kb_with_the_pattern_is_enough() -> None:
+    # Arrange: the port's heterozygous marker has a homozygous one at 950 kb and a
+    # heterozygous one at 800 kb in r997
+    rows = [
+        one_sided(800_000, "hg19", "3=1/2") | {"role": "left_flank"},
+        shared(950_000, 0.95, 0.5, 0.5),
+        one_sided(1_000_000, "grch38", "3=1/2"),
+    ]
+
+    # Act
+    cause, _ = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "unexplained"
+
+
+def test_a_marker_with_no_marker_of_the_other_pipeline_near_is_a_gap() -> None:
+    # Arrange: the other pipeline's nearest markers are 600 kb away on each side
+    rows = [
+        shared(400_000, 0.4, 0.5, 0.5) | {"role": "left_flank"},
+        one_sided(1_000_000, "hg19", "3=1/1"),
+        shared(1_600_000, 1.6, 0.5, 0.5) | {"role": "right_flank"},
+    ]
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_gap"
+    assert "m1000000" in detail and "1000000" in detail
+    assert "(3=1/1)" in detail and "only by r997" in detail
+    assert "selected" in detail
+
+
+def test_one_side_wins_over_a_gap_in_the_same_region() -> None:
+    # Arrange: a gap marker at 1.0 Mb and a one-sided marker at 3.0 Mb
+    rows = [
+        one_sided(1_000_000, "hg19", "3=1/1"),
+        shared(3_000_000, 3.0, 0.5, 0.5),
+        one_sided(3_100_000, "hg19", "3=1/2"),
+    ]
+
+    # Act
+    cause, detail = lr.classify_region(rows)
+
+    # Assert
+    assert cause == "marker_one_side"
+    assert "m3100000" in detail
 
 
 def test_siblings_with_different_alleles_are_a_pattern_of_their_own() -> None:
@@ -469,10 +639,9 @@ def test_cause_unexplained_when_everything_agrees() -> None:
 def test_flank_rows_do_not_decide_the_cause() -> None:
     # Arrange: the only differing frequency is in a flank
     rows = [
-        shared(100, 0.1, 0.5, 0.5) | {"role": "left_flank"},
-        shared(200, 0.2, 0.9, 0.1),
+        shared(100, 0.1, 0.9, 0.1) | {"role": "left_flank"},
+        shared(200, 0.2, 0.5, 0.5),
     ]
-    rows[1]["freq1_grch38"] = 0.9
 
     # Act
     cause, _ = lr.classify_region(rows)
@@ -652,14 +821,55 @@ def test_main_with_curves_that_agree_writes_no_regions(tmp_path: Path) -> None:
     assert (tmp_path / "o" / "markers.tsv").read_text().startswith("region\t")
 
 
+def test_main_stops_when_the_lift_table_has_no_a38_column(tmp_path: Path) -> None:
+    # Arrange
+    fam = make_family(tmp_path)
+    table = pl.read_csv(fam / "lifted.tsv", separator="\t", infer_schema=False)
+    table.drop("a38").write_csv(fam / "lifted.tsv", separator="\t")
+
+    # Act
+    with pytest.raises(SystemExit) as stop:
+        lr.main(
+            ["--family-dir", str(fam), "--family", "A", "--out", str(tmp_path / "o")]
+        )
+
+    # Assert
+    assert "no a38 column" in str(stop.value) and "MODE=all" in str(stop.value)
+
+
+def test_describe_regions_limits_the_causes_to_top(tmp_path: Path) -> None:
+    # Arrange
+    fam = make_family(tmp_path)
+    lifted = lr.read_lifted(fam / "lifted.tsv")
+    regions = pl.DataFrame(
+        {
+            "chrom": ["1", "1"],
+            "start": [750_000, 1_550_000],
+            "end": [1_250_000, 1_650_000],
+            "length": [500_000, 100_000],
+            "mean_lod_hg19": [0.0, 0.0],
+            "mean_lod_grch38": [-1.0, -1.0],
+            "max_diff": [1.0, 1.0],
+            "score": [5.0, 1.0],
+        }
+    )
+
+    # Act
+    every, _ = lr.describe_regions(regions, None, fam, "A", lifted)
+    first, _ = lr.describe_regions(regions, 1, fam, "A", lifted)
+
+    # Assert
+    assert "not_examined" not in every["cause"].to_list()
+    assert first["cause"].to_list()[1] == "not_examined"
+
+
 # The real r997 files
 
 
+@pytest.mark.oracle
 def test_readers_on_real_r997_output() -> None:
     # Arrange
-    run = RUNS / "mps_famM"
-    if not (run / "out_merlin").is_dir():
-        pytest.skip("no cached r997 run of mps_famM")
+    run = oracle_run_dir("mps_famM")
 
     # Act
     markers = lr.read_merlin(run / "out_merlin", "22")

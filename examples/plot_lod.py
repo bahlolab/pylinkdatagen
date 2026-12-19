@@ -67,32 +67,20 @@ class PlotError(Exception):
     """A problem with the input tables that the user can fix."""
 
 
-def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataFrame:
-    """Read a MERLIN table by column name (any case), with numbers parsed.
-
-    Rows whose CHR is `na` (the two score-range rows that start each nonparametric
-    analysis) are dropped. `cm` is the LABEL column of a parametric table when it is
-    a number, else POS times 100 (that POS is in Morgans); in the nonparametric
-    table POS is already in cM. Raises PlotError for a chromosome label that is not
-    1 to 22, X, 23 or 999. Numeric
-    columns keep `-INF` as -inf and turn `na` and NaN into null; `+INF` is also
-    turned into null, with a warning on stderr that gives the count. Raises PlotError,
-    naming the file, when it is empty or lacks a required column.
-    """
-    try:
-        raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
-    except pl.exceptions.NoDataError as error:
-        raise PlotError(f"{path} is empty") from error
-    except pl.exceptions.PolarsError as error:
+def lowercase_header(path: Path, raw: pl.DataFrame) -> pl.DataFrame:
+    """Rename the columns to stripped lower case; raises PlotError on a clash."""
+    names = [name.strip().lower() for name in raw.columns]
+    clashes = sorted({n for n in names if names.count(n) > 1})
+    if clashes:
         raise PlotError(
-            f"{path} cannot be read as a tab-separated table: {error}"
-        ) from error
-    raw = raw.rename({name: name.strip().lower() for name in raw.columns})
-    missing = [c for c in ("chr", "pos", *required) if c not in raw.columns]
-    if missing:
-        raise PlotError(f"{path} has no {', '.join(missing).upper()} column")
-    numeric = [c for c in ("pos", "lod", "hlod", "exlod") if c in raw.columns]
-    raw = raw.filter(pl.col("chr").str.strip_chars().str.to_uppercase() != "NA")
+            f"{path} has columns whose names differ only by case or spaces: "
+            + ", ".join(clashes)
+        )
+    return raw.rename(dict(zip(raw.columns, names, strict=True)))
+
+
+def check_chromosomes(path: Path, raw: pl.DataFrame) -> None:
+    """Raise PlotError for a CHR label that is not 1 to 22, X, 23 or 999."""
     for value in raw["chr"].unique().to_list():
         try:
             chromosome_number(value)
@@ -101,21 +89,10 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
                 f"{path} has the chromosome label {value!r}; only 1 to 22, X, 23 "
                 "and 999 are plotted"
             ) from error
-    table = raw.with_columns(
-        pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
-        *[
-            pl.col(c).str.strip_chars().cast(pl.Float64, strict=False).fill_nan(None)
-            for c in numeric
-        ],
-    )
-    positive = sum(
-        table.filter(pl.col(c) == float("inf")).height
-        for c in ("lod", "hlod", "exlod")
-        if c in table.columns
-    )
-    if positive:
-        print(f"Warning: {path} has {positive} +INF values, left out", file=sys.stderr)
-    table = table.with_columns(pl.col(c).replace(float("inf"), None) for c in numeric)
+
+
+def derive_cm(table: pl.DataFrame, morgans: bool) -> pl.DataFrame:
+    """Add `marker`, `named` and the rounded `cm` column to a parsed table."""
     cm = pl.col("pos") * 100 if morgans else pl.col("pos")
     table = table.with_columns(
         pl.col("label").str.strip_chars().alias("marker")
@@ -132,6 +109,62 @@ def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataF
         table = table.with_columns((~agrees.fill_null(False)).alias("named"))
         cm = pl.when(agrees).then(label_cm).otherwise(cm)
     return table.with_columns(cm.round(3).alias("cm"))
+
+
+def check_positions(path: Path, table: pl.DataFrame) -> pl.DataFrame:
+    """Drop rows with no position; raises PlotError when none is numeric or one is negative."""
+    placed = table.drop_nulls("cm")
+    if placed.is_empty() and not table.is_empty():
+        raise PlotError(f"{path} has no numeric POS values")
+    if not placed.is_empty() and float(placed["cm"].min()) < 0:
+        raise PlotError(f"{path} has a negative map position")
+    return placed
+
+
+def read_table(path: Path, morgans: bool, required: tuple[str, ...]) -> pl.DataFrame:
+    """Read a MERLIN table by column name (any case), with numbers parsed.
+
+    Rows whose CHR is `na` (the two score-range rows that start each nonparametric
+    analysis) are dropped. `cm` is the LABEL column of a parametric table when it is
+    a number, else POS times 100 (that POS is in Morgans); in the nonparametric
+    table POS is already in cM. Raises PlotError for a chromosome label that is not
+    1 to 22, X, 23 or 999, for two headers that differ only by case, and for a table
+    with no numeric POS or a negative one. Numeric
+    columns keep `-INF` as -inf and turn `na` and NaN into null; `+INF` is also
+    turned into null, with a warning on stderr that gives the count. Raises PlotError,
+    naming the file, when it is empty or lacks a required column.
+    """
+    try:
+        raw = pl.read_csv(path, separator="\t", infer_schema_length=0)
+    except pl.exceptions.NoDataError as error:
+        raise PlotError(f"{path} is empty") from error
+    except pl.exceptions.PolarsError as error:
+        raise PlotError(
+            f"{path} cannot be read as a tab-separated table: {error}"
+        ) from error
+    raw = lowercase_header(path, raw)
+    missing = [c for c in ("chr", "pos", *required) if c not in raw.columns]
+    if missing:
+        raise PlotError(f"{path} has no {', '.join(missing).upper()} column")
+    numeric = [c for c in ("pos", "lod", "hlod", "exlod") if c in raw.columns]
+    raw = raw.filter(pl.col("chr").str.strip_chars().str.to_uppercase() != "NA")
+    check_chromosomes(path, raw)
+    table = raw.with_columns(
+        pl.col("chr").map_elements(chromosome_number, return_dtype=pl.Int64),
+        *[
+            pl.col(c).str.strip_chars().cast(pl.Float64, strict=False).fill_nan(None)
+            for c in numeric
+        ],
+    )
+    positive = sum(
+        table.filter(pl.col(c) == float("inf")).height
+        for c in ("lod", "hlod", "exlod")
+        if c in table.columns
+    )
+    if positive:
+        print(f"Warning: {path} has {positive} +INF values, left out", file=sys.stderr)
+    table = table.with_columns(pl.col(c).replace(float("inf"), None) for c in numeric)
+    return check_positions(path, derive_cm(table, morgans))
 
 
 STEM_FILE = re.compile(r"merlin_[^_]+_(?P<stem>.+)-parametric\.tbl$")
@@ -485,20 +518,45 @@ def end_labels(
     return layers
 
 
+LABEL_CHAR_PX = 7
+LABEL_GAP_PX = 4
+
+
+def label_rows(names: list[str], centres_px: list[float]) -> list[int]:
+    """Row (0 or 1) of each chromosome label, from the pixel distance of the centres.
+
+    A label goes in row 0 unless the previous row-0 label is too close to avoid
+    touching it, given the text widths; then it goes in row 1 when that row is free,
+    and otherwise in row 0 again.
+    """
+    ends = [-1e9, -1e9]
+    rows = []
+    for name, centre in zip(names, centres_px, strict=True):
+        half = len(name) * LABEL_CHAR_PX / 2
+        left = centre - half
+        row = next((r for r in (0, 1) if left >= ends[r] + LABEL_GAP_PX), None)
+        if row is None:
+            row = 0 if ends[0] <= ends[1] else 1
+        rows.append(row)
+        ends[row] = centre + half
+    return rows
+
+
 def chromosome_label_layers(
     offsets: pl.DataFrame, x: alt.Scale, y: alt.Scale
 ) -> list[alt.Chart]:
     """Chromosome names at band centres; crowded neighbours alternate in two rows."""
     total = float(offsets["end"].max())
-    rows = offsets.with_columns(
-        (pl.col("length") / total * PLOT_WIDTH).alias("px")
-    ).to_dicts()
+    rows = offsets.to_dicts()
+    placed = label_rows(
+        [r["name"] for r in rows], [r["centre"] / total * PLOT_WIDTH for r in rows]
+    )
     layers = []
     for parity in (0, 1):
         picked = [
             {"x": r["centre"], "y": LOD_FLOOR, "t": r["name"]}
-            for i, r in enumerate(rows)
-            if (i % 2 if rows[i]["px"] < 18 or rows[i - 1]["px"] < 18 else 0) == parity
+            for r, row in zip(rows, placed, strict=True)
+            if row == parity
         ]
         if picked:
             layers.append(
@@ -539,8 +597,10 @@ def hover_layers(base: alt.Chart, y: alt.Scale, has_exlod: bool) -> list[alt.Cha
     return [pick, rule]
 
 
-def default_title(label: str) -> str:
-    """The plot title for a MODEL label."""
+def default_title(label: str | None) -> str:
+    """The plot title for a MODEL label; an empty label is left out."""
+    if not label or not label.strip():
+        return "Genome-wide LOD scores"
     return f"Genome-wide LOD scores, {label} model"
 
 
@@ -551,6 +611,58 @@ def caption_for(folder: Path, stem: str, files: int, clipped: bool) -> str:
         f"{files} chromosome {'file' if files == 1 else 'files'}."
     )
     return caption + " LOD values below -2 are drawn at -2." if clipped else caption
+
+
+def threshold_layers(y: alt.Scale) -> tuple[list[alt.Chart], alt.Chart]:
+    """The LOD 3, 0 and -2 rules (dashed or solid) and their labels at the right."""
+    rules = [
+        {"y": SIGNIFICANT, "label": "LOD 3, genome-wide significance", "dash": True},
+        {"y": 0.0, "label": "LOD 0", "dash": False},
+        {"y": LOD_FLOOR, "label": "LOD -2, exclusion", "dash": True},
+    ]
+    rule_layers: list[alt.Chart] = []
+    for dash in (True, False):
+        chosen = alt.Data(values=[r for r in rules if r["dash"] is dash])
+        mark = (
+            {"strokeDash": [6, 4], "strokeWidth": 1.5, "color": "#6b6b6b"}
+            if dash
+            else {"strokeWidth": 1, "color": "#6b6b6b"}
+        )
+        rule_layers.append(
+            alt.Chart(chosen).mark_rule(**mark).encode(y=alt.Y("y:Q", scale=y))
+        )
+    rule_text = (
+        alt.Chart(alt.Data(values=rules))
+        .mark_text(
+            align="left", baseline="middle", color="#6b6b6b", fontSize=10, clip=False
+        )
+        .encode(x=alt.value(PLOT_WIDTH + 8), y=alt.Y("y:Q", scale=y), text="label:N")
+    )
+    return rule_layers, rule_text
+
+
+def best_label_layers(
+    merged: pl.DataFrame, offsets: pl.DataFrame, top: float, x: alt.Scale, y: alt.Scale
+) -> list[alt.Chart]:
+    """The bold label of the highest LOD, or no layer when no LOD is positive."""
+    best = best_lod(merged)
+    if best is None:
+        return []
+    near_left_edge = best["cum_cm"] / float(offsets["end"].max()) * PLOT_WIDTH < 20
+    point = {"x": best["cum_cm"], "y": min(best["lod"], top), "t": f"{best['lod']:.2f}"}
+    return [
+        text_layer(
+            [point],
+            x,
+            y,
+            baseline="bottom",
+            align="left" if near_left_edge else "center",
+            dy=-6,
+            color=INK,
+            fontSize=11,
+            fontWeight="bold",
+        )
+    ]
 
 
 def build_chart(
@@ -579,29 +691,7 @@ def build_chart(
         .mark_rect(color=BAND)
         .encode(x=alt.X("start:Q", scale=x, axis=None), x2="end:Q")
     )
-    rules = [
-        {"y": SIGNIFICANT, "label": "LOD 3, genome-wide significance", "dash": True},
-        {"y": 0.0, "label": "LOD 0", "dash": False},
-        {"y": LOD_FLOOR, "label": "LOD -2, exclusion", "dash": True},
-    ]
-    rule_layers: list[alt.Chart] = []
-    for dash in (True, False):
-        chosen = alt.Data(values=[r for r in rules if r["dash"] is dash])
-        mark = (
-            {"strokeDash": [6, 4], "strokeWidth": 1.5, "color": "#6b6b6b"}
-            if dash
-            else {"strokeWidth": 1, "color": "#6b6b6b"}
-        )
-        rule_layers.append(
-            alt.Chart(chosen).mark_rule(**mark).encode(y=alt.Y("y:Q", scale=y))
-        )
-    rule_text = (
-        alt.Chart(alt.Data(values=rules))
-        .mark_text(
-            align="left", baseline="middle", color="#6b6b6b", fontSize=10, clip=False
-        )
-        .encode(x=alt.value(PLOT_WIDTH + 8), y=alt.Y("y:Q", scale=y), text="label:N")
-    )
+    rule_layers, rule_text = threshold_layers(y)
     shown = merged.with_columns(
         pl.col("chr")
         .map_elements(chromosome_name, return_dtype=pl.String)
@@ -657,28 +747,7 @@ def build_chart(
         layers += end_labels(
             merged, {"lod": "parametric LOD", "exlod": exlod_label}, top, y, x
         )
-    best = best_lod(merged)
-    if best is not None:
-        near_left_edge = best["cum_cm"] / float(offsets["end"].max()) * PLOT_WIDTH < 20
-        layers.append(
-            text_layer(
-                [
-                    {
-                        "x": best["cum_cm"],
-                        "y": min(best["lod"], top),
-                        "t": f"{best['lod']:.2f}",
-                    }
-                ],
-                x,
-                y,
-                baseline="bottom",
-                align="left" if near_left_edge else "center",
-                dy=-6,
-                color=INK,
-                fontSize=11,
-                fontWeight="bold",
-            )
-        )
+    layers += best_label_layers(merged, offsets, top, x, y)
     layers += chromosome_label_layers(offsets, x, y)
     layers.append(
         text_layer(

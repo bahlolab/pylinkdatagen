@@ -754,3 +754,86 @@ def test_trait_without_nonparametric_exits_one(
     # Assert
     assert status == 1
     assert "--nonparametric" in capsys.readouterr().err
+
+
+def test_table_without_numeric_pos_is_a_one_line_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\tabc\tm\tA\t1.0\t1\t0\n")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert "no numeric POS" in str(error.value)
+
+
+def test_headers_that_differ_only_by_case_are_a_one_line_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text("CHR\tPOS\tLABEL\tMODEL\tLOD\tlod\n1\t0.0\tm\tA\t1.0\t2.0\n")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert "lod" in str(error.value) and str(path) in str(error.value)
+
+
+def test_negative_position_is_a_one_line_error(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "merlin_1_s-parametric.tbl"
+    path.write_text(PARAMETRIC + "1\t-0.5\tm\tA\t1.0\t1\t0\n")
+
+    # Act
+    with pytest.raises(plot_lod.PlotError) as error:
+        plot_lod.read_table(path, True, ("lod",))
+
+    # Assert
+    assert "negative" in str(error.value)
+
+
+@pytest.mark.parametrize("label", [None, "", "  "])
+def test_empty_model_label_is_left_out_of_the_title(label: str | None) -> None:
+    # Arrange, Act
+    title = plot_lod.default_title(label)
+
+    # Assert
+    assert title == "Genome-wide LOD scores"
+
+
+def test_empty_model_column_runs_and_titles_without_a_label(tmp_path: Path) -> None:
+    # Arrange
+    (tmp_path / "merlin_1_s-parametric.tbl").write_text(
+        PARAMETRIC + "1\t0.0\t0\t\t0.1\t1\t0\n1\t0.5\t50\t\t1.0\t1\t0\n"
+    )
+    table = plot_lod.load_parametric(plot_lod.find_tables(tmp_path, "s", "parametric"))
+
+    # Act
+    title = plot_lod.default_title(table["model"][0])
+
+    # Assert
+    assert "None" not in title
+
+
+def test_label_rows_separate_a_narrow_chromosome_after_a_narrow_one() -> None:
+    # Arrange: three labels 10 px apart cannot share a row.
+    names = ["20", "21", "22"]
+    centres = [100.0, 110.0, 120.0]
+
+    # Act
+    rows = plot_lod.label_rows(names, centres)
+
+    # Assert
+    assert rows[0] != rows[1]
+    assert rows[2] != rows[1]
+
+
+def test_label_rows_keep_wide_chromosomes_in_one_row() -> None:
+    # Arrange, Act
+    rows = plot_lod.label_rows(["1", "2", "3"], [50.0, 150.0, 250.0])
+
+    # Assert
+    assert rows == [0, 0, 0]

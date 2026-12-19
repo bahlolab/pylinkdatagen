@@ -30,6 +30,31 @@ r997 cannot read the new annotations, so we give it the genotypes that `linkdata
 
 We analysed the Smith et al. (2011) families with r997 on hg19 and with `linkdatagen` on GRCh38. The genotypes were the same, but the build, the markers and the genetic map differed. The highest LOD score agreed to 0.001 in each family: 1.204 (A), 1.504 (T) and 0.301 (M). The peaks overlapped with a Jaccard index (the shared part of two regions) of 0.92, 0.91 and 0.93.
 
+Outside the peaks, the two curves differ more. We put both curves on a 50 kb grid over the autosomes. Each curve got a floor of -2, because a LOD score below -2 excludes linkage whatever its value is. The curves were more than 0.5 apart on 14.0% (A), 13.4% (T) and 5.7% (M) of the grid points.
+
+The choice of markers is the cause. The two annotations give different genetic maps and allele frequencies, so the two programs select different markers in many 0.3 cM bins. Each program selected 6,600 to 7,600 markers in a family, and 4,200 to 4,300 of them are the same in both. Families A and T each have one genotyped child, whose parents are cousins. One heterozygous marker in that child brings the LOD score below -2 around the marker. A heterozygous marker that only one program selected therefore makes a trough in one curve only. In family M, a marker at which the two genotyped siblings share no allele lowers the score in the same way.
+
+`scripts/lod_regions.py` shows this region by region. It joins adjacent grid points that are more than 0.5 apart into a region: 237 regions in family A, 275 in family T and 37 in family M. For each region it lists the selected markers of both programs with their genotypes. For a marker that only one program selected, it shows what the other program did with the marker.
+
+For example, in family A on chromosome 3 from 100.5 to 109.2 Mb, the port selected three markers at which the child is heterozygous. r997 had calls at these markers and selected other markers in their bins, all homozygous. The LOD score is near 0.5 for r997 and near -1.2 for the port. The reverse occurs on chromosome 6 from 155.4 to 159.7 Mb, where only r997 selected a heterozygous marker.
+
+Two facts hold in every region. First, the markers that both programs selected have the same genotypes, so no difference comes from the genotype reading of either program. Second, 94% to 95% of the markers that only one program selected had a call in the other program too, which selected another marker in the bin. The other 5% to 6% are markers of r997 that the 1000 Genomes panel does not hold.
+
+The script also gives each region a label from simple rules, for example that one program selected a marker whose genotype pattern the other program does not show within 500 kb. The labels help a reader to inspect a region. They do not prove a cause. The swap of the map and the frequencies below does that.
+
+The genome build is not the cause. We repeated the check with the GRCh37 annotation of `linkdatagen` on the same hg19 calls, with no liftover (`BUILD=GRCh37` in the job). The highest LOD scores agreed again, and the curves were more than 0.5 apart on 13.6% (A), 13.8% (T) and 5.3% (M) of the grid points. When `linkdatagen` reads the annotation of r997 itself, it writes the same MERLIN files as r997 (see [Comparison with the Perl](#comparison-with-the-perl)), so the two curves are then the same.
+
+The genetic map is the largest cause, and the allele frequencies are the second. The annotation of r997 holds an older deCODE map. Over the autosomes it is 4.5% longer than the 2019 map (3,543 cM against 3,392 cM), so its 0.3 cM bins have other limits. The CEU frequencies of HapMap II and of 1000 Genomes phase 3 have a correlation of 0.988 and differ by 0.02 on average, which is enough to change the marker with the highest heterozygosity in a bin. `scripts/lod_swap.py annot` writes copies of the GRCh37 annotation that take the cM values of the r997 annotation, its CEU frequencies, or both. We repeated the hg19 check with each copy. The table gives the share of grid points where the curves are more than 0.5 apart, and the share of the markers that r997 selected that `linkdatagen` selected too.
+
+| Annotation of `linkdatagen` | A | T | M | Markers of r997 also selected |
+| --- | ---: | ---: | ---: | ---: |
+| As released | 13.6% | 13.8% | 5.3% | 55% to 58% |
+| Map of r997 | 6.6% | 5.5% | 2.1% | 75% to 77% |
+| CEU frequencies of r997 | 11.4% | 12.2% | 5.5% | 68% to 69% |
+| Map and CEU frequencies of r997 | 1.2% | 0.8% | 0.4% | 94% |
+
+With the map and the frequencies of r997, the two programs differ only at the markers of r997 that the 1000 Genomes panel does not hold. The map acts through the choice of markers and not through the distances between them. When `linkdatagen` keeps its selected markers and MERLIN gets the cM values of the other map (`scripts/lod_swap.py distances`), the share changes by 0.6 percentage points at most.
+
 ## Whole-genome families
 
 We ran the tool on the Platinum Pedigree (CEPH 1463, Porubsky et al., 2025) and on three families from the 1000 Genomes Project. The Platinum Pedigree has DeepVariant and DRAGEN calls. It also shows which haplotype each child inherited, so we can give the children a trait with a known locus.

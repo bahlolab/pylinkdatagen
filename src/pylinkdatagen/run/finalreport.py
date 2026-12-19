@@ -18,6 +18,7 @@ from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.annotation import (
     Regions,
     check_frequency_range,
+    check_hapmap2_population,
     dedupe_last,
     drop_indels_and_ambiguous,
     filter_annotation,
@@ -175,6 +176,7 @@ def v2_array_annotation(
             "`linkdatagen annot convert-legacy`, or use --vcf"
         )
     check_array_population(pop, header.populations)
+    reject_bottom_strand(path, markers.frame)
     # Only a file that `annot from-manifest` wrote (it has `##manifest`) keeps names
     # other than `rs123`; every other file, `annot convert-legacy` output included,
     # follows r997's rs-only rule.
@@ -239,6 +241,17 @@ def warn_if_rsid_differs(
     )
 
 
+def reject_bottom_strand(path: Path, frame: pl.DataFrame) -> None:
+    """Stop on a `topbot` of B: a version-2 file must hold Top-strand alleles."""
+    bottom = frame.filter(pl.col("topbot") == "B")
+    if bottom.height:
+        raise InputError(
+            f"{path}: SNP {bottom['id'][0]} has a topbot value of B ({bottom.height} "
+            "rows in all). A version-2 array annotation must give its alleles on "
+            "the Top strand; complement them and remove the topbot column."
+        )
+
+
 def require_a_first(frame: pl.DataFrame) -> None:
     """Stop on a SNP without A first, else frequencies swap or calls never match."""
     broken = frame.filter(pl.col("allele_a") != "A")
@@ -281,6 +294,7 @@ def legacy_array_annotation(
     The header names the build, which the annotation files do not state.
     """
     check_array_population(pop, HAPMAP_POPULATIONS)
+    check_hapmap2_population(path, pop)
     markers, _ = read_annotation(path)
     usable_rows = usable(markers, pop).frame
     stop_if_regions_match_nothing(usable_rows, regions)

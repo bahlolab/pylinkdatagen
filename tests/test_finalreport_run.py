@@ -1,5 +1,6 @@
 """`linkdatagen run --finalreport` on a synthetic trio of Illumina FinalReports."""
 
+import gzip
 import json
 import warnings
 from pathlib import Path
@@ -2061,3 +2062,80 @@ def test_without_regions_the_position_reference_is_that_of_the_kept_markers(
         zip(markers.frame["id"], zip(markers.frame["chrom"], markers.frame["pos"]))
     )
     assert positions == kept
+
+
+def add_topbot_column(path: Path, value: str) -> Path:
+    """A plain-text copy of the version-2 file `path` with a `topbot` column."""
+    lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+    out = []
+    for line in lines:
+        if line.startswith("##"):
+            out.append(line)
+        elif line.startswith("#"):
+            out.append(f"{line}\ttopbot")
+        else:
+            out.append(f"{line}\t{value}")
+    plain = path.with_name("topbot.annot.tsv")
+    plain.write_text("\n".join(out) + "\n")
+    return plain
+
+
+def test_a_version_2_topbot_b_is_a_stop_when_the_run_uses_it(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    inputs["annot"] = add_topbot_column(v2, "B")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    message = flat(str(result.exception))
+    assert "topbot.annot.tsv" in message
+    assert "topbot" in message
+    assert "rs1" in message
+
+
+def test_a_version_2_topbot_t_is_not_a_stop(inputs: dict[str, Path]) -> None:
+    # Arrange
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    inputs["annot"] = add_topbot_column(v2, "T")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+
+
+def test_a_legacy_hapmap2u_annotation_with_another_population_is_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange
+    hapmap2 = inputs["annot"].with_name("annotHapMap2U.txt")
+    write_annotation(hapmap2)
+    inputs["annot"] = hapmap2
+    args = run_args(inputs, *OPTIONS)
+    args[args.index("--pop") + 1] = "TSI"
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "CEU, CHB, JPT or YRI" in str(result.exception)
+
+
+def test_a_legacy_hapmap2u_annotation_with_ceu_runs(inputs: dict[str, Path]) -> None:
+    # Arrange
+    hapmap2 = inputs["annot"].with_name("annotHapMap2U.txt")
+    write_annotation(hapmap2)
+    inputs["annot"] = hapmap2
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS))
+
+    # Assert
+    assert result.exit_code == 0, result.output

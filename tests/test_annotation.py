@@ -282,3 +282,38 @@ def test_filter_annotation_checks_the_range_before_the_pop_het_window(
     # Act and assert
     with pytest.raises(InputError, match="out of 0 to 1 range"):
         annotation.filter_annotation(markers, "CEU", pop_het_test=True)
+
+
+def legacy_text(lines_before_header: int = 0, rows: list[str] | None = None) -> str:
+    """A legacy Illumina file with `#` lines before the header and then `rows`."""
+    header = LEGACY.read_text().splitlines()[0]
+    data = rows or ["rs1\trs1\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"]
+    comments = [f"# comment {i}" for i in range(lines_before_header)]
+    return "\n".join([*comments, header, *data]) + "\n"
+
+
+def test_comment_lines_before_a_legacy_header_are_not_data(tmp_path):
+    # Arrange
+    path = tmp_path / "annot.txt"
+    path.write_text(legacy_text(lines_before_header=2))
+
+    # Act
+    markers, report = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame["id"].to_list() == ["rs1"]
+    assert report.total_lines == 1
+
+
+@pytest.mark.divergence(66)
+def test_a_short_legacy_row_stops_the_read_and_names_its_line(tmp_path):
+    # Arrange
+    path = tmp_path / "annotShort.txt"
+    full = "rs1\trs1\t1\t*\t0.1\t100\tA/G\t0.3" + "\tNA" * 9 + "\t0.5"
+    path.write_text(
+        legacy_text(rows=[full, "rs2\trs2\t1\t*\t0.2\t200\tA/G\t0.3", full])
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"annotShort\.txt.*line 3"):
+        annotation.read_annotation(path)

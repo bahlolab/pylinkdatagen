@@ -155,13 +155,50 @@ def read_annotation(path: Path) -> tuple[Markers, AnnotationReport]:
             )
 
 
+def header_line_count(path: Path) -> int:
+    """Lines up to and including the header line `sniff_format` recognises."""
+    with open_text(path) as handle:
+        for number, line in enumerate(handle, start=1):
+            if not line.startswith("#") or line.startswith("#Probe_set_ID"):
+                return number
+    return 1
+
+
+def stop_on_short_row(path: Path, frame: pl.DataFrame, skipped: int) -> None:
+    """Raise, naming the file and line, on a row with fewer fields than the first.
+
+    The lines are read again whole, because an empty field and a missing one both
+    read as null in `frame`.
+    """
+    lines = read_tsv(
+        path,
+        has_header=False,
+        skip_rows=skipped,
+        separator="\x1f",
+        new_columns=["line"],
+    )
+    short = lines.with_row_index().filter(
+        pl.col("line").str.count_matches("\t") < frame.width - 1
+    )
+    if short.height:
+        line = short["index"][0] + skipped + 1
+        raise InputError(
+            f"Annotation file {path} has fewer fields on line {line} than on its "
+            "first data row."
+        )
+
+
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
-    frame = read_tsv(path, has_header=False, skip_rows=1, truncate_ragged_lines=False)
+    skipped = header_line_count(path)
+    frame = read_tsv(
+        path, has_header=False, skip_rows=skipped, truncate_ragged_lines=False
+    )
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."
         )
+    stop_on_short_row(path, frame, skipped)
     return frame.rename(dict(zip(frame.columns, columns, strict=True)))
 
 

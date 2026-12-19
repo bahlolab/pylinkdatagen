@@ -2064,8 +2064,11 @@ def test_without_regions_the_position_reference_is_that_of_the_kept_markers(
     assert positions == kept
 
 
-def add_topbot_column(path: Path, value: str) -> Path:
-    """A plain-text copy of the version-2 file `path` with a `topbot` column."""
+def add_topbot_column(path: Path, value: str, only: str | None = None) -> Path:
+    """A plain-text copy of the version-2 file `path` with a `topbot` column.
+
+    With `only`, just the marker of that name gets `value`; the others get `T`.
+    """
     lines = gzip.decompress(path.read_bytes()).decode().splitlines()
     out = []
     for line in lines:
@@ -2074,13 +2077,14 @@ def add_topbot_column(path: Path, value: str) -> Path:
         elif line.startswith("#"):
             out.append(f"{line}\ttopbot")
         else:
-            out.append(f"{line}\t{value}")
+            mine = only is None or line.split("\t")[2] == only
+            out.append(f"{line}\t{value if mine else 'T'}")
     plain = path.with_name("topbot.annot.tsv")
     plain.write_text("\n".join(out) + "\n")
     return plain
 
 
-def test_a_version_2_topbot_b_is_a_stop_when_the_run_uses_it(
+def test_a_version_2_topbot_b_row_that_the_run_uses_is_a_stop(
     inputs: dict[str, Path],
 ) -> None:
     # Arrange
@@ -2096,6 +2100,21 @@ def test_a_version_2_topbot_b_is_a_stop_when_the_run_uses_it(
     assert "topbot.annot.tsv" in message
     assert "topbot" in message
     assert "rs1" in message
+
+
+def test_a_version_2_topbot_b_row_outside_the_regions_is_not_a_stop(
+    inputs: dict[str, Path],
+) -> None:
+    # Arrange: rs120 is at 120 kb, outside the region
+    v2 = write_v2_annotation(inputs["annot"].with_suffix(".gz"), v2_chip_rows([]))
+    path = add_topbot_column(v2, "B", only="rs120")
+
+    # Act
+    markers, _ = array_annotation(path, "CEU", regions={"1": [(1, 50000)]})
+
+    # Assert
+    assert "rs120" not in markers.frame["id"].to_list()
+    assert markers.frame.height == 50
 
 
 def test_a_version_2_topbot_t_is_not_a_stop(inputs: dict[str, Path]) -> None:

@@ -175,7 +175,6 @@ def v2_array_annotation(
             "`linkdatagen annot convert-legacy`, or use --vcf"
         )
     check_array_population(pop, header.populations)
-    reject_bottom_strand(path, markers.frame)
     # Only a file that `annot from-manifest` wrote (it has `##manifest`) keeps names
     # other than `rs123`; every other file, `annot convert-legacy` output included,
     # follows r997's rs-only rule.
@@ -195,7 +194,9 @@ def v2_array_annotation(
     in_run = in_regions(frame, regions) if regions else frame
     # The range check reads the stored frequencies of every row a run can use, so its
     # message quotes the file and does not depend on `min_maf` or `max_maf`.
-    check_frequency_range(on_chromosomes(in_run, AUTOSOMES_AND_X), pop)
+    used = on_chromosomes(in_run, AUTOSOMES_AND_X)
+    reject_bottom_strand(path, used)
+    check_frequency_range(used, pop)
     converted = allele_a_frequencies(markers.with_frame(frame), header)
     positions = position_table(filter_maf(converted.frame, pop, min_maf, max_maf))
     if regions:

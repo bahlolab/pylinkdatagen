@@ -27,6 +27,7 @@ REF_ONLY_ALTS = frozenset({"<NON_REF>", "<*>", "*", "."})
 # Reference-only ALTs only a gVCF writes. Header lines do not mark a gVCF, because
 # joint-called variant-only VCFs from GATK and `bcftools call` keep them.
 GVCF_ALTS = frozenset({"<NON_REF>", "<*>"})
+DNA_BASES = frozenset("ACGT")
 SYMBOLIC_DELETIONS = ("<DEL", "<CN0>")
 # Non-PASS FILTER values that still mean a valid call (DeepVariant hom-ref).
 PASSING_FILTERS = frozenset({"RefCall"})
@@ -405,9 +406,13 @@ def is_single_base_ref_record(variant: Variant) -> bool:
     """Whether a record covers one base and has no ALT allele with a base.
 
     The ALT is absent, `.`, `*`, `<NON_REF>` or `<*>`. A reference block that spans
-    more than one base is not one.
+    more than one base is not one. Neither is a gVCF record whose REF is not a base
+    (`bcftools merge -g` writes `N` without a FASTA): it says nothing about the
+    reference, so it is called as a block and not compared.
     """
-    return len(variant.REF) == 1 and variant.end == variant.POS
+    if len(variant.REF) != 1 or variant.end != variant.POS:
+        return False
+    return variant.REF.upper() in DNA_BASES or GVCF_ALTS.isdisjoint(variant.ALT)
 
 
 def ref_only_calls(

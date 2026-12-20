@@ -114,7 +114,7 @@ The run stops if the contig lengths in the VCF header belong to another build, o
 | The VCF comes from a plink2 export made with `--fa` | The contig lengths in the header come from the FASTA file, so the build check does not test the `.bim` positions. Check that nearly all placed variants are "changed" or "validated" in the plink2 log. |
 | Far fewer than 1% differ | This is normal. |
 
-Do not lift calls over to another build. Raise `--max-ref-mismatch` only if you know the reason for the differences and the build is correct. A higher limit does not repair a wrong REF allele: the run never calls such a record, so those sites are lost.
+Do not lift calls over to another build. Raise `--max-ref-mismatch` only if you know the reason for the differences and the build is correct. A higher limit does not repair a wrong REF allele: the run never calls such a record, so those sites are lost. The calls that remain can still be wrong when the alleles are on the other strand or the build differs.
 
 If `run.json` lists a file in `vcf.unknown_build_files`, look at its contig lengths with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 has 248,956,422 bases in GRCh38 and 249,250,621 in GRCh37.
 

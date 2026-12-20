@@ -167,7 +167,8 @@ def test_warning_form_of_the_ref_message_keeps_the_note_next_to_the_limit() -> N
     message = str(caught[0].message)
     assert "more than 1.0% (not enforced below 1000 records). If the VCF" in message
     assert message.index("not enforced") < message.index("PLINK data")
-    assert "never calls a record with a wrong REF and those sites are lost" in message
+    assert "never calls a record with a wrong REF, so those sites are lost" in message
+    assert "the calls that remain can still be wrong" in message
     assert "no ALT" not in message
 
 

@@ -47,8 +47,9 @@ Phase3Deletions = Annotated[
     bool,
     typer.Option(
         help="Read --panel-vcf deletions as 1000 Genomes phase 3 writes them: "
-        "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and a "
-        "deletion without END ends at POS + |SVLEN|.",
+        "<CN0> and <DEL> alleles are deletions whatever their SVTYPE, and one "
+        "without END ends at POS + |SVLEN|. A <DEL> with SVTYPE=DEL and no END "
+        "ends there without this option.",
     ),
 ]
 

@@ -2,8 +2,10 @@
 
 Rules: (1) another SNV at the same position, (2) an indel, MNP or SV there, (3) a
 short deletion, MNP or SVTYPE=DEL span with AF >= `min_af` covering the site. With
-`phase3_deletions`, `<CN0>` and `<DEL*>` alleles are deletions and SVLEN stands in for
-END; off by default because other callers write `<CN0>` as total copy number.
+a `<DEL>` allele with SVTYPE=DEL and no END ends at POS + |SVLEN|. With
+`phase3_deletions`, `<CN0>` and `<DEL*>` alleles are also deletions whatever their
+SVTYPE, and SVLEN stands in for a missing END for each of them; off by default because
+other callers write `<CN0>` as total copy number.
 """
 
 import math
@@ -63,14 +65,14 @@ def allele_length(value: object, index: int, n_alts: int) -> int | None:
     return int(abs(length)) if math.isfinite(length) and length.is_integer() else None
 
 
-def read_panel_file(path: Path, read_svlen: bool = False) -> pl.DataFrame:
-    """One panel VCF/BCF as one row per ALT, `svlen` null unless `read_svlen`."""
+def read_panel_file(path: Path) -> pl.DataFrame:
+    """One panel VCF/BCF as one row per ALT, `svlen` the |SVLEN| of that ALT."""
     columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
     with closing(VCF(str(path), lazy=True, threads=2)) as vcf:
         for variant in vcf:
             info = variant.INFO
             af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
-            svlen = info.get("SVLEN") if read_svlen else None
+            svlen = info.get("SVLEN")
             n_alts = len(variant.ALT)
             for index, alt in enumerate(variant.ALT):
                 columns["chrom"].append(variant.CHROM)
@@ -84,9 +86,9 @@ def read_panel_file(path: Path, read_svlen: bool = False) -> pl.DataFrame:
     return pl.DataFrame(columns, schema=RECORD_SCHEMA)
 
 
-def read_panel_records(paths: Sequence[Path], read_svlen: bool = False) -> pl.DataFrame:
+def read_panel_records(paths: Sequence[Path]) -> pl.DataFrame:
     """Stack panel files as chrom (bare names), pos, ref, alt, svtype, end, af, svlen."""
-    records = pl.concat([read_panel_file(p, read_svlen) for p in paths], how="vertical")
+    records = pl.concat([read_panel_file(p) for p in paths], how="vertical")
     return records.with_columns(bare_chroms(pl.col("chrom")))
 
 
@@ -117,13 +119,18 @@ def deletion_spans(
     symbolic = pl.col("alt").str.starts_with("<")
     deletion = pl.col("svtype") == "DEL"
     end = pl.col("end")
+    from_svlen = pl.col("pos") + pl.col("svlen")
+    # A <DEL> without END (VCF 4.4 may omit it) ends at POS + |SVLEN|.
+    end = pl.coalesce(
+        end, pl.when(pl.col("alt").str.starts_with("<DEL")).then(from_svlen)
+    )
     if phase3_deletions:
         deletion = (
             deletion
             | pl.col("alt").str.starts_with("<DEL")
             | (pl.col("alt") == "<CN0>")
         )
-        end = pl.coalesce(end, pl.col("pos") + pl.col("svlen"))
+        end = pl.coalesce(pl.col("end"), from_svlen)
     stop = (
         pl.when(symbolic & deletion)
         .then(end)

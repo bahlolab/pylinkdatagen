@@ -667,7 +667,9 @@ def test_population_tests_note_names_an_individual_with_low_coverage() -> None:
     )
 
     # Assert: the founders are fine, so only the child is named.
-    assert note == "low call coverage (0.30 in F C1)"
+    assert note is not None
+    assert note.text == "low call coverage (0.30 in F C1)"
+    assert note.individuals == 1
     assert plain is None
 
 
@@ -689,6 +691,29 @@ def test_population_tests_note_is_empty_when_every_individual_is_covered() -> No
 
     # Assert
     assert note is None
+
+
+def test_population_tests_note_measures_x_sites_when_there_is_no_autosome() -> None:
+    # Arrange: ten X sites, a founder called at all of them and a child at two.
+    markers = small_markers(["X"] * 10, {"CEU": [0.5] * 10})
+    rows = [[0, 1]] * 2 + [[0, MISSING]] * 8
+    genotypes = small_genotypes(rows)
+    people = (individual("F", "P1", "1", 0), individual("F", "C1", "1", 1))
+    asked = RunConfig(
+        ped=Path("x"),
+        vcfs=(),
+        annotation=Path("x"),
+        pop="CEU",
+        pop_het_test=PopHetMode.SUMMARY,
+    )
+
+    # Act
+    note = population_test_note(markers, genotypes, people, 10, asked, autosomal=False)
+
+    # Assert
+    assert note is not None
+    assert note.text == "low call coverage (0.20 in F C1)"
+    assert note.individuals == 1
 
 
 def test_population_tests_note_is_empty_without_autosomal_sites(
@@ -714,7 +739,7 @@ def test_population_test_warning_names_a_variant_only_vcf_for_vcf_runs() -> None
     note = "low call coverage (0.30 in F C1; 0.35 in F C2)"
 
     # Act
-    text = population_test_warning(note, True, 3)
+    text = population_test_warning(note, 2, True, 3)
 
     # Assert
     assert note in text
@@ -726,7 +751,7 @@ def test_population_test_warning_blames_a_poor_sample_when_few_are_named() -> No
     note = "low call coverage (0.30 in F C1)"
 
     # Act
-    text = population_test_warning(note, True, 10)
+    text = population_test_warning(note, 1, True, 10)
 
     # Assert
     assert "VCF" not in text
@@ -737,7 +762,7 @@ def test_population_test_warning_does_not_blame_a_vcf_for_finalreport_runs() -> 
     note = "low call coverage (0.30 in F C1)"
 
     # Act
-    text = population_test_warning(note, False)
+    text = population_test_warning(note, 1, False)
 
     # Assert
     assert note in text

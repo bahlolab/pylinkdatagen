@@ -12,6 +12,7 @@ from pylinkdatagen.resources.build import build_annotation
 from pylinkdatagen.resources.panel import (
     RECORD_SCHEMA,
     allele_frequency,
+    allele_length,
     panel_exclusions,
     read_panel_records,
     same_position_conflicts,
@@ -456,3 +457,29 @@ def test_annot_build_with_phase3_deletions_records_it_in_the_header(
     assert header == [
         "##panel_filter=conflicts_removed; min_span_af=0.01; phase3_deletions\n"
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "index", "n_alts", "expected"),
+    [
+        (-300, 0, 1, 300),
+        (300.0, 0, 1, 300),
+        ((-300, -50), 1, 2, 50),
+        (300, 0, 2, None),
+        (1.5, 0, 1, None),
+        (float("inf"), 0, 1, None),
+        (float("nan"), 0, 1, None),
+        ((-300,), 1, 2, None),
+        (None, 0, 1, None),
+    ],
+)
+def test_allele_length_accepts_only_whole_finite_lengths(
+    value: object, index: int, n_alts: int, expected: int | None
+) -> None:
+    # Arrange: the parameters hold the INFO value as cyvcf2 returns it.
+
+    # Act
+    length = allele_length(value, index, n_alts)
+
+    # Assert
+    assert length == expected

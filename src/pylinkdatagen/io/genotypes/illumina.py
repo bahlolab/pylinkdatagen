@@ -18,6 +18,7 @@ import polars as pl
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.compressed import open_text
 from pylinkdatagen.model import AlleleCalls, CallTallies, SampleMap
+from pylinkdatagen.resources.panel import BASES
 
 SNP_COLUMN = "SNP Name"
 SAMPLE_COLUMN = "Sample ID"
@@ -32,6 +33,11 @@ FALLBACK_COLUMNS = (1, 3, 4)
 RS_ID = re.compile(r"rs\d+")
 
 
+def is_base_call(pair: str) -> bool:
+    """True for a call of two bases (A, C, G or T); a blank or `--` call is not."""
+    return len(pair) == 2 and all(base in BASES for base in pair)
+
+
 @dataclass(frozen=True)
 class FinalReport:
     """One sample's calls, by SNP, with r997's counts over the rows kept."""
@@ -42,6 +48,12 @@ class FinalReport:
     het: int
     miss: int
     indels: frozenset[str] = frozenset()  # left out of `calls`
+    via_alias: int = 0
+    """Markers whose call came from a row under an alias name."""
+    alias_with_kept: int = 0
+    """Markers reported under the kept name and under at least one alias."""
+    alias_conflicts: int = 0
+    """Markers whose kept-name call and alias call differ; the call is set missing."""
 
 
 def final_report_path(call_dir: str, entry: str | int) -> Path:
@@ -88,6 +100,59 @@ class _Calls:
     hom: int = 0
     het: int = 0
     miss: int = 0
+    alias_rows: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    via_alias: int = 0
+    alias_with_kept: int = 0
+    alias_conflicts: int = 0
+
+    def add_alias(self, marker: str, a1: str, a2: str) -> None:
+        """Hold a row named by an alias of `marker` until the whole sample is read."""
+        self.alias_rows.setdefault(marker, []).append((a1, a2))
+
+    def replace_call(self, snp: str, a1: str, a2: str) -> None:
+        """Replace the call of `snp` by `a1 a2`, moving its hom, het and miss tallies."""
+        old = self.calls[snp]
+        first, second = old[:1], old[1:]
+        self.miss -= old == "--"
+        self.hom -= first != "-" and first == second
+        self.het -= first != second
+        self.calls[snp] = a1 + a2
+        self.miss += a1 + a2 == "--"
+        self.hom += a1 != "-" and a1 == a2
+        self.het += a1 != a2
+
+    def resolve_aliases(self) -> None:
+        """Give each marker the call of its kept name, else of its alias.
+
+        A no-call (anything that is not two bases) under one name gives way to a
+        real call under another. Two real calls with different alleles are a
+        conflict, and the call is set missing. The counters are per marker.
+        """
+        for marker, rows in self.alias_rows.items():
+            if marker in self.indels:
+                continue
+            had_kept = marker in self.calls
+            current = self.calls.get(marker)
+            from_alias = conflicted = False
+            for a1, a2 in rows:
+                pair = a1 + a2
+                if "I" in pair or "D" in pair:
+                    self.add(marker, a1, a2)
+                    break
+                if current is None:
+                    self.add(marker, a1, a2)
+                    current, from_alias = pair, True
+                elif conflicted or not is_base_call(pair):
+                    continue
+                elif not is_base_call(current):
+                    self.replace_call(marker, a1, a2)
+                    current, from_alias = pair, True
+                elif "".join(sorted(pair)) != "".join(sorted(current)):
+                    self.replace_call(marker, "-", "-")
+                    current, conflicted = "--", True
+            self.via_alias += from_alias
+            self.alias_with_kept += had_kept
+            self.alias_conflicts += conflicted
 
     def add(self, snp: str, a1: str, a2: str) -> bool:
         """Add one row. False when the SNP was already seen (call or indel)."""
@@ -104,8 +169,17 @@ class _Calls:
         return not repeated
 
     def freeze(self) -> FinalReport:
+        self.resolve_aliases()
         return FinalReport(
-            self.calls, self.rows, self.hom, self.het, self.miss, frozenset(self.indels)
+            self.calls,
+            self.rows,
+            self.hom,
+            self.het,
+            self.miss,
+            frozenset(self.indels),
+            self.via_alias,
+            self.alias_with_kept,
+            self.alias_conflicts,
         )
 
 
@@ -133,11 +207,14 @@ def parse_final_report(
     reference: Mapping[str, tuple[str, int | None]] | None = None,
     by_sample: bool = True,
     pass_through: Collection[str] | None = None,
+    aliases: Mapping[str, str] | None = None,
 ) -> ParsedFinalReport:
     """Read a FinalReport once, keeping non-indel SNPs named `rs123` or in `pass_through`.
 
     Samples are told apart by `Sample ID` (else one sample named from the file).
     `pass_through` (version-2 annotation IDs, None for legacy) keeps e.g. GSA probes.
+    `aliases` maps other probe names to the marker they stand for; a row under an alias
+    name counts as a row of that marker (the names must also be in `pass_through`).
     """
     parsed = ParsedFinalReport({}, ())
     sample_default = name_from_file(path)
@@ -202,9 +279,12 @@ def parse_final_report(
                     parsed.skipped.add(snp)
                 continue
             first = sample if first is None else first
+            marker = aliases.get(snp) if aliases else None
             if compare and reference is not None and sample == first:
-                compare_position(parsed, reference, snp, fields, place)
-            if kept:
+                compare_position(parsed, reference, marker or snp, fields, place)
+            if kept and marker is not None:
+                accumulated[sample].add_alias(marker, fields[a1_col], fields[a2_col])
+            elif kept:
                 new = accumulated[sample].add(snp, fields[a1_col], fields[a2_col])
                 if by_sample and not new:
                     raise InputError(

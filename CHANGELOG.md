@@ -6,6 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
+- `annot from-manifest` keeps the probe names that it drops as copies of another marker at the same position and alleles in a new `aliases` column of the annotation, and counts them in its report (`union.alias_names`). `linkdatagen run --finalreport` reads a row under an alias name as a row of its marker, so a family typed on several chip versions keeps one marker per site, and `run.json` counts these rows in `finalreport.rows_read_through_alias`, `finalreport.alias_rows_with_kept_name` and `finalreport.alias_conflicts` (#211).
 - A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
 - The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
 - The testing page reports how the VCF readers of r997 and of `linkdatagen` compare on the same hg19 calls of the 1000 Genomes CEU trio. The two readers give the same genotype at 99.0% to 99.6% of the markers and different genotypes at none. (#202)
@@ -19,6 +20,8 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
+- A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
+- With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).
 - `linkdatagen run --finalreport` now stops on a version-2 array annotation with `topbot` = `B` and on a legacy Illumina annotation row that is shorter than the first data row (the message names the file and line). A legacy annotation with `#` lines before its header is now read correctly (#210).
 - With `--finalreport`, `--regions` now drops annotation rows before a repeated marker keeps its last row, as r997 does, so the last row inside the regions is used. On both routes the frequency range check and the stop on an emptied annotation look only at rows on chromosomes 1 to 22 and X inside `--regions`; on the `--finalreport` route they still include the X pseudoautosomal rows. On the `--vcf` route the X pseudoautosomal rows are now dropped before `--min-maf` and `--max-maf` act, so `markers.pseudoautosomal_dropped` in `run.json` can be larger with those options, and a frequency out of range on a pseudoautosomal row no longer stops the run. The run settings reject a `min_maf` or `max_maf` outside 0 to 0.5 or a minimum above the maximum (#198).
 - `linkdatagen run` no longer writes the per-chromosome MERLIN files of a chromosome with no selected marker, for example `merlin_23_<stem>.in` when `--regions` names X and no X marker is selected. MERLIN could only stop on them. A rerun into an existing folder removes the earlier per-chromosome input files of a chromosome that the run is asked for and does not write. The run prints one warning that names the chromosomes left out (#196).

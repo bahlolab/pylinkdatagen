@@ -2,8 +2,10 @@ name: Release
 
 # A pushed tag v<version> drafts the release page. The job makes sure that
 # pyproject.toml and CHANGELOG.md name the version, builds the package, and uses the
-# section of CHANGELOG.md for that version as the notes. A person adds the annotation
-# files to the draft and publishes it.
+# section of CHANGELOG.md for that version as the notes. It then copies the annotation
+# files and their .sha256 files from the latest published release to the draft, after
+# it checks their SHA-256. If an annotation changed in this release, upload its new
+# build over the copy with `gh release upload <tag> <files> --clobber`, then publish.
 on:
   push:
     tags: ["v*"]
@@ -13,11 +15,13 @@ permissions: {}
 jobs:
   draft:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
       TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -43,9 +47,24 @@ jobs:
               echo "CHANGELOG.md has no section for ${TAG#v}" >&2
               exit 1
           fi
-      - name: Draft the release
+      - name: Find the latest published release
+        id: previous
+        run: |
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases \
+              --limit 1 --json tagName --jq '.[0].tagName // ""')
+          echo "tag=$previous" >> "$GITHUB_OUTPUT"
+      - name: Download and check its annotation files
+        if: steps.previous.outputs.tag != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.previous.outputs.tag }}
+        run: |
+          gh release download "$PREVIOUS" --dir assets
+          cd assets
+          sha256sum --strict -c ./*.sha256
+      - name: Draft the release
         run: >-
           gh release create "$TAG" --draft --verify-tag
           --title "pylinkdatagen ${TAG#v}" --notes-file notes.md
+      - name: Copy the annotation files to the draft
+        if: steps.previous.outputs.tag != ''
+        run: gh release upload "$TAG" assets/*

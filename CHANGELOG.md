@@ -21,6 +21,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
+- The option tables on the command pages now show `<CN0>`, `<DEL>` and `<NON_REF>` in help text as text. Before, the browser read them as HTML tags, so `--phase3-deletions` lost `<CN0>` and `<DEL>` struck through the rest of its cell (#PR).
 - A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
 - With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).
 - `linkdatagen run --finalreport` now stops on a version-2 array annotation with `topbot` = `B` and on a legacy Illumina annotation row that is shorter than the first data row (the message names the file and line). A legacy annotation with `#` lines before its header is now read correctly (#210).

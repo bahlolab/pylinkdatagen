@@ -83,7 +83,9 @@ jobs:
       # A rerun, for example after the tag moved, finds the draft. It writes the notes
       # again from CHANGELOG.md, so correct the notes there and not on the draft. It
       # uploads only the files that the draft does not hold whole, so a new build that
-      # a person uploaded stays. A published release is never changed.
+      # a person uploaded stays. A copied file that a person deleted from the draft
+      # comes back, so check the files of the draft after a rerun. A published
+      # release is never changed.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}

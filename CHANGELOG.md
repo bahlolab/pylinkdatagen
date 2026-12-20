@@ -6,6 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
+- `annot from-manifest` keeps the probe names that it drops as copies of another marker at the same position and alleles in a new `aliases` column of the annotation, and counts them in its report (`union.alias_names`). `linkdatagen run --finalreport` reads a row under an alias name as a row of its marker, so a family typed on several chip versions keeps one marker per site, and `run.json` counts these rows in `finalreport.rows_read_through_alias`, `finalreport.alias_rows_with_kept_name` and `finalreport.alias_conflicts` (#211).
 - A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
 - The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
 - The testing page reports how the VCF readers of r997 and of `linkdatagen` compare on the same hg19 calls of the 1000 Genomes CEU trio. The two readers give the same genotype at 99.0% to 99.6% of the markers and different genotypes at none. (#202)

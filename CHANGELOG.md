@@ -21,8 +21,8 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
-- `linkdatagen run` compares the number of records that it reads on each contig of an indexed VCF or BCF with the count that the index holds, and stops when they differ. An old index that gives the right first record but other records later, which the run read before with no message, now stops it (#215).
-- In a panel record with several ALT alleles, a single `INFO/SVLEN` value now gives the length of its one symbolic allele, such as `<DEL>`, when the record has no `INFO/END`. Before, the value was not used. On the 1000 Genomes panels of the releases, every such record has `END`, so the annotations do not change (#215).
+- `linkdatagen run` compares the number of records that it reads on each contig of an indexed VCF or BCF with the count that the index holds, and stops when they differ. An old index that gives the right first record but other records later, which the run read before with no message, now stops it (#216).
+- In a panel record with several ALT alleles, a single `INFO/SVLEN` value now gives the length of its one symbolic allele, such as `<DEL>`, when the record has no `INFO/END`. Before, the value was not used. On the 1000 Genomes panels of the releases, every such record has `END`, so the annotations do not change (#216).
 - The option tables on the command pages now show `<CN0>`, `<DEL>` and `<NON_REF>` in help text as text. Before, the browser read them as HTML tags, so `--phase3-deletions` lost `<CN0>` and `<DEL>` struck through the rest of its cell (#213).
 - A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
 - With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).

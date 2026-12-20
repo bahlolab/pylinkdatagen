@@ -75,8 +75,8 @@ version_scheme = "pep440"
 version_provider = "uv"
 # CHANGELOG.md is written by hand (see AGENTS.md), so a bump must not rewrite it.
 update_changelog_on_bump = false
-# The lines that name the current release, as `file:regex`. `scripts/release.py bump`
-# runs `cz bump --files-only`, which rewrites the version on the matching lines only.
+# The lines that name the current release, as `file:regex`. `uv run cz bump
+# --files-only <version>` rewrites the version on the matching lines only.
 version_files = [
     "CITATION.cff:^version",
     "README.md:^\\*\\*Status:\\*\\* version",

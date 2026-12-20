@@ -141,3 +141,21 @@ def test_the_version_lines_of_the_repository_name_its_version() -> None:
 
     # Assert
     assert stale == []
+
+
+@pytest.mark.parametrize(
+    ("version", "date"), [("0.3", "2026-02-03"), ("0.3.0", "3 Feb")]
+)
+def test_prepare_stops_on_a_bad_version_or_date_before_it_edits(
+    tmp_path: Path, version: str, date: str
+) -> None:
+    # Arrange
+    root = write_project(tmp_path, "0.2.0", "0.2.0", "2026-02-03", "0.2.0")
+    before = {p.name: p.read_text() for p in root.iterdir()}
+
+    # Act
+    with pytest.raises(release.ReleaseError, match="is not"):
+        release.prepare(root, version, date)
+
+    # Assert
+    assert {p.name: p.read_text() for p in root.iterdir()} == before

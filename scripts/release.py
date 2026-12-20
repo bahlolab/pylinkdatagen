@@ -143,6 +143,10 @@ def check(root: Path, tag: str) -> None:
 
 def prepare(root: Path, version: str, date: str) -> None:
     """Set the version everywhere, rename the changelog heading, set the date."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ReleaseError(f"version {version!r} is not <major>.<minor>.<patch>")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise ReleaseError(f"date {date!r} is not YYYY-MM-DD")
     changelog = root / "CHANGELOG.md"
     citation = root / "CITATION.cff"
     # Both edits are checked before cz changes any file.

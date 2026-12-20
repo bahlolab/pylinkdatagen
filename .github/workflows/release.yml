@@ -1,0 +1,37 @@
+name: Release
+
+# A pushed tag v<version> drafts the release page. The job makes sure that the version
+# files agree with the tag, builds the package, and writes the notes from the section of
+# CHANGELOG.md for that version. A person adds the annotation files to the draft and
+# publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the release files against the tag
+        run: uv run --no-project scripts/release.py check --tag "$TAG"
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: Write the release notes
+        run: uv run --no-project scripts/release.py notes "$TAG" > notes.md
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$TAG" --draft --verify-tag
+          --title "pylinkdatagen ${TAG#v}" --notes-file notes.md

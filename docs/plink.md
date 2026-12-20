@@ -6,7 +6,7 @@ If your array data are PLINK files (`.bed`, `.bim` and `.fam`), export them to a
 
 By default, PLINK 1.9 and plink2 write allele A2, usually the major allele, as REF in a VCF. This is often not the reference allele. The run compares REF with the annotation and stops if more than 1% of the records differ. With fewer than 1,000 records, it only warns.
 
-Do not raise `--max-ref-mismatch` for a PLINK export. The run then accepts the wrong REF alleles and gives wrong genotypes.
+Do not raise `--max-ref-mismatch` for a PLINK export. The run never calls a record whose REF differs from the annotation, so a higher limit does not repair the data. It lets the run go on after it has lost those sites. The calls that remain can still be wrong, because the run cannot detect an A/T or C/G SNP on the other strand. Fix the export instead.
 
 ## Steps
 
@@ -31,8 +31,9 @@ plink2 --bfile data \
     --out data
 ```
 
-- `--ref-from-fa force` sets REF from the FASTA file. It does not change the strand. plink2 prints how many variants it changed and validated.
-- `--output-chr chrM` writes names such as `chr1`, for a FASTA file with `chr` names. If your FASTA file has no `chr` prefix, use `--output-chr MT`.
+- `--ref-from-fa force` sets REF from the FASTA file. It does not change the strand. plink2 prints how many variants it changed and validated. Nearly all placed variants must be "changed" or "validated" in the plink2 log. A low total means that the alleles are on another strand or another build.
+- With `--fa`, plink2 takes the contig lengths in the VCF header from the FASTA file and not from your `.bim` file. The contig-length check of the run therefore tests the FASTA file, and it cannot show that the `.bim` positions are on another build. Use the plink2 log for that.
+- `--output-chr chrM` writes names such as `chr1`, for a FASTA file with `chr` names. If your FASTA file has no `chr` prefix, use `--output-chr MT`. The run also reads the numeric codes `23` and `chr23` as X, but the named forms `X` and `chrX` are clearer.
 - `id-paste=iid` names each sample by its individual ID. If an ID occurs in more than one family, remove this option. plink2 then names the samples `FID_IID`.
 
 If you have only a VCF that PLINK wrote, ask for the original PLINK files. Do not repair REF with `bcftools +fixref`. With bcftools 1.25, `+fixref -m flip` writes wrong genotypes on X if all samples are male, and shows no error.

@@ -14,12 +14,14 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Changed
 
+- `annot build` and `annot from-manifest` now read the length of a `<DEL>` allele with `SVTYPE=DEL` and no `INFO/END` from `INFO/SVLEN` without `--phase3-deletions`, so the panel filter drops the sites such a deletion covers. A record with `END` is read as before; `--phase3-deletions` still adds the `<CN0>` alleles and the `<DEL>` alleles without `SVTYPE=DEL` (#213).
 - `linkdatagen run` reads VCF records faster: the read of a trio VCF at whole-genome density takes about one third of the time (2.1 to 2.9 times faster in a test with 323,000 records), and the output is unchanged (#212).
 - `--freq` writes `alleleFreqs.txt` faster and with less memory on large runs, and `run.json` records whether `--freq` was given in the new field `founder_frequencies`. The output is unchanged (#205).
 - The tutorial downloads the annotation with `curl` from the plain release links. The route with an access token is gone, because the repository is public.
 
 ### Fixed
 
+- The option tables on the command pages now show `<CN0>`, `<DEL>` and `<NON_REF>` in help text as text. Before, the browser read them as HTML tags, so `--phase3-deletions` lost `<CN0>` and `<DEL>` struck through the rest of its cell (#213).
 - A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
 - With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).
 - `linkdatagen run --finalreport` now stops on a version-2 array annotation with `topbot` = `B` and on a legacy Illumina annotation row that is shorter than the first data row (the message names the file and line). A legacy annotation with `#` lines before its header is now read correctly (#210).

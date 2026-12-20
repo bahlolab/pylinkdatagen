@@ -112,15 +112,15 @@ copy-number records with several alleles, an END-less deletion with SVLEN, and a
 copy-number record whose one SVLEN cannot say which ALT it belongs to."""
 
 
-def phase3_records(tmp_path: Path, read_svlen: bool) -> pl.DataFrame:
+def phase3_records(tmp_path: Path) -> pl.DataFrame:
     vcf = tmp_path / "phase3.vcf"
     vcf.write_text(PHASE3_STYLE)
-    return read_panel_records([vcf], read_svlen=read_svlen)
+    return read_panel_records([vcf])
 
 
 def test_read_panel_records_keeps_end_as_written(tmp_path: Path) -> None:
     # Act
-    records = phase3_records(tmp_path, read_svlen=True)
+    records = phase3_records(tmp_path)
 
     # Assert
     ends = dict(zip(records["pos"], records["end"], strict=True))
@@ -131,7 +131,7 @@ def test_read_panel_records_keeps_end_as_written(tmp_path: Path) -> None:
 
 def test_read_panel_records_gives_each_alt_its_svlen(tmp_path: Path) -> None:
     # Act
-    records = phase3_records(tmp_path, read_svlen=True)
+    records = phase3_records(tmp_path)
 
     # Assert
     lengths = records.select("pos", "alt", "svlen").rows()
@@ -143,21 +143,13 @@ def test_read_panel_records_ignores_a_scalar_svlen_on_several_alts(
     tmp_path: Path,
 ) -> None:
     # Act
-    records = phase3_records(tmp_path, read_svlen=True)
+    records = phase3_records(tmp_path)
 
     # Assert
     assert records.filter(pl.col("pos") == 1100)["svlen"].to_list() == [None, None]
 
 
-def test_read_panel_records_skips_svlen_by_default(tmp_path: Path) -> None:
-    # Act
-    records = phase3_records(tmp_path, read_svlen=False)
-
-    # Assert
-    assert records["svlen"].null_count() == records.height
-
-
-def test_read_panel_records_by_default_accepts_an_unparseable_svlen(
+def test_read_panel_records_accepts_an_unparseable_svlen(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -173,12 +165,11 @@ def test_read_panel_records_by_default_accepts_an_unparseable_svlen(
     )
 
     # Act
-    default = read_panel_records([vcf])
-    phase3 = read_panel_records([vcf], read_svlen=True)
+    records = read_panel_records([vcf])
 
     # Assert
-    assert default["end"].to_list() == [50]
-    assert phase3["svlen"].to_list() == [None]
+    assert records["end"].to_list() == [50]
+    assert records["svlen"].to_list() == [None]
 
 
 # <CN0> DEL, the <CN0> allele of a CNV, and a <DEL> with only SVLEN; then a gap,
@@ -197,7 +188,7 @@ def test_spanning_conflicts_with_phase3_deletions_follow_cn0_alleles(
     tmp_path: Path,
 ) -> None:
     # Arrange: without the SVLEN-only deletion at 700.
-    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("pos") != 700)
+    records = phase3_records(tmp_path).filter(pl.col("pos") != 700)
 
     # Act
     conflicts = spanning_conflicts(
@@ -212,7 +203,7 @@ def test_spanning_conflicts_with_phase3_deletions_end_at_svlen_without_end(
     tmp_path: Path,
 ) -> None:
     # Arrange: only the records without END (and 1100's scalar SVLEN is unused).
-    records = phase3_records(tmp_path, read_svlen=True).filter(pl.col("end").is_null())
+    records = phase3_records(tmp_path).filter(pl.col("end").is_null())
 
     # Act
     conflicts = spanning_conflicts(
@@ -227,7 +218,7 @@ def test_spanning_conflicts_with_phase3_deletions_cover_only_deletions(
     tmp_path: Path,
 ) -> None:
     # Arrange
-    records = phase3_records(tmp_path, read_svlen=True)
+    records = phase3_records(tmp_path)
 
     # Act
     conflicts = spanning_conflicts(
@@ -242,7 +233,7 @@ def test_spanning_conflicts_by_default_follow_only_svtype_del_with_end(
     tmp_path: Path,
 ) -> None:
     # Arrange
-    records = phase3_records(tmp_path, read_svlen=False)
+    records = phase3_records(tmp_path)
 
     # Act
     conflicts = spanning_conflicts(phase3_sites(), records, min_af=0.01)
@@ -483,3 +474,54 @@ def test_allele_length_accepts_only_whole_finite_lengths(
 
     # Assert
     assert length == expected
+
+
+def deletion_records(rows: list[tuple]) -> pl.DataFrame:
+    """Panel records of chromosome 22 from (pos, alt, svtype, end, svlen) rows."""
+    return pl.DataFrame(
+        {
+            "chrom": ["22"] * len(rows),
+            "pos": [r[0] for r in rows],
+            "ref": ["A"] * len(rows),
+            "alt": [r[1] for r in rows],
+            "svtype": [r[2] for r in rows],
+            "end": [r[3] for r in rows],
+            "af": [0.2] * len(rows),
+            "svlen": [r[4] for r in rows],
+        },
+        schema=RECORD_SCHEMA,
+    )
+
+
+def sites_at(positions: list[int]) -> pl.DataFrame:
+    return pl.DataFrame({"chrom": ["22"] * len(positions), "pos": positions})
+
+
+def test_spanning_conflicts_by_default_end_a_del_without_end_at_svlen() -> None:
+    # Arrange: a <DEL> with SVLEN only, a <CN0> with SVLEN only, an <INS> with SVLEN.
+    records = deletion_records(
+        [
+            (100, "<DEL>", "DEL", None, 50),
+            (300, "<CN0>", "DEL", None, 50),
+            (500, "<INS>", "INS", None, 50),
+        ]
+    )
+
+    # Act
+    conflicts = spanning_conflicts(
+        records=records, sites=sites_at([120, 150, 151, 320, 520]), min_af=0.01
+    )
+
+    # Assert
+    assert conflicts["pos"].to_list() == [120, 150]
+
+
+def test_spanning_conflicts_by_default_let_end_win_over_svlen() -> None:
+    # Arrange
+    records = deletion_records([(100, "<DEL>", "DEL", 120, 500)])
+
+    # Act
+    conflicts = spanning_conflicts(sites_at([110, 120, 121, 300]), records, 0.01)
+
+    # Assert
+    assert conflicts["pos"].to_list() == [110, 120]

@@ -29,9 +29,18 @@ class IndexContigs:
     """Records on each contig in index order; None where the index has no count."""
 
     def by_name(self, header_contigs: list[str]) -> dict[str, int | None]:
-        """Count by contig name. A BCF index has no names: its order is the header's."""
-        names = self.names if self.names is not None else header_contigs
-        return dict(zip(names, self.counts, strict=False))
+        """Count by contig name, or no counts when the names cannot be matched.
+
+        A BCF index has no names. It holds one count for each contig ID of the
+        header, from 0 to the highest IDX. `header_contigs` (cyvcf2's `seqnames`)
+        leaves out IDs with no contig line, so its order is the index order only
+        when the two have the same length.
+        """
+        if self.names is not None:
+            return dict(zip(self.names, self.counts, strict=True))
+        if len(header_contigs) != len(self.counts):
+            return {}
+        return dict(zip(header_contigs, self.counts, strict=True))
 
 
 class Reader:

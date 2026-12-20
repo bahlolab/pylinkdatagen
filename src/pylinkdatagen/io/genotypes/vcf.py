@@ -826,7 +826,9 @@ def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
         with closing(open_vcf(path)) as plain:
             yield from plain
         return
-    counts = {} if contigs is None else contigs.by_name(list(vcf.seqnames))
+    # Only a BCF index numbers its contigs in header order; see `IndexContigs.by_name`.
+    header = list(vcf.seqnames) if path.suffix == ".bcf" else []
+    counts = {} if contigs is None else contigs.by_name(header)
     yield from contig_records(
         vcf, path, requested_contigs(vcf, chroms, listed), listed, counts
     )

@@ -84,6 +84,40 @@ def test_a_bcf_index_gives_counts_in_header_order(tmp_path: Path) -> None:
     }
 
 
+@needs_bcftools
+def test_a_bcf_index_with_a_gap_in_the_contig_ids_gives_no_counts(
+    tmp_path: Path,
+) -> None:
+    # Arrange: contig IDX 0 and 2, so the index has three slots and two names
+    plain = tmp_path / "gap.vcf"
+    plain.write_text(
+        HEADER.replace(
+            "##contig=<ID=chrM,length=100000>\n",
+            "##contig=<ID=chrM,length=100000,IDX=0>\n",
+        )
+        .replace("##contig=<ID=chr1,length=100000>\n", "")
+        .replace("##contig=<ID=chr2,length=1000>\n", "")
+        .replace(
+            "##contig=<ID=chrX,length=100000>\n",
+            "##contig=<ID=chrX,length=100000,IDX=2>\n",
+        )
+        + record("chrM", 5)
+        + record("chrX", 5)
+        + record("chrX", 9)
+    )
+    path = tmp_path / "gap.bcf"
+    subprocess.run(["bcftools", "view", "-Ob", "-o", str(path), str(plain)], check=True)
+    subprocess.run(["bcftools", "index", "-f", str(path)], check=True)
+
+    # Act
+    contigs = read_index_contigs(Path(f"{path}.csi"))
+
+    # Assert
+    assert contigs is not None
+    assert contigs.counts == [1, 0, 2]
+    assert contigs.by_name(["chrM", "chrX"]) == {}
+
+
 @pytest.mark.parametrize("content", [b"", b"not an index", b"\x1f\x8b\x08\x00"])
 def test_an_unreadable_index_gives_none(tmp_path: Path, content: bytes) -> None:
     # Arrange

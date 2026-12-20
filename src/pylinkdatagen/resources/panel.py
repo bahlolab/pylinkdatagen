@@ -1,8 +1,8 @@
 """Find annotation sites that conflict with other records of the full panel.
 
 Rules: (1) another SNV at the same position, (2) an indel, MNP or SV there, (3) a
-short deletion, MNP or SVTYPE=DEL span with AF >= `min_af` covering the site. With
-a `<DEL>` allele with SVTYPE=DEL and no END ends at POS + |SVLEN|. With
+short deletion, MNP or SVTYPE=DEL span with AF >= `min_af` covering the site. A
+`<DEL>` allele with SVTYPE=DEL and no END ends at POS + |SVLEN|. With
 `phase3_deletions`, `<CN0>` and `<DEL*>` alleles are also deletions whatever their
 SVTYPE, and SVLEN stands in for a missing END for each of them; off by default because
 other callers write `<CN0>` as total copy number.

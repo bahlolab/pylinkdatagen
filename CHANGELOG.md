@@ -2,7 +2,9 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
-## Unreleased
+## 0.3.0 (2026-12-21)
+
+This release reads the probe names of several Global Screening Array versions as one marker, reads VCF files faster, and checks VCF indexes and annotation files more closely. The two GSA annotations gain an `aliases` column. The two genome-wide annotations are the same as in v0.2.0.
 
 ### Added
 

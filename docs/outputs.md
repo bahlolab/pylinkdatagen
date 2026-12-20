@@ -80,7 +80,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `tool` | text | Program name and version, for example `linkdatagen 0.2.0`. |
+| `tool` | text | Program name and version, for example `linkdatagen 0.3.0`. |
 | `annotation` | object | The annotation file and the provenance lines from its header. |
 | `annotation.path` | text | The `--annot` file. |
 | `annotation.linkdatagen_annotation` | text | Annotation format version (`2`). Absent in a `--finalreport` run with an original Illumina annotation, which is not a version-2 file. |

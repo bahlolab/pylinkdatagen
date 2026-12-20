@@ -2081,3 +2081,102 @@ def test_a_right_index_passes_the_count_check(tmp_path: Path, suffix: str) -> No
 
     # Assert: 1:100 and X:50 are annotation sites
     assert report.sites_called == 2
+
+
+@pytest.mark.divergence(43)
+@pytest.mark.parametrize("alt", ["<NON_REF>", "<*>"])
+def test_single_base_gvcf_record_with_a_wrong_ref_is_not_called(
+    tmp_path: Path, alt: str
+) -> None:
+    # Arrange: the site at 100 has REF G; the BP_RESOLUTION record says REF T
+    path = tmp_path / "S1.g.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + f"chr1\t100\t.\tT\t{alt}\t.\t.\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == MISSING
+    assert report.ref_mismatch == 1
+    assert report.ref_only_matched == 0
+
+
+@pytest.mark.parametrize("alt", ["<NON_REF>", "<*>"])
+def test_single_base_gvcf_record_with_a_matching_ref_counts_as_compared(
+    tmp_path: Path, alt: str
+) -> None:
+    # Arrange
+    path = tmp_path / "S1.g.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + f"chr1\t100\t.\tG\t{alt}\t.\t.\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+    assert report.ref_mismatch == 0
+    assert report.ref_only_matched == 1
+
+
+@pytest.mark.parametrize("alt", ["<NON_REF>", "<*>"])
+def test_single_base_gvcf_record_with_ref_n_is_called_and_not_compared(
+    tmp_path: Path, alt: str
+) -> None:
+    # Arrange: `bcftools merge -g` without a FASTA writes REF N at a block split
+    path = tmp_path / "S1.g.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + f"chr1\t100\t.\tN\t{alt}\t.\t.\tEND=100\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == 2
+    assert report.ref_mismatch == 0
+    assert report.ref_only_matched == 0
+
+
+@pytest.mark.divergence(43)
+def test_single_base_record_with_ref_n_and_no_alt_is_still_a_mismatch(
+    tmp_path: Path,
+) -> None:
+    # Arrange: not a gVCF record, so REF N is compared as any other base is
+    path = tmp_path / "S1.vcf"
+    path.write_text(
+        single_sample_header("S1")
+        + "chr1\t100\t.\tN\t.\t.\t.\t.\tGT:DP:GQ\t0/0:30:99\n"
+    )
+
+    # Act
+    genotypes, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert
+    assert genotypes.calls[0, 0] == MISSING
+    assert report.ref_mismatch == 1
+
+
+@pytest.mark.divergence(43)
+@pytest.mark.parametrize("snp_first", [True, False])
+def test_single_base_non_ref_record_keeps_the_snp_call_of_the_same_site(
+    tmp_path: Path, snp_first: bool
+) -> None:
+    # Arrange: `G A,<NON_REF>` split by `bcftools norm -m-` into two records
+    snp = "chr1\t100\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t0/0:30:99\t0/1:30:99"
+    non_ref = "chr1\t100\t.\tG\t<NON_REF>\t50\tPASS\t.\tGT:DP:GQ\t0/0:30:99\t0/0:30:99\t0/1:30:99"
+    path = write_vcf(
+        tmp_path / "split.vcf", [snp, non_ref] if snp_first else [non_ref, snp]
+    )
+
+    # Act
+    genotypes, _ = read_vcf([path], markers(), ["S1", "S2", "S3"], ids())
+
+    # Assert: S1 keeps its SNP call; S3 carries another allele, so it is missing
+    np.testing.assert_array_equal(genotypes.calls[0], [1, 2, MISSING])

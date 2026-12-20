@@ -21,6 +21,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
+- A VCF record of one base whose only ALT alleles are `<NON_REF>` or `<*>` (GATK `-ERC BP_RESOLUTION`, raw `bcftools mpileup`) is now compared with the annotation REF base, as a record with no ALT is, and counts in `vcf.ref_mismatch` or among the records compared. It no longer replaces the SNP call of the same file at the same site, and its carriers of a non-reference allele are set missing (#214).
 - The option tables on the command pages now show `<CN0>`, `<DEL>` and `<NON_REF>` in help text as text. Before, the browser read them as HTML tags, so `--phase3-deletions` lost `<CN0>` and `<DEL>` struck through the rest of its cell (#213).
 - A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
 - With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).

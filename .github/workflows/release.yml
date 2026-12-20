@@ -4,8 +4,9 @@ name: Release
 # pyproject.toml and CHANGELOG.md name the version, builds the package, and uses the
 # section of CHANGELOG.md for that version as the notes. It then copies the annotation
 # files and their .sha256 files from the latest published release to the draft, after
-# it checks their SHA-256. If an annotation changed in this release, upload its new
-# build over the copy with `gh release upload <tag> <files> --clobber`, then publish.
+# it checks their SHA-256. A file that the draft already holds is kept. If an
+# annotation changed in this release, upload its new build over the copy with
+# `gh release upload <tag> <files> --clobber`, then publish.
 on:
   push:
     tags: ["v*"]
@@ -60,11 +61,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ steps.previous.outputs.tag }}
         run: |
-          gh release download "$PREVIOUS" --dir assets
+          gh release download "$PREVIOUS" --dir assets \
+              --pattern '*.tsv.gz' --pattern '*.tsv.gz.sha256'
           cd assets
+          for annotation in *.tsv.gz; do
+              if [ ! -f "$annotation.sha256" ]; then
+                  echo "$PREVIOUS has $annotation but no $annotation.sha256" >&2
+                  exit 1
+              fi
+          done
           sha256sum --strict -c ./*.sha256
-      # A rerun after a failed step finds the draft and uploads the files again. A
-      # published release is never changed.
+      # A rerun finds the draft and uploads only the files that it does not hold yet,
+      # so a new build that a person uploaded stays. A published release is never
+      # changed.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +83,7 @@ jobs:
                   echo "release $TAG is published; the job changes only a draft" >&2
                   exit 1
               fi
-              echo "the draft of $TAG exists; its notes and files are updated"
+              echo "the draft of $TAG exists; its notes are updated"
               gh release edit "$TAG" --notes-file notes.md
           else
               gh release create "$TAG" --draft --verify-tag \
@@ -84,4 +93,13 @@ jobs:
         if: steps.previous.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" assets/* --clobber
+        run: |
+          held=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          for file in assets/*; do
+              name=$(basename "$file")
+              if grep -qxF "$name" <<< "$held"; then
+                  echo "the draft already holds $name; it is kept"
+              else
+                  gh release upload "$TAG" "$file"
+              fi
+          done

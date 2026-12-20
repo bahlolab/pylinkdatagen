@@ -78,9 +78,10 @@ jobs:
               fi
           done
           sha256sum --strict -c ./*.sha256
-      # A rerun finds the draft, keeps its notes, and uploads only the files that it
-      # does not hold whole, so a new build that a person uploaded stays. A published
-      # release is never changed.
+      # A rerun, for example after the tag moved, finds the draft. It writes the notes
+      # again from CHANGELOG.md, so correct the notes there and not on the draft. It
+      # uploads only the files that the draft does not hold whole, so a new build that
+      # a person uploaded stays. A published release is never changed.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,7 +91,8 @@ jobs:
                   echo "release $TAG is published; the job changes only a draft" >&2
                   exit 1
               fi
-              echo "the draft of $TAG exists; its notes are kept"
+              echo "the draft of $TAG exists; its notes are written again"
+              gh release edit "$TAG" --notes-file notes.md
           elif [ "$answer" = "release not found" ]; then
               gh release create "$TAG" --draft --verify-tag \
                   --title "pylinkdatagen ${TAG#v}" --notes-file notes.md

@@ -3,7 +3,7 @@ name: Release
 # A pushed tag v<version> drafts the release page. The job makes sure that
 # pyproject.toml and CHANGELOG.md name the version, builds the package, and uses the
 # section of CHANGELOG.md for that version as the notes. It then copies the annotation
-# files and their .sha256 files from the latest published release to the draft, after
+# files and their .sha256 files from the published release before it to the draft, after
 # it checks their SHA-256. A file that the draft already holds is kept. If an
 # annotation changed in this release, upload its new build over the copy with
 # `gh release upload <tag> <files> --clobber`, then publish.
@@ -52,15 +52,17 @@ jobs:
               echo "CHANGELOG.md has no section for ${TAG#v}" >&2
               exit 1
           fi
-      # GitHub marks one published release as the latest, by default the newest
-      # version, so a fix release on an older line is not the source.
-      - name: Find the latest published release
+      # The source is the newest published release whose version is below the tag,
+      # so a fix release on an older line copies the files of that line.
+      - name: Find the release before the tag
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          previous=$(gh release list --exclude-drafts --json tagName,isLatest \
-              --jq '[.[] | select(.isLatest)][0].tagName // ""')
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases \
+                  --limit 1000 --json tagName --jq '.[].tagName' \
+              | { grep -vxF "$TAG" || true; } | { cat; echo "$TAG"; } | sort -V \
+              | awk -v tag="$TAG" '$0 == tag { print prev; exit } { prev = $0 }')
           echo "tag=$previous" >> "$GITHUB_OUTPUT"
       - name: Download and check its annotation files
         if: steps.previous.outputs.tag != ''

@@ -43,8 +43,8 @@ cp "$dir/in/ceu.ped" "$dir/in/ceu.ws" "$dir/perl/"
     -whichSamplesFile ceu.ws -callFile /in/calls.brlmm -chip 1 -annotDir /in -pop CEU \
     -prog me,pl -binsize 0.3 -MendelErrors removeSNPs -outputDir out > perl.log 2>&1)
 
-uv run --project "$SRC" linkdatagen run --ped "$ped" --vcf "$VCF" --annot "$ANNOT" \
 # --sex-check off keeps the X calls of unknown-sex individuals, as r997 does (divergence 37).
+uv run --project "$SRC" linkdatagen run --ped "$ped" --vcf "$VCF" --annot "$ANNOT" \
     --pop CEU --regions "$REGIONS" --binsize 0.3 --mendel removeSNPs \
     --sex-check off --out "$dir/port"
 

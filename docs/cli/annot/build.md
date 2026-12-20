@@ -14,11 +14,13 @@ A sites table holds only the records that passed its frequency filter. A site ca
 - `same_pos_other`: the panel has an indel, MNP or structural variant at the position, at any frequency.
 - `inside_deletion`: a deletion, MNP or complex record that starts before the site covers it, with an allele frequency of at least `--min-span-af` (0.01 by default).
 
-A `SVTYPE=DEL` record covers the bases up to its `INFO/END`. Other structural variants, such as duplications, inversions and insertions, never cover a site.
+A `SVTYPE=DEL` record covers the bases up to its `INFO/END`, or up to its position plus `INFO/SVLEN` when it is a `<DEL>` allele without `END`. Other structural variants, such as duplications, inversions and insertions, never cover a site.
 
 ### `--phase3-deletions`
 
-Use this option with a 1000 Genomes phase 3 panel. Phase 3 writes some deletions as `<CN0>` alleles inside copy-number records, and the default rule misses them. With this option, every `<CN0>` or `<DEL>` allele is a deletion. If a deletion has no `INFO/END`, the command uses `INFO/SVLEN` for its length. In a record with several ALT alleles, it ignores a single `SVLEN` value.
+Use this option with a 1000 Genomes phase 3 panel. Phase 3 writes some deletions as `<CN0>` alleles inside copy-number records, and the default rule misses them. With this option, every `<CN0>` or `<DEL>` allele is a deletion, whatever its `SVTYPE`, and one without `INFO/END` ends at its position plus `INFO/SVLEN`.
+
+Without this option, a `<DEL>` allele with `SVTYPE=DEL` and no `INFO/END` already ends at its position plus `INFO/SVLEN`, because VCF 4.4 and later panels may leave out `END`. A record with `END` uses `END`. In a record with several ALT alleles, a single `SVLEN` value is ignored in both modes.
 
 Do not use this option with other panels, because other callers use `<CN0>` for the total copy number of a sample.
 

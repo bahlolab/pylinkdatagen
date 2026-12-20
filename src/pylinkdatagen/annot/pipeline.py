@@ -54,7 +54,7 @@ def panel_conflicts(
     return pl.concat(
         panel_exclusions(
             sites,
-            read_panel_records([path], read_svlen=phase3_deletions),
+            read_panel_records([path]),
             min_span_af,
             phase3_deletions,
         )

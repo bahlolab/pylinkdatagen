@@ -83,14 +83,23 @@ def render(path: str, src_uri: str) -> str:
     return "\n".join(lines)
 
 
+CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1|([<>])")
+
+
+def escape_cell(cell: str) -> str:
+    """Escape `|` and, outside code spans, `<` and `>` so they show as text."""
+    angle = {"<": "&lt;", ">": "&gt;"}
+    text = CODE_SPAN.sub(
+        lambda m: angle[m.group(2)] if m.group(2) else m.group(0), cell
+    )
+    return text.replace("|", "\\|")
+
+
 def table(title: str | None, header: list[str], rows: Any) -> list[str]:
     out = [f"**{title}:**", ""] if title else []
     out.append("| " + " | ".join(header) + " |")
     out.append("|" + " --- |" * len(header))
-    out += [
-        "| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |"
-        for row in rows
-    ]
+    out += ["| " + " | ".join(escape_cell(cell) for cell in row) + " |" for row in rows]
     return [*out, ""]
 
 

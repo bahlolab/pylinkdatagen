@@ -20,6 +20,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
+- A VCF record of one base whose only ALT alleles are `<NON_REF>` or `<*>` (GATK `-ERC BP_RESOLUTION`, raw `bcftools mpileup`) is now compared with the annotation REF base, as a record with no ALT is, and counts in `vcf.ref_mismatch` or among the records compared. It no longer replaces the SNP call of the same file at the same site, and its carriers of a non-reference allele are set missing (#PR).
 - A population test run with no autosomal site, such as `--regions X` on a variant-only VCF, now measures call coverage on every site and gives the low-coverage warning (#208).
 - With `--phase3-deletions`, a fractional or infinite SVLEN in a panel record no longer counts as a deletion length; the record is read as having no SVLEN (#208).
 - `linkdatagen run --finalreport` now stops on a version-2 array annotation with `topbot` = `B` and on a legacy Illumina annotation row that is shorter than the first data row (the message names the file and line). A legacy annotation with `#` lines before its header is now read correctly (#210).

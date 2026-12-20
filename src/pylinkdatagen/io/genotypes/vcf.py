@@ -402,12 +402,12 @@ def ref_block_calls(
 
 
 def is_single_base_ref_record(variant: Variant) -> bool:
-    """Whether a record is one base with no ALT or only `*`, not a gVCF block."""
-    return (
-        all(alt == "*" for alt in variant.ALT)
-        and len(variant.REF) == 1
-        and not is_gvcf_record(variant)
-    )
+    """Whether a record covers one base and has no ALT allele with a base.
+
+    The ALT is absent, `.`, `*`, `<NON_REF>` or `<*>`. A reference block that spans
+    more than one base is not one.
+    """
+    return len(variant.REF) == 1 and variant.end == variant.POS
 
 
 def ref_only_calls(

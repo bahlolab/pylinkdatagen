@@ -4,7 +4,6 @@ gVCF reference blocks give homozygous reference calls at the sites they cover.
 Sites with no record stay missing unless absent calls are filled (see `AbsentFill`).
 """
 
-import gzip
 import os
 import warnings
 from collections.abc import Iterator, Sequence
@@ -19,6 +18,7 @@ from cyvcf2 import VCF, Variant
 from pylinkdatagen.chromosomes import bare_chrom, canonical_build, contig_build
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
+from pylinkdatagen.io.genotypes.vcf_index import read_index_contigs
 from pylinkdatagen.model import MISSING, Genotypes, Markers
 from pylinkdatagen.options import MAX_REF_MISMATCH
 
@@ -729,27 +729,6 @@ def warn_if_index_older(path: Path) -> None:
         )
 
 
-def index_contigs(index: Path) -> set[str] | None:
-    """Contig names a tabix or CSI index lists, or None. Hand-written to avoid pysam."""
-    try:
-        with gzip.open(index, "rb") as handle:
-            magic = handle.read(4)
-            if magic == b"TBI\x01":
-                handle.read(4)
-            elif magic == b"CSI\x01":
-                head = handle.read(12)
-                if int.from_bytes(head[8:12], "little") < 28:
-                    return None
-            else:
-                return None
-            handle.read(24)
-            length = int.from_bytes(handle.read(4), "little")
-            names = handle.read(length).decode().split("\0")
-    except (OSError, EOFError, ValueError):
-        return None
-    return {name for name in names if name}
-
-
 def first_record(path: Path) -> tuple[str, int, str] | None:
     """Chromosome, position and REF of the first record, read without the index, or None."""
     with closing(open_vcf(path)) as plain:
@@ -806,9 +785,13 @@ def requested_contigs(vcf: VCF, chroms: set[str], listed: set[str] | None) -> li
 
 
 def contig_records(
-    vcf: VCF, path: Path, names: Sequence[str], listed: set[str] | None
+    vcf: VCF,
+    path: Path,
+    names: Sequence[str],
+    listed: set[str] | None,
+    counts: dict[str, int | None],
 ) -> Iterator[Variant]:
-    """The records of each contig; a contig the index lists must give a record."""
+    """The records of each contig; their number must be the index's count, if known."""
     for name in names:
         count = 0
         for variant in indexed_records(vcf, path, name):
@@ -820,6 +803,13 @@ def contig_records(
                 f"its index lists {name} but the file has no record there, so it "
                 "probably does not belong to the file",
             )
+        expected = counts.get(name)
+        if expected is not None and count != expected:
+            raise index_error(
+                path,
+                f"its index counts {expected} records on {name} but {count} were "
+                "read through it, so it probably does not belong to the file",
+            )
 
 
 def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
@@ -829,12 +819,17 @@ def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
         return
     check_index_gives_first_record(vcf, path)
     index = loaded_index(path)
-    listed = index_contigs(index) if index else None
+    contigs = read_index_contigs(index) if index else None
+    names = None if contigs is None else contigs.names
+    listed = None if names is None else set(names)
     if not vcf.seqnames and not listed:
         with closing(open_vcf(path)) as plain:
             yield from plain
         return
-    yield from contig_records(vcf, path, requested_contigs(vcf, chroms, listed), listed)
+    counts = {} if contigs is None else contigs.by_name(list(vcf.seqnames))
+    yield from contig_records(
+        vcf, path, requested_contigs(vcf, chroms, listed), listed, counts
+    )
 
 
 def usable_calls(

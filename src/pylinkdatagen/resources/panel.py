@@ -48,13 +48,14 @@ def allele_frequency(value: object, index: int) -> float | None:
     return float(value)  # ty: ignore[invalid-argument-type]
 
 
-def allele_length(value: object, index: int, n_alts: int) -> int | None:
+def allele_length(value: object, index: int, alts: Sequence[str]) -> int | None:
     """|SVLEN| of the `index`-th ALT, or None if it is missing, fractional or not finite.
 
-    A scalar counts only for a single-ALT record."""
+    A single value (SVLEN with Number=1) belongs to the ALT of a single-ALT record, or
+    to the one symbolic ALT of a record with several. Otherwise it is not used."""
     if isinstance(value, tuple):
         value = value[index] if index < len(value) else None
-    elif n_alts > 1:
+    elif len(alts) > 1 and not is_only_symbolic(alts, index):
         value = None
     if value is None:
         return None
@@ -65,6 +66,12 @@ def allele_length(value: object, index: int, n_alts: int) -> int | None:
     return int(abs(length)) if math.isfinite(length) and length.is_integer() else None
 
 
+def is_only_symbolic(alts: Sequence[str], index: int) -> bool:
+    """Whether the `index`-th ALT is symbolic (`<...>`) and no other ALT is."""
+    symbolic = [i for i, alt in enumerate(alts) if alt.startswith("<")]
+    return symbolic == [index]
+
+
 def read_panel_file(path: Path) -> pl.DataFrame:
     """One panel VCF/BCF as one row per ALT, `svlen` the |SVLEN| of that ALT."""
     columns: dict[str, list] = {name: [] for name in RECORD_SCHEMA}
@@ -73,8 +80,8 @@ def read_panel_file(path: Path) -> pl.DataFrame:
             info = variant.INFO
             af, svtype, end = info.get("AF"), info.get("SVTYPE"), info.get("END")
             svlen = info.get("SVLEN")
-            n_alts = len(variant.ALT)
-            for index, alt in enumerate(variant.ALT):
+            alts = variant.ALT
+            for index, alt in enumerate(alts):
                 columns["chrom"].append(variant.CHROM)
                 columns["pos"].append(variant.POS)
                 columns["ref"].append(variant.REF)
@@ -82,7 +89,7 @@ def read_panel_file(path: Path) -> pl.DataFrame:
                 columns["svtype"].append(svtype)
                 columns["end"].append(end)
                 columns["af"].append(allele_frequency(af, index))
-                columns["svlen"].append(allele_length(svlen, index, n_alts))
+                columns["svlen"].append(allele_length(svlen, index, alts))
     return pl.DataFrame(columns, schema=RECORD_SCHEMA)
 
 

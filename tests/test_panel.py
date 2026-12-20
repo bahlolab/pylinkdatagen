@@ -451,26 +451,28 @@ def test_annot_build_with_phase3_deletions_records_it_in_the_header(
 
 
 @pytest.mark.parametrize(
-    ("value", "index", "n_alts", "expected"),
+    ("value", "index", "alts", "expected"),
     [
-        (-300, 0, 1, 300),
-        (300.0, 0, 1, 300),
-        ((-300, -50), 1, 2, 50),
-        (300, 0, 2, None),
-        (1.5, 0, 1, None),
-        (float("inf"), 0, 1, None),
-        (float("nan"), 0, 1, None),
-        ((-300,), 1, 2, None),
-        (None, 0, 1, None),
+        (-300, 0, ["<DEL>"], 300),
+        (300.0, 0, ["<DEL>"], 300),
+        ((-300, -50), 1, ["<DEL>", "<DEL:ME>"], 50),
+        (300, 0, ["<DEL>", "<INS>"], None),
+        (-300, 1, ["T", "<DEL>"], 300),
+        (-300, 0, ["T", "<DEL>"], None),
+        (1.5, 0, ["<DEL>"], None),
+        (float("inf"), 0, ["<DEL>"], None),
+        (float("nan"), 0, ["<DEL>"], None),
+        ((-300,), 1, ["<DEL>", "<DEL>"], None),
+        (None, 0, ["<DEL>"], None),
     ],
 )
 def test_allele_length_accepts_only_whole_finite_lengths(
-    value: object, index: int, n_alts: int, expected: int | None
+    value: object, index: int, alts: list[str], expected: int | None
 ) -> None:
     # Arrange: the parameters hold the INFO value as cyvcf2 returns it.
 
     # Act
-    length = allele_length(value, index, n_alts)
+    length = allele_length(value, index, alts)
 
     # Assert
     assert length == expected

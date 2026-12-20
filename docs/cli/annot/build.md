@@ -20,7 +20,7 @@ A `SVTYPE=DEL` record covers the bases up to its `INFO/END`, or up to its positi
 
 Use this option with a 1000 Genomes phase 3 panel. Phase 3 writes some deletions as `<CN0>` alleles inside copy-number records, and the default rule misses them. With this option, every `<CN0>` or `<DEL>` allele is a deletion, whatever its `SVTYPE`, and one without `INFO/END` ends at its position plus `INFO/SVLEN`.
 
-Without this option, a `<DEL>` allele with `SVTYPE=DEL` and no `INFO/END` already ends at its position plus `INFO/SVLEN`, because VCF 4.4 and later panels may leave out `END`. A record with `END` uses `END`. In a record with several ALT alleles, a single `SVLEN` value is ignored in both modes.
+Without this option, a `<DEL>` allele with `SVTYPE=DEL` and no `INFO/END` already ends at its position plus `INFO/SVLEN`, because VCF 4.4 and later panels may leave out `END`. A record with `END` uses `END`. In a record with several ALT alleles, a single `SVLEN` value belongs to its one symbolic allele, such as `<DEL>`. If the record has more than one symbolic allele, the value is not used.
 
 Do not use this option with other panels, because other callers use `<CN0>` for the total copy number of a sample.
 

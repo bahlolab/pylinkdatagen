@@ -20,7 +20,6 @@ jobs:
       contents: write
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -35,7 +34,7 @@ jobs:
               exit 1
           fi
       - run: uv build
-      - run: uvx twine check --strict dist/*
+      - run: uvx twine@7.0.0 check --strict dist/*
       - name: Write the release notes from CHANGELOG.md
         run: |
           awk -v v="${TAG#v}" '
@@ -49,6 +48,8 @@ jobs:
           fi
       - name: Find the latest published release
         id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           previous=$(gh release list --exclude-drafts --exclude-pre-releases \
               --limit 1 --json tagName --jq '.[0].tagName // ""')
@@ -56,15 +57,31 @@ jobs:
       - name: Download and check its annotation files
         if: steps.previous.outputs.tag != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ steps.previous.outputs.tag }}
         run: |
           gh release download "$PREVIOUS" --dir assets
           cd assets
           sha256sum --strict -c ./*.sha256
+      # A rerun after a failed step finds the draft and uploads the files again. A
+      # published release is never changed.
       - name: Draft the release
-        run: >-
-          gh release create "$TAG" --draft --verify-tag
-          --title "pylinkdatagen ${TAG#v}" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+              if [ "$draft" != true ]; then
+                  echo "release $TAG is published; the job changes only a draft" >&2
+                  exit 1
+              fi
+              echo "the draft of $TAG exists; its notes and files are updated"
+              gh release edit "$TAG" --notes-file notes.md
+          else
+              gh release create "$TAG" --draft --verify-tag \
+                  --title "pylinkdatagen ${TAG#v}" --notes-file notes.md
+          fi
       - name: Copy the annotation files to the draft
         if: steps.previous.outputs.tag != ''
-        run: gh release upload "$TAG" assets/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" assets/* --clobber

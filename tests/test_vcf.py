@@ -2045,6 +2045,44 @@ def test_batched_reading_gives_the_same_calls_as_reading_record_by_record(
     assert report == expected_report
 
 
+@needs_bcftools
+@pytest.mark.parametrize("suffix", [".vcf.gz", ".bcf"])
+def test_an_old_index_that_gives_the_first_record_but_other_counts_stops(
+    tmp_path: Path, suffix: str
+) -> None:
+    # Arrange: the file lost one chr1 record after it was indexed; its first record
+    # is unchanged, so only the count of the index shows the difference
+    chr1 = [line("chr1", 100), line("chr1", 200), line("chr1", 300)]
+    path = make_indexed(tmp_path / f"S1{suffix}", [*chr1, line("chrX", 50)], CONTIGS)
+    suffix_index = ".csi" if suffix == ".bcf" else ".tbi"
+    old_index = Path(f"{path}{suffix_index}").read_bytes()
+    make_indexed(path, [*chr1[:2], line("chrX", 50)], CONTIGS, index=False)
+    Path(f"{path}{suffix_index}").write_bytes(old_index)
+
+    # Act
+    with pytest.raises(InputError) as stop:
+        read_one(path)
+
+    # Assert
+    message = str(stop.value)
+    assert "its index counts 3 records on chr1 but 2 were read" in message
+    assert "Index the file again" in message
+
+
+@needs_bcftools
+@pytest.mark.parametrize("suffix", [".vcf.gz", ".bcf"])
+def test_a_right_index_passes_the_count_check(tmp_path: Path, suffix: str) -> None:
+    # Arrange
+    records = [line("chr1", 100), line("chr1", 200), line("chrX", 50, "T", "C")]
+    path = make_indexed(tmp_path / f"S1{suffix}", [*FILLER, *records], CONTIGS)
+
+    # Act
+    _, report = read_vcf([path], markers(), ["S1"], (("F", "S1"),))
+
+    # Assert: 1:100 and X:50 are annotation sites
+    assert report.sites_called == 2
+
+
 @pytest.mark.divergence(43)
 @pytest.mark.parametrize("alt", ["<NON_REF>", "<*>"])
 def test_single_base_gvcf_record_with_a_wrong_ref_is_not_called(

@@ -129,3 +129,14 @@ def test_an_unreadable_index_gives_none(tmp_path: Path, content: bytes) -> None:
 
     # Assert
     assert contigs is None
+
+
+def test_an_index_with_fewer_names_than_counts_gives_no_counts() -> None:
+    # Arrange
+    contigs = IndexContigs(["chr1"], [5, 7])
+
+    # Act
+    counts = contigs.by_name([])
+
+    # Assert
+    assert counts == {}

@@ -34,13 +34,13 @@ class IndexContigs:
         A BCF index has no names. It holds one count for each contig ID of the
         header, from 0 to the highest IDX. `header_contigs` (cyvcf2's `seqnames`)
         leaves out IDs with no contig line, so its order is the index order only
-        when the two have the same length.
+        when the two have the same length. An index whose names and counts differ in
+        number is not one that htslib wrote, so it gets no counts either.
         """
-        if self.names is not None:
-            return dict(zip(self.names, self.counts, strict=True))
-        if len(header_contigs) != len(self.counts):
+        names = self.names if self.names is not None else header_contigs
+        if len(names) != len(self.counts):
             return {}
-        return dict(zip(header_contigs, self.counts, strict=True))
+        return dict(zip(names, self.counts, strict=True))
 
 
 class Reader:

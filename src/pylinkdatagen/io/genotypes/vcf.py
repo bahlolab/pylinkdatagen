@@ -18,7 +18,10 @@ from cyvcf2 import VCF, Variant
 from pylinkdatagen.chromosomes import bare_chrom, canonical_build, contig_build
 from pylinkdatagen.errors import InputError, LinkdatagenWarning
 from pylinkdatagen.io.bed import Intervals, in_intervals, read_bed
-from pylinkdatagen.io.genotypes.vcf_index import read_index_contigs
+from pylinkdatagen.io.genotypes.vcf_index import (
+    bcf_contig_slots,
+    read_index_contigs,
+)
 from pylinkdatagen.model import MISSING, Genotypes, Markers
 from pylinkdatagen.options import MAX_REF_MISMATCH
 
@@ -826,9 +829,9 @@ def records(vcf: VCF, path: Path, chroms: set[str]) -> Iterator[Variant]:
         with closing(open_vcf(path)) as plain:
             yield from plain
         return
-    # Only a BCF index numbers its contigs in header order; see `IndexContigs.by_name`.
-    header = list(vcf.seqnames) if path.suffix == ".bcf" else []
-    counts = {} if contigs is None else contigs.by_name(header)
+    # A BCF index has no names: its contigs are the header's contig IDs.
+    slots = (bcf_contig_slots(path) if path.suffix == ".bcf" else None) or []
+    counts = {} if contigs is None else contigs.by_name(slots)
     yield from contig_records(
         vcf, path, requested_contigs(vcf, chroms, listed), listed, counts
     )

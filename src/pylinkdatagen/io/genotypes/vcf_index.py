@@ -9,7 +9,9 @@ pysam.
 """
 
 import gzip
+import re
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +19,9 @@ TBI_MAGIC = b"TBI\x01"
 CSI_MAGIC = b"CSI\x01"
 TBI_PSEUDO_BIN = 37450
 TABIX_FIELDS = 28  # format, col_seq, col_beg, col_end, meta, skip, l_nm
+BCF_MAGIC = b"BCF\x02"
+CONTIG_ID = re.compile(r"[<,]ID=([^,>]+)")
+CONTIG_IDX = re.compile(r"[<,]IDX=(\d+)")
 
 
 @dataclass(frozen=True)
@@ -28,19 +33,30 @@ class IndexContigs:
     counts: list[int | None]
     """Records on each contig in index order; None where the index has no count."""
 
-    def by_name(self, header_contigs: list[str]) -> dict[str, int | None]:
+    def by_name(self, slots: Sequence[str | None]) -> dict[str, int | None]:
         """Count by contig name, or no counts when the names cannot be matched.
 
         A BCF index has no names. It holds one count for each contig ID of the
-        header, from 0 to the highest IDX. `header_contigs` (cyvcf2's `seqnames`)
-        leaves out IDs with no contig line, so its order is the index order only
-        when the two have the same length. An index whose names and counts differ in
-        number is not one that htslib wrote, so it gets no counts either.
+        header, from 0 up to the last ID with records, and `slots` gives the name of
+        each ID (None where no contig line has it). The IDs after the last one of
+        the index have no records. A tabix index whose names and counts differ in
+        number, or a BCF index longer than its header, is not one that htslib
+        wrote, so it gets no counts.
         """
-        names = self.names if self.names is not None else header_contigs
-        if len(names) != len(self.counts):
-            return {}
-        return dict(zip(names, self.counts, strict=True))
+        if self.names is not None:
+            names, counts = list(self.names), self.counts
+            if len(names) != len(counts):
+                return {}
+        else:
+            names, counts = list(slots), list(self.counts)
+            if len(counts) > len(names):
+                return {}
+            counts += [0] * (len(names) - len(counts))
+        return {
+            name: count
+            for name, count in zip(names, counts, strict=True)
+            if name is not None
+        }
 
 
 class Reader:
@@ -122,3 +138,43 @@ def read_index_contigs(index: Path) -> IndexContigs | None:
     except (OSError, EOFError, ValueError, struct.error, UnicodeDecodeError):
         return None
     return None
+
+
+def bcf_header_text(path: Path) -> str | None:
+    """The header text of a BCF file, or None when it cannot be read."""
+    try:
+        with gzip.open(path, "rb") as handle:
+            if handle.read(5)[:4] != BCF_MAGIC:
+                return None
+            (length,) = struct.unpack("<I", handle.read(4))
+            return handle.read(length).decode()
+    except (OSError, EOFError, ValueError, struct.error, UnicodeDecodeError):
+        return None
+
+
+def bcf_contig_slots(path: Path) -> list[str | None] | None:
+    """The contig name of each contig ID of a BCF header, from its `IDX` values.
+
+    htslib numbers the contigs by `IDX`, and bcftools writes it on every contig
+    line. Without any `IDX`, the IDs follow the order of the lines. A header with
+    `IDX` on some lines only gives None, as the IDs cannot be known.
+    """
+    text = bcf_header_text(path)
+    if text is None:
+        return None
+    contigs = []
+    for line in text.splitlines():
+        if line.startswith("##contig=<"):
+            name, idx = CONTIG_ID.search(line), CONTIG_IDX.search(line)
+            if name is None:
+                return None
+            contigs.append((name[1], None if idx is None else int(idx[1])))
+    with_idx = [idx for _, idx in contigs if idx is not None]
+    if not with_idx:
+        return [name for name, _ in contigs]
+    if len(with_idx) != len(contigs):
+        return None
+    slots: list[str | None] = [None] * (max(with_idx) + 1)
+    for name, idx in contigs:
+        slots[idx] = name  # ty: ignore[invalid-assignment]
+    return slots

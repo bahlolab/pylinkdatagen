@@ -198,6 +198,25 @@ def stop_on_short_row(path: Path, width: int, skipped: int) -> None:
             seen += len(lines)
 
 
+def stop_unless_only_header(path: Path, skipped: int) -> None:
+    """Raise unless nothing but white space follows the first `skipped` lines.
+
+    A file whose lines end in a bare CR is one `\\n` line, so the header count skips
+    all of it and polars finds no data although the file has rows.
+    """
+    with open_binary(path) as handle:
+        text = handle.read()
+    lines = text.split(b"\n")
+    rest = b"\n".join(lines[skipped:])
+    if b"\n" not in text and len(text.rstrip().splitlines()) > 1:
+        raise InputError(
+            f"Annotation file {path} has lines that end with CR only. "
+            "Save it with LF or CRLF line endings."
+        )
+    if rest.strip():
+        raise InputError(f"Annotation file {path} has rows that cannot be read.")
+
+
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
     skipped = header_line_count(path)
@@ -206,6 +225,7 @@ def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
             path, has_header=False, skip_rows=skipped, truncate_ragged_lines=False
         )
     except pl.exceptions.NoDataError:
+        stop_unless_only_header(path, skipped)
         # A file with a header line and no rows is an empty annotation (entry 8).
         return pl.DataFrame(schema=dict.fromkeys(columns, pl.String))
     if frame.width != len(columns):

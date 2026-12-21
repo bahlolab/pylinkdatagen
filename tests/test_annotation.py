@@ -358,3 +358,44 @@ def test_a_unit_separator_byte_in_a_field_reads_normally(tmp_path):
 
     # Assert
     assert markers.frame.height == 2
+
+
+ILLUMINA_HEADER = (
+    "Probe_set_ID\trs_name\tChrom\tStrand\tHapMapII_genetic_map_position\t"
+    "physical_position_build37\tSNP_type\tallele_frequencies_CEU\tASW\tCHB\tCHD\t"
+    "GIH\tJPT\tLWK\tMEX\tMKK\tTSI\tYRI"
+)
+ILLUMINA_ROW = "rs1\trs1\t1\t*\t0.1\t1000\tA/G\t0.3" + "\tNA" * 10
+
+
+def test_annotation_with_a_header_and_no_rows_reads_as_empty(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "annot610.txt"
+    path.write_text(ILLUMINA_HEADER + "\n")
+
+    # Act
+    markers, report = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame.height == 0
+    assert report.total_lines == 0
+
+
+@pytest.mark.parametrize("ending", ["\r", "\r\n"])
+def test_annotation_with_rows_and_cr_line_endings(tmp_path: Path, ending: str) -> None:
+    # Arrange
+    path = tmp_path / "annot610.txt"
+    path.write_bytes(ending.join([ILLUMINA_HEADER, ILLUMINA_ROW, ""]).encode())
+
+    # Act
+    try:
+        markers, _ = annotation.read_annotation(path)
+    except InputError as caught:
+        # Assert: a CR-only file is refused with a message that names the cause.
+        assert ending == "\r"
+        assert "CR only" in str(caught)
+        assert str(path) in str(caught)
+        return
+
+    # Assert
+    assert markers.frame.height == 1

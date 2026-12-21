@@ -1,0 +1,35 @@
+[Header]
+Num SNPs	31
+[Data]
+Sample ID	SNP Name	Allele1 - Top	Allele2 - Top
+P1	rs1	A	A
+P1	rs2	A	G
+P1	rs3	A	C
+P1	rs4	C	C
+P1	rs5	A	A
+P1	rs6	A	G
+P1	rs7	A	C
+P1	rs8	A	A
+P1	rs9	A	A
+P1	rs10	A	G
+P1	rs11	A	C
+P1	rs12	C	C
+P1	rs13	A	A
+P1	rs14	A	G
+P1	rs15	A	C
+P1	rs16	C	C
+P1	rs17	A	A
+P1	rs18	A	G
+P1	rs19	A	C
+P1	rs20	C	C
+P1	rs21	A	A
+P1	rs22	A	G
+P1	rs23	A	C
+P1	rs24	C	C
+P1	rs25	A	A
+P1	rs26	A	G
+P1	rs27	A	C
+P1	rs28	C	C
+P1	rs29	A	A
+P1	rs30	A	G
+P1	rs31	A	C

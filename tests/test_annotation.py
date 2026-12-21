@@ -399,3 +399,34 @@ def test_annotation_with_rows_and_cr_line_endings(tmp_path: Path, ending: str) -
 
     # Assert
     assert markers.frame.height == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["H\rR\rR\n", "H\rR\rR"],
+)
+def test_annotation_with_any_bare_cr_is_refused(tmp_path: Path, text: str) -> None:
+    # Arrange
+    path = tmp_path / "annot610.txt"
+    path.write_bytes(
+        text.replace("H", ILLUMINA_HEADER).replace("R", ILLUMINA_ROW).encode()
+    )
+
+    # Act
+    with pytest.raises(InputError, match="CR only"):
+        annotation.read_annotation(path)
+
+    # Assert: the message names the file.
+
+
+def test_crlf_annotation_with_a_stray_cr_stops_on_its_columns(tmp_path: Path) -> None:
+    # Arrange: this file reaches the reader, which sees a row that is too long.
+    path = tmp_path / "annot610.txt"
+    text = f"{ILLUMINA_HEADER}\r\n{ILLUMINA_ROW}\r{ILLUMINA_ROW}\r\n"
+    path.write_bytes(text.encode())
+
+    # Act
+    with pytest.raises(InputError, match="columns"):
+        annotation.read_annotation(path)
+
+    # Assert: the message names the file.

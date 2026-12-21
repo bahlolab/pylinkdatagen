@@ -201,14 +201,14 @@ def stop_on_short_row(path: Path, width: int, skipped: int) -> None:
 def stop_unless_only_header(path: Path, skipped: int) -> None:
     """Raise unless nothing but white space follows the first `skipped` lines.
 
-    A file whose lines end in a bare CR is one `\\n` line, so the header count skips
-    all of it and polars finds no data although the file has rows.
+    A bare CR (one not followed by `\\n`) ends a line for `sniff_format` but not for
+    the header count, which then skips rows and polars finds no data.
     """
     with open_binary(path) as handle:
         text = handle.read()
     lines = text.split(b"\n")
     rest = b"\n".join(lines[skipped:])
-    if b"\n" not in text and len(text.rstrip().splitlines()) > 1:
+    if re.search(rb"\r(?!\n)", text.rstrip()):
         raise InputError(
             f"Annotation file {path} has lines that end with CR only. "
             "Save it with LF or CRLF line endings."

@@ -1,0 +1,209 @@
+"""The docs site publishes without the private planning files, and the workflow is safe."""
+
+import fnmatch
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+MKDOCS = ROOT / "mkdocs.yml"
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+DEPLOY_JOB = "docs"
+DEPLOY_PERMISSIONS = {"contents": "write", "pages": "write", "id-token": "write"}
+PRIVATE_EXAMPLES = [
+    "design.md",
+    "design-notes.md",
+    "tasks.md",
+    "readiness.md",
+    "readiness-m1.md",
+]
+
+
+def load_mkdocs() -> dict[str, Any]:
+    # The file has no custom tags, so the safe loader reads it whole.
+    return yaml.safe_load(MKDOCS.read_text())
+
+
+def gitignored_docs_patterns() -> list[str]:
+    lines = (ROOT / ".gitignore").read_text().splitlines()
+    return [
+        line.removeprefix("docs/")
+        for line in lines
+        if line.startswith("docs/") and "/" not in line[5:]
+    ]
+
+
+@pytest.mark.docs
+@pytest.mark.parametrize("name", PRIVATE_EXAMPLES)
+def test_exclude_docs_covers_private_planning_files(name: str) -> None:
+    # Arrange
+    patterns = load_mkdocs()["exclude_docs"].split()
+
+    # Act
+    excluded = any(fnmatch.fnmatch(name, pattern) for pattern in patterns)
+
+    # Assert
+    assert excluded, f"docs/{name} would be published"
+
+
+@pytest.mark.docs
+def test_exclude_docs_lists_every_gitignored_docs_pattern() -> None:
+    # Arrange
+    patterns = set(load_mkdocs()["exclude_docs"].split())
+
+    # Act
+    ignored = gitignored_docs_patterns()
+
+    # Assert
+    assert ignored, "no docs/ patterns found in .gitignore"
+    assert not [p for p in ignored if p not in patterns]
+
+
+def nav_files(node: Any) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, list):
+        return [f for item in node for f in nav_files(item)]
+    return [f for value in node.values() for f in nav_files(value)]
+
+
+@pytest.mark.docs
+def test_nav_names_no_private_file() -> None:
+    # Arrange
+    patterns = load_mkdocs()["exclude_docs"].split()
+
+    # Act
+    named = [
+        f
+        for f in nav_files(load_mkdocs()["nav"])
+        if any(fnmatch.fnmatch(f, p) for p in patterns)
+    ]
+
+    # Assert
+    assert not named
+
+
+@pytest.mark.docs
+def test_site_has_a_version_switcher_and_urls() -> None:
+    # Arrange
+    config = load_mkdocs()
+
+    # Act
+    provider = config["extra"]["version"]["provider"]
+
+    # Assert
+    assert provider == "mike"
+    assert config["site_url"] == "https://bahlolab.github.io/pylinkdatagen/"
+    assert config["repo_url"] == "https://github.com/bahlolab/pylinkdatagen"
+
+
+def test_only_the_docs_job_has_write_permissions() -> None:
+    # Arrange
+    workflow = yaml.safe_load(RELEASE.read_text())
+
+    # Act
+    jobs = workflow["jobs"]
+    writers = {
+        name: {k: v for k, v in job.get("permissions", {}).items() if v == "write"}
+        for name, job in jobs.items()
+    }
+
+    # Assert
+    assert workflow["permissions"] == {}
+    assert jobs[DEPLOY_JOB]["permissions"] == DEPLOY_PERMISSIONS
+    assert writers["draft"] == {"contents": "write"}
+    assert [name for name in jobs if name not in (DEPLOY_JOB, "draft")] == []
+
+
+def test_every_workflow_job_declares_its_permissions() -> None:
+    # Arrange
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+
+    # Act
+    missing = []
+    for path in workflows:
+        workflow = yaml.safe_load(path.read_text())
+        for name, job in workflow["jobs"].items():
+            if "permissions" not in job and "permissions" not in workflow:
+                missing.append(f"{path.name}:{name}")
+
+    # Assert
+    assert not missing
+
+
+def test_docs_job_deploys_with_the_github_pages_environment() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+
+    # Act
+    environment = job["environment"]["name"]
+    steps = "\n".join(
+        str(step.get("run", step.get("uses", ""))) for step in job["steps"]
+    )
+
+    # Assert
+    assert environment == "github-pages"
+    assert 'mike deploy --update-aliases "${TAG#v}" latest' in steps
+    assert "mike set-default latest" in steps
+    assert "actions/upload-pages-artifact@" in steps
+    assert "actions/deploy-pages@" in steps
+
+
+def test_docs_job_runs_only_when_a_release_is_published() -> None:
+    # Arrange
+    workflow = yaml.safe_load(RELEASE.read_text())
+
+    # Act
+    # YAML 1.1 reads the key `on` as the boolean True.
+    triggers = workflow.get("on", workflow.get(True))
+    jobs = workflow["jobs"]
+
+    # Assert
+    assert triggers["release"] == {"types": ["released"]}
+    assert jobs[DEPLOY_JOB]["if"] == (
+        "github.event_name == 'release' && !github.event.release.prerelease"
+    )
+    assert jobs["draft"]["if"] == "github.event_name == 'push'"
+    assert jobs[DEPLOY_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
+
+
+def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+    steps = {s["name"]: s for s in job["steps"] if "name" in s}
+    find = steps["Find the highest published stable release"]["run"]
+    build = steps["Build this version and add it to gh-pages"]["run"]
+
+    # Act
+    guarded = build.index('[ "$TAG" = "$HIGHEST" ]')
+    otherwise = build.index("else")
+
+    # Assert
+    assert "gh release list --exclude-drafts --exclude-pre-releases" in find
+    assert "published=$(gh release list" in find
+    assert '"$published" "$TAG"' in find
+    assert "sort -V" in find
+    assert "git ls-remote --tags" not in find
+    assert build.index("--update-aliases") > guarded
+    assert build.index("mike set-default latest") > guarded
+    assert build.rindex('mike deploy "${TAG#v}"') > otherwise
+    # The first deploy of an older version still gets a default.
+    assert build.index('mike set-default "${TAG#v}"') > otherwise
+    assert build.index('[ "$FIRST" = true ]') > otherwise
+
+
+def test_the_token_is_set_only_on_the_steps_that_call_github() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+
+    # Act
+    with_token = [s["name"] for s in job["steps"] if "GH_TOKEN" in s.get("env", {})]
+
+    # Assert
+    assert "GH_TOKEN" not in job["env"]
+    assert with_token == [
+        "Find the highest published stable release",
+        "Push gh-pages",
+    ]

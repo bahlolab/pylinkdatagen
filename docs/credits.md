@@ -51,6 +51,60 @@ Correctness is not taken on trust from the assistant. Each part of the port is c
 
 The port is checked against `r997-tiebreak`, the Perl with deterministic tie-breaking, run in a container on public data. The pedigree, sex-chromosome SNP, call-rate, Mendel, selection and MERLIN and PLINK tables match it exactly on the scenarios in [How linkdatagen is tested](testing.md), apart from the documented [differences](divergences.md). The generated MERLIN scripts are run on a simulated family in the tests, and the PLINK files are loaded into PLINK 1.9 and plink2.
 
+The table below is written by `scripts/validation_report.py` from the scenario list, the golden file and the oracle tests, and a test fails when it is out of date. It lists what the repository compares. It does not list test results from any one machine.
+
+<!-- validation-table:begin (written by scripts/validation_report.py) -->
+
+The oracle runs 36 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
+
+| Scenario | Data | Options | Output files | Stages compared | Result |
+| --- | --- | --- | --- | --- | --- |
+| `affy_all` | Affymetrix, chip 6 | `-prog all`, `-binsize 0.3`, `-MendelErrors removeSNPs` | 401 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `affy_keep_bin0` | Affymetrix, chip 6 | `-prog me,pl,cp`, `-binsize 0`, `-MendelErrors keep` | 163 | Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `affy_gpf_random` | Affymetrix, chip 6 | `-prog me,pl`, `-MendelErrors removeGPF`, `-randomSNP`, `-seed 12345` | 142 | Mendel and call-rate checks, marker selection | Compared stage by stage, apart from documented divergences |
+| `affy_wfhbs` | Affymetrix, chip 6 | `-prog me,al,mo,pr`, `-MendelErrors removeSNPs`, `-removeWFHBS` | 303 | Mendel and call-rate checks, marker selection, MERLIN files | Compared stage by stage, apart from documented divergences |
+| `affy_wfhbs_union_fams` | Affymetrix, chip 6 | `-prog me`, `-MendelErrors removeSNPs`, `-removeWFHBS u` | 139 | Mendel and call-rate checks, marker selection, MERLIN files | Compared stage by stage, apart from documented divergences |
+| `affy_wfhbs_inter_fams` | Affymetrix, chip 6 | `-prog me`, `-MendelErrors removeSNPs`, `-removeWFHBS i` | 139 | Mendel and call-rate checks, marker selection, MERLIN files | Compared stage by stage, apart from documented divergences |
+| `affy_freq_pophet` | Affymetrix, chip 6 | `-prog me`, `-freq`, `-popHetTest verbose`, `-pop YRI`, `-MendelErrors removeSNPs` | 142 | readers, Mendel and call-rate checks, marker selection, allele frequencies | Compared stage by stage, apart from documented divergences |
+| `affy_freq_keep` | Affymetrix, chip 6 | `-prog me,pl`, `-freq`, `-MendelErrors keep` | 142 | Mendel and call-rate checks, marker selection, allele frequencies | Compared stage by stage, apart from documented divergences |
+| `affy_freq_regions` | Affymetrix, chip 6 | `-prog me,pl`, `-freq`, `-regions 1,22,X`, `-MendelErrors removeSNPs` | 42 | Mendel and call-rate checks, marker selection, allele frequencies | Compared stage by stage, apart from documented divergences |
+| `affy_bestpop` | Affymetrix, chip 6 | `-bestPopTest`, `-MendelErrors removeSNPs` | 18 | none | Perl output pinned by the golden file only, no test compares the port |
+| `affy_regions_maf` | Affymetrix, chip 6 | `-prog me,pl`, `-regions 1,5,22`, `-minMAF 0.1`, `-binsize 0.5`, `-minDist 0.3`, `-MendelErrors removeSNPs` | 41 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `mps_famA` | sequencing VCF, chip 1 | `-pop CEU`, `-prog all`, `-MendelErrors removeSNPs` | 402 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `mps_famT` | sequencing VCF, chip 1 | `-pop CEU`, `-prog me,al,mo,pl`, `-MendelErrors removeSNPs` | 283 | Mendel and call-rate checks, marker selection | Compared stage by stage, apart from documented divergences |
+| `mps_famM` | sequencing VCF, chip 1 | `-pop CEU`, `-prog all`, `-MendelErrors removeSNPs` | 402 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `mps_famM_hapmap3` | sequencing VCF, chip 2 | `-pop TSI`, `-prog me,pl`, `-MendelErrors removeSNPs` | 142 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `illumina_famA_610` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 141 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files, `run --finalreport` | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_610` | Illumina, chip 2 | `-pop CEU`, `-prog me,al,pl`, `-MendelErrors removeSNPs` | 211 | readers, Mendel and call-rate checks, marker selection, MERLIN and PLINK files, `run --finalreport` | Compared stage by stage, apart from documented divergences |
+| `illumina_famA_610_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_pophet_exact` | Illumina, chip 2 | `-pop CEU`, `-binsize 0`, `-MendelErrors keep`, one step each with `-popHetTest summary` / `-popHetTest verbose` / `-popHetTest perChr` / `-popHetTest perChrVerbose` | 68 | population tests | Compared stage by stage, apart from documented divergences |
+| `illumina_famA_610_pophet_exact` | Illumina, chip 2 | `-pop TSI`, `-popHetTest perChrVerbose`, `-binsize 0`, `-MendelErrors keep` | 18 | population tests | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_610_bestpop_exact` | Illumina, chip 2 | `-bestPopTest`, `-binsize 0`, `-MendelErrors keep` | 19 | population tests | Compared stage by stage, apart from documented divergences |
+| `illumina_famA_610_bestpop_exact` | Illumina, chip 2 | `-bestPopTest`, `-binsize 0`, `-MendelErrors keep` | 19 | population tests | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_probe_ids` | Illumina, chip 2 | `-pop CEU`, `-prog me,al,pl`, `-MendelErrors removeSNPs` | 212 | Mendel and call-rate checks, marker selection, MERLIN and PLINK files, `run --finalreport` | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_probe_ids_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 143 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_probe_ids_gpf` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeGPF` | 143 | Mendel and call-rate checks, marker selection, MERLIN and PLINK files | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_probe_ids_freq` | Illumina, chip 2 | `-pop CEU`, `-prog me`, `-freq`, `-MendelErrors removeSNPs` | 141 | Mendel and call-rate checks, marker selection, allele frequencies | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_hapmap2u` | Illumina, chip 7 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 26 | none | Perl output pinned by the golden file only, no test compares the port |
+| `affy_random_seed7_bin05` | Affymetrix, chip 6 | `-prog me`, `-randomSNP`, `-seed 7`, `-binsize 0.5`, `-minDist 0.1`, `-MendelErrors removeSNPs` | 139 | Mendel and call-rate checks, marker selection, MERLIN files | Compared stage by stage, apart from documented divergences |
+| `affy_random_default_seed_regions` | Affymetrix, chip 6 | `-prog me`, `-randomSNP`, `-regions 2,7,X`, `-MendelErrors removeSNPs` | 39 | Mendel and call-rate checks, marker selection | Compared stage by stage, apart from documented divergences |
+| `mps_famM_random` | sequencing VCF, chip 1 | `-pop CEU`, `-prog me`, `-randomSNP`, `-seed 2026`, `-binsize 0.2`, `-minDist 0.05`, `-MendelErrors removeSNPs` | 140 | Mendel and call-rate checks, marker selection | Compared stage by stage, apart from documented divergences |
+| `illumina_famT_610_minmaf_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-minMAF 0.25` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_maf_range_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-minMAF 0.1`, `-maxMAF 0.4` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_maf_boundary_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-minMAF 0.07`, `-maxMAF 0.33` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_removeais_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-removeAIS` | 145 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `illumina_famT_610_randomsnp_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-randomSNP`, `-seed 7` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+
+Pinned Perl versions:
+
+- r997 (SHA-256 of the release archive): `95820aecab024d0f66cfe65f1a039ecd790154f298030ddc138203702f430bde`
+- main (commit of bahlolab/linkdatagen): `970177c`
+- devel (commit of bahlolab/linkdatagen): `1d5cec4`
+- r997-tiebreak: r997 with `tests/oracle/r997-tiebreak.patch` applied, which orders ties deterministically
+
+<!-- validation-table:end -->
+
 Some things have no Perl equivalent, so they are checked another way:
 
 - GRCh38 was checked by comparing LOD scores with the hg19 results on the Smith et al. families. The maximum LOD agreed to 0.001, and the peak intervals overlapped well but not perfectly.

@@ -33,19 +33,37 @@ TABLES = (
 """r997 tables that `run` writes with the same bytes when no divergence reaches them."""
 MERLIN_SUFFIXES = (".dat", ".freq", ".map", ".ped")
 """Per-chromosome MERLIN files compared byte for byte (the scripts differ by entry 45)."""
-SAME_AS_R997 = (
-    "base",
-    "one_sample",
-    "no_typed_parents",
-    "empty_chrom",
-    "all_missing_child",
-    "crlf_calls",
-    "crlf_annot",
-    "crlf_ped",
-    "gz_calls",
-    "bz2_calls",
-    "dup_annot",
-    "equal_cm_bins",
+OUTPUT_SCENARIOS = (
+    "edge_base",
+    "edge_one_sample",
+    "edge_no_typed_parents",
+    "edge_empty_chrom",
+    "edge_all_missing_child",
+    "edge_crlf_calls",
+    "edge_crlf_annot",
+    "edge_crlf_ped",
+    "edge_gz_calls",
+    "edge_bz2_calls",
+    "edge_dup_annot",
+    "edge_equal_cm_bins",
+    "edge_one_snp_chrom",
+)
+"""Scenarios whose outputs the port is compared with, file by file. The last has
+the documented difference of entry 64."""
+STOP_SCENARIOS = (
+    "edge_all_missing_all",
+    "edge_empty_report",
+    "edge_header_only_report",
+    "edge_empty_annot",
+    "edge_header_only_annot",
+    "edge_dup_report_same",
+    "edge_dup_report_conflict",
+    "edge_empty_ped",
+)
+"""Scenarios where r997 stops or carries on with nothing, and the test compares that
+with the port's stop (entries 8, 68 and 69, or both programs stopping)."""
+SAME_AS_R997 = tuple(
+    n.removeprefix("edge_") for n in OUTPUT_SCENARIOS if n != "edge_one_snp_chrom"
 )
 SAME_AS_BASE = ("crlf_calls", "crlf_annot", "crlf_ped", "gz_calls", "bz2_calls")
 """Cases that hold the base data in another form, so their outputs equal the base's."""

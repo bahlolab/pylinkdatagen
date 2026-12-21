@@ -4,7 +4,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
-- `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The same seed gives the same selection, but not the SNPs that r997 picks, because the random numbers differ (#NNN).
+- `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`, so the same seed gives the choice that r997 makes, except after the end of the first chromosome, where the port bins the last marker with the others (#NNN).
 
 ## 0.3.0 (2026-12-21)
 

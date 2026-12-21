@@ -8,7 +8,6 @@ last marker of a chromosome binned alone) is reproduced when `last_marker_alone`
 set, which only the oracle tests do. Their tables are written by `selection_tables`.
 """
 
-import random
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import Protocol
@@ -31,17 +30,6 @@ class Uniform(Protocol):
     """A source of uniform numbers, called as Perl's `rand(n)`."""
 
     def rand(self, n: float = 1.0) -> float: ...
-
-
-class SeededUniform:
-    """A reproducible `Uniform` on Python's Mersenne Twister, the same on every platform."""
-
-    def __init__(self, seed: int) -> None:
-        self._random = random.Random(seed)
-
-    def rand(self, n: float = 1.0) -> float:
-        """The next value, uniform on [0, n)."""
-        return n * self._random.random()
 
 
 @dataclass(frozen=True)

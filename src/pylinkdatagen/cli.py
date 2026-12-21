@@ -620,9 +620,8 @@ def run(
         bool,
         typer.Option(
             help="Choose a random marker in each bin instead of the most "
-            "heterozygous one (r997's -randomSNP). The choice is not r997's, "
-            "because the port draws its own random numbers; it is the same for "
-            "one --seed."
+            "heterozygous one (r997's -randomSNP). It draws with Perl's rand, so one "
+            "--seed gives one choice (see entry 67 of the differences page)."
         ),
     ] = False,
     seed: Annotated[

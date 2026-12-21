@@ -1632,7 +1632,6 @@ def test_random_snp_changes_the_selection_with_the_seed(
     assert seed_one != best
 
 
-@pytest.mark.divergence(67)
 def test_random_snp_is_recorded_in_run_json_and_keeps_the_output_files(
     inputs: dict[str, Path], tmp_path: Path
 ) -> None:

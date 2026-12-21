@@ -525,6 +525,17 @@ EXACT_FAMILIES = [
         genotypes_lost=True,
     ),
 ]
+RANDOM_SNP_FAMILIES = [
+    Family(
+        "T_randomsnp_exact",
+        "illumina_famT_610_randomsnp_exact",
+        "T-1",
+        "famT.ped",
+        exact_annotation("illumina_famT_610_randomsnp_exact"),
+        args=("--random-snp", "--seed", "7"),
+    ),
+]
+"""A run with `-randomSNP -seed 7`, replayed with `--random-snp --seed 7`."""
 PROBE_ID_EXACT = [f for f in EXACT_FAMILIES if f.genotypes_lost]
 MAF_FAMILIES = [
     Family(
@@ -722,7 +733,9 @@ def chromosomes_by_marker(
     return {row[1]: row[0] for row in rows}
 
 
-@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.parametrize(
+    "family", EXACT_FAMILIES + RANDOM_SNP_FAMILIES, ids=lambda f: f.name
+)
 @pytest.mark.divergence(49)
 def test_exact_runs_write_the_r997_files_but_the_x_y_and_mt_tables(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
@@ -739,7 +752,9 @@ def test_exact_runs_write_the_r997_files_but_the_x_y_and_mt_tables(
     assert theirs - ours == set(R997_ONLY)
 
 
-@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.parametrize(
+    "family", EXACT_FAMILIES + RANDOM_SNP_FAMILIES, ids=lambda f: f.name
+)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(44)
 def test_exact_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
@@ -767,7 +782,9 @@ def test_exact_runs_match_r997_byte_for_byte_with_its_last_bin_rule(
     assert script_differences == []
 
 
-@pytest.mark.parametrize("family", EXACT_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.parametrize(
+    "family", EXACT_FAMILIES + RANDOM_SNP_FAMILIES, ids=lambda f: f.name
+)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(50)
 def test_exact_runs_select_exactly_the_markers_r997_selects_with_its_last_bin_rule(
@@ -1025,3 +1042,21 @@ def test_maf_filtered_runs_record_the_maf_options_in_run_json(
         family.min_maf,
         family.max_maf,
     )
+
+
+@pytest.mark.parametrize("family", RANDOM_SNP_FAMILIES, ids=lambda f: f.name)
+@pytest.mark.divergence(4)
+def test_random_snp_selects_other_markers_than_r997_after_the_first_chromosome_end(
+    family: Family, exact_runs: Callable[[Family], ExactRuns]
+) -> None:
+    # Arrange
+    runs = exact_runs(family)
+    theirs = set(r997_text(runs.run / "out_tables" / "selectedSNPs.txt").split())
+
+    # Act
+    ours = set(port_text(runs.default / "selectedSNPs.txt").split())
+
+    # Assert
+    assert len(theirs) > 10_000
+    assert theirs != ours  # the extra bin of r997's last marker shifts its draws
+    assert len(theirs & ours) > 0.3 * len(theirs)

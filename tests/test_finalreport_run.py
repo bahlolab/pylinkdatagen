@@ -2145,3 +2145,45 @@ def test_a_universal_hapmap2u_annotation_is_refused_for_any_population(
     # Assert
     assert isinstance(result.exception, InputError)
     assert "is not an array annotation for --finalreport" in str(result.exception)
+
+
+def selected_snps(inputs: dict[str, Path], *extra: str) -> list[str]:
+    """Lines of `selectedSNPs.txt` after a FinalReport run with the extra options."""
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, *extra))
+    assert result.exit_code == 0, result.output
+    return (inputs["out"] / "selectedSNPs.txt").read_text().splitlines()
+
+
+def test_random_snp_with_a_seed_repeats_its_selection_on_final_reports(
+    inputs: dict[str, Path],
+) -> None:
+    # Act
+    first = selected_snps(inputs, "--random-snp", "--seed", "7")
+    second = selected_snps(inputs, "--random-snp", "--seed", "7")
+    other = selected_snps(inputs, "--random-snp", "--seed", "8")
+    best = selected_snps(inputs)
+
+    # Assert
+    assert first == second
+    assert first != other
+    assert first != best
+
+
+def test_random_snp_is_recorded_for_final_reports(inputs: dict[str, Path]) -> None:
+    # Act
+    selected_snps(inputs, "--random-snp")
+    summary = run_json(inputs)
+
+    # Assert
+    assert (summary["random_snp"], summary["seed"]) == (True, 12345)
+
+
+def test_seed_without_random_snp_is_a_usage_error_with_final_reports(
+    inputs: dict[str, Path],
+) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, *OPTIONS, "--seed", "7"))
+
+    # Assert
+    assert result.exit_code == 2, result.output
+    assert "--random-snp" in flat(result.output)

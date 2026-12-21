@@ -39,6 +39,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     peek_vcfs,
     read_vcf,
 )
+from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.map_order import require_map_order
 from pylinkdatagen.match import allele_b_frequencies
 from pylinkdatagen.model import (
@@ -120,7 +121,6 @@ from pylinkdatagen.run.samples import (
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
-    SeededUniform,
     Selection,
     default_min_dist,
     select_markers,
@@ -785,7 +785,7 @@ def run_pipeline(
         config.pop,
         config.binsize,
         config.resolved_min_dist,
-        SeededUniform(config.seed) if config.random_snp else None,
+        PerlRand(config.seed) if config.random_snp else None,
     )
     return RunResult(
         inputs=inputs,

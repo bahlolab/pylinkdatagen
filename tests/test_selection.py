@@ -7,9 +7,9 @@ import pytest
 from pylinkdatagen.chromosomes import OTHER
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
+from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import AnnotationFormat, Markers
 from pylinkdatagen.selection import (
-    SeededUniform,
     bin_walk,
     default_min_dist,
     select_markers,
@@ -391,21 +391,6 @@ def test_rows_rejects_a_chromosome_number_above_x() -> None:
         ordered.rows(24)
 
 
-def test_seeded_uniform_repeats_for_one_seed():
-    # Arrange
-    first, second = SeededUniform(5), SeededUniform(5)
-
-    # Act
-    a = [first.rand(10) for _ in range(5)]
-    b = [second.rand(10) for _ in range(5)]
-
-    # Assert
-    assert a == b
-    assert all(0 <= x < 10 for x in a)
-    assert a != [SeededUniform(6).rand(10) for _ in range(5)]
-
-
-@pytest.mark.divergence(67)
 def test_random_choice_lies_in_its_bin_and_keeps_the_minimum_distance():
     # Arrange
     rows = [
@@ -415,7 +400,7 @@ def test_random_choice_lies_in_its_bin_and_keeps_the_minimum_distance():
     cm = ordered.markers.frame["cm"].to_numpy()
 
     # Act
-    selection = select_markers(ordered, "CEU", 0.3, 0.1, SeededUniform(12345))
+    selection = select_markers(ordered, "CEU", 0.3, 0.1, PerlRand(12345))
 
     # Assert
     chosen = cm[selection.rows]

@@ -59,7 +59,7 @@ After each run, read the outputs in this order:
 5. `relatedness.txt`. A `Yes` in the `Flagged` column marks a pair whose genotypes disagree with the pedigree.
 6. `MendelErrorsPerSample.txt`. Look for one individual with many more errors than the others.
 7. `populationFit.txt`. If another population fits much better than the `--pop` population, think about changing `--pop`. Do this check on a run without `--min-maf` and `--max-maf`, because those options favour the `--pop` population.
-8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
+8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel. With `--random-snp` the mean is lower, because the choice does not prefer the most heterozygous marker.
 9. The MERLIN or PLINK files. Run the linkage analysis.
 
 The [troubleshooting page](troubleshooting.md) explains what to do when one of these checks looks wrong.
@@ -416,7 +416,7 @@ The IDs of the selected markers, one per line, in selection order (by chromosome
 
 ### `SNP_SelectedCountPerChromosome.txt`
 
-Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none).
+Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none). It is lower with `--random-snp`, which does not prefer the most heterozygous marker..
 
 ### `missingMarkers.txt`
 
@@ -426,6 +426,8 @@ A log of the bin walk. It is not a regular table. The header line is `Chromosome
 - After such a line, `There is no marker in this bin with distance from previous SNP greater than or equal to <d> cM.` when no candidate is far enough from the previous selected marker. No marker is selected from that bin.
 - For a bin with no markers at all, only the chromosome number, with no line break. The number therefore runs into the start of the next line, for example `1chr1 bin (12.3,12.6)` or `1# of Snps chosen...`. This follows the Perl and is listed as entry 7 in [Differences from the Perl](divergences.md).
 - At the end of each chromosome, the number of markers chosen and their mean heterozygosity, then a blank line.
+
+With `--random-snp` the file has another layout, which is r997's and which the oracle scenario `illumina_famT_610_randomsnp_exact` checks byte for byte. A bin that holds markers gets no line, so a bin from which no marker could be chosen is not listed. A bin with no markers at all gets `<N>No snp in interval (<a>,<b>)`, where `<N>` is the chromosome number, with the same one-bin shift of the label. The closing two lines and the blank line of each chromosome are as above.
 
 With `--binsize 0` the file holds only the header. See [gaps in `missingMarkers.txt`](troubleshooting.md#gaps-in-missingmarkerstxt) for how to read it.
 

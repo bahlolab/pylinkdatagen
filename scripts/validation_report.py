@@ -10,7 +10,8 @@
 
 The table lists each scenario of tests/oracle/scenarios.toml with what it covers, how
 many output files tests/oracle/golden.json holds for it, and which oracle tests compare
-the port with it. The tests are found by reading their source for the scenario name,
+the port with it. The stages come from the scenario lists that the comparing tests are parametrized over,
+read from the test source,
 so the table reflects what the repository checks and never a local test result. The
 text depends only on committed files, so every machine writes the same page.
 
@@ -19,6 +20,7 @@ written by hand.
 """
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -33,18 +35,28 @@ BEGIN = "<!-- validation-table:begin (written by scripts/validation_report.py) -
 END = "<!-- validation-table:end -->"
 REGENERATE = "uv run scripts/validation_report.py"
 
-# The oracle test modules and the stage of the pipeline each one compares.
-STAGES = {
-    "test_readers_oracle.py": "readers",
-    "test_qc_oracle.py": "Mendel and call-rate checks",
-    "test_selection_oracle.py": "marker selection",
-    "test_writers_oracle.py": "writer files",  # the label is set per scenario
-    "test_freq_oracle.py": "allele frequencies",
-    "test_pop_tests_oracle.py": "population tests",
-    "test_finalreport_oracle.py": "`run --finalreport`",
+# For each stage, the test module that compares it with r997 and the module-level
+# names in that module (or in tests/oracle_support.py) that list the scenarios its
+# comparing tests run. A scenario that a test only names, without comparing it with
+# r997, is not on any of these lists and gets no stage.
+SCENARIO_LISTS = {
+    "readers": ("test_readers_oracle.py", ("READER_SCENARIOS",)),
+    "Mendel and call-rate checks": ("oracle_support.py", ("ORACLE_RUNS",)),
+    "marker selection": ("oracle_support.py", ("ORACLE_RUNS",)),
+    "allele frequencies": ("test_freq_oracle.py", ("FREQ_RUNS", "PROBE_ID_FREQ_RUN")),
+    "population tests": ("test_pop_tests_oracle.py", ("CASES",)),
+    "`run --finalreport`": (
+        "test_finalreport_oracle.py",
+        (
+            "FAMILIES",
+            "EXACT_FAMILIES",
+            "RANDOM_SNP_FAMILIES",
+            "MAF_FAMILIES",
+            "COMMON_SNPS_FAMILIES",
+        ),
+    ),
 }
-# Tests that run every key of `ORACLE_RUNS` in tests/oracle_support.py.
-ORACLE_RUNS_STAGES = ("test_qc_oracle.py", "test_selection_oracle.py")
+WRITERS_MODULE = "test_writers_oracle.py"
 DATA_TYPES = {"a": "Affymetrix", "i": "Illumina", "m": "sequencing VCF"}
 # Options that name files or the data type, left out of the options column.
 FILE_OPTIONS = {
@@ -134,11 +146,41 @@ def describe_input(scenario: dict) -> str:
     return ", ".join(parts)
 
 
-def oracle_runs_keys() -> set[str]:
-    """The scenario names that `ORACLE_RUNS` holds in tests/oracle_support.py."""
-    text = (TESTS / "oracle_support.py").read_text()
-    block = text.split("ORACLE_RUNS = {", 1)[1].split("\n}\n", 1)[0]
-    return set(re.findall(r'^    "(\w+)":', block, re.MULTILINE))
+def module_names(module: str) -> dict[str, ast.expr]:
+    """The module-level assignments of a file in tests/, by name."""
+    tree = ast.parse((TESTS / module).read_text())
+    return {
+        node.targets[0].id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+    }
+
+
+def scenario_names(module: str, names: tuple[str, ...]) -> set[str]:
+    """The scenarios that the named lists of a test module hold.
+
+    A string is a scenario. A dict contributes its keys. A call such as
+    `Family("A", "illumina_famA_610", ...)` or `Case("illumina_famA_610_pophet_exact", ...)`
+    contributes its positional string arguments that name a scenario in scenarios.toml.
+    """
+    known = {s["name"] for s in load_scenarios()}
+    found: set[str] = set()
+    assigned = module_names(module)
+    for name in names:
+        value = assigned[name]
+        if isinstance(value, ast.Dict):
+            nodes = list(value.keys)
+        else:
+            items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
+            nodes = [
+                arg
+                for item in items
+                for arg in (item.args if isinstance(item, ast.Call) else [item])
+            ]
+        found |= {
+            n.value for n in nodes if isinstance(n, ast.Constant) and n.value in known
+        }
+    return found
 
 
 def writer_programs(source: str) -> dict[str, tuple[str, ...]]:
@@ -161,18 +203,15 @@ def writer_label(programs: tuple[str, ...]) -> str:
     )
 
 
-def stages_for(name: str, sources: dict[str, str], runs: set[str]) -> list[str]:
-    """The pipeline stages whose oracle tests check a scenario, in a fixed order."""
-    writers = writer_programs(sources["test_writers_oracle.py"])
+def stages_for(name: str) -> list[str]:
+    """The pipeline stages whose oracle tests compare a scenario with r997."""
+    writers = writer_programs((TESTS / WRITERS_MODULE).read_text())
     found = []
-    for module, stage in STAGES.items():
-        if module == "test_writers_oracle.py":
-            if name in writers:
-                found.append(writer_label(writers[name]))
-            continue
-        named = re.search(rf'["\']{re.escape(name)}["\']', sources[module])
-        if named or (module in ORACLE_RUNS_STAGES and name in runs):
+    for stage, (module, names) in SCENARIO_LISTS.items():
+        if name in scenario_names(module, names):
             found.append(stage)
+        if stage == "marker selection" and name in writers:
+            found.append(writer_label(writers[name]))
     return found
 
 
@@ -188,12 +227,10 @@ def result_for(name: str, stages: list[str]) -> str:
 def render() -> str:
     """The generated section, from the introduction to the last pinned version."""
     golden = load_golden()
-    sources = {m: (TESTS / m).read_text() for m in STAGES}
-    runs = oracle_runs_keys()
     rows = []
     for scenario in load_scenarios():
         name = scenario["name"]
-        stages = stages_for(name, sources, runs)
+        stages = stages_for(name)
         files = len(golden["scenarios"][name]["files"])
         rows.append(
             f"| `{name}` | {describe_input(scenario)} "

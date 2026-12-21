@@ -14,7 +14,7 @@ We compare with release r997 (February 2016). If two SNPs are equally good, r997
 
 The tests compare every table, MERLIN file and PLINK file. They use the Affymetrix 6.0 test family of LINKDATAGEN and the families of Smith et al. (2011).
 
-The table of scenarios on the [Credits](credits.md#validation-status) page is written by `uv run scripts/validation_report.py` from `tests/oracle/scenarios.toml`, `tests/oracle/golden.json`, the oracle Containerfile and the source of the oracle tests. Run the command again after you change a scenario, the golden file or a test that names a scenario. A docs test fails with this command in its message when the page is out of date, and `uv run scripts/validation_report.py --check` does the same check from the shell.
+The table of scenarios on the [Credits](credits.md#validation-status) page is written by `uv run scripts/validation_report.py` from `tests/oracle/scenarios.toml`, `tests/oracle/golden.json`, the oracle Containerfile and the scenario lists of the oracle tests. Run the command again after you change a scenario, the golden file or a test that names a scenario. A docs test fails with this command in its message when the page is out of date, and `uv run scripts/validation_report.py --check` does the same check from the shell.
 
 ### Illumina FinalReports
 

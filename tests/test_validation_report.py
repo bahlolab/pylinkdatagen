@@ -61,12 +61,10 @@ def test_exact_scenario_with_a_finalreport_test_is_byte_for_byte() -> None:
 
 def test_writer_stage_names_only_the_programs_the_test_writes() -> None:
     # Arrange
-    sources = {m: (ROOT / "tests" / m).read_text() for m in validation_report.STAGES}
-    runs = validation_report.oracle_runs_keys()
 
     # Act
-    merlin_only = validation_report.stages_for("affy_wfhbs", sources, runs)
-    both = validation_report.stages_for("affy_all", sources, runs)
+    merlin_only = validation_report.stages_for("affy_wfhbs")
+    both = validation_report.stages_for("affy_all")
 
     # Assert
     assert "MERLIN files" in merlin_only
@@ -96,3 +94,24 @@ def test_options_cover_every_linkdatagen_step() -> None:
     # Assert
     for mode in ("summary", "verbose", "perChr ", "perChrVerbose"):
         assert f"-popHetTest {mode.strip()}" in options
+
+
+def test_scenario_a_test_only_names_gets_no_readers_stage() -> None:
+    # Arrange
+    name = "illumina_famT_hapmap2u"
+
+    # Act
+    stages = validation_report.stages_for(name)
+
+    # Assert
+    assert stages == []
+    assert "readers" in validation_report.stages_for("affy_all")
+
+
+def test_probe_id_scenario_is_not_a_readers_comparison() -> None:
+    # Act
+    stages = validation_report.stages_for("illumina_famT_probe_ids")
+
+    # Assert
+    assert "readers" not in stages
+    assert "allele frequencies" not in stages

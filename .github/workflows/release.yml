@@ -8,7 +8,7 @@ name: Release
 # annotation changed in this release, upload its new build over the copy with
 # `gh release upload <tag> <files> --clobber`, then publish.
 #
-# Publishing the release starts the `docs` job, which publishes the docs site for that
+# Publishing the release (a stable release, or a pre-release promoted to stable) starts the `docs` job, which publishes the docs site for that
 # version, and the `testpypi` and `pypi` jobs, which upload the package. The package
 # files are the ones that the `draft` job built and checked: it attaches them to the
 # draft with a SHA-256 list, and the upload jobs download them from the release by tag,
@@ -17,7 +17,7 @@ on:
   push:
     tags: ["v*"]
   release:
-    types: [published]
+    types: [released]
 
 permissions: {}
 
@@ -144,9 +144,11 @@ jobs:
   # Publishes the docs site for a release when a person publishes it. mike keeps one
   # copy of the site for each release on the gh-pages branch. The alias `latest`, and
   # the redirect from the root of the site to it, move only when the tag is the highest
-  # stable version tag (vX.Y.Z), found from the tags on the remote. An older fix release
-  # gets its own copy and leaves `latest` alone. A release marked as a pre-release is
-  # skipped. The job pushes gh-pages, then uploads
+  # published stable release (vX.Y.Z), found from the release list, so a draft or an
+  # abandoned tag does not count. An older fix release gets its own copy and leaves
+  # `latest` alone, except on the first deploy, when its copy becomes the default. The
+  # `released` event fires for a stable release and when a pre-release is promoted, and
+  # a release still marked as a pre-release is skipped. The job pushes gh-pages, then uploads
   # the whole branch as the Pages artifact and deploys it. Only this job has the three
   # extra permissions.
   #
@@ -191,24 +193,42 @@ jobs:
           fi
       # The first release has no gh-pages branch yet, and mike makes it.
       - name: Fetch the gh-pages branch
+        id: pages
         run: |
           if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
               git fetch --no-tags origin gh-pages:gh-pages
+              echo "first=false" >> "$GITHUB_OUTPUT"
+          else
+              echo "first=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Find the highest published stable release
+        id: highest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          highest=$({ gh release list --exclude-drafts --exclude-pre-releases \
+                  --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } \
+              | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+              | sort -V | tail -n 1)
+          echo "tag=$highest" >> "$GITHUB_OUTPUT"
       - name: Build this version and add it to gh-pages
+        env:
+          HIGHEST: ${{ steps.highest.outputs.tag }}
+          FIRST: ${{ steps.pages.outputs.first }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The checkout is shallow, so the tags come from the remote.
-          highest=$(git ls-remote --tags --refs origin 'refs/tags/v*' \
-              | sed 's|.*refs/tags/||' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
-              | sort -V | tail -n 1)
-          if [ "$TAG" = "$highest" ]; then
+          if [ "$TAG" = "$HIGHEST" ]; then
               uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
               uv run --group docs mike set-default latest
           else
-              echo "$TAG is not the highest stable tag ($highest); latest stays"
+              echo "$TAG is not the highest stable release ($HIGHEST); latest stays"
               uv run --group docs mike deploy "${TAG#v}"
+              if [ "$FIRST" = true ]; then
+                  # A site needs a default, and this is its only version.
+                  uv run --group docs mike set-default "${TAG#v}"
+              fi
           fi
       # The checkout keeps no credentials, so the push names the token itself.
       - name: Push gh-pages

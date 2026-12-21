@@ -358,3 +358,155 @@ steps = [
   "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -randomSNP -seed 7 -outputDir out",
 ]
+
+# --- Synthetic edge cases (issue #23, tests/oracle/edge, made by generate.py) -------
+# Each case is a folder with an Illumina annotation, a pedigree, a sample list and
+# FinalReports. Cases where r997 stops write its exit status to ldg_exit.txt, so the
+# scenario itself succeeds and the golden file records the stop.
+
+[[scenario]]
+name = "edge_all_missing_all"
+copy = ["/oracle/edge/all_missing_all/fam.ped", "/oracle/edge/all_missing_all/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/all_missing_all/ -chip 2 -annotDir /oracle/edge/all_missing_all -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_all_missing_child"
+copy = ["/oracle/edge/all_missing_child/fam.ped", "/oracle/edge/all_missing_child/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/all_missing_child/ -chip 2 -annotDir /oracle/edge/all_missing_child -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_base"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_bz2_calls"
+copy = ["/oracle/edge/bz2_calls/fam.ped", "/oracle/edge/bz2_calls/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/bz2_calls/ -chip 2 -annotDir /oracle/edge/bz2_calls -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_crlf_annot"
+copy = ["/oracle/edge/crlf_annot/fam.ped", "/oracle/edge/crlf_annot/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/crlf_annot/ -chip 2 -annotDir /oracle/edge/crlf_annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_crlf_calls"
+copy = ["/oracle/edge/crlf_calls/fam.ped", "/oracle/edge/crlf_calls/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/crlf_calls/ -chip 2 -annotDir /oracle/edge/crlf_calls -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_crlf_ped"
+copy = ["/oracle/edge/crlf_ped/fam.ped", "/oracle/edge/crlf_ped/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/crlf_ped/ -chip 2 -annotDir /oracle/edge/crlf_ped -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_dup_annot"
+copy = ["/oracle/edge/dup_annot/fam.ped", "/oracle/edge/dup_annot/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/dup_annot/ -chip 2 -annotDir /oracle/edge/dup_annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_dup_report_conflict"
+copy = ["/oracle/edge/dup_report_conflict/fam.ped", "/oracle/edge/dup_report_conflict/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/dup_report_conflict/ -chip 2 -annotDir /oracle/edge/dup_report_conflict -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "edge_dup_report_same"
+copy = ["/oracle/edge/dup_report_same/fam.ped", "/oracle/edge/dup_report_same/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/dup_report_same/ -chip 2 -annotDir /oracle/edge/dup_report_same -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "edge_empty_annot"
+copy = ["/oracle/edge/empty_annot/fam.ped", "/oracle/edge/empty_annot/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/empty_annot/ -chip 2 -annotDir /oracle/edge/empty_annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_empty_chrom"
+copy = ["/oracle/edge/empty_chrom/fam.ped", "/oracle/edge/empty_chrom/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/empty_chrom/ -chip 2 -annotDir /oracle/edge/empty_chrom -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_empty_ped"
+copy = ["/oracle/edge/empty_ped/fam.ped", "/oracle/edge/empty_ped/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/empty_ped/ -chip 2 -annotDir /oracle/edge/empty_ped -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "edge_empty_report"
+copy = ["/oracle/edge/empty_report/fam.ped", "/oracle/edge/empty_report/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/empty_report/ -chip 2 -annotDir /oracle/edge/empty_report -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "edge_equal_cm_bins"
+copy = ["/oracle/edge/equal_cm_bins/fam.ped", "/oracle/edge/equal_cm_bins/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/equal_cm_bins/ -chip 2 -annotDir /oracle/edge/equal_cm_bins -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_gz_calls"
+copy = ["/oracle/edge/gz_calls/fam.ped", "/oracle/edge/gz_calls/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/gz_calls/ -chip 2 -annotDir /oracle/edge/gz_calls -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_header_only_annot"
+copy = ["/oracle/edge/header_only_annot/fam.ped", "/oracle/edge/header_only_annot/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/header_only_annot/ -chip 2 -annotDir /oracle/edge/header_only_annot -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_header_only_report"
+copy = ["/oracle/edge/header_only_report/fam.ped", "/oracle/edge/header_only_report/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/header_only_report/ -chip 2 -annotDir /oracle/edge/header_only_report -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "edge_no_typed_parents"
+copy = ["/oracle/edge/no_typed_parents/fam.ped", "/oracle/edge/no_typed_parents/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/no_typed_parents/ -chip 2 -annotDir /oracle/edge/no_typed_parents -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_one_sample"
+copy = ["/oracle/edge/one_sample/fam.ped", "/oracle/edge/one_sample/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/one_sample/ -chip 2 -annotDir /oracle/edge/one_sample -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]
+
+[[scenario]]
+name = "edge_one_snp_chrom"
+copy = ["/oracle/edge/one_snp_chrom/fam.ped", "/oracle/edge/one_snp_chrom/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/one_snp_chrom/ -chip 2 -annotDir /oracle/edge/one_snp_chrom -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
+]

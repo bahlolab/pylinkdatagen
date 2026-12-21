@@ -51,6 +51,10 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `Samples have different sets of SNPs` | Give `--common-snps`. |
 | `no SNP is reported by every sample` | The samples come from different chips. Analyse them separately. |
 | `no SNP in the FinalReports is in the annotation` | Use the annotation for your chip. |
+| `no annotation site has a genotype call in the FinalReports` | Every sample is missing at every annotation SNP. Check that the FinalReports are for the chip of the annotation and that the SNP names match. |
+| `contains no usable SNPs for the selected population` | The annotation has a header line and no rows, or no row that has a position and a frequency for the `--pop` population. Use the annotation for your chip. |
+| `has lines that end with CR only` | The annotation file uses old Mac line endings. Save it with LF or CRLF line endings. |
+| `Input annotation file not recognised as valid` | The annotation file is empty or does not start with a header line. Use a file from the LINKDATAGEN annotation set or from [`annot convert-legacy`](cli/annot/convert-legacy.md). |
 | `is a version-2 annotation of a sequenced panel` | Use an array annotation (see [What you need](finalreport.md#what-you-need)). |
 | `does not have A as its first Top-strand allele` | Write the annotation with `annot convert-legacy` or `annot from-manifest`. |
 | `alias names are the ID of another row or are listed under more than one marker` | The `aliases` column of the annotation is wrong. Build the annotation again with [`annot from-manifest`](cli/annot/from-manifest.md), or remove the column. |

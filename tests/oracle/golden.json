@@ -27278,6 +27278,3106 @@
      "max_rss_kib": 1261412
     }
    ]
+  },
+  "edge_all_missing_all": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "73e8bdd84540b7c3fce84618d4dcb6a68ac69af4ce5042a63a2f1429bec4c408",
+     "sha256_sorted": "e024e468a7338ce323b1312622bec88f2e0b94bd375c1206d730c0e176671fdd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "167a841b0ac162af23cbbb1bccd80a796352927b6d423d400f26e6fcb9d5620d",
+     "sha256_sorted": "9288d396bc74824473d9cd894c715a11b0e6411d82546f9d8c828b96ffa3213c",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "f02dfd23e7549d5e7159585052a320fa6e44cad188b0451a43a0076f21ae52c7",
+     "sha256_sorted": "781a4cdfa65554b1cba83689ea4b0320f78aa586600475b6a5543688b737c261",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "4da4a02982d2c73edbd09181dc69c56b4a4ee39bfd77711fa98914d9fd58e41e",
+     "sha256_sorted": "a00da84fcc1cbbbd33e36d23e47e3f2c712a52d266ab706618c41264bf820f01",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "74137c8cd3b8035d652424997c6b4ba0fdaac4a129b57a827176afad1f48f962",
+     "sha256_sorted": "f03dc168f67973e5da71e757b4a313ba3078a8db0f1d0ba7d437828e0879de6f",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "3677ecf0106ba8b9d88c6deeded88e3b8e0b9347e9caf8fcb0ec9c82c4343a5e",
+     "sha256_sorted": "b39bfd994172945d48bde26d52de41d78e6da4456f07157565713f1491353a11",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4d9f9f90f907a9022631b037a3a9f08c5fa56836ac454ef77e2f1a0d92e1b369",
+     "sha256_sorted": "7a071e9b7cbd549aece9cdd44060f7dc6fcd0931c0875aaad860c5af5b6c6c58",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e5fa0f109ad89d91e6fb81d3fa5910baaaf10b62feca10c0102e6a1544004f86",
+     "sha256_sorted": "2177139da4215be5138f153cbae10bfc44804eb2eed6a9acb6e6698aef22e67a",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "06dc5f777e5008a5821bd4398b85bd8942bf57f33211cb92757abc8178b7fc6e",
+     "sha256_sorted": "18fe20374fd9a576daa6fce24aa56240bff344cf49fb33b0856e40f43db890a8",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "2f99aed048e5871f35b38453a351c4e8103b56b7ffb469cf9e660f2e93e2a320",
+     "sha256_sorted": "9912133070cdbfed152240416dc7a7aaca133d13de3a11ba86f4be8634a2fc86",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "aa23d5d6fd17568ce0b23d7e45cab6323882038cb93c0fec4ee7dc2fc2215734",
+     "sha256_sorted": "b767df7c9aad1752bdb10d71a05c02a3b622900a0a6b2909dc28002aab42da6f",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "b9c5851e2dfb1f5b602c3ae868750c6fada005c39fdd23b61d5f53fac2227340",
+     "sha256_sorted": "3cdc987974ed954d5c4753bea10b90f7ac151430fea84e945ca9f88609bff38d",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "f058c3f8655c14652ffd5e47e5c5b1983420aa4631e60f73e8c8160cad5a2d50",
+     "sha256_sorted": "a866fb2c1648bab19b1e3a6baa82f170deb7f3672da5a453a095e0ea7e09fa07",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2b427ffd142b4a77435a27746303a82759e203c23c634cfe33216edd26cddc16",
+     "sha256_sorted": "22a220be266b67079fad2805264869a86099f32a207e038721fcbfc452ffd021",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "a7165420c53752fd1de7be51dc98bea11e630632323d43158af7471d2eb5dbae",
+     "sha256_sorted": "96b49971c108d973ee8b59d5d62d3888401c001c1739d975dcc22186356993b7",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "80fd99abb53449ad2e6421134c7ce8048e41e980fe1597ed2b5baa24fc20abe2",
+     "sha256_sorted": "e28665a9ca90edde84679a0ed1e336d66ba4dae8eccbb333b869c93b9dda887a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "ae508e65f835194ac62f8e61c8afd9731faa4f6dd332ad0299a8d2f736dbb734",
+     "sha256_sorted": "1b01d269f10a8c32803ff6e3c1a1c161ba253c31392854bd6d16ec1c90a969d3",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "29a64575c83cf0c8f1e631df896b535a2e948ef5659a248bfb3e532f3baf0b41",
+     "sha256_sorted": "e6a117e7712679a888ceaefa996f989cdb6e8bd701655a27636e7646e7367689",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "e580870b2f5e1c06c682b2cfdf09a3d130af242224b3a059533cbd49b210de5f",
+     "sha256_sorted": "bd09355b2acc945a885e90c72707181c3978faf90967876650597e6c78d909ad",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "a331bb6986ac17178aa01d253f1357d29179c6d2509534e5080f6664db3d40e5",
+     "sha256_sorted": "879b3fdfb1440e87ed3666d49ea8dec0639c44d55860dad5eb41ab511922670f",
+     "lines": 57
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "3a946971dd2fe2e1218cbb01373bc8d765b208a56f511d16f6aed4e779234334",
+     "sha256_sorted": "47af191c00f50570a4d5da01a33b3c252a162c8966c35d4d4a2c3e29ea8d89e2",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14696
+    }
+   ]
+  },
+  "edge_all_missing_child": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "73e8bdd84540b7c3fce84618d4dcb6a68ac69af4ce5042a63a2f1429bec4c408",
+     "sha256_sorted": "e024e468a7338ce323b1312622bec88f2e0b94bd375c1206d730c0e176671fdd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "167a841b0ac162af23cbbb1bccd80a796352927b6d423d400f26e6fcb9d5620d",
+     "sha256_sorted": "9288d396bc74824473d9cd894c715a11b0e6411d82546f9d8c828b96ffa3213c",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "f02dfd23e7549d5e7159585052a320fa6e44cad188b0451a43a0076f21ae52c7",
+     "sha256_sorted": "781a4cdfa65554b1cba83689ea4b0320f78aa586600475b6a5543688b737c261",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "4da4a02982d2c73edbd09181dc69c56b4a4ee39bfd77711fa98914d9fd58e41e",
+     "sha256_sorted": "a00da84fcc1cbbbd33e36d23e47e3f2c712a52d266ab706618c41264bf820f01",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "abfdf106c8fdb3a789144627567e342d5396f5285cb17f3e7e24e9fd74953597",
+     "sha256_sorted": "49c0e0be43c01800db5893edf0592631b3fe05d44f9cdbb98c8710ed4b5c7cf4",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "3677ecf0106ba8b9d88c6deeded88e3b8e0b9347e9caf8fcb0ec9c82c4343a5e",
+     "sha256_sorted": "b39bfd994172945d48bde26d52de41d78e6da4456f07157565713f1491353a11",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4d9f9f90f907a9022631b037a3a9f08c5fa56836ac454ef77e2f1a0d92e1b369",
+     "sha256_sorted": "7a071e9b7cbd549aece9cdd44060f7dc6fcd0931c0875aaad860c5af5b6c6c58",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e5fa0f109ad89d91e6fb81d3fa5910baaaf10b62feca10c0102e6a1544004f86",
+     "sha256_sorted": "2177139da4215be5138f153cbae10bfc44804eb2eed6a9acb6e6698aef22e67a",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "4f3d2a503df8ef190a7d4fa0873db5041464e9f15194e5a274ae2bd173011a06",
+     "sha256_sorted": "933cdd3627a6bccd93190f12d09c8c76af62bb600cd9c857cc37f03b5cf045ea",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "e9424993da99133760731fa9869b700281921f2f8f12e7b1352c594ccdfd26e5",
+     "sha256_sorted": "62988fdfa59029db8d30aab71e2b791155bb3a5264b6ad12e074261d5636f8a3",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "aa23d5d6fd17568ce0b23d7e45cab6323882038cb93c0fec4ee7dc2fc2215734",
+     "sha256_sorted": "b767df7c9aad1752bdb10d71a05c02a3b622900a0a6b2909dc28002aab42da6f",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "ab316a00ac0cc06076065ebfda6afa12fbe5e14a839460274762a8e9f18bae8b",
+     "sha256_sorted": "8de1dadcea2a4880a26f969e9fafe44e1c41e42d13693d28d296d6c8a8ed23dc",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "f058c3f8655c14652ffd5e47e5c5b1983420aa4631e60f73e8c8160cad5a2d50",
+     "sha256_sorted": "a866fb2c1648bab19b1e3a6baa82f170deb7f3672da5a453a095e0ea7e09fa07",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2b427ffd142b4a77435a27746303a82759e203c23c634cfe33216edd26cddc16",
+     "sha256_sorted": "22a220be266b67079fad2805264869a86099f32a207e038721fcbfc452ffd021",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "a7165420c53752fd1de7be51dc98bea11e630632323d43158af7471d2eb5dbae",
+     "sha256_sorted": "96b49971c108d973ee8b59d5d62d3888401c001c1739d975dcc22186356993b7",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "80fd99abb53449ad2e6421134c7ce8048e41e980fe1597ed2b5baa24fc20abe2",
+     "sha256_sorted": "e28665a9ca90edde84679a0ed1e336d66ba4dae8eccbb333b869c93b9dda887a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "ae508e65f835194ac62f8e61c8afd9731faa4f6dd332ad0299a8d2f736dbb734",
+     "sha256_sorted": "1b01d269f10a8c32803ff6e3c1a1c161ba253c31392854bd6d16ec1c90a969d3",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "9fee70d5d57dd17f9bb7526c7b0f9dff10f2bf15ceaaaf0532a2bedec0afdca7",
+     "sha256_sorted": "53056d24d8802a5985750cecba693f4386ab6c372eac6b6b56e4d669d764fa39",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "e580870b2f5e1c06c682b2cfdf09a3d130af242224b3a059533cbd49b210de5f",
+     "sha256_sorted": "bd09355b2acc945a885e90c72707181c3978faf90967876650597e6c78d909ad",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "a331bb6986ac17178aa01d253f1357d29179c6d2509534e5080f6664db3d40e5",
+     "sha256_sorted": "879b3fdfb1440e87ed3666d49ea8dec0639c44d55860dad5eb41ab511922670f",
+     "lines": 57
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "3a946971dd2fe2e1218cbb01373bc8d765b208a56f511d16f6aed4e779234334",
+     "sha256_sorted": "47af191c00f50570a4d5da01a33b3c252a162c8966c35d4d4a2c3e29ea8d89e2",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14580
+    }
+   ]
+  },
+  "edge_base": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_bz2_calls": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14792
+    }
+   ]
+  },
+  "edge_crlf_annot": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14644
+    }
+   ]
+  },
+  "edge_crlf_calls": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.32,
+     "max_rss_kib": 14500
+    }
+   ]
+  },
+  "edge_crlf_ped": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_dup_annot": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "b74bd22c0a46569098bee2851771c8b1c47d112a0947708e4cfc09c55cf1a5ae",
+     "sha256_sorted": "47607aa2bcf978f75209d3576cd92c3763ed5917b380ffc92f528d5ac1868681",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "1256c9547899b60d6c88edcaec6b18394301e82caa4f9dc72f3706ef9c1f2cc3",
+     "sha256_sorted": "8259c75043601c97ce9ff98b47f01f068a6052fb94032a02cc87cb465588475d",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "13f3d929f0c028c4fd23923d0ef4c1aaf379ef74efcc4fd32b068897239e8a85",
+     "sha256_sorted": "0c5d79735d495e6294649c5d835af9e997a95cd1eb35c6e40f47e0af9780241c",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "97ea6014191a83ee4c9478a5fb57e2c696c980903a942b25377664ee8c1a1df6",
+     "sha256_sorted": "de7055dc495b0272f56fd9dce4fa1fe14585a9749706a0bbbb080a1a6808f997",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.1,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_dup_report_conflict": {
+   "files": {
+    "ldg_exit.txt": {
+     "sha256": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "sha256_sorted": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "lines": 1
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.03,
+     "max_rss_kib": 14600
+    }
+   ]
+  },
+  "edge_dup_report_same": {
+   "files": {
+    "ldg_exit.txt": {
+     "sha256": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "sha256_sorted": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "lines": 1
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.03,
+     "max_rss_kib": 14600
+    }
+   ]
+  },
+  "edge_empty_annot": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "sha256_sorted": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "sha256_sorted": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "sha256_sorted": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "7e5216e1ea8fb4a02f1fb0c2dc1552e7e926c945bfc7d974665428dab96a5d55",
+     "sha256_sorted": "9cadeb994be8e3e1524dd9c4c4798da3fd6fc624b7d5326b4af1e138a606b030",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_plink/plink.ped": {
+     "sha256": "244dbbbff12bea3fa484d23b3672b07e82c7f0d41e480e2a8e9a45cb329f51aa",
+     "sha256_sorted": "353b56fdcf88666c17561fc05872e2a707e119b4f072ad72f07d678d926b22a3",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "64f7a4754cc4fd0bf58bd0ba6fa2c8be73725e8193599bf4f4174bbe2360b889",
+     "sha256_sorted": "7a19d2545275c5dd8723a9c540bc39527082b30a5acf29351f964ef1d08ebb6c",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "54b43af029c071f53b80aea3d950cf5295e740b3058057d065548391a7813357",
+     "sha256_sorted": "36c1c60cf43150a8326c8bcadc4bb2d972e32d6d9e5865c8e54496249851b68b",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "a7165420c53752fd1de7be51dc98bea11e630632323d43158af7471d2eb5dbae",
+     "sha256_sorted": "96b49971c108d973ee8b59d5d62d3888401c001c1739d975dcc22186356993b7",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7b57da3643939ee43564d0c2ec836cb9db7eb0a624f909737b486dfdff686a48",
+     "sha256_sorted": "e06f6d9453e89ccfc57309de6af7bb38ede5b68672481b53bac0de44a9dc0862",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "df08212b01e3bf9862f666b8663d22706f16c2a83754bd0311a04f2bd934fe14",
+     "sha256_sorted": "5d69704de9589a65246677832309e68705037ede0a7d90be002a3e1b5dcabe0d",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "a0420c7b36eb715bf9ee21c359e416b31b6de447fc460d1fc71cd25643f83f30",
+     "sha256_sorted": "5296698542b4a7482bd804f47956dd90ee0f9c34af7b4e111cb8325d495f0efe",
+     "lines": 70
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "71244bb7ce2d40cebdbbde8cbd20d569843331f7732b8cb9053871a68f9efbed",
+     "sha256_sorted": "71244bb7ce2d40cebdbbde8cbd20d569843331f7732b8cb9053871a68f9efbed",
+     "lines": 1
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.05,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_empty_chrom": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "8191a36bf436ee8fccf41d69dc3e3daaae94c7d978bf100445085cd3001d4639",
+     "sha256_sorted": "244f4e2e8d8b112638d82b22e27aacf6a0064f524c57745c759db2f3478579b9",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_3_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_3_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_3_fam.in": {
+     "sha256": "b8b8ddc961db8dcbbc911e7c298674739d6f4d90ee5a937814b87a8309fb8ae7",
+     "sha256_sorted": "91ca9b47e96cfc70f8c49bc1289781fec2976d942c1dbac0fecff1605bc75fdf",
+     "lines": 8
+    },
+    "out_merlin/merlin_3_fam.map": {
+     "sha256": "2c5186f34edf743914ea1e0ea41c624f98eadd39f69720a9f5dd2a1cbdc0fb5b",
+     "sha256_sorted": "fd5149d9e6473d932b7622cd8510e38f2c578be7c37d8cf5e99219c00999fa95",
+     "lines": 7
+    },
+    "out_merlin/merlin_3_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "77f1660c92c9df929461755c9d01f5375b333c3b69bc4672fde5392045e591ce",
+     "sha256_sorted": "60bd863744bda4e3a21a6c65f63425060340d412eb0ab1b40a897463370ed24a",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "f51899bb68ee5ace085587393d465e9d332efdfbb124976a8239e3c20260e44a",
+     "sha256_sorted": "f9efae3d582be2c04b67d8995e1ce1e0e5268c5faf2a793d7b93dfe0c1d94eec",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "f775a47900c85591aacc22c37323ae85e394f1156914783152787a25e46ee667",
+     "sha256_sorted": "2b76b011fa85c5280ca664e688bdf3c84b9976dec73e740c2210b1684349f945",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "adcb5d28aabbe648c18cd009915d93abb13ad76c5321bf6fc48f246594d910a6",
+     "sha256_sorted": "aeafc96476c2130da273b7d7cf332a8afbcd7972c2b4270ed240715c260a10fe",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "8c3a7aa977e45896a43697a14971ca555a63470a7f0a0d8c16ea3cfa97835c15",
+     "sha256_sorted": "7d938aa85d2034085b9f7c9fd3043db7a00d49f1310e86f5d31add684e90d460",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "f89df228f1784324e82bd819d8c0ddb378c5890d50b941b41db6f91e204cd0dd",
+     "sha256_sorted": "af54402ca7bd563f6c6e53909b890a40c4d9873929ebc65b580dd4710b02c013",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.1,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_empty_ped": {
+   "files": {
+    "ldg_exit.txt": {
+     "sha256": "64aeb9975f234becd55bb4635e6e2f2da7a6b7bf0a896f0c07763bdfbfb31420",
+     "sha256_sorted": "64aeb9975f234becd55bb4635e6e2f2da7a6b7bf0a896f0c07763bdfbfb31420",
+     "lines": 1
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "02142f898246d0b11be5f041c9559892d291d11e704df6415a1a4ab9379105b9",
+     "sha256_sorted": "02142f898246d0b11be5f041c9559892d291d11e704df6415a1a4ab9379105b9",
+     "lines": 1
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.03,
+     "max_rss_kib": 14388
+    }
+   ]
+  },
+  "edge_empty_report": {
+   "files": {
+    "ldg_exit.txt": {
+     "sha256": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "sha256_sorted": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "lines": 1
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.05,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_equal_cm_bins": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "a3a91daf83dc1d7378f055e3dcbb45f914a8a2569cdc2a3e0da2c9d942a2210e",
+     "sha256_sorted": "7bfbd5e7737095298c1b2aaa694e9280025d10419f2135b75931a384c9824aec",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "2a615103340caaf9b1abb1028c92ecbd8ac5b0cb662112856d98da37e0a45116",
+     "sha256_sorted": "6033cc396b2f9b37983767f9db0fb4cb860615035cd36d9d946dbfcfcdda4bf0",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "d28934a179403ed3d716a943eff569e38f8dacace2f2a4fd7560c10f4b79a020",
+     "sha256_sorted": "c23310227408e09aca713d15c2ac9cf4cb5674be1dfbafc04cafe0f8a0a11971",
+     "lines": 38
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "3f6f1d7f309c36ed3e7ab627f95a322e45c52ae3cc1793b0c2796bea8062f74e",
+     "sha256_sorted": "68f50a3a3b33ab6a215b0bce809341e0320730d27394dd77ed41c705425df8dd",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "1dbb500f03767d3fe194a567a2d082e10e3dd5316a1aa71f0966183c8475ac95",
+     "sha256_sorted": "10cc854ff096654547e2dc10b1a1cd82fdda479604e1a7b28447122bc71acff1",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "ec3bb5ba666553648e9a4e45b029ec2953031974ca9a9f945076e4b01365d5ed",
+     "sha256_sorted": "e1342d7ff69216986b004bcb376145f04ae34a624a12f9e9ddcaeedaec897ffc",
+     "lines": 12
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "777a703414de2808df26b47c13bed63f06c874cee108728d1a06c28e7689bcda",
+     "sha256_sorted": "2e4da556ffa7e981844658458aeecd3351d086292d43a3f22a986b9a4cc7f03f",
+     "lines": 22
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "006d1fa07d2ab1aecfa51126ec0e949fa20a80f5b00db55ae0a4298756a705e9",
+     "sha256_sorted": "488e782d92cf107b980a60c08fea48c24b134dc993f70554d400a0995e30cb09",
+     "lines": 12
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "b302731b86e288fe0350c6be47bc3214c1b22f0091556ddd6a633b01953a5b70",
+     "sha256_sorted": "ef47e278635137b8ff0a76415e2bf230b7a7c97dceb4af24b8d697b494ac1955",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "219a7d229b1bc161dc0c850f1cc9b1101f6342208cb62c14ebbc54d03dc2f8d7",
+     "sha256_sorted": "be061c17ec76077e469ef659b92bb32a6c48ec96f5d9d00781b2e6411985b514",
+     "lines": 9
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "3b91c5dbaf3552a9f91ee0a42bb0e8eeea716f21b763ee8adbad4b153092390d",
+     "sha256_sorted": "236214e9fcca080e0a723f8dae430e2dd93439dd91be752aecb0f2b51594f879",
+     "lines": 16
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "e1cbdc67af2c3a3c605a0fe5eebc3ff8ce77bb31cd90d868b7668acf52350b57",
+     "sha256_sorted": "5bb312ca2ab79a3385d9e6b5cd10a26532d6bc6a4b11cd62e0af0f482a281413",
+     "lines": 9
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "21d54020d1a150c2537c0ef2814a9bc3a44eeb34551f1e6d57082a57f187011d",
+     "sha256_sorted": "599364716e77fe5cf3c22ba16cb5cb5ae61def546bc03f0fb7366b70304164a8",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "627e68273f9922cad8684f96bcbc5e1c146e29be1e604e0f441b1d939b1d155f",
+     "sha256_sorted": "f0a8a181686087c5aba0dc4b7e23d8fd4411b50957811f79815b06b27a2c738d",
+     "lines": 19
+    },
+    "out_plink/plink.ped": {
+     "sha256": "6a01d2e146658783738cf6dc360389c9b716880e8a8975c94041dace00e9244a",
+     "sha256_sorted": "d2d25f8a191e9b1725e82812a33bb4b0b3491352c9e95732fcbd480871c0df0c",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "d65abc485148371023dd9fc8ca8a0d00b9fab285e667b38d10087d054dc7ae96",
+     "sha256_sorted": "2436ca4bb686343650c6f906224da94d2d1e2995a6c2a53965d66e5fdc8ddb36",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "b84b8c403f6b34741e02d2f1414e4024cd2511a64a5be2d2060c51afec9afc8a",
+     "sha256_sorted": "69211ab37b2c4cb511508556595e36d52c2a461c11a3d11162a0a1a755863e2a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "d4d91a8ec0b4601233b17a366819d22fcc31be67c752bb9bf1cc483329b51a84",
+     "sha256_sorted": "d8fae7f1aa5e62a0ff98569240b802f367f88b8f29471484d83d9837de5ff3ad",
+     "lines": 89
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "c245483a569b90cf4381a5381ff46ba0db47b6b9f475148e0b25b1794836f9a4",
+     "sha256_sorted": "dd4f29b79e3f26ed44c7559b648e3a60b14063ba041f2f6394d76f582c60982d",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "26a0af3bf752fa7d494919b7c31a1943cadbc15b99ed80e74350b3a6a5cef9d2",
+     "sha256_sorted": "aebe4f0b48dd21ae4bcb94f9cd3cc29a50ad6107fed522798fe08a4575c5798c",
+     "lines": 19
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.11,
+     "max_rss_kib": 14788
+    }
+   ]
+  },
+  "edge_gz_calls": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "bed42540e2fe6ae4aa96db2c109926848c8839ac44ff9aee515f64dc289c652d",
+     "sha256_sorted": "9d923c1aa98355764984a66a6d3627048dd6e2bdc03bf9dea578b5425ac2d80e",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "bc2b0a5889cc109fad8d9165bb43657512be436caeee258a3f91fa344d18979b",
+     "sha256_sorted": "800e084cea600ff8eb32d2a0a309b7ea8042761c2352d497a55932f18a2c60fd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "6d65fe2ccc22a18aa8625f77a866e8405a87e6a585fd45245a8d5fc283bf8630",
+     "sha256_sorted": "7278e9ada682a10cc320a31489f108fbb9db2e3ba0c795b9343d6199b9cd5bd7",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "9553c896c1583b75893f97c37d76938fd9d8e336c39e2a342435eccc5df622c6",
+     "sha256_sorted": "139bcc4f092ed2257ab9f583facdc4e3336dc60951bd7f07ceed9b6283be6231",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "699d0f29a541b9ecf6c1917b3c5d9c763e45abb12f8730fdb6045b3abe55d861",
+     "sha256_sorted": "11eff85982e420507d6018dae9d37a1ef6e3017f5a92f678d2694c1eb55fd497",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "1701304b903bde08806116ab502f76f5e95dfa9891aaabc1f9656a3abac01ffa",
+     "sha256_sorted": "d5ab4361325dabe0603e05ce8d10af30bf7240033364002f58dd4797e13c5bf5",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "1b03103245e2dbd690138d024f6cce353e5cfb03cd46858f4cd3e3cbd269c7e0",
+     "sha256_sorted": "2811cff4b34749d296fa236108291007ee2674e734aa99d6e6c04b1629c33580",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "70c5dedf5e221b20e125f139851e9126e943dfa8dac1781a1ee6794984bae5e3",
+     "sha256_sorted": "e9b0d555c4d0a46d8d5ba2732885811e8618f310a8b23c79f61501d8bd73dae7",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "d4b2f1f8f1ebc8f30b1012e3d2d81f94441fea8b27c8bc3fafc45f5f5b17ac55",
+     "sha256_sorted": "b07f9b1739cb5bd5cb7f320cd8dd8daae89541fec5052c5d3a208def9cc2bc76",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "f2347c01c9022900d2f903dec77f7a8102b0415428c544c25060cb7a9ff0732b",
+     "sha256_sorted": "ae8a8116c19751389f237ddbec17bce8f210d9b0f2b9ce7a766cb6160721c76e",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7282159701c9d2db23ecc0644b8400b9e49b676827e7e60fd9b46c7da29ecad6",
+     "sha256_sorted": "b244967d5d2997a60abb9ead13f86dc8a00073eb08272c3f08b286f1b1c4a0da",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "621683e2d23d66030af038fb3e45ea64d692e891a48e165737c8f31a7fff6a56",
+     "sha256_sorted": "99d406b32f314968abe969d9723f4e70ba1c866e6403f4efe506489d2626808f",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "0d6cb7bc21c6764ce725575a7092a386d60e12cda84ae83bde4bc6385a94ce6d",
+     "sha256_sorted": "5db3c20aea332ce10490121e53ce376e4fd7c12c0ab23a7156dd33738236e334",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "9252d3cb1688b14b877d3cebc65e74cbac9c03356a5dec511aeae6b78d02c26f",
+     "sha256_sorted": "df2b0d8504a16ed9d5138434bad908281fc12fe44e709869d26a4c170d69bca2",
+     "lines": 56
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "2fd0063928e300d7b8caa76aabde8880ffe89d06aeaab9539bdea48ade2ecd77",
+     "sha256_sorted": "429b185af5eb1adb269c2dcc4e764a3d9ee8e51fe5bad8f246a91d5713ec30df",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.08,
+     "max_rss_kib": 14388
+    }
+   ]
+  },
+  "edge_header_only_annot": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "sha256_sorted": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "sha256_sorted": "75d1a99fdb0bf23a470f5081845ae8871a5895624a8b86bff276afa0341e016d",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "sha256_sorted": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "lines": 1
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "7e5216e1ea8fb4a02f1fb0c2dc1552e7e926c945bfc7d974665428dab96a5d55",
+     "sha256_sorted": "9cadeb994be8e3e1524dd9c4c4798da3fd6fc624b7d5326b4af1e138a606b030",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_plink/plink.ped": {
+     "sha256": "244dbbbff12bea3fa484d23b3672b07e82c7f0d41e480e2a8e9a45cb329f51aa",
+     "sha256_sorted": "353b56fdcf88666c17561fc05872e2a707e119b4f072ad72f07d678d926b22a3",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "64f7a4754cc4fd0bf58bd0ba6fa2c8be73725e8193599bf4f4174bbe2360b889",
+     "sha256_sorted": "7a19d2545275c5dd8723a9c540bc39527082b30a5acf29351f964ef1d08ebb6c",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "54b43af029c071f53b80aea3d950cf5295e740b3058057d065548391a7813357",
+     "sha256_sorted": "36c1c60cf43150a8326c8bcadc4bb2d972e32d6d9e5865c8e54496249851b68b",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "a7165420c53752fd1de7be51dc98bea11e630632323d43158af7471d2eb5dbae",
+     "sha256_sorted": "96b49971c108d973ee8b59d5d62d3888401c001c1739d975dcc22186356993b7",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "7b57da3643939ee43564d0c2ec836cb9db7eb0a624f909737b486dfdff686a48",
+     "sha256_sorted": "e06f6d9453e89ccfc57309de6af7bb38ede5b68672481b53bac0de44a9dc0862",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "df08212b01e3bf9862f666b8663d22706f16c2a83754bd0311a04f2bd934fe14",
+     "sha256_sorted": "5d69704de9589a65246677832309e68705037ede0a7d90be002a3e1b5dcabe0d",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "8827e016155f7e043820a1466b339f90fc8b946a77df5ad07ff7ca0102647bee",
+     "sha256_sorted": "599d5be9f6eeb001002ca0e7261fdb30b936fd6dfd7be742156caca9bf7ba266",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "a0420c7b36eb715bf9ee21c359e416b31b6de447fc460d1fc71cd25643f83f30",
+     "sha256_sorted": "5296698542b4a7482bd804f47956dd90ee0f9c34af7b4e111cb8325d495f0efe",
+     "lines": 70
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "71244bb7ce2d40cebdbbde8cbd20d569843331f7732b8cb9053871a68f9efbed",
+     "sha256_sorted": "71244bb7ce2d40cebdbbde8cbd20d569843331f7732b8cb9053871a68f9efbed",
+     "lines": 1
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.06,
+     "max_rss_kib": 14536
+    }
+   ]
+  },
+  "edge_header_only_report": {
+   "files": {
+    "ldg_exit.txt": {
+     "sha256": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "sha256_sorted": "ce8bafb38615aeb5d44ebbabe78ec14ac35a5de87bdc5ad5ea82a72656024ce4",
+     "lines": 1
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.03,
+     "max_rss_kib": 14516
+    }
+   ]
+  },
+  "edge_no_typed_parents": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "73e8bdd84540b7c3fce84618d4dcb6a68ac69af4ce5042a63a2f1429bec4c408",
+     "sha256_sorted": "e024e468a7338ce323b1312622bec88f2e0b94bd375c1206d730c0e176671fdd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "167a841b0ac162af23cbbb1bccd80a796352927b6d423d400f26e6fcb9d5620d",
+     "sha256_sorted": "9288d396bc74824473d9cd894c715a11b0e6411d82546f9d8c828b96ffa3213c",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "f02dfd23e7549d5e7159585052a320fa6e44cad188b0451a43a0076f21ae52c7",
+     "sha256_sorted": "781a4cdfa65554b1cba83689ea4b0320f78aa586600475b6a5543688b737c261",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "4da4a02982d2c73edbd09181dc69c56b4a4ee39bfd77711fa98914d9fd58e41e",
+     "sha256_sorted": "a00da84fcc1cbbbd33e36d23e47e3f2c712a52d266ab706618c41264bf820f01",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "dda199846a0f8bdbca98a8c2685e2a6ad6dcf224e609bcd8f4453d28b0d367b9",
+     "sha256_sorted": "ba61def597957f686eab3863e4eb47ba54a0506df58e0310a7b6f08d682be6ed",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "3677ecf0106ba8b9d88c6deeded88e3b8e0b9347e9caf8fcb0ec9c82c4343a5e",
+     "sha256_sorted": "b39bfd994172945d48bde26d52de41d78e6da4456f07157565713f1491353a11",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4d9f9f90f907a9022631b037a3a9f08c5fa56836ac454ef77e2f1a0d92e1b369",
+     "sha256_sorted": "7a071e9b7cbd549aece9cdd44060f7dc6fcd0931c0875aaad860c5af5b6c6c58",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e5fa0f109ad89d91e6fb81d3fa5910baaaf10b62feca10c0102e6a1544004f86",
+     "sha256_sorted": "2177139da4215be5138f153cbae10bfc44804eb2eed6a9acb6e6698aef22e67a",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "84576e70049a91b1442174ce11ba9ef156b39b1b5fc12347ae0d7a42fee30e8f",
+     "sha256_sorted": "446975d72a2af0ea18c81de080c98a664ad64f3e591865dab111696d7b6d9d59",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "324d15a44f66ff16504b273b928a6ee352664429fb8c919d16e3c4b87b3bfaea",
+     "sha256_sorted": "dc6784be38952498ee78c7199e018eeeb1e3e8c4a02d249e488e5b00a409a8e0",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "aa23d5d6fd17568ce0b23d7e45cab6323882038cb93c0fec4ee7dc2fc2215734",
+     "sha256_sorted": "b767df7c9aad1752bdb10d71a05c02a3b622900a0a6b2909dc28002aab42da6f",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "835d61daafec05f157fada3312ad158af0f18d3e93660d551653aa57546ea91d",
+     "sha256_sorted": "835d61daafec05f157fada3312ad158af0f18d3e93660d551653aa57546ea91d",
+     "lines": 1
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "f058c3f8655c14652ffd5e47e5c5b1983420aa4631e60f73e8c8160cad5a2d50",
+     "sha256_sorted": "a866fb2c1648bab19b1e3a6baa82f170deb7f3672da5a453a095e0ea7e09fa07",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "2b427ffd142b4a77435a27746303a82759e203c23c634cfe33216edd26cddc16",
+     "sha256_sorted": "22a220be266b67079fad2805264869a86099f32a207e038721fcbfc452ffd021",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "79ae2a77c90e627a3061b415a70804d63702ef813cb85d329b8805590de7c29e",
+     "sha256_sorted": "4a39bfef155482ae61bd7b15226fb20eaa33c2b2bb6b60932b2c1a243412c2c9",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "80fd99abb53449ad2e6421134c7ce8048e41e980fe1597ed2b5baa24fc20abe2",
+     "sha256_sorted": "e28665a9ca90edde84679a0ed1e336d66ba4dae8eccbb333b869c93b9dda887a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "ae508e65f835194ac62f8e61c8afd9731faa4f6dd332ad0299a8d2f736dbb734",
+     "sha256_sorted": "1b01d269f10a8c32803ff6e3c1a1c161ba253c31392854bd6d16ec1c90a969d3",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "c925e87ceabbabf074c1289848561722b68bf16d9875656ad227cfdddc18d296",
+     "sha256_sorted": "5565a58fd46280db91794e1a107f3fd51b9326a2632f43475b1ec5e73f69ed6e",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "e580870b2f5e1c06c682b2cfdf09a3d130af242224b3a059533cbd49b210de5f",
+     "sha256_sorted": "bd09355b2acc945a885e90c72707181c3978faf90967876650597e6c78d909ad",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "a331bb6986ac17178aa01d253f1357d29179c6d2509534e5080f6664db3d40e5",
+     "sha256_sorted": "879b3fdfb1440e87ed3666d49ea8dec0639c44d55860dad5eb41ab511922670f",
+     "lines": 57
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "7dd89771a0cac21808034e4cdeb2d386ec19bcd2ad4edae0174ef0b6a4606e37",
+     "sha256_sorted": "e200a043e803e9ea0b52bf2ff91e5420c9f770ac0934928653b12bef9e4b9c99",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "3a946971dd2fe2e1218cbb01373bc8d765b208a56f511d16f6aed4e779234334",
+     "sha256_sorted": "47af191c00f50570a4d5da01a33b3c252a162c8966c35d4d4a2c3e29ea8d89e2",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.05,
+     "max_rss_kib": 14664
+    }
+   ]
+  },
+  "edge_one_sample": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "73e8bdd84540b7c3fce84618d4dcb6a68ac69af4ce5042a63a2f1429bec4c408",
+     "sha256_sorted": "e024e468a7338ce323b1312622bec88f2e0b94bd375c1206d730c0e176671fdd",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "167a841b0ac162af23cbbb1bccd80a796352927b6d423d400f26e6fcb9d5620d",
+     "sha256_sorted": "9288d396bc74824473d9cd894c715a11b0e6411d82546f9d8c828b96ffa3213c",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "f02dfd23e7549d5e7159585052a320fa6e44cad188b0451a43a0076f21ae52c7",
+     "sha256_sorted": "781a4cdfa65554b1cba83689ea4b0320f78aa586600475b6a5543688b737c261",
+     "lines": 28
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "4da4a02982d2c73edbd09181dc69c56b4a4ee39bfd77711fa98914d9fd58e41e",
+     "sha256_sorted": "a00da84fcc1cbbbd33e36d23e47e3f2c712a52d266ab706618c41264bf820f01",
+     "lines": 15
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "2357bff4906be326402c58d75b465e2c62df75d03c33d5b807deae2b15768aeb",
+     "sha256_sorted": "2357bff4906be326402c58d75b465e2c62df75d03c33d5b807deae2b15768aeb",
+     "lines": 1
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "3677ecf0106ba8b9d88c6deeded88e3b8e0b9347e9caf8fcb0ec9c82c4343a5e",
+     "sha256_sorted": "b39bfd994172945d48bde26d52de41d78e6da4456f07157565713f1491353a11",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4d9f9f90f907a9022631b037a3a9f08c5fa56836ac454ef77e2f1a0d92e1b369",
+     "sha256_sorted": "7a071e9b7cbd549aece9cdd44060f7dc6fcd0931c0875aaad860c5af5b6c6c58",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e5fa0f109ad89d91e6fb81d3fa5910baaaf10b62feca10c0102e6a1544004f86",
+     "sha256_sorted": "2177139da4215be5138f153cbae10bfc44804eb2eed6a9acb6e6698aef22e67a",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "c2c5d13db07d948e1567639f195b570079ec2b30f534c9814ff068f2874e1184",
+     "sha256_sorted": "c2c5d13db07d948e1567639f195b570079ec2b30f534c9814ff068f2874e1184",
+     "lines": 1
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "5afa98c085f7e669a9e4be774091d99339a3bdf241622d59a4667cf1b71d1ff9",
+     "sha256_sorted": "f2357b42194a767e7ba9c6449b90e57a52a839c3121655c3559dbc7af39eff50",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "a1413bc0db0183286b42c7c9df69ef80507cc2fd492d76064a47a394c559b8a4",
+     "sha256_sorted": "249d7afe259d1d3bd90cb9355f633f3d629024fd609d259f34faff0a780004c9",
+     "lines": 12
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "62dbde7b1b0e6a64e6bb7e746a472ee9e6b97e462fdede1c7c9acf5163111b2f",
+     "sha256_sorted": "0b1a4a92649d8ada0e3f25973264cefdbf54a0dd746f49a3e8d6dc3ed52b6797",
+     "lines": 7
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "fc2999cfff465b4a2a3b061b3462ef67eef9e3aa19a22744290f766a458b07e0",
+     "sha256_sorted": "fc2999cfff465b4a2a3b061b3462ef67eef9e3aa19a22744290f766a458b07e0",
+     "lines": 1
+    },
+    "out_plink/plink.map": {
+     "sha256": "aa23d5d6fd17568ce0b23d7e45cab6323882038cb93c0fec4ee7dc2fc2215734",
+     "sha256_sorted": "b767df7c9aad1752bdb10d71a05c02a3b622900a0a6b2909dc28002aab42da6f",
+     "lines": 14
+    },
+    "out_plink/plink.ped": {
+     "sha256": "ea576b3b5af28c4134400b1e5fd56313945222d175bae115d2aeb3a322e7016e",
+     "sha256_sorted": "ea576b3b5af28c4134400b1e5fd56313945222d175bae115d2aeb3a322e7016e",
+     "lines": 1
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "c98568d8bcf2b4d2f226a93ed7e78f9610045996942510cfeddf552d59bbf56e",
+     "sha256_sorted": "e31421e38548908927b4e9fa6606bbddfa60fecb657d4376a44067388bd94ae4",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "f058c3f8655c14652ffd5e47e5c5b1983420aa4631e60f73e8c8160cad5a2d50",
+     "sha256_sorted": "a866fb2c1648bab19b1e3a6baa82f170deb7f3672da5a453a095e0ea7e09fa07",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "1d2d70db23fa5f0819bd5f922536ba7f09da5637828260edd31191f694b26e3c",
+     "sha256_sorted": "0e79fbb2656203c0d7cfe3fd3b951a8e0fce388512484ecb12fa819edf70b9a2",
+     "lines": 3
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "3038e459c812a57b7174613b4fbbd909d5b6b20b1df46d463b31d15bfba05e31",
+     "sha256_sorted": "791a7057b200ba628384f717b00e6a9ca0355bbff90bca8167eaaee9039a541d",
+     "lines": 2
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "80fd99abb53449ad2e6421134c7ce8048e41e980fe1597ed2b5baa24fc20abe2",
+     "sha256_sorted": "e28665a9ca90edde84679a0ed1e336d66ba4dae8eccbb333b869c93b9dda887a",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "ae508e65f835194ac62f8e61c8afd9731faa4f6dd332ad0299a8d2f736dbb734",
+     "sha256_sorted": "1b01d269f10a8c32803ff6e3c1a1c161ba253c31392854bd6d16ec1c90a969d3",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "464f7dbc81bbe0b86ae3430920ed0c6199134c8eb7960dba8dc38a2b649be8ad",
+     "sha256_sorted": "72b2b85b8bad7133c28b249c27e0f1fe10bc20e5eb0e6c2612f05f52342c0b3c",
+     "lines": 2
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "876de598b58dc3481322c159df90f32c246bd272cf795479a17816bf0fd25c73",
+     "sha256_sorted": "04f536928091ede81e995acc09f0e2983009a86980340d2c0aef66859bc53e85",
+     "lines": 2
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "e580870b2f5e1c06c682b2cfdf09a3d130af242224b3a059533cbd49b210de5f",
+     "sha256_sorted": "bd09355b2acc945a885e90c72707181c3978faf90967876650597e6c78d909ad",
+     "lines": 84
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "a331bb6986ac17178aa01d253f1357d29179c6d2509534e5080f6664db3d40e5",
+     "sha256_sorted": "879b3fdfb1440e87ed3666d49ea8dec0639c44d55860dad5eb41ab511922670f",
+     "lines": 57
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "8b3f6d0e2357f4ccf78c415342dcfb0e8ffc9d19e13935b07868b6077c517e10",
+     "sha256_sorted": "28c22f3b7d76929fd0986b78655a0cd3daa158133929d4df6929014423e88bdb",
+     "lines": 2
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "3a946971dd2fe2e1218cbb01373bc8d765b208a56f511d16f6aed4e779234334",
+     "sha256_sorted": "47af191c00f50570a4d5da01a33b3c252a162c8966c35d4d4a2c3e29ea8d89e2",
+     "lines": 14
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.05,
+     "max_rss_kib": 14792
+    }
+   ]
+  },
+  "edge_one_snp_chrom": {
+   "files": {
+    "out_merlin/README.txt": {
+     "sha256": "06e876e074b9a3497924cd007c761b5cd2dc6827516e22485a0566ed16f0a137",
+     "sha256_sorted": "5d3db75bbf5b2ea217dc7373450bb7c3c9bfab54e191aac59adb3018737f0cef",
+     "lines": 39
+    },
+    "out_merlin/genome/README.txt": {
+     "sha256": "fd6cba0fec3889f402127ef97bce0bc228fd9e644651ffcaee685210acce86de",
+     "sha256_sorted": "ac30272192885ad5a0a2ec203cc2d1f71b2f2fcac76087fd116bf22a8963fc7e",
+     "lines": 20
+    },
+    "out_merlin/genome/merlin_X_fam.dat": {
+     "sha256": "95f835dabe4146a43b863367659a2839c0997306769c69dde0c3da800037ade2",
+     "sha256_sorted": "c234515ac31380478d11a95ce263b1fa00093da727a58f74859183d1966d30bc",
+     "lines": 9
+    },
+    "out_merlin/genome/merlin_autosome_fam.dat": {
+     "sha256": "223ef0b26f30427c55a4e13f3c8bf9edd58119abf876a824ee82f3c7a8b88044",
+     "sha256_sorted": "b1fc697a969039021ef443cc6af73d1c1755c55de2b2cf2308d9af5c8a2bd80f",
+     "lines": 9
+    },
+    "out_merlin/genome/merlin_genome_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/genome/merlin_genome_fam.in": {
+     "sha256": "acb87babbe137879c61494beed0eea323f1fe465d4fa4eaf774d40794f939eac",
+     "sha256_sorted": "ce7a5866f934239b0724e88626a4278224466df066caa15211be6450a331dc08",
+     "lines": 13
+    },
+    "out_merlin/genome/merlin_genome_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/genome/merlin_genome_fam.ped": {
+     "sha256": "bf2f007d88945f4b8d384fc6784b477a0a0b1598200098302777a48299a2661a",
+     "sha256_sorted": "204cc23a789b31288a4b10e45d1aebe3555c8a5836df995700ca3f7795d7f4cc",
+     "lines": 3
+    },
+    "out_merlin/merlin_1_fam.dat": {
+     "sha256": "f40f569b9b1b4ecd21045479dc908c09edb0d34ae33ec819b38812f883b8b998",
+     "sha256_sorted": "71fdba828aaf54b207df034c3425970a4d5f422df9cd15271c7e8a3347147f97",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.freq": {
+     "sha256": "4cbcd3332d6044866b9249273a7382fa9eff4de2f175695fac8bd0997450be75",
+     "sha256_sorted": "e2cea4024bd4e68a11b7079752cabf20c980e334528b00567f7a8681831417ef",
+     "lines": 16
+    },
+    "out_merlin/merlin_1_fam.in": {
+     "sha256": "77561448a030e085b15e9fb3c35fbca625f31713f765959ecf6e275eadf93f39",
+     "sha256_sorted": "4db82bf32006515603ebd2f8bca6bd5cddebe311161903579c56da019a2fa18f",
+     "lines": 8
+    },
+    "out_merlin/merlin_1_fam.map": {
+     "sha256": "e9c4f6523cec4e59a5712b54578c36a56e155c11b6bc4fecd202a363c8a40019",
+     "sha256_sorted": "59b78f4848535528a8c9343a59922bbbcb6890f822364ed392668242477ece86",
+     "lines": 9
+    },
+    "out_merlin/merlin_1_fam.ped": {
+     "sha256": "49cf2369f36adf012c785e5e300b2dfe2095665d4ac961a4b8ef56c5ff73b05b",
+     "sha256_sorted": "72b18c6ef51b2b74db67d90aecfa6fa6837312270cec421ce8e37d07a73e87bc",
+     "lines": 3
+    },
+    "out_merlin/merlin_2_fam.dat": {
+     "sha256": "e0d9a31f50f094f74b8225777c5b1559dfb2cbec860beb834fe9d9c5d1137958",
+     "sha256_sorted": "e0d9a31f50f094f74b8225777c5b1559dfb2cbec860beb834fe9d9c5d1137958",
+     "lines": 1
+    },
+    "out_merlin/merlin_2_fam.freq": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_merlin/merlin_2_fam.in": {
+     "sha256": "4f7ab6a9a8afa50702fa8be3bb5935593f444320bd3d2455a468fed722a8486b",
+     "sha256_sorted": "f323c1719f163b15be4e33b2804f57a0c842e641b33e7f1c2ab816bb79c43298",
+     "lines": 8
+    },
+    "out_merlin/merlin_2_fam.map": {
+     "sha256": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "sha256_sorted": "31ca41c6ef8f0b050f53cf96bbd026433639206d76a33404621b5463f087db32",
+     "lines": 1
+    },
+    "out_merlin/merlin_2_fam.ped": {
+     "sha256": "298bbc07cb5d5f9b23d1e3743513c025d96ca75a567af2b7c11846e580e77e2b",
+     "sha256_sorted": "976664b425502bc12adb7c7c7c252eef4bd38a97a39005f37937ab96e2d2d642",
+     "lines": 3
+    },
+    "out_plink/plink.map": {
+     "sha256": "c4dad5d4079a63b1457bf64b35b11a3804fac1d040113cd367ee01f0fce54e5b",
+     "sha256_sorted": "30c27914c7b7464e64ddea8a465648024d93f1bdc7d181da04cf8c0520d5ea56",
+     "lines": 8
+    },
+    "out_plink/plink.ped": {
+     "sha256": "3c5521bd835aa3547beb72e8bbd79ebc6010110854c4a8a427ce122fb61d823d",
+     "sha256_sorted": "dc0bab217c231f5e294996406c26ee448b60504b2009b660a216d3d233971193",
+     "lines": 3
+    },
+    "out_tables/MendelErrors.txt": {
+     "sha256": "79aa26e79721da4e914ce10afa4aa88aa3a47ba344c5f05a173f3e04e7da2da4",
+     "sha256_sorted": "92591751ff8a228b7a5d2ce6907173501159ca826fae68805662e43b87a61f4d",
+     "lines": 4
+    },
+    "out_tables/MendelErrorsPerChromosome.txt": {
+     "sha256": "27f3337ca0be668e04fd9666e2397cb3cbb4f84f3230d43da5f686a9f3a4882a",
+     "sha256_sorted": "ba6f22ba28d0992f75b6421893fb4160dd2f52cb7bf88bf516ee0fcaf8c34929",
+     "lines": 24
+    },
+    "out_tables/MendelErrorsPerSNP.txt": {
+     "sha256": "487ca3ef7de1a1892cacd762e344685261eec24637bf4d9e5712b32ec590c87f",
+     "sha256_sorted": "a364901324fef7b817e6a01da55afc00f734dd7ead7959aa680a0e14995d93fb",
+     "lines": 5
+    },
+    "out_tables/MendelErrorsPerSample.txt": {
+     "sha256": "109b7ca9cf05d4a3f617072aeaa8d5f172f2bbf649b3964ac8b42b7d8f71dccd",
+     "sha256_sorted": "72457c0b54a2f64b200b06d8b618830af8070a91974b50bb734c9821cad071dc",
+     "lines": 4
+    },
+    "out_tables/SNP_SelectedCountPerChromosome.txt": {
+     "sha256": "46517839ad6cd27bcc6f0ee99583f46fcbb05469113c7fce947d5107708ddd86",
+     "sha256_sorted": "b51226dbda5e8ad940fc6c650a58580eaf331476b69d041980bd04273d262329",
+     "lines": 24
+    },
+    "out_tables/SNP_TotalCountPerChromosome.txt": {
+     "sha256": "9e39e9dc13923d5ff70995174af1dc93df97ef473b109c5a4c4df2e31793f065",
+     "sha256_sorted": "3a3bb9605f34caa9fc7af756097d01580a1855222a4d8b06aa304685632c5db9",
+     "lines": 24
+    },
+    "out_tables/chrMT_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrX_HetRatePerSample.txt": {
+     "sha256": "fc2f5fba9e649d7a9c6c4f77e7ab231784a64721aa6ab63d295abfbff972b4b3",
+     "sha256_sorted": "1e0fff89ce3adb69ae057ce8e4007bf74ae0b2aaa5a4cc3ad0b3ba903403dba8",
+     "lines": 4
+    },
+    "out_tables/chrX_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_CallRatePerSample.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/chrY_SNPs.txt": {
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "sha256_sorted": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "lines": 0
+    },
+    "out_tables/genotypeCallRateHomHetMiss.txt": {
+     "sha256": "caba424ad696a98c5e1285e59b16fb125ee8d40599acfe7d4b8b0e61004d1141",
+     "sha256_sorted": "c99264ffeb14220668d376324a345783e23b77c843661b030893040c9fd362fd",
+     "lines": 4
+    },
+    "out_tables/missingMarkers.txt": {
+     "sha256": "906ee373dadf0e86fbde144e45ea5d2e721c9a5458c5e5fedbc38bf9f6032f37",
+     "sha256_sorted": "c2cc6eb3fbb0db73ed53122c47c8834b5088057d64b7df043a9f28a73a52dc42",
+     "lines": 80
+    },
+    "out_tables/orderedSNPs.txt": {
+     "sha256": "202b00c0fd42f9b5d45e10a49c4cb776f2e0e1b534e089c5d262ee8e4baa148e",
+     "sha256_sorted": "61a84b32926f1823690962c6e1173f5f17b5252e12011226d22620311a2fed84",
+     "lines": 37
+    },
+    "out_tables/pedigree.txt": {
+     "sha256": "ff5d1eb106065e293089ed6cb0b844a459bd2cf7fe561c07030ccc42d4a2ca7b",
+     "sha256_sorted": "bfce12ac99c5262318e8966fa0d7b9a496453ed70f39a6207608a6059dcedbc0",
+     "lines": 4
+    },
+    "out_tables/selectedSNPs.txt": {
+     "sha256": "cad9f7be74bedf0e617c6ffef172c3bd0c80630110e7457506d84b0132af9679",
+     "sha256_sorted": "ef667ef3d938a35b787efcc99e96e81865fc915feb23e89a0332f2429bae03c8",
+     "lines": 8
+    }
+   },
+   "steps": [
+    {
+     "seconds": 0.05,
+     "max_rss_kib": 14516
+    }
+   ]
   }
  }
 }

@@ -126,6 +126,19 @@ Do not lift calls over to another build. Raise `--max-ref-mismatch` only if you 
 
 If `run.json` lists a file in `vcf.unknown_build_files`, look at its contig lengths with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 has 248,956,422 bases in GRCh38 and 249,250,621 in GRCh37.
 
+## `annot fetch` stops
+
+| What you see | Cause and solution |
+| --- | --- |
+| "is not of the form 1.2.3" | The installed version is not a plain release number. Give a published tag with `--release`, for example `--release v0.3.0`. |
+| "of the installed version is not published" | The installed version names a release that does not exist yet, for example between the release preparation and the release. Give the tag of a published release with `--release`, for example the one before. |
+| "Cannot write to the cache folder" | The cache folder is not writable or the disk is full. `$PYLINKDATAGEN_CACHE` sets the folder, so point it at a folder that you can write to. |
+| "Unknown annotation" | The name is not one of the release annotations. Run `linkdatagen annot fetch --list`. |
+| "is not a release tag" | The `--release` value must look like `v0.3.0`. |
+| "the server answered 404" | The release does not hold this file or does not exist. Check the tag with `--release`, and the names on the release page. |
+| "Cannot download" with a network error | The computer cannot reach `github.com`, or the connection broke during the download. Run the command again first. Download the file and its `.sha256` file in a browser, check it with `shasum -a 256 -c`, and give the path to `--annot`. |
+| "The SHA-256 ... is ..., but the release lists ..." | The download is damaged. The command removed it. Run the command again. |
+
 ## An index does not belong to its VCF
 
 **Symptom.** The run stops with one of these messages, each ending with `Index the file again (...) and rerun`.

@@ -55,7 +55,7 @@ The table below is written by `scripts/validation_report.py` from the scenario l
 
 <!-- validation-table:begin (written by scripts/validation_report.py) -->
 
-The oracle runs 36 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
+The oracle runs 57 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
 
 | Scenario | Data | Options | Output files | Stages compared | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -95,6 +95,27 @@ The oracle runs 36 scenarios on public data. The output file counts come from `t
 | `illumina_famT_610_maf_boundary_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-minMAF 0.07`, `-maxMAF 0.33` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
 | `illumina_famT_610_removeais_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-removeAIS` | 145 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
 | `illumina_famT_610_randomsnp_exact` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-randomSNP`, `-seed 7` | 142 | `run --finalreport` | Whole run byte for byte, apart from documented divergences |
+| `edge_all_missing_all` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_all_missing_child` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_base` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_bz2_calls` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_crlf_annot` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_crlf_calls` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_crlf_ped` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_dup_annot` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_dup_report_conflict` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_dup_report_same` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_empty_annot` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 26 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_empty_chrom` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_empty_ped` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 2 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_empty_report` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_equal_cm_bins` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_gz_calls` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_header_only_annot` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 26 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_header_only_report` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | edge-case stops | Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences |
+| `edge_no_typed_parents` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_one_sample` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `edge_one_snp_chrom` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
 
 Pinned Perl versions:
 

@@ -130,15 +130,15 @@ def test_shell_syntax_after_the_command_is_not_an_option() -> None:
 
 def test_a_scenario_named_by_an_unlisted_module_is_a_problem() -> None:
     # Arrange
-    stages = {"edge_base": [], "affy_all": ["readers"]}
-    sources = {"test_edge_cases_oracle.py": 'run = oracle_run_dir(f"edge_{case}")'}
+    stages = {"later_base": [], "affy_all": ["readers"]}
+    sources = {"test_later_oracle.py": 'run = oracle_run_dir(f"later_{case}")'}
 
     # Act
     problems = validation_report.coverage_problems(stages, sources)
 
     # Assert
     assert any("no entry in SCENARIO_LISTS" in p for p in problems)
-    assert any("edge_base" in p and "SCENARIO_LISTS" in p for p in problems)
+    assert any("later_base" in p and "SCENARIO_LISTS" in p for p in problems)
 
 
 def test_a_scenario_named_by_a_listed_module_without_a_stage_is_a_problem() -> None:

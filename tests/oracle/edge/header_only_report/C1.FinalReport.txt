@@ -1,0 +1,4 @@
+[Header]
+Num SNPs	0
+[Data]
+Sample ID	SNP Name	Allele1 - Top	Allele2 - Top

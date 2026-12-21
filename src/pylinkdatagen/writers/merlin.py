@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.chromosomes import X_CHROMOSOME
 from pylinkdatagen.io.output import write_lines, write_text
@@ -325,6 +326,11 @@ def write_pedigrees(directory: Path, data: LinkageData, written: Sequence[int]) 
         )
 
 
+MAP_HEADER = "CHROMOSOME\tMARKER\tPOSITION\n"
+# MERLIN's own names; it reads the columns by place: average, female, male.
+SEX_MAP_HEADER = "CHROMOSOME\tMARKER_NAME\tSEX_AVERAGED_POS\tFEMALE_POS\tMALE_POS\n"
+
+
 def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     """Positions as `%1.4f`, repeats get a counter (`12.34560001`). `r997`: bug 5."""
     texts = []
@@ -343,14 +349,34 @@ def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     return texts
 
 
+def sex_positions(markers: pl.DataFrame, chrom: int) -> list[tuple[str, str]]:
+    """Female and male positions as `%1.4f`. X repeats `cm`, its female map (MINX reads
+    only the female column there), because the annotations have no male X map."""
+    if chrom == X_CHROMOSOME:
+        texts = [f"{value:.4f}" for value in markers["cm"]]
+        return list(zip(texts, texts, strict=True))
+    return [
+        (f"{female:.4f}", f"{male:.4f}")
+        for female, male in zip(markers["cm_female"], markers["cm_male"], strict=True)
+    ]
+
+
 def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
-    """One chromosome's `.map` lines: annotated chromosome, marker, position."""
+    """One chromosome's `.map` lines: annotated chromosome, marker, position.
+
+    With `data.sex_map`, each line ends with the female and male positions.
+    """
     markers = data.slot_markers(chrom)
     positions = map_positions(markers["cm"].to_list(), r997)
+    extra = (
+        [f"\t{f}\t{m}" for f, m in sex_positions(markers, chrom)]
+        if data.sex_map
+        else [""] * len(positions)
+    )
     return [
-        f"{c}\t{name}\t{position}\n"
-        for c, name, position in zip(
-            markers["chrom"], markers["name"], positions, strict=True
+        f"{c}\t{name}\t{position}{more}\n"
+        for c, name, position, more in zip(
+            markers["chrom"], markers["name"], positions, extra, strict=True
         )
     ]
 
@@ -387,7 +413,7 @@ def write_maps(
         "map",
         written,
         lambda chrom: map_lines(data, chrom, r997),
-        header="CHROMOSOME\tMARKER\tPOSITION\n",
+        header=SEX_MAP_HEADER if data.sex_map else MAP_HEADER,
     )
 
 

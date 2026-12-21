@@ -17,6 +17,8 @@ from pylinkdatagen.chromosomes import (
     chromosome_numbers,
     included_chromosomes,
 )
+from pylinkdatagen.io.annotation_v2 import SEX_MAP_COLUMNS
+from pylinkdatagen.map_order import require_sex_positions
 from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
 
 OTHER_CHROMOSOME = 24
@@ -30,6 +32,7 @@ class LinkageData:
     pedigree row of `calls` column j. `chromosomes` may include slots with no markers. `wanted`
     holds the chromosomes the run was asked for, also those left out of `chromosomes`.
     `asked` is the set that `--regions` names (1 to 23 without it), whose stale files go.
+    `sex_map` says `markers` also holds `cm_male` and `cm_female`, for the MERLIN maps.
     """
 
     markers: pl.DataFrame
@@ -39,6 +42,7 @@ class LinkageData:
     chromosomes: tuple[int, ...]
     stem: str
     freq_allele: str = "A"
+    sex_map: bool = False
     wanted: tuple[int, ...] = ()
     asked: tuple[int, ...] = tuple(range(1, X_CHROMOSOME + 1))
 
@@ -108,11 +112,11 @@ def allele_one_frequency(freq: np.ndarray, freq_allele: str) -> np.ndarray:
             raise ValueError(f"frequency allele must be A or B, not {freq_allele!r}")
 
 
-def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
+def marker_fields(markers: Markers, pop: str, sex_map: bool = False) -> pl.DataFrame:
     """The fields writers print for every annotated marker.
 
     Legacy Illumina prints the rs name as `rsid`, where r997 prints `Probe_set_ID`
-    (divergence 48).
+    (divergence 48). `sex_map` adds `cm_male` and `cm_female`.
     """
     legacy = markers.format is AnnotationFormat.ILLUMINA_LEGACY
     return markers.frame.select(
@@ -121,6 +125,7 @@ def marker_fields(markers: Markers, pop: str) -> pl.DataFrame:
         pl.col("id").alias("name"),
         (pl.col("id") if legacy else pl.coalesce("rsid", "id")).alias("rsid"),
         "cm",
+        *(SEX_MAP_COLUMNS if sex_map else ()),
         "pos",
         pl.col(pop).alias("freq"),
     )
@@ -137,19 +142,24 @@ def linkage_data(
     stem: str,
     wanted: tuple[int, ...] = (),
     asked: tuple[int, ...] = tuple(range(1, X_CHROMOSOME + 1)),
+    sex_map: bool = False,
 ) -> LinkageData:
     """A writer's input from row-aligned markers and genotypes and selected `rows`."""
     genotyped = tuple(samples.genotyped())
     if genotypes.calls.shape[1] != len(genotyped):
         raise ValueError("genotypes need one column per genotyped pedigree row.")
+    fields = marker_fields(markers.with_frame(markers.frame[rows]), pop, sex_map)
+    if sex_map:
+        require_sex_positions(fields, X_CHROMOSOME)
     return LinkageData(
-        markers=marker_fields(markers.with_frame(markers.frame[rows]), pop),
+        markers=fields,
         calls=genotypes.calls[rows],
         pedigree=pedigree,
         genotyped=genotyped,
         chromosomes=chromosomes,
         stem=stem,
         freq_allele=markers.freq_allele,
+        sex_map=sex_map,
         wanted=wanted,
         asked=asked,
     )

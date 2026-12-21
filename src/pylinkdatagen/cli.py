@@ -767,6 +767,15 @@ def run(
             "panel's, with the allele counts."
         ),
     ] = False,
+    sex_specific_map: Annotated[
+        bool,
+        typer.Option(
+            help="Write the MERLIN .map files with female and male positions from "
+            "the annotation's cm_male and cm_female columns, beside the sex-averaged "
+            "cm. X repeats cm in both columns. Marker selection still uses cm. r997 "
+            "has no such option."
+        ),
+    ] = False,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -801,6 +810,10 @@ def run(
         )
     if finalreport:
         reject_vcf_only_options(ctx)
+    if sex_specific_map and Program.MERLIN not in parse_programs(prog):
+        raise typer.BadParameter(
+            "only applies when --prog includes merlin", param_hint="--sex-specific-map"
+        )
     if common_snps and not finalreport:
         raise typer.BadParameter(
             "only applies with --finalreport", param_hint="--common-snps"
@@ -847,6 +860,7 @@ def run(
         pop_het_test=pop_het_test,
         best_pop_test=best_pop_test,
         founder_frequencies=freq,
+        sex_specific_map=sex_specific_map,
     )
     programs = parse_programs(prog)
 

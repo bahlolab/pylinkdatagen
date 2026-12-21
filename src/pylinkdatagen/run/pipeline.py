@@ -39,7 +39,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     peek_vcfs,
     read_vcf,
 )
-from pylinkdatagen.map_order import require_map_order
+from pylinkdatagen.map_order import require_map_order, require_sex_map_columns
 from pylinkdatagen.match import allele_b_frequencies
 from pylinkdatagen.model import (
     MISSING,
@@ -183,6 +183,7 @@ class RunConfig:
     pop_het_test: PopHetMode | None = None
     best_pop_test: bool = False
     founder_frequencies: bool = False
+    sex_specific_map: bool = False
 
     @property
     def genotype_kind(self) -> str:
@@ -503,6 +504,7 @@ def linkage_input(
         ped_io.output_stem(config.ped),
         wanted_chromosomes(ordered.present(), config.region_chromosomes),
         included_chromosomes(config.region_chromosomes),
+        config.sex_specific_map,
     )
 
 
@@ -710,6 +712,8 @@ def run_pipeline(
         markers = apply_maf_options(kept, config.pop, config)
         kept = release(kept)
         require_map_order(markers.frame, str(config.annotation))
+        if config.sex_specific_map:
+            require_sex_map_columns(markers.frame, str(config.annotation))
         if (
             config.pop_het_test is not None
             and not window_rows(markers, config.pop).any()

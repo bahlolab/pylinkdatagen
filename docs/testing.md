@@ -24,6 +24,16 @@ The tests run `linkdatagen run --finalreport` on families A and T of Smith et al
 
 The tests compare `--pop-het-test` and `--best-pop-test` with r997 on the same two families. The values match. Only some of the text in the tables differs.
 
+### LOD scores from MERLIN
+
+The oracle image also holds MERLIN 1.1.2, built by `scripts/build_merlin.sh` with the same tarball and SHA-256 check as for the tests on the host. MERLIN may not be redistributed, so the image is built on the machine that uses it (and in the oracle workflow, which caches the image as a tarball) and is never pushed to a registry. Because MERLIN runs inside the container, the LOD tier needs only podman.
+
+`uv run scripts/oracle.py lod` runs `linkdatagen run --finalreport` on families A and T of Smith et al. (2011), with the annotation of the `_exact` scenarios, so that both programs bin the same markers. It then runs parametric MERLIN and MINX (a fully penetrant recessive model, as in `scripts/lod_check.py`) on the MERLIN files of r997 and of `linkdatagen`, and compares the two LOD tables. The tier needs the cached `_exact` runs of `uv run scripts/oracle.py run`. `--tag` names an image built with `build --tag`.
+
+The port runs with r997's rule for the last marker of a chromosome (entry 4 in [Differences from the Perl](divergences.md)), which the tier sets in the child process as the oracle tests do. It is not an option of the tool. The four MERLIN input files (`.dat`, `.map`, `.ped` and `.freq`) must then be identical on all 22 autosomes and on X (chromosome 23), and the command stops if any chromosome differs. MERLIN is deterministic, so the LODs must be identical too. The tier scores the autosomes with MERLIN and X with MINX, as the `.in` scripts of r997 do, with the same model on each. They are identical: 12,130 markers on each side (596 on X), with a maximum LOD of 1.204 in family A and 1.504 in family T. Each family has one typed member, so the LODs on X are all 0. The command exits with an error if any LOD differs, or if a check program fails.
+
+This tier does not compare peak intervals between genome builds. That comparison is in [LOD scores on two genome builds](#lod-scores-on-two-genome-builds).
+
 ### Comparing on VCF data
 
 r997 cannot read the new annotations, so we give it the genotypes that `linkdatagen` called. Both programs then start from the same markers. We compared chromosomes 22 and X of seven whole-genome data sets. All outputs match, except for the last marker of a chromosome (entry 4 in [Differences from the Perl](divergences.md)).
@@ -141,8 +151,9 @@ The admixed American samples (AMR and MXL) and the Finnish samples have the most
 ```sh
 uv run pytest                        # tests that need the Perl outputs or MERLIN are skipped
 uv run scripts/fetch_data.py         # public test data, about 370 MB
-uv run scripts/oracle.py build       # the Perl container, needs podman with 8 GB of memory
+uv run scripts/oracle.py build       # the Perl and MERLIN container, needs podman with 8 GB of memory
 uv run scripts/oracle.py run         # the Perl outputs
+uv run scripts/oracle.py lod         # MERLIN on the r997 and port outputs, inside the container
 bash scripts/build_merlin.sh ~/.local/merlin
 PATH=~/.local/merlin:$PATH uv run pytest
 ```

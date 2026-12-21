@@ -13,6 +13,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`. The choice can differ from r997 in the last bin of a chromosome and in the bins after it, because the port bins the last marker of a chromosome with the others (#223).
 - `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#225).
 
+### Fixed
+
+- `linkdatagen run --finalreport` stops with the message that the annotation contains no usable SNPs when the annotation file has a header line and no rows, where it ended in a traceback before (#228).
+
 ## 0.3.0 (2026-12-21)
 
 This release reads the probe names of several Global Screening Array versions as one marker, reads VCF files faster, and checks VCF indexes and annotation files more closely. The two GSA annotations gain an `aliases` column. The two genome-wide annotations are the same as in v0.2.0.

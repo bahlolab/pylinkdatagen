@@ -1,6 +1,7 @@
 name: Oracle
 
 # Runs the tests marked `oracle` against the Perl r997-tiebreak outputs (docs/testing.md).
+# The oracle image holds MERLIN, so the LOD tier runs MERLIN on the r997 and port outputs.
 # Pull requests reuse cached Perl outputs; the weekly run, and a manual run with
 # `fresh`, rebuild the container and regenerate them, so drift in the base image is
 # caught by test_regenerated_oracle_matches_golden.
@@ -12,6 +13,8 @@ on:
       - "src/**"
       - "tests/**"
       - "scripts/oracle.py"
+      - "scripts/build_merlin.sh"
+      - "scripts/lod_check.py"
       - "scripts/fetch_data.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -21,6 +24,8 @@ on:
       - "src/**"
       - "tests/**"
       - "scripts/oracle.py"
+      - "scripts/build_merlin.sh"
+      - "scripts/lod_check.py"
       - "scripts/fetch_data.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -89,12 +94,31 @@ jobs:
         with:
           path: ~/.cache/pylinkdatagen/oracle/r997-tiebreak
           key: oracle-r997-tiebreak-${{ hashFiles('tests/oracle/**', 'scripts/oracle.py') }}
+      # The image also holds MERLIN for the LOD tier, so the tier runs on every change of
+      # the port. The image is cached as a tarball, keyed on the files that build it, so
+      # that the MERLIN download from its university server happens only when they
+      # change (and in the weekly fresh run). It is never pushed to a registry: MERLIN may
+      # not be redistributed.
+      - name: Restore the oracle image
+        id: image
+        if: env.FRESH != 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/oracle-image.tar
+          key: oracle-image-${{ hashFiles('tests/oracle/Containerfile', 'tests/oracle/r997-tiebreak.patch', 'scripts/build_merlin.sh') }}
+      - name: Load the cached oracle image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: podman load -i "$RUNNER_TEMP/oracle-image.tar"
       - name: Build the oracle image
-        if: steps.perl.outputs.cache-hit != 'true'
-        run: uv run scripts/oracle.py build
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          uv run scripts/oracle.py build
+          podman save -o "$RUNNER_TEMP/oracle-image.tar" localhost/pylinkdatagen-oracle:latest
       # One container at a time: a scenario peaks at about 4.2 GB.
       - name: Run the Perl
         if: steps.perl.outputs.cache-hit != 'true'
         run: uv run scripts/oracle.py run --variant r997-tiebreak --jobs 1
 
       - run: uv run pytest -m oracle -rs
+      - name: Run the LOD tier
+        run: uv run scripts/oracle.py lod

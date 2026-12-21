@@ -30,12 +30,17 @@ penetrant model and a disease allele frequency of 0.0001. `compare` places both 
 curves in the port's coordinates and compares their maxima and the intervals within 0.1
 of each maximum.
 
+`lods --runner` names a command put before `merlin` and `minx` (a `podman run` line for
+the oracle image), and chromosome 23 is run with MINX. `same` checks that two LOD tables on the same markers agree, as
+`scripts/oracle.py lod` does for the r997 and port outputs of one family.
+
 `scripts/annotation/lod_check_smith.sbatch` runs the whole check on a Slurm cluster.
 """
 
 import argparse
 import gzip
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -301,11 +306,21 @@ def with_affection(stem: Path, status: dict[tuple[str, str], str], work: Path) -
     return out
 
 
-def run_merlin(stem: Path, work: Path, model: Path) -> Path:
-    """Parametric MERLIN at each marker; returns the -parametric.tbl table."""
+def run_merlin(
+    stem: Path,
+    work: Path,
+    model: Path,
+    runner: tuple[str, ...] = (),
+    program: str = "merlin",
+) -> Path:
+    """Parametric MERLIN (or MINX on X) at each marker; returns the -parametric.tbl table.
+
+    `runner` is a command put before the program, for example a `podman run` line.
+    """
     disease = work / stem.name
     cmd = [
-        "merlin",
+        *runner,
+        program,
         "-d",
         f"{disease}.dat",
         "-p",
@@ -343,18 +358,61 @@ def read_lods(table: Path) -> pl.DataFrame:
 
 
 def lods(args: argparse.Namespace) -> None:
-    """Run MERLIN on every autosome and write one LOD table."""
+    """Run MERLIN on each chosen chromosome (default all autosomes) and write one LOD table.
+
+    Chromosome 23 (X) is run with MINX."""
     work = args.out.parent / f"{args.out.stem}_work"
     work.mkdir(parents=True, exist_ok=True)
     model = work / "model.tbl"
     model.write_text(f"disease {DISEASE_FREQ} {MODELS[args.model]} {args.model}\n")
     status = affection(args.ped)
     tables = []
-    for chrom in AUTOSOMES:
+    for chrom in args.chromosomes.split(","):
         stem = merlin_stem(args.merlin, chrom)
         with_affection(stem, status, work)
-        tables.append(read_lods(run_merlin(stem, work, model)))
+        runner = tuple(shlex.split(args.runner))
+        program = "minx" if chrom == "23" else "merlin"
+        tables.append(read_lods(run_merlin(stem, work, model, runner, program)))
     pl.concat(tables).write_csv(args.out, separator="\t")
+
+
+def lod_differences(a: pl.DataFrame, b: pl.DataFrame, tolerance: float) -> pl.DataFrame:
+    """Markers whose LODs in two tables on the same markers differ by more than `tolerance`.
+
+    A marker in only one table counts as a difference. Equal values, including two
+    minus infinities and two missing LODs, agree. The columns of the result are `lod_a` and `lod_b`.
+    """
+    joined = a.with_columns(in_a=pl.lit(True)).join(
+        b.with_columns(in_b=pl.lit(True)),
+        on=["chrom", "marker"],
+        how="full",
+        coalesce=True,
+        suffix="_b",
+    )
+    joined = joined.rename({"lod": "lod_a", "lod_b": "lod_b"})
+    both_present = pl.col("in_a").is_not_null() & pl.col("in_b").is_not_null()
+    both_null = pl.col("lod_a").is_null() & pl.col("lod_b").is_null()
+    close = (pl.col("lod_a") == pl.col("lod_b")) | (
+        (pl.col("lod_a") - pl.col("lod_b")).abs() <= tolerance
+    )
+    same = both_present & (both_null | close.fill_null(False))
+    return joined.filter(~same).select("chrom", "marker", "lod_a", "lod_b")
+
+
+def same_lods(args: argparse.Namespace) -> None:
+    """Report whether two LOD tables on the same markers agree; exit 1 if they differ."""
+    schema = {"chrom": pl.String}
+    table_a = pl.read_csv(args.a, separator="\t", schema_overrides=schema)
+    table_b = pl.read_csv(args.b, separator="\t", schema_overrides=schema)
+    differing = lod_differences(table_a, table_b, args.tolerance)
+    print(
+        f"markers {table_a.height} and {table_b.height}; "
+        f"maximum LOD {table_a['lod'].max():.3f} and {table_b['lod'].max():.3f}; "
+        f"{differing.height} differ by more than {args.tolerance}"
+    )
+    if differing.height:
+        print(differing.head(10))
+        raise SystemExit(1)
 
 
 def grch38_positions(curve: pl.DataFrame, lifted: pl.DataFrame | None) -> pl.DataFrame:
@@ -479,7 +537,24 @@ def main() -> None:
     lo.add_argument("--ped", type=Path, required=True)
     lo.add_argument("--model", choices=sorted(MODELS), required=True)
     lo.add_argument("--out", type=Path, required=True)
+    lo.add_argument(
+        "--chromosomes",
+        default=",".join(AUTOSOMES),
+        help="Comma-separated chromosomes to run (default 1 to 22; 23 is X, run with MINX).",
+    )
+    lo.add_argument(
+        "--runner",
+        default="",
+        help="Command put before merlin or minx, such as a podman run line (default none).",
+    )
     lo.set_defaults(func=lods)
+    sm = sub.add_parser(
+        "same", help="Check that two LOD tables on the same markers agree."
+    )
+    sm.add_argument("a", type=Path)
+    sm.add_argument("b", type=Path)
+    sm.add_argument("--tolerance", type=float, default=0.0)
+    sm.set_defaults(func=same_lods)
     c = sub.add_parser("compare", help="Compare hg19 and GRCh38 LOD curves.")
     for flag in ("hg19", "grch38", "lifted"):
         c.add_argument(f"--{flag}", type=Path, required=True)

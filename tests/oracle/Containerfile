@@ -5,8 +5,12 @@
 #   r997-tiebreak  r997 with ties in SNP ordering and bin selection broken deterministically
 #   main, devel    branch heads from bahlolab/linkdatagen, pinned by commit
 # CRLF line endings are stripped from every copy so the patch applies; this does not
-# change behaviour. Build with scripts/oracle.py, or:
-#   podman build -t pylinkdatagen-oracle -f tests/oracle/Containerfile tests/oracle
+# change behaviour. The image also holds MERLIN 1.1.2, built by scripts/build_merlin.sh
+# (tarball checked against its SHA-256) for the LOD tier of scripts/oracle.py. MERLIN may
+# not be redistributed, so this image is built locally and in CI and never pushed.
+# Build with scripts/oracle.py, or:
+#   podman build -t pylinkdatagen-oracle --build-context scripts=scripts \
+#       -f tests/oracle/Containerfile tests/oracle
 # The base image is pinned by digest so a rebuild starts from the same Perl. apt packages
 # can still drift; the weekly Oracle workflow rebuilds and checks outputs against golden.json.
 FROM docker.io/library/perl:5.36@sha256:4a7dcd778e99d7766a245107a5ebbd2d55ac8355560deea633f1ee52768440ac
@@ -39,6 +43,10 @@ RUN set -eux; \
     cd /opt/ldg/r997-tiebreak && patch -p1 < /tmp/r997-tiebreak.patch; \
     for f in /opt/ldg/*/*.pl; do perl -c "$f"; done; \
     sha256sum /opt/ldg/*/*.pl > /opt/ldg/SHA256SUMS
+
+COPY --from=scripts build_merlin.sh /tmp/build_merlin.sh
+
+RUN bash /tmp/build_merlin.sh /usr/local/bin && rm /tmp/build_merlin.sh && test -x /usr/local/bin/merlin
 
 ENV PERL_HASH_SEED=0 PERL_PERTURB_KEYS=0
 WORKDIR /work

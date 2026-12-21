@@ -83,9 +83,13 @@ def open_url(url: str) -> HTTPResponse:
 
 
 def download_text(url: str) -> str:
-    """The text of a small file at a URL."""
-    with open_url(url) as response:
-        return response.read().decode("ascii", errors="replace")
+    """The text of a small file at a URL, turning a failure while reading into an
+    InputError."""
+    try:
+        with open_url(url) as response:
+            return response.read().decode("ascii", errors="replace")
+    except (OSError, http.client.HTTPException) as error:
+        raise InputError(f"Cannot download {url}: {error}.") from error
 
 
 def parse_sha256(text: str, source: str) -> str:

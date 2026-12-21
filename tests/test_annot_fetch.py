@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Self
 
 import pytest
 from typer.testing import CliRunner
@@ -214,6 +215,34 @@ def test_fetch_turns_a_cut_download_into_an_input_error(
     assert isinstance(result.exception, InputError)
     assert "Cannot download" in str(result.exception)
     assert list(folder.iterdir()) == []
+
+
+class StalledResponse:
+    """A response whose body times out, as a stalled connection does."""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def read(self) -> bytes:
+        raise TimeoutError("timed out")
+
+
+def test_fetch_turns_a_stalled_checksum_read_into_an_input_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(release, "open_url", lambda url: StalledResponse())
+
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "Cannot download" in str(result.exception)
 
 
 def test_fetch_uses_a_separate_temporary_file_for_each_process(

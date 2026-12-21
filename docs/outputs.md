@@ -159,6 +159,7 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `pop_het_test` | text | The `--pop-het-test` mode: `summary`, `verbose`, `per-chr` or `per-chr-verbose`. `null` when the test was not asked for. |
 | `best_pop_test` | boolean | Whether `--best-pop-test` was used. |
 | `founder_frequencies` | boolean | Whether `--freq` was used. |
+| `sex_specific_map` | boolean | Whether `--sex-specific-map` was used. |
 | `population_test_note` | text | A warning that names the genotyped individuals with calls at less than 80% of the usable autosomal sites, or of all usable sites when the run has no autosomal site. The population tests are not reliable for them. `null` if there are none, or if you did not ask for a test. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
@@ -463,7 +464,7 @@ One set for each chromosome that has a selected marker. With `--regions`, only t
 | --- | --- |
 | `merlin_<chr>_<stem>.ped` | One line per pedigree individual, ungenotyped ones included: FID, IID, father, mother, sex, then one call per marker, then the affection status last. Tab-separated. |
 | `merlin_<chr>_<stem>.dat` | One `M <marker>` line per marker, then `A disease` for the affection status. |
-| `merlin_<chr>_<stem>.map` | Header `CHROMOSOME MARKER POSITION`, then one line per marker: chromosome as annotated, marker ID, and genetic position in cM with four decimals. When two neighbouring markers share a position, a four-digit counter is appended to the second and later ones (`12.34560001`), so that every position is distinct. |
+| `merlin_<chr>_<stem>.map` | Header `CHROMOSOME MARKER POSITION`, then one line per marker: chromosome as annotated, marker ID, and genetic position in cM with four decimals. When two neighbouring markers share a position, a four-digit counter is appended to the second and later ones (`12.34560001`), so that every position is distinct. With `--sex-specific-map`, the header is `CHROMOSOME MARKER_NAME SEX_AVERAGED_POS FEMALE_POS MALE_POS` and each line has two more fields: the female and the male position in cM with four decimals, from the annotation's `cm_female` and `cm_male` columns. The averaged position is still `cm`. Each of the three columns gets the same counter for equal neighbours, because MERLIN reads equal neighbouring positions as no recombination and skips a family that needs one. Female and male positions must not decrease along a chromosome. On X, the female field is `cm_female` when every selected X marker has one, and otherwise `cm` for the whole of X (the two maps are never mixed), and the male field repeats it, because the paternal deCODE map has no X and MINX reads only the female column on X. Female and male positions on X must not decrease either. |
 | `merlin_<chr>_<stem>.freq` | For each marker, an `M <marker>` line and an `F <p1> <p2>` line with the frequencies of alleles 1 and 2 in `--pop`, each plus 0.001 and printed with three decimals. The 0.001 keeps a monomorphic allele usable. MERLIN rescales the pair to sum to 1 and prints a line such as `Locus 1:1100000:A:G frequencies sum to 1.002000, adjusted to 1.0` for each marker. |
 | `merlin_<chr>_<stem>.in` | A shell script. It runs `merlin` (or `minx` for chromosome 23) with `--error`, removes the unlikely genotypes with `pedwipe`, then runs the parametric analysis with `--model param.tbl`, writing `merlin_<chr>_<stem>.out`. |
 
@@ -472,7 +473,7 @@ One set for each chromosome that has a selected marker. With `--regions`, only t
 | File | Contents |
 | --- | --- |
 | `merlin_genome_<stem>.ped` | One pedigree for all chromosomes. The six pedigree columns, affection status included, come first, then the calls of every chromosome in order. |
-| `merlin_genome_<stem>.map` | The map of every chromosome, with one header line. |
+| `merlin_genome_<stem>.map` | The map of every chromosome, with one header line. With `--sex-specific-map`, it has the five columns of the chromosome files. |
 | `merlin_genome_<stem>.freq` | The frequencies of every marker. |
 | `merlin_autosome_<stem>.dat` | `A Disease`, then the autosomal markers as `M` and the X markers as `S2` (skipped), for MERLIN. |
 | `merlin_X_<stem>.dat` | `A Disease`, then the X markers as `M` and the autosomal markers as `S2`, for MINX. |

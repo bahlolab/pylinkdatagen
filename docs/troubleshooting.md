@@ -26,6 +26,9 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `has records at <chr>:<pos> in both <file 1> and <file 2>` | Remove the sample from one of the files with `bcftools view -s ^<name>`. |
 | `annotation markers have no REF allele` | The annotation is for array data. Use one for sequencing data. |
 | `has no genetic position` or `has a smaller genetic position than` | Correct the `cm` column, or build the annotation again. |
+| `--sex-specific-map needs the columns cm_male and cm_female` | The annotation has no male or no female map column. Use a version-2 annotation with both columns, such as the deCODE 2019 annotations, or run without `--sex-specific-map`. |
+| `has no male genetic position (cm_male)` or `has no female genetic position (cm_female)` | A selected autosomal marker has `NA` in that column, so MERLIN has no position for it. The message names the first such marker. Build the annotation again with a map that covers it, or run without `--sex-specific-map`. |
+| `has a smaller female genetic position` or `has a smaller male genetic position` | The `cm_male` or `cm_female` value of a selected marker is below that of the marker before it on its chromosome, and MERLIN stops on a decreasing map. Correct the column, or run without `--sex-specific-map`. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
 | `min_maf must be a number from 0 to 0.5`, `max_maf must be a number from 0 to 0.5` or `min_maf must be at most max_maf` | Give `--min-maf` and `--max-maf` values from 0 to 0.5, with the minimum not above the maximum. The message comes from a caller that builds the run settings in code. The command line reports the same mistakes as an option error. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |

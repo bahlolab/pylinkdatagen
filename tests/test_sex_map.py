@@ -1,5 +1,6 @@
 """`linkdatagen run --sex-specific-map`: MERLIN maps with female and male positions."""
 
+import itertools
 import json
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.map_order import require_sex_map_columns, require_sex_positions
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 from pylinkdatagen.writers.common import sex_columns
+from pylinkdatagen.writers.merlin import written_positions
 
 SEX_HEADER = "CHROMOSOME\tMARKER_NAME\tSEX_AVERAGED_POS\tFEMALE_POS\tMALE_POS"
 AVERAGED_HEADER = "CHROMOSOME\tMARKER\tPOSITION"
@@ -365,3 +367,41 @@ def test_equal_neighbouring_positions_do_not_make_merlin_skip_the_family(
     # Assert
     assert done.returncode == 0, done.stdout + done.stderr
     assert "SKIPPED" not in done.stdout + done.stderr
+
+
+def test_close_floats_with_the_same_text_are_kept_apart() -> None:
+    # Arrange
+    values = [12.345601, 12.345649, 12.9]
+
+    # Act
+    texts = written_positions(values, ["a", "b", "c"], "cm_female")
+
+    # Assert
+    assert texts == ["12.3456", "12.34560001", "12.9000"]
+
+
+def test_a_flat_run_then_a_rise_below_the_fifth_decimal_does_not_fall() -> None:
+    # Arrange
+    values = [12.3456, 12.3456, 12.34561, 12.3457]
+
+    # Act
+    texts = written_positions(values, list("abcd"), "cm_male")
+
+    # Assert
+    assert texts == ["12.3456", "12.34560001", "12.34560002", "12.3457"]
+    written = [float(t) for t in texts]
+    assert all(a < b for a, b in itertools.pairwise(written))
+
+
+def test_more_than_9999_repeats_stop_naming_the_marker() -> None:
+    # Arrange
+    values = [5.0] * 10_001
+    names = [f"m{i}" for i in range(len(values))]
+
+    # Act and assert
+    assert (
+        written_positions(values[:10_000], names[:10_000], "cm_male")[-1]
+        == "5.00009999"
+    )
+    with pytest.raises(InputError, match="marker m10000 .*cm_male"):
+        written_positions(values, names, "cm_male")

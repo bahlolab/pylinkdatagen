@@ -7,9 +7,14 @@ name: Release
 # it checks their SHA-256. A file that the draft already holds is kept. If an
 # annotation changed in this release, upload its new build over the copy with
 # `gh release upload <tag> <files> --clobber`, then publish.
+#
+# Publishing the release starts the `docs` job, which publishes the docs site for that
+# version.
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 
 permissions: {}
 
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   draft:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -121,12 +127,19 @@ jobs:
               fi
           done
 
-  # Publishes the docs site for the tag. mike keeps one copy of the site for each
-  # release on the gh-pages branch and moves the alias `latest` to this version. The
-  # root of the site redirects to `latest`. The job pushes gh-pages, then uploads the
-  # whole branch as the Pages artifact and deploys it (Settings > Pages > Source is
-  # "GitHub Actions"). Only this job has the three extra permissions.
+  # Publishes the docs site for a release when a person publishes it. mike keeps one
+  # copy of the site for each release on the gh-pages branch. The alias `latest`, and
+  # the redirect from the root of the site to it, move only when the tag is the highest
+  # stable version tag. A pre-release tag (anything but vX.Y.Z) and an older fix release
+  # get their own copy and leave `latest` alone. The job pushes gh-pages, then uploads
+  # the whole branch as the Pages artifact and deploys it. Only this job has the three
+  # extra permissions.
+  #
+  # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
+  # the `github-pages` environment needs a deployment rule that allows `v*` tags,
+  # because by default it allows only the main branch.
   docs:
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -136,17 +149,18 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    # Two tags in a row must not push gh-pages at the same time.
+    # Two releases in a row must not push gh-pages at the same time.
     concurrency:
       group: docs-site
       cancel-in-progress: false
     env:
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
       REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-tags: true
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Check the version against the tag
@@ -166,10 +180,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
-          uv run --group docs mike set-default latest
+          highest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$TAG" = "$highest" ]; then
+              uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
+              uv run --group docs mike set-default latest
+          else
+              echo "$TAG is not the highest stable tag ($highest); latest stays"
+              uv run --group docs mike deploy "${TAG#v}"
+          fi
       # The checkout keeps no credentials, so the push names the token itself.
       - name: Push gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" gh-pages
       - name: Check out the site files

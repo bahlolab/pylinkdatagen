@@ -149,3 +149,46 @@ def test_docs_job_deploys_with_the_github_pages_environment() -> None:
     assert "mike set-default latest" in steps
     assert "actions/upload-pages-artifact@" in steps
     assert "actions/deploy-pages@" in steps
+
+
+def test_docs_job_runs_only_when_a_release_is_published() -> None:
+    # Arrange
+    workflow = yaml.safe_load(RELEASE.read_text())
+
+    # Act
+    # YAML 1.1 reads the key `on` as the boolean True.
+    triggers = workflow.get("on", workflow.get(True))
+    jobs = workflow["jobs"]
+
+    # Assert
+    assert triggers["release"] == {"types": ["published"]}
+    assert jobs[DEPLOY_JOB]["if"] == "github.event_name == 'release'"
+    assert jobs["draft"]["if"] == "github.event_name == 'push'"
+    assert jobs[DEPLOY_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
+
+
+def test_docs_job_moves_latest_only_for_the_highest_stable_tag() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+    build = next(s["run"] for s in job["steps"] if "mike deploy" in s.get("run", ""))
+
+    # Act
+    guarded = build.index('[ "$TAG" = "$highest" ]')
+
+    # Assert
+    assert "sort -V" in build
+    assert build.index("--update-aliases") > guarded
+    assert build.index("mike set-default latest") > guarded
+    assert build.rindex('mike deploy "${TAG#v}"') > build.index("else")
+
+
+def test_the_token_is_set_only_on_the_push_step() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+
+    # Act
+    with_token = [s["name"] for s in job["steps"] if "GH_TOKEN" in s.get("env", {})]
+
+    # Assert
+    assert "GH_TOKEN" not in job["env"]
+    assert with_token == ["Push gh-pages"]

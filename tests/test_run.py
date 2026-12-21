@@ -198,20 +198,19 @@ def test_pseudoautosomal_markers_are_dropped_before_every_check(
     inputs["vcf"].write_text("\n".join(lines) + "\n")
 
     # Act
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", SexCheckWarning)
-        result = CliRunner().invoke(app, run_args(inputs))
+    result = CliRunner().invoke(app, run_args(inputs))
 
     # Assert
     assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr
     out = inputs["out"]
     markers = run_markers(inputs)
     assert markers["pseudoautosomal_dropped"] == 1
     assert markers["called"] == AUTOSOMAL + X_SITES
     assert markers["after_mendel"] == markers["called"] - 1
-    maps = sorted((out / "merlin").glob("*.map"))
-    assert out / "merlin" / "merlin_23_fam.map" in maps
-    for path in [out / "MendelErrorsPerSNP.txt", out / "plink" / "plink.map", *maps]:
+    maps = sorted((out / "merlin").rglob("*.map"))
+    assert {"merlin_23_fam.map", "merlin_genome_fam.map"} <= {p.name for p in maps}
+    for path in [out / "MendelErrors.txt", out / "plink" / "plink.map", *maps]:
         assert f":{PAR_POS}:" not in path.read_text(), path.name
 
 

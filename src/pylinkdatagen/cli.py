@@ -387,6 +387,54 @@ def annot_from_manifest(
     typer.echo(f"Wrote {result.annotation.height} markers to {out}")
 
 
+@annot_app.command("fetch")
+def annot_fetch(
+    name: Annotated[
+        str | None,
+        typer.Argument(
+            help="Name of a release annotation, with or without .tsv.gz. "
+            "Without a name, the names are listed."
+        ),
+    ] = None,
+    release: Annotated[
+        str | None,
+        typer.Option(
+            help="Release tag to download from, such as v0.3.0. Default: the "
+            "release of the installed version."
+        ),
+    ] = None,
+    list_names: Annotated[
+        bool, typer.Option("--list", help="List the release annotation names.")
+    ] = False,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Also copy the verified file to this path.",
+            dir_okay=False,
+        ),
+    ] = None,
+) -> None:
+    """Download a release annotation to the cache and print its path."""
+    import shutil
+
+    from pylinkdatagen.resources.release import (
+        RELEASE_ANNOTATIONS,
+        fetch_annotation,
+        installed_release_tag,
+    )
+
+    if name is None or list_names:
+        for known in RELEASE_ANNOTATIONS:
+            typer.echo(known)
+        return
+    cached = fetch_annotation(name, release or installed_release_tag())
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cached, out)
+    typer.echo(out if out is not None else cached)
+
+
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:

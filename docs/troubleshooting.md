@@ -122,6 +122,16 @@ Do not lift calls over to another build. Raise `--max-ref-mismatch` only if you 
 
 If `run.json` lists a file in `vcf.unknown_build_files`, look at its contig lengths with `bcftools view -h file.vcf.gz | grep '^##contig'`. Chromosome 1 has 248,956,422 bases in GRCh38 and 249,250,621 in GRCh37.
 
+## `annot fetch` stops
+
+| What you see | Cause and solution |
+| --- | --- |
+| "is a development version and has no release" | The installed version is not a release, so no release matches it. Give a tag with `--release`, for example `--release v0.3.0`. |
+| "Unknown annotation" | The name is not one of the release annotations. Run `linkdatagen annot fetch --list`. |
+| "the server answered 404" | The release does not hold this file or does not exist. Check the tag with `--release`, and the names on the release page. |
+| "Cannot download" with a network error | The computer cannot reach `github.com`. Download the file and its `.sha256` file in a browser, check it with `shasum -a 256 -c`, and give the path to `--annot`. |
+| "The SHA-256 ... is ..., but the release lists ..." | The download is damaged. The command removed it. Run the command again. |
+
 ## An index does not belong to its VCF
 
 **Symptom.** The run stops with one of these messages, each ending with `Index the file again (...) and rerun`.

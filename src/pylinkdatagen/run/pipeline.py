@@ -40,7 +40,7 @@ from pylinkdatagen.io.genotypes.vcf import (
     read_vcf,
 )
 from pylinkdatagen.legacy.drand48 import PerlRand
-from pylinkdatagen.map_order import require_map_order
+from pylinkdatagen.map_order import require_map_order, require_sex_map_columns
 from pylinkdatagen.match import allele_b_frequencies
 from pylinkdatagen.model import (
     MISSING,
@@ -186,6 +186,7 @@ class RunConfig:
     pop_het_test: PopHetMode | None = None
     best_pop_test: bool = False
     founder_frequencies: bool = False
+    sex_specific_map: bool = False
 
     @property
     def genotype_kind(self) -> str:
@@ -337,6 +338,7 @@ class RunSummary:
     pop_het_test: str | None = None
     best_pop_test: bool = False
     founder_frequencies: bool = False
+    sex_specific_map: bool = False
     population_test_note: str | None = None
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
@@ -508,6 +510,7 @@ def linkage_input(
         ped_io.output_stem(config.ped),
         wanted_chromosomes(ordered.present(), config.region_chromosomes),
         included_chromosomes(config.region_chromosomes),
+        config.sex_specific_map,
     )
 
 
@@ -715,6 +718,8 @@ def run_pipeline(
         markers = apply_maf_options(kept, config.pop, config)
         kept = release(kept)
         require_map_order(markers.frame, str(config.annotation))
+        if config.sex_specific_map:
+            require_sex_map_columns(markers.frame, str(config.annotation))
         if (
             config.pop_het_test is not None
             and not window_rows(markers, config.pop).any()
@@ -855,6 +860,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
         best_pop_test=config.best_pop_test,
         founder_frequencies=config.founder_frequencies,
+        sex_specific_map=config.sex_specific_map,
         population_test_note=(
             None
             if result.population_test_note is None

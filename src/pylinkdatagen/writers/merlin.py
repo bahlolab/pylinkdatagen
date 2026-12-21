@@ -4,13 +4,16 @@ Allele 1 is allele A. `r997=True` reproduces bug 5 (first marker compared with t
 last when numbering repeated positions) for the oracle tests only.
 """
 
+import itertools
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.chromosomes import X_CHROMOSOME
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.output import write_lines, write_text
 from pylinkdatagen.tables import tab_terminated
 from pylinkdatagen.writers.common import (
@@ -325,6 +328,11 @@ def write_pedigrees(directory: Path, data: LinkageData, written: Sequence[int]) 
         )
 
 
+MAP_HEADER = "CHROMOSOME\tMARKER\tPOSITION\n"
+# MERLIN's own names; it reads the columns by place: average, female, male.
+SEX_MAP_HEADER = "CHROMOSOME\tMARKER_NAME\tSEX_AVERAGED_POS\tFEMALE_POS\tMALE_POS\n"
+
+
 def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     """Positions as `%1.4f`, repeats get a counter (`12.34560001`). `r997`: bug 5."""
     texts = []
@@ -343,14 +351,63 @@ def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     return texts
 
 
+MAX_REPEATS = 9999
+
+
+def written_positions(
+    values: Sequence[float], names: Sequence[str], column: str
+) -> list[str]:
+    """Positions as `%1.4f` that strictly increase as written.
+
+    A value whose four-decimal text equals the one before gets a counter that goes on
+    for as long as that text stays the same (`12.3456`, `12.34560001`, `12.34560002`),
+    because MERLIN reads equal neighbours as no recombination. More than 9,999 repeats
+    stop the run, naming the marker.
+    """
+    texts: list[str] = []
+    base = None
+    repeat = 0
+    for value, name in zip(values, names, strict=True):
+        text = f"{value:.4f}"
+        repeat = repeat + 1 if text == base else 0
+        base = text
+        if repeat > MAX_REPEATS:
+            raise InputError(
+                f"marker {name} is the {repeat + 1}th marker in a row at {text} cM in "
+                f"{column}, more than the {MAX_REPEATS} that the MERLIN map can keep apart"
+            )
+        texts.append(f"{text}{repeat:04d}" if repeat else text)
+    written = [float(t) for t in texts]
+    if any(a >= b for a, b in itertools.pairwise(written)):
+        raise InputError(f"{column} positions do not increase as written in the map")
+    return texts
+
+
+def sex_positions(markers: pl.DataFrame) -> list[tuple[str, str]]:
+    """Female and male positions as written, strictly increasing along the chromosome.
+    `marker_fields` has set X."""
+    names = markers["name"].to_list()
+    female = written_positions(markers["cm_female"].to_list(), names, "cm_female")
+    male = written_positions(markers["cm_male"].to_list(), names, "cm_male")
+    return list(zip(female, male, strict=True))
+
+
 def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
-    """One chromosome's `.map` lines: annotated chromosome, marker, position."""
+    """One chromosome's `.map` lines: annotated chromosome, marker, position.
+
+    With `data.sex_map`, each line ends with the female and male positions.
+    """
     markers = data.slot_markers(chrom)
     positions = map_positions(markers["cm"].to_list(), r997)
+    extra = (
+        [f"\t{f}\t{m}" for f, m in sex_positions(markers)]
+        if data.sex_map
+        else [""] * len(positions)
+    )
     return [
-        f"{c}\t{name}\t{position}\n"
-        for c, name, position in zip(
-            markers["chrom"], markers["name"], positions, strict=True
+        f"{c}\t{name}\t{position}{more}\n"
+        for c, name, position, more in zip(
+            markers["chrom"], markers["name"], positions, extra, strict=True
         )
     ]
 
@@ -387,7 +444,7 @@ def write_maps(
         "map",
         written,
         lambda chrom: map_lines(data, chrom, r997),
-        header="CHROMOSOME\tMARKER\tPOSITION\n",
+        header=SEX_MAP_HEADER if data.sex_map else MAP_HEADER,
     )
 
 

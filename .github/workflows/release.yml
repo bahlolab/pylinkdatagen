@@ -221,7 +221,8 @@ jobs:
               fi
           fi
       # The checkout keeps no credentials, so the push names the token itself. Git hooks
-      # are off, so a hook that the build wrote cannot run with the token.
+      # are off for the push. The site build runs in this job before the push, so this
+      # job trusts the locked docs dependencies with its `contents: write` token.
       - name: Push gh-pages
         env:
           GH_TOKEN: ${{ github.token }}

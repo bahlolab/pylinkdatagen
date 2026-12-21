@@ -42,11 +42,29 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from pylinkdatagen.writers.merlin import (
+    dat_halves,
+    is_genome_script,
+    r997_readme,
+    script_difference,
+    script_stem,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 ORACLE = ROOT / "tests" / "oracle"
 IMAGE = "pylinkdatagen-oracle"
 SMITH = Path("smith") / "smith_kr_et_al_2011_test_data"
 CONTAINER_TIMEOUT_S = 6 * 3600
+MAIN = "from pylinkdatagen import main; main()"
+# r997 bins the last marker of a chromosome alone (entry 4). The port does not, so this
+# entry point patches the rule in, as `exact_runs` in tests/test_finalreport_oracle.py
+# does. It is not an option of the tool.
+LAST_BIN_MAIN = (
+    "from functools import partial\n"
+    "from pylinkdatagen.run import pipeline\n"
+    "from pylinkdatagen.selection import select_markers\n"
+    "pipeline.select_markers = partial(select_markers, last_marker_alone=True)\n" + MAIN
+)
 
 # Outputs of `linkdatagen run` that r997 has no counterpart of.
 PORT_ONLY = (
@@ -58,22 +76,15 @@ PORT_ONLY = (
 )
 # Tables r997 writes and `linkdatagen run` does not (divergence 49).
 R997_ONLY = ("chrMT_SNPs.txt", "chrX_SNPs.txt", "chrY_SNPs.txt")
-# Outputs that may differ in content, with the entry of docs/divergences.md.
-DIFFERENT_BY_ENTRY = {
+# Outputs that are not compared byte for byte, with the entry of docs/divergences.md.
+# Each has its own check in tests/test_finalreport_oracle.py. `selectedSNPs.txt` (entry
+# 50) differs only in order, and the benchmark checks that its lines are the same.
+EXEMPT_BY_ENTRY = {
     "MendelErrorsPerSNP.txt": 49,
     "chrY_CallRatePerSample.txt": 49,
     "genotypeCallRateHomHetMiss.txt": 45,
     "selectedSNPs.txt": 50,
 }
-# Tables that do not depend on the marker chosen in a bin, so they must match exactly.
-SELECTION_FREE = (
-    "pedigree.txt",
-    "MendelErrors.txt",
-    "MendelErrorsPerChromosome.txt",
-    "MendelErrorsPerSample.txt",
-    "SNP_TotalCountPerChromosome.txt",
-    "chrX_HetRatePerSample.txt",
-)
 
 
 def cache_dir() -> Path:
@@ -219,79 +230,89 @@ def is_script(name: str) -> bool:
     return name.endswith((".in", "README.txt"))
 
 
-def ordered_snps_differ(theirs: Path, ours: Path) -> bool:
-    """Whether `orderedSNPs.txt` differs in more than the text of the converted annotation.
+def differing_scripts(
+    names: list[str], theirs: dict[str, Path], ours: dict[str, Path]
+) -> list[str]:
+    """Scripts whose check or analysis lines, or READMEs, differ from r997's.
 
-    The allele column holds r997's SNP_type (`T/G`) and the converted annotation's allele
-    A, and the cM and frequency texts are printed as stored (`70` and `70.0`). Every other
-    column must be equal, and numbers must be equal as values.
+    The scripts differ from r997's only in how they keep pedwipe's files apart, so the
+    check and `mv` lines are compared after undoing that, and the analysis lines as they
+    are. A README differs only in its advice on running the scripts (divergence 61).
     """
-    rows_a = theirs.read_text().splitlines()
-    rows_b = ours.read_text().splitlines()
-    if len(rows_a) != len(rows_b):
-        return True
-    for line_a, line_b in zip(rows_a, rows_b, strict=True):
-        cols_a, cols_b = line_a.split("\t"), line_b.split("\t")
-        if len(cols_a) != len(cols_b):
-            return True
-        for i, (a, b) in enumerate(zip(cols_a, cols_b, strict=True)):
-            if i != 3 and a != b and not same_number(a, b):
-                return True
-    return False
-
-
-def same_number(a: str, b: str) -> bool:
-    """Whether two texts are numbers with the same value."""
-    try:
-        return float(a) == float(b)
-    except ValueError:
-        return False
+    differing = []
+    for name in names:
+        before, after = theirs[name].read_text(), ours[name].read_text()
+        if name.endswith("README.txt"):
+            same = r997_readme(after) == before
+        else:
+            stem = script_stem(name)
+            halves = (
+                dat_halves(ours[name].parent, stem) if is_genome_script(name) else None
+            )
+            same = script_difference(before, after, halves, stem) is None
+        if not same:
+            differing.append(name)
+    return differing
 
 
 def compare_outputs(theirs: dict[str, Path], ours: dict[str, Path]) -> dict:
-    """Compare r997's outputs with those of `linkdatagen`, file by file.
+    """Compare r997-tiebreak's outputs with those of `linkdatagen`, file by file.
 
-    Files that differ are sorted into known divergences, by entry of
-    docs/divergences.md, and unexpected differences. A file that depends on the marker
-    that a bin selects can differ because of entry 4, so only the files listed in
-    `SELECTION_FREE` are required to match byte for byte. The result is `same` when
-    nothing differs, `known` when only known divergences differ and `unexpected` else.
+    Every shared file must be byte for byte the same, except the files of
+    `EXEMPT_BY_ENTRY` (the lines of `selectedSNPs.txt` must still be the same set) and
+    the MERLIN scripts and READMEs, which are compared as `differing_scripts` does
+    (entry 61). A missing file, an extra file or any other difference is unexpected.
+    The result is `same` when nothing is exempt, `exempt` when only exempt files differ
+    and `unexpected` else.
     """
     shared = sorted(theirs.keys() & ours.keys())
     differing = [n for n in shared if theirs[n].read_bytes() != ours[n].read_bytes()]
-    known: dict[str, int | str] = {}
+    scripts = [n for n in shared if is_script(n)]
+    bad_scripts = set(differing_scripts(scripts, theirs, ours))
+    exempt: dict[str, int] = {}
     unexpected: list[str] = []
     for name in differing:
-        if name == "orderedSNPs.txt":
-            if ordered_snps_differ(theirs[name], ours[name]):
-                unexpected.append(name)
-            else:
-                known[name] = "annotation conversion"
-        elif name in SELECTION_FREE:
+        if name in bad_scripts:
             unexpected.append(name)
-        elif name in DIFFERENT_BY_ENTRY:
-            known[name] = DIFFERENT_BY_ENTRY[name]
         elif is_script(name):
-            known[name] = 61
+            exempt[name] = 61
+        elif name == "selectedSNPs.txt":
+            same_set = sorted(theirs[name].read_text().split()) == sorted(
+                ours[name].read_text().split()
+            )
+            if same_set:
+                exempt[name] = 50
+            else:
+                unexpected.append(name)
+        elif name in EXEMPT_BY_ENTRY:
+            exempt[name] = EXEMPT_BY_ENTRY[name]
         else:
-            known[name] = 4
+            unexpected.append(name)
     only_theirs = sorted(theirs.keys() - ours.keys())
     only_ours = sorted(ours.keys() - theirs.keys())
     unexpected += [f"only in r997: {n}" for n in only_theirs if n not in R997_ONLY]
     unexpected += [f"only in linkdatagen: {n}" for n in only_ours if n not in PORT_ONLY]
     if unexpected:
         status = "unexpected"
-    elif known or only_theirs or only_ours:
-        status = "known"
+    elif exempt or only_theirs or only_ours:
+        status = "exempt"
     else:
         status = "same"
     return {
         "status": status,
         "files_compared": len(shared),
         "files_identical": len(shared) - len(differing),
-        "known_divergences": known,
+        "exempt": exempt,
         "unexpected": unexpected,
     }
+
+
+def count_differing(theirs: dict[str, Path], ours: dict[str, Path]) -> int:
+    """How many shared files differ byte for byte (information, not a check)."""
+    return sum(
+        theirs[n].read_bytes() != ours[n].read_bytes()
+        for n in theirs.keys() & ours.keys()
+    )
 
 
 def output_digest(files: dict[str, Path]) -> str:
@@ -514,12 +535,12 @@ SUITES: dict[str, Callable[[], list[Case]]] = {"small": small_suite}
 
 
 def prepare_case(case: Case, engine: str, work: Path) -> Path:
-    """Make the inputs both programs read, outside the timed steps.
+    """Make the annotation both programs read, outside the timed steps.
 
     r997 reads the annotation without the markers that `linkdatagen` drops, made by
     `tests/oracle/exact_annot.pl` from the family's FinalReports, so that both programs
-    bin the same markers. `linkdatagen` reads the same file after `annot convert-legacy`.
-    Returns the converted annotation.
+    bin the same markers. `linkdatagen` reads the same file, as the oracle tests do.
+    Returns that annotation.
     """
     setup = work / "setup" / case.name
     shutil.rmtree(setup, ignore_errors=True)
@@ -532,22 +553,7 @@ def prepare_case(case: Case, engine: str, work: Path) -> Path:
         f"/data/{SMITH.as_posix()}/ {case.wsl.name} {case.ped.name} > annot/{case.source_annot.name}"
     )
     subprocess.run(container_argv(engine, None, setup, script), check=True)
-    converted = setup / "annot610.v2.tsv.gz"
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from pylinkdatagen import main; main()",
-            "annot",
-            "convert-legacy",
-            str(setup / "annot" / case.source_annot.name),
-            "--out",
-            str(converted),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return converted
+    return setup / "annot" / case.source_annot.name
 
 
 def run_r997(
@@ -588,9 +594,13 @@ def run_r997(
 
 
 def run_port(
-    case: Case, converted: Path, work: Path, label: str
+    case: Case, annot: Path, work: Path, label: str, last_bin: bool = False
 ) -> tuple[Measure, Path]:
-    """One `linkdatagen run --finalreport` run, measured as a child process."""
+    """One `linkdatagen run --finalreport` run, measured as a child process.
+
+    With `last_bin` the run uses r997's rule for the last marker of a chromosome
+    (entry 4), set in the child process as the oracle tests set it. There is no option.
+    """
     run = work / "runs" / case.name / label
     shutil.rmtree(run, ignore_errors=True)
     run.mkdir(parents=True)
@@ -598,11 +608,11 @@ def run_port(
     argv = [
         sys.executable,
         "-c",
-        "from pylinkdatagen import main; main()",
+        LAST_BIN_MAIN if last_bin else MAIN,
         "run",
         "--ped", str(case.ped),
         "--finalreport", str(case.calls / case.typed),
-        "--annot", str(converted),
+        "--annot", str(annot),
         "--pop", "CEU",
         "--out", str(out),
         "--sex-check", "off",
@@ -614,7 +624,7 @@ def run_case(
     case: Case, engine: str, memory: str | None, repeat: int, work: Path
 ) -> dict:
     """Run one case: r997 and `linkdatagen` alternately, then `r997-tiebreak` once."""
-    converted = prepare_case(case, engine, work)
+    annot = prepare_case(case, engine, work)
     r997_runs: list[Measure] = []
     port_runs: list[Measure] = []
     for i in range(repeat):
@@ -622,7 +632,7 @@ def run_case(
             case, engine, memory, "r997", work, f"r997_{i}", True
         )
         r997_runs.append(measure or Measure(0.0, 0.0, 0, ok=False))
-        port_measure, port_out = run_port(case, converted, work, f"port_{i}")
+        port_measure, port_out = run_port(case, annot, work, f"port_{i}")
         port_runs.append(port_measure)
         print(
             f"{case.name} repeat {i + 1}/{repeat}: r997 {r997_runs[-1].wall_s:.1f}s, linkdatagen {port_runs[-1].wall_s:.1f}s",
@@ -631,9 +641,11 @@ def run_case(
     _, tiebreak_dir = run_r997(
         case, engine, memory, "r997-tiebreak", work, "r997-tiebreak", False
     )
+    _, last_bin_out = run_port(case, annot, work, "port_last_bin", last_bin=True)
     theirs = r997_outputs(tiebreak_dir)
+    comparison = compare_outputs(theirs, port_outputs(last_bin_out))
     ours = port_outputs(port_out)
-    comparison = compare_outputs(theirs, ours)
+    comparison["default_run_files_differing"] = count_differing(theirs, ours)
     comparison["r997_matches_tiebreak_files"] = sorted(
         n
         for n, p in r997_outputs(r997_dir).items()
@@ -663,7 +675,7 @@ def input_checksums(cases: Iterable[Case], work: Path) -> dict[str, str]:
             case.source_annot,
             work / "setup" / case.name / "annot" / case.source_annot.name,
         }
-        paths |= {p for p in case.calls.glob("*.FinalReport.txt")}
+        paths |= {case.calls / f"{case.typed}.FinalReport.txt"}
     return {
         (p.relative_to(work).as_posix() if work in p.parents else p.name): sha256_file(
             p
@@ -691,11 +703,32 @@ def comparison_text(comparison: dict) -> str:
     """One cell that says whether the outputs match."""
     if comparison["status"] == "same":
         return f"same ({comparison['files_compared']} files)"
-    entries = sorted(set(comparison["known_divergences"].values()), key=str)
-    if comparison["status"] == "known":
-        listed = ", ".join(map(str, entries))
-        return f"{comparison['files_identical']} of {comparison['files_compared']} files identical; known differences: {listed}"
+    if comparison["status"] == "exempt":
+        return (
+            f"{comparison['files_identical']} of {comparison['files_compared']} files identical, "
+            f"{len(comparison['exempt'])} exempt (see below)"
+        )
     return "UNEXPECTED: " + "; ".join(comparison["unexpected"])
+
+
+def exempt_lines(case: dict) -> list[str]:
+    """The exempt files of a case with their entries, and the count of the timed run."""
+    comparison = case["comparison"]
+    by_entry: dict[int, list[str]] = {}
+    for name, entry in comparison["exempt"].items():
+        by_entry.setdefault(entry, []).append(name)
+    lines = [
+        f"- {case['name']}: {comparison['files_identical']} of {comparison['files_compared']} files identical."
+    ]
+    lines += [
+        f"    - Entry {entry}: {', '.join(sorted(names)) if len(names) < 4 else str(len(names)) + ' files'}"
+        for entry, names in sorted(by_entry.items())
+    ]
+    lines += [f"    - UNEXPECTED: {item}" for item in comparison["unexpected"]]
+    lines.append(
+        f"    - For information, the timed default run differs from r997-tiebreak in {comparison['default_run_files_differing']} files (entry 4)."
+    )
+    return lines
 
 
 def render_report(results: dict) -> str:
@@ -753,6 +786,12 @@ def render_report(results: dict) -> str:
         f"- File system of the work folder: {host['work_filesystem']}",
         f"- Python {host['python']}, polars {host['polars']}, numpy {host['numpy']}, cyvcf2 {host['cyvcf2']}, linkdatagen {host['linkdatagen']}",
         f"- Git commit: {host['git_commit']}",
+        "",
+        "## Output comparison",
+        "",
+        "r997-tiebreak against `linkdatagen` with r997's rule for the last marker of a chromosome (entry 4), in an untimed run. Files not listed are identical byte for byte.",
+        "",
+        *[line for c in results["cases"] for line in exempt_lines(c)],
         "",
         "## Output digests",
         "",

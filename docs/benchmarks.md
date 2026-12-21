@@ -33,7 +33,7 @@ uv run scripts/benchmark.py report bench-small
 The `small` suite runs the Illumina families A and T of Smith et al. (2011) on the 610 annotation. Each family runs through two programs:
 
 - r997, the release that users run (`/opt/ldg/r997`), with `-data i -chip 2 -pop CEU -prog me,pl -MendelErrors removeSNPs`.
-- `linkdatagen run --finalreport`, with the same pedigree and the same options. It reads the same annotation after `linkdatagen annot convert-legacy`.
+- `linkdatagen run --finalreport`, with the same pedigree and the same options. It reads the same annotation file.
 
 Before the timed runs, the suite makes the annotation that both programs read. It runs `tests/oracle/exact_annot.pl` on the family's FinalReports, which removes the markers that `linkdatagen` drops and r997 keeps (entries 17 and 44 of [Differences from the Perl](divergences.md)). Both programs then bin the same markers. This step is not timed.
 

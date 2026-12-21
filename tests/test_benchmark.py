@@ -135,86 +135,102 @@ def test_compare_outputs_reports_same_for_identical_files(tmp_path: Path) -> Non
     assert result["files_compared"] == 2
 
 
-def test_compare_outputs_accepts_known_divergences(tmp_path: Path) -> None:
+def test_compare_outputs_exempts_only_the_listed_files(tmp_path: Path) -> None:
     # Arrange
     theirs = write_outputs(
         tmp_path / "r997",
-        {"selectedSNPs.txt": "a\n", "plink/plink.map": "x\n", "chrX_SNPs.txt": "c\n"},
+        {
+            "selectedSNPs.txt": "a\nb\n",
+            "genotypeCallRateHomHetMiss.txt": "x\n",
+            "chrX_SNPs.txt": "c\n",
+        },
     )
     ours = write_outputs(
         tmp_path / "port",
-        {"selectedSNPs.txt": "b\n", "plink/plink.map": "y\n", "run.json": "{}"},
+        {
+            "selectedSNPs.txt": "b\na\n",
+            "genotypeCallRateHomHetMiss.txt": "y\n",
+            "run.json": "{}",
+        },
     )
 
     # Act
     result = bench.compare_outputs(theirs, ours)
 
     # Assert
-    assert result["status"] == "known"
-    assert result["known_divergences"] == {"selectedSNPs.txt": 50, "plink/plink.map": 4}
+    assert result["status"] == "exempt"
+    assert result["exempt"] == {
+        "selectedSNPs.txt": 50,
+        "genotypeCallRateHomHetMiss.txt": 45,
+    }
+    assert result["unexpected"] == []
 
 
-def test_compare_outputs_fails_on_a_changed_selection_free_table(
-    tmp_path: Path,
+def test_compare_outputs_fails_when_selected_markers_differ(tmp_path: Path) -> None:
+    # Arrange
+    theirs = write_outputs(tmp_path / "r997", {"selectedSNPs.txt": "a\nb\n"})
+    ours = write_outputs(tmp_path / "port", {"selectedSNPs.txt": "a\nc\n"})
+
+    # Act
+    result = bench.compare_outputs(theirs, ours)
+
+    # Assert
+    assert result["unexpected"] == ["selectedSNPs.txt"]
+
+
+@pytest.mark.parametrize(
+    "name", ["plink/plink.map", "orderedSNPs.txt", "MendelErrors.txt"]
+)
+def test_compare_outputs_fails_on_any_other_changed_file(
+    tmp_path: Path, name: str
 ) -> None:
     # Arrange
-    theirs = write_outputs(tmp_path / "r997", {"MendelErrors.txt": "a\n"})
-    ours = write_outputs(tmp_path / "port", {"MendelErrors.txt": "b\n"})
+    theirs = write_outputs(tmp_path / "r997", {name: "a\n"})
+    ours = write_outputs(tmp_path / "port", {name: "b\n"})
 
     # Act
     result = bench.compare_outputs(theirs, ours)
 
     # Assert
     assert result["status"] == "unexpected"
-    assert result["unexpected"] == ["MendelErrors.txt"]
+    assert result["unexpected"] == [name]
 
 
-def test_compare_outputs_fails_on_a_missing_file(tmp_path: Path) -> None:
+def test_compare_outputs_fails_on_a_missing_or_extra_file(tmp_path: Path) -> None:
     # Arrange
     theirs = write_outputs(tmp_path / "r997", {"MendelErrors.txt": "a\n", "x.txt": "1"})
-    ours = write_outputs(tmp_path / "port", {"MendelErrors.txt": "a\n"})
+    ours = write_outputs(tmp_path / "port", {"MendelErrors.txt": "a\n", "y.txt": "2"})
 
     # Act
     result = bench.compare_outputs(theirs, ours)
 
     # Assert
     assert result["status"] == "unexpected"
-    assert result["unexpected"] == ["only in r997: x.txt"]
+    assert result["unexpected"] == ["only in r997: x.txt", "only in linkdatagen: y.txt"]
 
 
-def test_ordered_snps_may_differ_in_allele_text_and_number_format(
-    tmp_path: Path,
-) -> None:
+def test_compare_outputs_checks_a_readme_against_the_r997_text(tmp_path: Path) -> None:
     # Arrange
-    theirs = write_outputs(
-        tmp_path / "r997", {"orderedSNPs.txt": "1\trs1\t1\tT/G\t70\t0.960\trs1\t5\t\n"}
-    )
-    ours = write_outputs(
-        tmp_path / "port", {"orderedSNPs.txt": "1\trs1\t1\tA\t70.0\t0.96\trs1\t5\t\n"}
-    )
+    theirs = write_outputs(tmp_path / "r997", {"merlin/README.txt": "r997 text\n"})
+    ours = write_outputs(tmp_path / "port", {"merlin/README.txt": "other text\n"})
 
     # Act
     result = bench.compare_outputs(theirs, ours)
 
     # Assert
-    assert result["status"] == "known"
-    assert result["known_divergences"] == {"orderedSNPs.txt": "annotation conversion"}
+    assert result["unexpected"] == ["merlin/README.txt"]
 
 
-def test_ordered_snps_fail_when_a_position_differs(tmp_path: Path) -> None:
+def test_count_differing_counts_shared_files_that_differ(tmp_path: Path) -> None:
     # Arrange
-    theirs = write_outputs(
-        tmp_path / "r997", {"orderedSNPs.txt": "1\trs1\t1\tT/G\t70\t0.96\trs1\t5\t\n"}
-    )
-    ours = write_outputs(
-        tmp_path / "port", {"orderedSNPs.txt": "1\trs1\t1\tA\t70\t0.96\trs1\t6\t\n"}
-    )
+    theirs = write_outputs(tmp_path / "r997", {"a": "1", "b": "1", "c": "1"})
+    ours = write_outputs(tmp_path / "port", {"a": "1", "b": "2", "d": "9"})
 
     # Act
-    result = bench.compare_outputs(theirs, ours)
+    count = bench.count_differing(theirs, ours)
 
     # Assert
-    assert result["status"] == "unexpected"
+    assert count == 1
 
 
 def test_output_digest_ignores_run_json(tmp_path: Path) -> None:
@@ -271,10 +287,11 @@ def results_fixture() -> dict:
                 "r997": program(10.0),
                 "linkdatagen": program(5.0),
                 "comparison": {
-                    "status": "known",
+                    "status": "exempt",
                     "files_compared": 10,
-                    "files_identical": 6,
-                    "known_divergences": {"selectedSNPs.txt": 50, "plink.map": 4},
+                    "files_identical": 8,
+                    "exempt": {"selectedSNPs.txt": 50, "MendelErrorsPerSNP.txt": 49},
+                    "default_run_files_differing": 7,
                     "unexpected": [],
                 },
                 "output_digest": "ff",
@@ -296,7 +313,9 @@ def test_render_report_puts_the_programs_and_ratio_side_by_side() -> None:
     assert "| famA | r997 | 10.0 (9.0 to 11.0) |" in text
     assert "| famA | linkdatagen | 5.0 (4.0 to 6.0) |" in text
     assert "| famA | 2.0 | 2.0 | 1.0 |" in text
-    assert "known differences: 4, 50" in text
+    assert "8 of 10 files identical, 2 exempt" in text
+    assert "Entry 50: selectedSNPs.txt" in text
+    assert "differs from r997-tiebreak in 7 files (entry 4)" in text
     assert "Time to start an empty container: 0.25 (0.20 to 0.30) s" in text
     assert "Test CPU, 4 cores, 8.0 GiB" in text
     assert "`famA.ped`: `aa`" in text

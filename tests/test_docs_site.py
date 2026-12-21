@@ -12,7 +12,7 @@ MKDOCS = ROOT / "mkdocs.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 BUILD_JOB = "docs"
 DEPLOY_JOB = "docs-deploy"
-DEPLOY_PERMISSIONS = {"pages": "write", "id-token": "write"}
+DEPLOY_PERMISSIONS = {"contents": "read", "pages": "write", "id-token": "write"}
 PRIVATE_EXAMPLES = [
     "design.md",
     "design-notes.md",
@@ -131,9 +131,31 @@ def test_the_job_that_builds_the_site_holds_no_token_permission() -> None:
     assert "id-token" not in build["permissions"]
     assert "environment" not in build
     assert deploy["needs"] == BUILD_JOB
+    # The deploy job runs no project code: it checks out the static site and deploys it.
     assert [step.get("uses", "").split("@")[0] for step in deploy["steps"]] == [
-        "actions/deploy-pages"
+        "actions/checkout",
+        "actions/upload-pages-artifact",
+        "actions/deploy-pages",
     ]
+
+
+def test_deploy_takes_the_newest_gh_pages_and_the_push_runs_no_hook() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    checkout = jobs[DEPLOY_JOB]["steps"][0]["with"]
+    push = next(
+        s["run"]
+        for s in jobs[BUILD_JOB]["steps"]
+        if "x-access-token" in s.get("run", "")
+    )
+
+    # Assert
+    # A rerun of an older deploy then never takes later versions off the site.
+    assert checkout["ref"] == "gh-pages"
+    assert checkout["persist-credentials"] is False
+    assert "-c core.hooksPath=/dev/null push" in push
 
 
 def test_every_workflow_job_declares_its_permissions() -> None:

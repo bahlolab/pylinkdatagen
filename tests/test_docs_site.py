@@ -400,3 +400,20 @@ def test_publish_job_leaves_out_files_that_the_index_holds(name: str) -> None:
     assert upload["if"] == "steps.index.outputs.upload == 'true'"
     assert "skip-existing" not in upload["with"]
     assert job["steps"].index(index) < job["steps"].index(upload)
+
+
+def test_a_testpypi_mismatch_warns_and_a_pypi_mismatch_stops() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    modes = {name: jobs[name]["env"]["OTHER_SHA256"] for name in PUBLISH_JOBS}
+    index = step_named(
+        jobs["testpypi"], "Leave out the files that the index holds already"
+    )
+
+    # Assert
+    # An old trial upload on TestPyPI must never keep a release off PyPI.
+    assert modes == {"testpypi": "warn", "pypi": "stop"}
+    assert '[ "$OTHER_SHA256" = warn ]' in index["run"]
+    assert "::warning::" in index["run"]

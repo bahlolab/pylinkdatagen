@@ -277,7 +277,9 @@ jobs:
   # Both jobs use trusted publishing (OpenID Connect), so no token is stored. The files
   # are the ones that the `draft` job attached to the release. Before the upload, the job
   # checks their SHA-256, that they come from the commit of the tag, and the version that
-  # the wheel prints. A release marked as a pre-release is skipped.
+  # the wheel prints. A release marked as a pre-release is skipped. TestPyPI can hold
+  # this version from an earlier trial with other bytes. Then the job warns and leaves
+  # that file out, so the `pypi` job still runs.
   #
   # Set up by a person: a pending trusted publisher on TestPyPI for the project
   # `pylinkdatagen` (owner bahlolab, repository pylinkdatagen, workflow `release.yml`,
@@ -296,6 +298,9 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
       INDEX_URL: https://test.pypi.org
+      # What a file that the index holds with another SHA-256 does: a warning on
+      # the trial index, so that it never blocks PyPI, and a stop on PyPI.
+      OTHER_SHA256: warn
     steps:
       - name: Download the package files of the release
         env:
@@ -355,6 +360,11 @@ jobs:
                   continue
               fi
               if [ "$held" != "$(sha256sum "$file" | cut -d ' ' -f 1)" ]; then
+                  if [ "$OTHER_SHA256" = warn ]; then
+                      echo "::warning::$INDEX_URL holds $name with another SHA-256, so the trial leaves it out"
+                      rm "$file"
+                      continue
+                  fi
                   echo "$INDEX_URL holds $name with another SHA-256" >&2
                   exit 1
               fi
@@ -399,6 +409,9 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
       GH_REPO: ${{ github.repository }}
       INDEX_URL: https://pypi.org
+      # What a file that the index holds with another SHA-256 does: a warning on
+      # the trial index, so that it never blocks PyPI, and a stop on PyPI.
+      OTHER_SHA256: stop
     steps:
       - name: Download the package files of the release
         env:
@@ -458,6 +471,11 @@ jobs:
                   continue
               fi
               if [ "$held" != "$(sha256sum "$file" | cut -d ' ' -f 1)" ]; then
+                  if [ "$OTHER_SHA256" = warn ]; then
+                      echo "::warning::$INDEX_URL holds $name with another SHA-256, so the trial leaves it out"
+                      rm "$file"
+                      continue
+                  fi
                   echo "$INDEX_URL holds $name with another SHA-256" >&2
                   exit 1
               fi

@@ -33,6 +33,7 @@ nav:
   - Outputs of linkdatagen run: outputs.md
   - Troubleshooting: troubleshooting.md
   - How linkdatagen is tested: testing.md
+  - Benchmarks against r997: benchmarks.md
   - Getting r997 results: r997.md
   - Differences from the Perl: divergences.md
   - Credits and AI use: credits.md

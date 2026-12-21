@@ -65,6 +65,16 @@ SCENARIO_LISTS = {
         "test_pop_tests_oracle.py",
         ("CASES",),
     ),
+    "edge-case outputs": (
+        "test_edge_cases_oracle.py",
+        "test_edge_cases_oracle.py",
+        ("OUTPUT_SCENARIOS",),
+    ),
+    "edge-case stops": (
+        "test_edge_cases_oracle.py",
+        "test_edge_cases_oracle.py",
+        ("STOP_SCENARIOS",),
+    ),
     "`run --finalreport`": (
         "test_finalreport_oracle.py",
         "test_finalreport_oracle.py",
@@ -297,6 +307,8 @@ def result_for(name: str, stages: list[str]) -> str:
     """What the repository proves for a scenario, no more than its tests check."""
     if not stages:
         return "Perl output pinned by the golden file only, no test compares the port"
+    if "edge-case stops" in stages:
+        return "Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences"
     if name.endswith("_exact") and "`run --finalreport`" in stages:
         return "Whole run byte for byte, apart from documented divergences"
     return "Compared stage by stage, apart from documented divergences"

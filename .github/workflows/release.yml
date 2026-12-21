@@ -7,9 +7,14 @@ name: Release
 # it checks their SHA-256. A file that the draft already holds is kept. If an
 # annotation changed in this release, upload its new build over the copy with
 # `gh release upload <tag> <files> --clobber`, then publish.
+#
+# Publishing the release starts the `docs` job, which publishes the docs site for that
+# version.
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [released]
 
 permissions: {}
 
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   draft:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -120,3 +126,109 @@ jobs:
                   gh release upload "$TAG" "$file" --clobber
               fi
           done
+
+  # Publishes the docs site for a release when a person publishes it. mike keeps one
+  # copy of the site for each release on the gh-pages branch. The alias `latest`, and
+  # the redirect from the root of the site to it, move only when the tag is the highest
+  # published stable release (vX.Y.Z), found from the release list, so a draft or an
+  # abandoned tag does not count. An older fix release gets its own copy and leaves
+  # `latest` alone, except on the first deploy, when its copy becomes the default. The
+  # `released` event fires for a stable release and when a pre-release is promoted, and
+  # a release still marked as a pre-release is skipped. The job pushes gh-pages, then uploads
+  # the whole branch as the Pages artifact and deploys it. Only this job has the three
+  # extra permissions.
+  #
+  # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
+  # the `github-pages` environment needs a deployment rule that allows `v*` tags,
+  # because by default it allows only the main branch.
+  #
+  # The concurrency group keeps the gh-pages push in order, but it holds only one
+  # waiting run, so a third release that waits cancels the second. A cancelled run is
+  # safe to run again: open it on the Actions page and choose "Re-run all jobs". A
+  # rerun builds the version again and leaves the other versions as they are.
+  docs:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Two releases in a row must not push gh-pages at the same time.
+    concurrency:
+      group: docs-site
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the version against the tag
+        run: |
+          version=$(uv version --short)
+          if [ "v$version" != "$TAG" ]; then
+              echo "tag $TAG but pyproject.toml has version $version" >&2
+              exit 1
+          fi
+      # The first release has no gh-pages branch yet, and mike makes it.
+      - name: Fetch the gh-pages branch
+        id: pages
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+              git fetch --no-tags origin gh-pages:gh-pages
+              echo "first=false" >> "$GITHUB_OUTPUT"
+          else
+              echo "first=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Find the highest published stable release
+        id: highest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A failed call stops the step here, so that an older release can never
+          # take `latest` because the list came back empty.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases \
+              --limit 1000 --json tagName --jq '.[].tagName')
+          highest=$(printf '%s\n%s\n' "$published" "$TAG" \
+              | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+              | sort -V | tail -n 1)
+          echo "tag=$highest" >> "$GITHUB_OUTPUT"
+      - name: Build this version and add it to gh-pages
+        env:
+          HIGHEST: ${{ steps.highest.outputs.tag }}
+          FIRST: ${{ steps.pages.outputs.first }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$TAG" = "$HIGHEST" ]; then
+              uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
+              uv run --group docs mike set-default latest
+          else
+              echo "$TAG is not the highest stable release ($HIGHEST); latest stays"
+              uv run --group docs mike deploy "${TAG#v}"
+              if [ "$FIRST" = true ]; then
+                  # A site needs a default, and this is its only version.
+                  uv run --group docs mike set-default "${TAG#v}"
+              fi
+          fi
+      # The checkout keeps no credentials, so the push names the token itself.
+      - name: Push gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" gh-pages
+      - name: Check out the site files
+        run: git worktree add --detach "$RUNNER_TEMP/site" gh-pages
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

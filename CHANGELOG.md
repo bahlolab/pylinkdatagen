@@ -4,7 +4,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ## Unreleased
 
-- `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#30).
+- `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#225).
 - `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`. The choice can differ from r997 in the last bin of a chromosome and in the bins after it, because the port bins the last marker of a chromosome with the others (#223).
 
 ## 0.3.0 (2026-12-21)

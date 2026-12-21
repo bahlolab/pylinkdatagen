@@ -347,3 +347,14 @@ steps = [
   "perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt calls/ famT2.wsl famT.ped > annot/annot610.txt",
   "{ldg} -data i -pedfile famT.ped -whichSamplesList famT2.wsl -callDir calls/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -removeAIS -outputDir out",
 ]
+
+# `-randomSNP -seed 7` on the Illumina FinalReports with the exact annotation of the
+# scenario `illumina_famT_610_exact`. The test replays the choice with `linkdatagen run
+# --random-snp --seed 7`.
+[[scenario]]
+name = "illumina_famT_610_randomsnp_exact"
+copy = ["/oracle/pedigrees/famT.ped", "/oracle/pedigrees/famT.wsl"]
+steps = [
+  "mkdir annot && perl /oracle/exact_annot.pl /data/annot/annotIllumina/annot610.txt /data/smith/smith_kr_et_al_2011_test_data/ famT.wsl famT.ped > annot/annot610.txt",
+  "{ldg} -data i -pedfile famT.ped -whichSamplesList famT.wsl -callDir /data/smith/smith_kr_et_al_2011_test_data/ -chip 2 -annotDir annot -pop CEU -prog me,pl -MendelErrors removeSNPs -randomSNP -seed 7 -outputDir out",
+]

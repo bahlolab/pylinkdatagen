@@ -616,6 +616,20 @@ def run(
             help="Minimum cM between selected markers [default: from binsize].", min=0
         ),
     ] = None,
+    random_snp: Annotated[
+        bool,
+        typer.Option(
+            help="Choose a random marker in each bin instead of the most "
+            "heterozygous one (r997's -randomSNP). It draws with Perl's rand, so one "
+            "--seed gives one choice (see entry 67 of the differences page)."
+        ),
+    ] = False,
+    seed: Annotated[
+        int | None,
+        typer.Option(
+            help="Seed of the --random-snp choice (r997's -seed) [default: 12345]."
+        ),
+    ] = None,
     mendel: Annotated[
         MendelAction, typer.Option(help="What to do with Mendel errors.")
     ] = MendelAction.REMOVE_SNPS,
@@ -829,6 +843,11 @@ def run(
         typer.echo(
             f"Warning: {repeat} is the same file as {first}; reading it once", err=True
         )
+    if seed is not None and not random_snp:
+        raise typer.BadParameter(
+            "--seed sets the --random-snp choice, so it needs --random-snp",
+            param_hint="--seed",
+        )
     config = RunConfig(
         ped=ped,
         vcfs=tuple(vcfs),
@@ -839,6 +858,8 @@ def run(
         pop=pop,
         binsize=binsize,
         min_dist=min_dist,
+        random_snp=random_snp,
+        seed=12345 if seed is None else seed,
         mendel=mendel,
         wfhbs=wfhbs,
         sex_check=sex_check,

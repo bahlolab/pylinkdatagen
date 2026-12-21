@@ -187,6 +187,8 @@ Each bin label is one bin width ahead of the markers that it describes. Look for
 - If the annotation has markers but `orderedSNPs.txt` does not, the run removed them. The `markers` fields in `run.json` show at which step.
 - If `orderedSNPs.txt` has markers, they are too close to the previous marker. Use a smaller `--min-dist`.
 
+With `--random-snp` the file lists only bins with no markers at all, so a bin skipped because of `--min-dist` does not show. Compare `orderedSNPs.txt` with `selectedSNPs.txt` to find such gaps.
+
 ## MERLIN reports unlikely genotypes
 
 A few unlikely genotypes in each individual are normal, and the `.in` scripts remove them. If there are many, count them in the `.err` file:

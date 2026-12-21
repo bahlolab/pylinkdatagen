@@ -209,14 +209,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$TAG" = "$HIGHEST" ]; then
-              uv run --no-dev --group docs mike deploy --update-aliases "${TAG#v}" latest
-              uv run --no-dev --group docs mike set-default latest
+              uv run --locked --no-dev --group docs mike deploy --update-aliases "${TAG#v}" latest
+              uv run --locked --no-dev --group docs mike set-default latest
           else
               echo "$TAG is not the highest stable release ($HIGHEST); latest stays"
-              uv run --no-dev --group docs mike deploy "${TAG#v}"
+              uv run --locked --no-dev --group docs mike deploy "${TAG#v}"
               if [ "$FIRST" = true ]; then
                   # A site needs a default, and this is its only version.
-                  uv run --no-dev --group docs mike set-default "${TAG#v}"
+                  uv run --locked --no-dev --group docs mike set-default "${TAG#v}"
               fi
           fi
       # The checkout keeps no credentials, so the push names the token itself.

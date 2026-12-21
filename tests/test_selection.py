@@ -391,6 +391,7 @@ def test_rows_rejects_a_chromosome_number_above_x() -> None:
         ordered.rows(24)
 
 
+@pytest.mark.divergence(67)
 def test_random_choice_lies_in_its_bin_and_keeps_the_minimum_distance():
     # Arrange
     rows = [

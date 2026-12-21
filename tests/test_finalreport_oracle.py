@@ -1046,6 +1046,7 @@ def test_maf_filtered_runs_record_the_maf_options_in_run_json(
 
 @pytest.mark.parametrize("family", RANDOM_SNP_FAMILIES, ids=lambda f: f.name)
 @pytest.mark.divergence(4)
+@pytest.mark.divergence(67)
 def test_random_snp_selects_other_markers_than_r997_after_the_first_chromosome_end(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
 ) -> None:

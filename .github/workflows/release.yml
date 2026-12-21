@@ -120,3 +120,62 @@ jobs:
                   gh release upload "$TAG" "$file" --clobber
               fi
           done
+
+  # Publishes the docs site for the tag. mike keeps one copy of the site for each
+  # release on the gh-pages branch and moves the alias `latest` to this version. The
+  # root of the site redirects to `latest`. The job pushes gh-pages, then uploads the
+  # whole branch as the Pages artifact and deploys it (Settings > Pages > Source is
+  # "GitHub Actions"). Only this job has the three extra permissions.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Two tags in a row must not push gh-pages at the same time.
+    concurrency:
+      group: docs-site
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Check the version against the tag
+        run: |
+          version=$(uv version --short)
+          if [ "v$version" != "$TAG" ]; then
+              echo "tag $TAG but pyproject.toml has version $version" >&2
+              exit 1
+          fi
+      # The first release has no gh-pages branch yet, and mike makes it.
+      - name: Fetch the gh-pages branch
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+              git fetch --no-tags origin gh-pages:gh-pages
+          fi
+      - name: Build this version and add it to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
+          uv run --group docs mike set-default latest
+      # The checkout keeps no credentials, so the push names the token itself.
+      - name: Push gh-pages
+        run: |
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" gh-pages
+      - name: Check out the site files
+        run: git worktree add --detach "$RUNNER_TEMP/site" gh-pages
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

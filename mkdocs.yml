@@ -1,4 +1,6 @@
 site_name: pylinkdatagen
+site_url: https://bahlolab.github.io/pylinkdatagen/
+repo_url: https://github.com/bahlolab/pylinkdatagen
 docs_dir: docs
 # Private planning documents live alongside the site sources but are never published.
 exclude_docs: |
@@ -15,6 +17,10 @@ markdown_extensions:
   - pymdownx.superfences
 hooks:
   - hooks/cli_docs.py
+# The version switcher; the release workflow publishes each version with mike.
+extra:
+  version:
+    provider: mike
 nav:
   - pylinkdatagen: index.md
   - Tutorial: tutorial.md

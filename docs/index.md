@@ -13,7 +13,7 @@ It is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkdat
 
 On public test data, the readers, the marker selection and the checks match the Perl `r997-tiebreak` exactly, apart from the documented [differences](divergences.md). For GRCh38, we compared LOD scores with hg19 results and ran the tool on multi-generation families. [How linkdatagen is tested](testing.md) gives the results.
 
-You install the tool from PyPI with `uv tool install pylinkdatagen`, or from GitHub at a tag or a commit for a version that is not on PyPI, as the [tutorial](tutorial.md) shows. Each release from v0.2.0 on holds genome-wide annotations for GRCh38 and GRCh37, and a Global Screening Array annotation for each build.
+You install the tool from GitHub at a release tag, as the [tutorial](tutorial.md) shows. Each release from v0.2.0 on holds genome-wide annotations for GRCh38 and GRCh37, and a Global Screening Array annotation for each build.
 
 ## Where to start
 

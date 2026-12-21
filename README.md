@@ -10,23 +10,17 @@ Documentation: <https://bahlolab.github.io/pylinkdatagen/>, with one copy for ea
 
 ## Install
 
-Install the tool from [PyPI](https://pypi.org/project/pylinkdatagen/) with [uv](https://docs.astral.sh/uv/).
+Install the tool from GitHub at a release tag with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install pylinkdatagen
+uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0"
 linkdatagen --help
 ```
 
 To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from pylinkdatagen linkdatagen --help
-```
-
-To install an unreleased commit, or a release that is not on PyPI, install from GitHub at a tag or a commit:
-
-```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0"
+uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0" linkdatagen --help
 ```
 
 The [tutorial](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.

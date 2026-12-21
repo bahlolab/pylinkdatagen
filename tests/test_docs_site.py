@@ -338,18 +338,65 @@ def test_publish_jobs_upload_the_files_the_draft_job_built() -> None:
         assert steps.index("--version") < steps.index("pypa/gh-action-pypi-publish@")
 
 
-def test_pypi_job_stops_when_the_version_is_on_pypi() -> None:
+def step_named(job: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(s for s in job["steps"] if s.get("name") == name)
+
+
+def test_draft_job_lists_the_commit_it_built_from() -> None:
     # Arrange
-    job = yaml.safe_load(RELEASE.read_text())["jobs"]["pypi"]
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
 
     # Act
-    stop = next(
-        s for s in job["steps"] if s.get("name") == "Stop if this version is on PyPI"
-    )
-    upload = next(s for s in job["steps"] if s.get("name") == "Upload to PyPI")
+    listing = step_named(jobs["draft"], "List the SHA-256 of the package files")["run"]
+    attach = step_named(jobs["draft"], "Attach the package files to the draft")["run"]
 
     # Assert
-    assert stop["if"] == "steps.index.outputs.present == 'true'"
-    assert "exit 1" in stop["run"]
-    assert "if" not in upload
-    assert job["steps"].index(stop) < job["steps"].index(upload)
+    assert "git rev-parse HEAD > COMMIT" in listing
+    assert "sha256sum -- *.tar.gz *.whl COMMIT" in listing
+    assert "dist/COMMIT" in attach
+    assert "dist/SHA256SUMS" in attach
+
+
+@pytest.mark.parametrize("name", PUBLISH_JOBS)
+def test_publish_job_uploads_only_files_from_the_commit_of_the_tag(name: str) -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][name]
+
+    # Act
+    check = step_named(job, "Make sure that the files come from the commit of the tag")
+    steps = job["steps"]
+    upload = next(
+        s for s in steps if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")
+    )
+
+    # Assert
+    assert 'gh api "repos/$GH_REPO/commits/$TAG" --jq .sha' in check["run"]
+    assert "exit 1" in check["run"]
+    # Only the sdist and the wheel go to the upload folder, not COMMIT or SHA256SUMS.
+    assert "cp release/*.tar.gz release/*.whl dist/" in check["run"]
+    assert upload["with"]["packages-dir"] == "dist"
+    assert steps.index(check) < steps.index(upload)
+
+
+@pytest.mark.parametrize("name", PUBLISH_JOBS)
+def test_publish_job_leaves_out_files_that_the_index_holds(name: str) -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][name]
+
+    # Act
+    index = step_named(job, "Leave out the files that the index holds already")
+    upload = next(
+        s
+        for s in job["steps"]
+        if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")
+    )
+
+    # Assert
+    # A rerun after a partial upload sends only the missing files, and a file that
+    # the index holds with another SHA-256 stops the job.
+    assert ".digests.sha256" in index["run"]
+    assert "with another SHA-256" in index["run"]
+    assert 'rm "$file"' in index["run"]
+    assert upload["if"] == "steps.index.outputs.upload == 'true'"
+    assert "skip-existing" not in upload["with"]
+    assert job["steps"].index(index) < job["steps"].index(upload)

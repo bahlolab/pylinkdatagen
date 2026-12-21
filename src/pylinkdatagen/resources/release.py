@@ -71,14 +71,26 @@ def open_url(url: str) -> IO[bytes]:
         raise InputError(f"Cannot download {url}: {error}.") from error
 
 
-def expected_sha256(url: str) -> str:
-    """The SHA-256 in a release `.sha256` file (`<hex>  <name>`)."""
+def download_text(url: str) -> str:
+    """The text of a small file at a URL."""
     with open_url(url) as response:
-        text = response.read().decode("ascii", errors="replace")
+        return response.read().decode("ascii", errors="replace")
+
+
+def parse_sha256(text: str, source: str) -> str:
+    """The SHA-256 at the start of a `.sha256` file (`<hex>  <name>`)."""
     fields = text.split()
     if not fields or not re.fullmatch(r"[0-9a-fA-F]{64}", fields[0]):
-        raise InputError(f"{url} does not start with a SHA-256 checksum.")
+        raise InputError(f"{source} does not start with a SHA-256 checksum.")
     return fields[0].lower()
+
+
+def cached_annotation(target: Path, checksum: Path) -> bool:
+    """Whether the cache holds the file and it matches its cached `.sha256` file."""
+    if not (target.exists() and checksum.exists()):
+        return False
+    expected = parse_sha256(checksum.read_text(), str(checksum))
+    return file_sha256(target) == expected
 
 
 def file_sha256(path: Path) -> str:
@@ -97,12 +109,19 @@ def download_file(url: str, partial: Path) -> None:
 
 
 def fetch_annotation(name: str, tag: str) -> Path:
-    """The cached path of a release annotation, downloaded and verified if needed."""
+    """The cached path of a release annotation, downloaded and verified if needed.
+
+    A cached file that matches its cached `.sha256` file is used without the network,
+    so a compute node without internet access can reuse it.
+    """
     file_name = annotation_file(name)
-    expected = expected_sha256(asset_url(tag, file_name + ".sha256"))
     target = cache_dir() / "annotations" / tag / file_name
-    if target.exists() and file_sha256(target) == expected:
+    checksum = target.with_name(file_name + ".sha256")
+    if cached_annotation(target, checksum):
         return target
+    checksum_url = asset_url(tag, file_name + ".sha256")
+    checksum_text = download_text(checksum_url)
+    expected = parse_sha256(checksum_text, checksum_url)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
     try:
@@ -115,6 +134,7 @@ def fetch_annotation(name: str, tag: str) -> Path:
                 "command again, and report the problem if it repeats."
             )
         partial.replace(target)
+        checksum.write_text(checksum_text)
     finally:
         partial.unlink(missing_ok=True)
     return target

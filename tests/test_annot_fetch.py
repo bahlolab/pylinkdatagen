@@ -77,11 +77,12 @@ def test_fetch_accepts_the_name_with_its_ending(server: Path) -> None:
     assert result.output.splitlines()[-1].endswith(f"{NAME}.tsv.gz")
 
 
-def test_fetch_does_not_download_a_cached_file_again(server: Path) -> None:
+def test_fetch_uses_a_cached_file_without_the_server(server: Path) -> None:
     # Arrange
     write_release(server, CONTENT, CONTENT)
     runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
     (server / TAG / f"{NAME}.tsv.gz").unlink()
+    (server / TAG / f"{NAME}.tsv.gz.sha256").unlink()
 
     # Act
     result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])

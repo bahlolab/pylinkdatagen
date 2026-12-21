@@ -1,14 +1,16 @@
 """Fetch the annotation files of a GitHub release into the cache."""
 
 import hashlib
+import http.client
 import os
 import re
 import shutil
+import tempfile
 import urllib.error
 import urllib.request
+from http.client import HTTPResponse
 from importlib.metadata import version
 from pathlib import Path
-from typing import IO
 
 from pylinkdatagen.errors import InputError
 
@@ -41,6 +43,15 @@ def installed_release_tag() -> str:
     return f"v{installed}"
 
 
+def check_tag(tag: str) -> str:
+    """The release tag, or an error if it is not of the form v1.2.3."""
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        raise InputError(
+            f"The release '{tag}' is not a release tag. Use a tag such as v0.3.0."
+        )
+    return tag
+
+
 def annotation_file(name: str) -> str:
     """The file name of a release annotation, from its name with or without `.tsv.gz`."""
     stem = name.removesuffix(SUFFIX)
@@ -58,7 +69,7 @@ def asset_url(tag: str, file_name: str) -> str:
     return f"{RELEASE_URL}/{tag}/{file_name}"
 
 
-def open_url(url: str) -> IO[bytes]:
+def open_url(url: str) -> HTTPResponse:
     """Open a URL, turning a failure into an InputError that names the URL."""
     try:
         return urllib.request.urlopen(url, timeout=TIMEOUT)
@@ -89,7 +100,10 @@ def cached_annotation(target: Path, checksum: Path) -> bool:
     """Whether the cache holds the file and it matches its cached `.sha256` file."""
     if not (target.exists() and checksum.exists()):
         return False
-    expected = parse_sha256(checksum.read_text(), str(checksum))
+    try:
+        expected = parse_sha256(checksum.read_text(), str(checksum))
+    except (InputError, OSError, UnicodeDecodeError):
+        return False
     return file_sha256(target) == expected
 
 
@@ -103,27 +117,50 @@ def file_sha256(path: Path) -> str:
 
 
 def download_file(url: str, partial: Path) -> None:
-    """Write a URL to a file."""
-    with open_url(url) as response, partial.open("wb") as handle:
-        shutil.copyfileobj(response, handle, CHUNK)
+    """Write a URL to a file, turning a failure while reading into an InputError."""
+    try:
+        with open_url(url) as response, partial.open("wb") as handle:
+            shutil.copyfileobj(response, handle, CHUNK)
+            expected = response.headers.get("Content-Length")
+            if expected is not None and handle.tell() != int(expected):
+                raise http.client.IncompleteRead(b"", int(expected) - handle.tell())
+    except (OSError, http.client.HTTPException) as error:
+        raise InputError(f"Cannot download {url}: {error}.") from error
+
+
+def write_text_atomically(path: Path, text: str) -> None:
+    """Write a file so that a reader sees the old or the new text, never a part."""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(handle, "w") as stream:
+            stream.write(text)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def fetch_annotation(name: str, tag: str) -> Path:
     """The cached path of a release annotation, downloaded and verified if needed.
 
     A cached file that matches its cached `.sha256` file is used without the network,
-    so a compute node without internet access can reuse it.
+    so a compute node without internet access can reuse it. Each process downloads to
+    its own temporary file and renames it into place, so processes that fetch the
+    same file at once do not damage each other's download.
     """
     file_name = annotation_file(name)
+    tag = check_tag(tag)
     target = cache_dir() / "annotations" / tag / file_name
     checksum = target.with_name(file_name + ".sha256")
     if cached_annotation(target, checksum):
         return target
     checksum_url = asset_url(tag, file_name + ".sha256")
-    checksum_text = download_text(checksum_url)
-    expected = parse_sha256(checksum_text, checksum_url)
+    expected = parse_sha256(download_text(checksum_url), checksum_url)
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
+    handle, partial_name = tempfile.mkstemp(
+        dir=target.parent, prefix=file_name + ".", suffix=".part"
+    )
+    os.close(handle)
+    partial = Path(partial_name)
     try:
         download_file(asset_url(tag, file_name), partial)
         actual = file_sha256(partial)
@@ -133,8 +170,8 @@ def fetch_annotation(name: str, tag: str) -> Path:
                 f"the release lists {expected}. The download was removed. Run the "
                 "command again, and report the problem if it repeats."
             )
-        partial.replace(target)
-        checksum.write_text(checksum_text)
+        os.replace(partial, target)
+        write_text_atomically(checksum, f"{expected}  {file_name}\n")
     finally:
         partial.unlink(missing_ok=True)
     return target

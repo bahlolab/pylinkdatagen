@@ -24,6 +24,17 @@ class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
 
+    def do_GET(self) -> None:
+        root = Path(self.directory)
+        if self.path.endswith(".tsv.gz") and (root / "TRUNCATE").exists():
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"short")
+            self.close_connection = True
+            return
+        super().do_GET()
+
 
 def write_release(root: Path, content: bytes, listed: bytes) -> None:
     folder = root / TAG
@@ -185,3 +196,72 @@ def test_fetch_out_copies_the_file(server: Path, tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[-1] == str(target)
     assert target.read_bytes() == CONTENT
+
+
+def test_fetch_turns_a_cut_download_into_an_input_error(
+    server: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    (server / "TRUNCATE").write_text("")
+
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+
+    # Assert
+    folder = tmp_path / "cache" / "annotations" / TAG
+    assert isinstance(result.exception, InputError)
+    assert "Cannot download" in str(result.exception)
+    assert list(folder.iterdir()) == []
+
+
+def test_fetch_uses_a_separate_temporary_file_for_each_process(
+    server: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    names: list[str] = []
+    real = release.download_file
+
+    def record(url: str, partial_path: Path) -> None:
+        names.append(partial_path.name)
+        real(url, partial_path)
+
+    monkeypatch.setattr(release, "download_file", record)
+
+    # Act
+    release.fetch_annotation(NAME, TAG)
+    (tmp_path / "cache" / "annotations" / TAG / f"{NAME}.tsv.gz").unlink()
+    release.fetch_annotation(NAME, TAG)
+
+    # Assert
+    assert len(set(names)) == 2
+    assert all(n != f"{NAME}.tsv.gz.part" for n in names)
+
+
+def test_fetch_downloads_again_when_the_cached_checksum_file_is_damaged(
+    server: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+    folder = tmp_path / "cache" / "annotations" / TAG
+    (folder / f"{NAME}.tsv.gz.sha256").write_text("garbled")
+
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    text = (folder / f"{NAME}.tsv.gz.sha256").read_text()
+    assert text.startswith(hashlib.sha256(CONTENT).hexdigest())
+
+
+@pytest.mark.parametrize("tag", ["../x", "v1.2", "latest", "v1.2.3/../../a"])
+def test_fetch_stops_on_a_release_that_is_not_a_tag(tag: str) -> None:
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", tag])
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "not a release tag" in str(result.exception)

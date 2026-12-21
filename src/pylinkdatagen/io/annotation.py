@@ -201,9 +201,13 @@ def stop_on_short_row(path: Path, width: int, skipped: int) -> None:
 def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
     """Read a tab-separated file with a discarded first line and known columns."""
     skipped = header_line_count(path)
-    frame = read_tsv(
-        path, has_header=False, skip_rows=skipped, truncate_ragged_lines=False
-    )
+    try:
+        frame = read_tsv(
+            path, has_header=False, skip_rows=skipped, truncate_ragged_lines=False
+        )
+    except pl.exceptions.NoDataError:
+        # A file with a header line and no rows is an empty annotation (entry 8).
+        return pl.DataFrame(schema=dict.fromkeys(columns, pl.String))
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."

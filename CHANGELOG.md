@@ -11,7 +11,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Fixed
 
-- `linkdatagen run --finalreport` stops with the message that the annotation contains no usable SNPs when the annotation file has a header line and no rows, where it ended in a traceback before (#PR).
+- `linkdatagen run --finalreport` stops with the message that the annotation contains no usable SNPs when the annotation file has a header line and no rows, where it ended in a traceback before (#228).
 
 ## 0.3.0 (2026-12-21)
 

@@ -51,15 +51,24 @@ The timings depend on the machine, so the report records the host: the CPU model
 
 ## Output comparison
 
-A fast result with wrong outputs does not count. For each family the suite runs `r997-tiebreak` once and compares its outputs with those of `linkdatagen`, file by file. `r997-tiebreak` is r997 with a fixed order for ties, so its outputs do not depend on the hash order of Perl. The comparison gives one of three results:
+A fast result with wrong outputs does not count. For each family the suite runs `r997-tiebreak` once and compares its outputs with those of `linkdatagen`, file by file. `r997-tiebreak` is r997 with a fixed order for ties, so its outputs do not depend on the hash order of Perl.
 
-- `same`: every output is the same.
-- `known differences`: some outputs differ only as the documented divergences say. The report lists the entries of [Differences from the Perl](divergences.md). Two files differ by the annotation conversion and not by a divergence: `orderedSNPs.txt` holds the allele text and the number format of the converted annotation, and its other columns must be equal.
-- `UNEXPECTED`: a file is missing, or a file differs that should not. The run counts as a failure.
+r997 puts the last marker of each chromosome in a bin on its own, and `linkdatagen` does not (entry 4 of [Differences from the Perl](divergences.md)). This changes the selected markers and every file that holds them. For the comparison, the suite therefore runs `linkdatagen` once more, untimed, with the rule of r997 for the last marker. Every file of that run must then be the same as the file of `r997-tiebreak`, byte for byte. Only these files are exempt:
 
-The tables that do not depend on the marker chosen in a bin (`pedigree.txt`, the Mendel error tables, the total counts per chromosome and the X heterozygosity table) must match byte for byte. Files that depend on the choice of a bin can differ because of entry 4, which bins the last marker of a chromosome on its own in r997. The tests in `tests/test_finalreport_oracle.py` check these files byte for byte with the rule of r997, so use them for a strict comparison.
+| Entry | Files | Check |
+| --- | --- | --- |
+| 45 | `genotypeCallRateHomHetMiss.txt` | none |
+| 49 | `MendelErrorsPerSNP.txt`, `chrY_CallRatePerSample.txt` | none |
+| 50 | `selectedSNPs.txt` | the same markers, in any order |
+| 61 | the MERLIN `.in` scripts and READMEs | the same commands after the changes of entry 61 are undone |
 
-The report also gives a SHA-256 over the outputs of `linkdatagen` for each family. Two machines must report the same digest.
+The comparison gives one of three results:
+
+- `same`: every file is the same.
+- `exempt`: only exempt files differ. The report lists them with their entries.
+- `UNEXPECTED`: a file is missing, a file is extra, or a file differs that is not exempt. The run counts as a failure.
+
+The report also says how many files of the timed runs differ from `r997-tiebreak` because of entry 4. This number is for information only. It also gives a SHA-256 over the outputs of the timed `linkdatagen` runs for each family. Two machines must report the same digest.
 
 ## Adding a suite
 

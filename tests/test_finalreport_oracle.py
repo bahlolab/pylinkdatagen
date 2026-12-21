@@ -1047,7 +1047,7 @@ def test_maf_filtered_runs_record_the_maf_options_in_run_json(
 @pytest.mark.parametrize("family", RANDOM_SNP_FAMILIES, ids=lambda f: f.name)
 @pytest.mark.divergence(4)
 @pytest.mark.divergence(67)
-def test_random_snp_selects_other_markers_than_r997_after_the_first_chromosome_end(
+def test_random_snp_selects_other_markers_than_r997_by_default(
     family: Family, exact_runs: Callable[[Family], ExactRuns]
 ) -> None:
     # Arrange
@@ -1059,5 +1059,6 @@ def test_random_snp_selects_other_markers_than_r997_after_the_first_chromosome_e
 
     # Assert
     assert len(theirs) > 10_000
-    assert theirs != ours  # the extra bin of r997's last marker shifts its draws
+    # r997's own bin for the last marker of a chromosome changes the choices.
+    assert theirs != ours
     assert len(theirs & ours) > 0.3 * len(theirs)

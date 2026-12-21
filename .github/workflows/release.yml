@@ -130,16 +130,22 @@ jobs:
   # Publishes the docs site for a release when a person publishes it. mike keeps one
   # copy of the site for each release on the gh-pages branch. The alias `latest`, and
   # the redirect from the root of the site to it, move only when the tag is the highest
-  # stable version tag. A pre-release tag (anything but vX.Y.Z) and an older fix release
-  # get their own copy and leave `latest` alone. The job pushes gh-pages, then uploads
+  # stable version tag (vX.Y.Z), found from the tags on the remote. An older fix release
+  # gets its own copy and leaves `latest` alone. A release marked as a pre-release is
+  # skipped. The job pushes gh-pages, then uploads
   # the whole branch as the Pages artifact and deploys it. Only this job has the three
   # extra permissions.
   #
   # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
   # the `github-pages` environment needs a deployment rule that allows `v*` tags,
   # because by default it allows only the main branch.
+  #
+  # The concurrency group keeps the gh-pages push in order, but it holds only one
+  # waiting run, so a third release that waits cancels the second. A cancelled run is
+  # safe to run again: open it on the Actions page and choose "Re-run all jobs". A
+  # rerun builds the version again and leaves the other versions as they are.
   docs:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -160,7 +166,6 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.release.tag_name }}
-          fetch-tags: true
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Check the version against the tag
@@ -180,7 +185,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          highest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          # The checkout is shallow, so the tags come from the remote.
+          highest=$(git ls-remote --tags --refs origin 'refs/tags/v*' \
+              | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V | tail -n 1)
           if [ "$TAG" = "$highest" ]; then
               uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
               uv run --group docs mike set-default latest

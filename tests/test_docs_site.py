@@ -162,7 +162,9 @@ def test_docs_job_runs_only_when_a_release_is_published() -> None:
 
     # Assert
     assert triggers["release"] == {"types": ["published"]}
-    assert jobs[DEPLOY_JOB]["if"] == "github.event_name == 'release'"
+    assert jobs[DEPLOY_JOB]["if"] == (
+        "github.event_name == 'release' && !github.event.release.prerelease"
+    )
     assert jobs["draft"]["if"] == "github.event_name == 'push'"
     assert jobs[DEPLOY_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
 
@@ -177,6 +179,8 @@ def test_docs_job_moves_latest_only_for_the_highest_stable_tag() -> None:
 
     # Assert
     assert "sort -V" in build
+    assert "git ls-remote --tags --refs origin" in build
+    assert "git tag -l" not in build
     assert build.index("--update-aliases") > guarded
     assert build.index("mike set-default latest") > guarded
     assert build.rindex('mike deploy "${TAG#v}"') > build.index("else")

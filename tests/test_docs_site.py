@@ -190,6 +190,20 @@ def test_docs_job_runs_only_when_a_release_is_published() -> None:
     assert jobs[BUILD_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
 
 
+def test_release_and_tag_runs_wait_in_separate_queues() -> None:
+    # Arrange
+    workflow = yaml.safe_load(RELEASE.read_text())
+
+    # Act
+    group = workflow["concurrency"]["group"]
+
+    # Assert
+    # A queue holds one waiting run, so a shared queue lets a tag push cancel a docs run.
+    assert "${{ github.event_name }}" in group
+    assert "${{ github.ref_name }}" in group
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+
+
 def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
     # Arrange
     job = yaml.safe_load(RELEASE.read_text())["jobs"][BUILD_JOB]

@@ -9,7 +9,7 @@
 #     scripts/annotation/compare_r997_trio.sbatch
 #
 # SIF is the oracle image (tests/oracle/Containerfile) as an apptainer image. Build
-# it for linux/amd64 (`podman build --platform linux/amd64`), save it with
+# it for linux/amd64 (`uv run scripts/oracle.py build --platform linux/amd64 --tag T`), save it with
 # `podman save --format docker-archive`, then `apptainer build oracle.sif
 # docker-archive://oracle.tar` on a compute node. REGIONS (default 22,X) limits the
 # comparison; r997 holds every marker in memory, so keep it to a few chromosomes.

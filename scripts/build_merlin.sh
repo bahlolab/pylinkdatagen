@@ -32,7 +32,7 @@ else
     check=(shasum -a 256 -c -)
 fi
 echo "$SHA256  $work/merlin-1.1.2.tar.gz" | "${check[@]}"
-tar -xzf "$work/merlin-1.1.2.tar.gz" -C "$work"
+tar --no-same-owner -xzf "$work/merlin-1.1.2.tar.gz" -C "$work"
 
 cxx="${CXX:-c++} -Wno-narrowing"
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)

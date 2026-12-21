@@ -30,8 +30,8 @@ penetrant model and a disease allele frequency of 0.0001. `compare` places both 
 curves in the port's coordinates and compares their maxima and the intervals within 0.1
 of each maximum.
 
-`lods --merlin-command` names the command that starts MERLIN (a `podman run` line for
-the oracle image). `same` checks that two LOD tables on the same markers agree, as
+`lods --runner` names a command put before `merlin` and `minx` (a `podman run` line for
+the oracle image), and chromosome 23 is run with MINX. `same` checks that two LOD tables on the same markers agree, as
 `scripts/oracle.py lod` does for the r997 and port outputs of one family.
 
 `scripts/annotation/lod_check_smith.sbatch` runs the whole check on a Slurm cluster.
@@ -307,15 +307,20 @@ def with_affection(stem: Path, status: dict[tuple[str, str], str], work: Path) -
 
 
 def run_merlin(
-    stem: Path, work: Path, model: Path, merlin: tuple[str, ...] = ("merlin",)
+    stem: Path,
+    work: Path,
+    model: Path,
+    runner: tuple[str, ...] = (),
+    program: str = "merlin",
 ) -> Path:
-    """Parametric MERLIN at each marker; returns the -parametric.tbl table.
+    """Parametric MERLIN (or MINX on X) at each marker; returns the -parametric.tbl table.
 
-    `merlin` is the command that starts MERLIN, for example a `podman run` line.
+    `runner` is a command put before the program, for example a `podman run` line.
     """
     disease = work / stem.name
     cmd = [
-        *merlin,
+        *runner,
+        program,
         "-d",
         f"{disease}.dat",
         "-p",
@@ -353,7 +358,9 @@ def read_lods(table: Path) -> pl.DataFrame:
 
 
 def lods(args: argparse.Namespace) -> None:
-    """Run MERLIN on each chosen autosome (default all) and write one LOD table."""
+    """Run MERLIN on each chosen chromosome (default all autosomes) and write one LOD table.
+
+    Chromosome 23 (X) is run with MINX."""
     work = args.out.parent / f"{args.out.stem}_work"
     work.mkdir(parents=True, exist_ok=True)
     model = work / "model.tbl"
@@ -363,8 +370,9 @@ def lods(args: argparse.Namespace) -> None:
     for chrom in args.chromosomes.split(","):
         stem = merlin_stem(args.merlin, chrom)
         with_affection(stem, status, work)
-        merlin = tuple(shlex.split(args.merlin_command))
-        tables.append(read_lods(run_merlin(stem, work, model, merlin)))
+        runner = tuple(shlex.split(args.runner))
+        program = "minx" if chrom == "23" else "merlin"
+        tables.append(read_lods(run_merlin(stem, work, model, runner, program)))
     pl.concat(tables).write_csv(args.out, separator="\t")
 
 
@@ -372,14 +380,22 @@ def lod_differences(a: pl.DataFrame, b: pl.DataFrame, tolerance: float) -> pl.Da
     """Markers whose LODs in two tables on the same markers differ by more than `tolerance`.
 
     A marker in only one table counts as a difference. Equal values, including two
-    minus infinities, agree. The columns of the result are `lod_a` and `lod_b`.
+    minus infinities and two missing LODs, agree. The columns of the result are `lod_a` and `lod_b`.
     """
-    joined = a.join(b, on=["chrom", "marker"], how="full", coalesce=True, suffix="_b")
+    joined = a.with_columns(in_a=pl.lit(True)).join(
+        b.with_columns(in_b=pl.lit(True)),
+        on=["chrom", "marker"],
+        how="full",
+        coalesce=True,
+        suffix="_b",
+    )
     joined = joined.rename({"lod": "lod_a", "lod_b": "lod_b"})
-    same = (
-        (pl.col("lod_a") == pl.col("lod_b"))
-        | ((pl.col("lod_a") - pl.col("lod_b")).abs() <= tolerance)
-    ).fill_null(False)
+    both_present = pl.col("in_a").is_not_null() & pl.col("in_b").is_not_null()
+    both_null = pl.col("lod_a").is_null() & pl.col("lod_b").is_null()
+    close = (pl.col("lod_a") == pl.col("lod_b")) | (
+        (pl.col("lod_a") - pl.col("lod_b")).abs() <= tolerance
+    )
+    same = both_present & (both_null | close.fill_null(False))
     return joined.filter(~same).select("chrom", "marker", "lod_a", "lod_b")
 
 
@@ -524,12 +540,12 @@ def main() -> None:
     lo.add_argument(
         "--chromosomes",
         default=",".join(AUTOSOMES),
-        help="Comma-separated autosomes to run (default all).",
+        help="Comma-separated chromosomes to run (default 1 to 22; 23 is X, run with MINX).",
     )
     lo.add_argument(
-        "--merlin-command",
-        default="merlin",
-        help="Command that starts MERLIN (default merlin); a podman run line works.",
+        "--runner",
+        default="",
+        help="Command put before merlin or minx, such as a podman run line (default none).",
     )
     lo.set_defaults(func=lods)
     sm = sub.add_parser(

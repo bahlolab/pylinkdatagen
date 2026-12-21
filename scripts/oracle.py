@@ -8,7 +8,7 @@
   uv run scripts/oracle.py run [--variant V ...] [--seed S] [--jobs N] [SCENARIO ...]
   uv run scripts/oracle.py compare RUN_A RUN_B
   uv run scripts/oracle.py golden
-  uv run scripts/oracle.py lod [FAMILY ...]
+  uv run scripts/oracle.py lod [--tag T] [FAMILY ...]
 
 Runs land in $PYLINKDATAGEN_CACHE/oracle/<variant>/seed<S>/<scenario>/ (default cache
 ~/.cache/pylinkdatagen), each with a manifest.json of output checksums. `golden` copies
@@ -254,10 +254,10 @@ def lod_family_names() -> list[str]:
     return list(LOD_FAMILIES)
 
 
-def merlin_command() -> str:
-    """The command that runs MERLIN in the oracle image, with the LOD folder mounted
-    at its own path so that the paths the scripts print work inside the container."""
-    root = lod_root()
+def runner_command(root: Path, image: str = IMAGE) -> str:
+    """The command put before `merlin` and `minx` to run them in the oracle image, with
+    the folder `root` mounted at its own path so that the paths the scripts print work
+    inside the container."""
     return shlex.join(
         [
             "podman",
@@ -267,20 +267,19 @@ def merlin_command() -> str:
             f"{root}:{root}",
             "-w",
             str(root),
-            IMAGE,
-            "merlin",
+            image,
         ]
     )
 
 
 def differing_input_chromosomes(a: Path, b: Path) -> list[str]:
-    """Autosomes whose four MERLIN input files are not byte-identical in folders `a` and `b`.
+    """Chromosomes (1 to 22 and 23 for X) whose four MERLIN input files are not byte-identical in folders `a` and `b`.
 
     The port runs with r997's rule for the last marker of a chromosome, so the files
     must match on every chromosome. A missing file counts as a difference.
     """
     differing = []
-    for chrom in (str(c) for c in range(1, 23)):
+    for chrom in (str(c) for c in range(1, 24)):
         names = [
             f.name
             for f in sorted(a.glob(f"merlin_{chrom}_*"))
@@ -294,19 +293,21 @@ def differing_input_chromosomes(a: Path, b: Path) -> list[str]:
     return differing
 
 
-def lod_family(name: str) -> bool:
+def lod_family(name: str, root: Path | None = None, image: str = IMAGE) -> bool:
     """Run MERLIN on the r997 and port outputs of one family and compare the LODs.
 
     Both programs read the `_exact` scenario's annotation, and the port uses r997's rule
     for the last marker of a chromosome, so the MERLIN input files must be identical on
-    every autosome (otherwise this stops) and the LOD tables must agree. Returns whether
-    the tables agree.
+    every chromosome, X included (otherwise this stops), and the LOD tables must agree.
+    Files go to `root` (default the cache's `oracle/lod` folder). Returns whether the
+    tables agree.
     """
     scenario, ped, typed, model = LOD_FAMILIES[name]
     run = run_dir(*GOLDEN_RUN) / scenario
     if not (run / "manifest.json").exists():
         sys.exit(f"{scenario} has not been run; run scripts/oracle.py run first")
-    root = lod_root() / f"fam{name}"
+    base = root or lod_root()
+    root = base / f"fam{name}"
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
@@ -341,7 +342,8 @@ def lod_family(name: str) -> bool:
                 "--merlin", str(merlin_dir),
                 "--ped", str(run / ped),
                 "--model", model,
-                "--merlin-command", merlin_command(),
+                "--chromosomes", ",".join(str(c) for c in range(1, 24)),
+                "--runner", runner_command(base, image),
                 "--out", str(tables[source]),
             ],
             check=True,
@@ -353,29 +355,35 @@ def lod_family(name: str) -> bool:
         text=True,
         check=False,
     )  # fmt: skip
+    if same.stderr:
+        print(same.stderr.strip(), file=sys.stderr)
+    if same.returncode not in (0, 1):
+        sys.exit(
+            f"family {name}: lod_check.py same failed with status {same.returncode}"
+        )
     print(
-        f"family {name} ({model}), 22 of 22 chromosomes with identical "
+        f"family {name} ({model}), 23 of 23 chromosomes (X with MINX) with identical "
         f"MERLIN input files: {same.stdout.strip()}"
     )
     return same.returncode == 0
 
 
-def lod(names: list[str]) -> None:
+def lod(names: list[str], image: str = IMAGE) -> None:
     """The LOD tier: parametric MERLIN on the Smith families' r997 and port outputs."""
     unknown = set(names) - set(LOD_FAMILIES)
     if unknown:
         sys.exit(f"unknown family: {', '.join(sorted(unknown))}")
     found = subprocess.run(
-        ["podman", "run", "--rm", IMAGE, "which", "merlin"],
+        ["podman", "run", "--rm", image, "which", "merlin", "minx"],
         capture_output=True,
         check=False,
     )
     if found.returncode != 0:
         sys.exit(
-            "the oracle image has no MERLIN; rebuild it with scripts/oracle.py build"
+            f"the image {image} has no MERLIN or MINX; rebuild it with scripts/oracle.py build"
         )
     lod_root().mkdir(parents=True, exist_ok=True)
-    results = [lod_family(n) for n in names or lod_family_names()]
+    results = [lod_family(n, None, image) for n in names or lod_family_names()]
     if not all(results):
         sys.exit("the LOD tables of r997 and the port differ")
 
@@ -410,6 +418,7 @@ def main() -> None:
     p_lod = sub.add_parser(
         "lod", help="Run MERLIN on the r997 and port outputs of the Smith families."
     )
+    p_lod.add_argument("--tag", default=IMAGE, help=f"Image name (default {IMAGE}).")
     p_lod.add_argument("families", nargs="*", help="A and T by default.")
     sub.add_parser(
         "golden",
@@ -428,7 +437,7 @@ def main() -> None:
     elif args.command == "compare":
         compare(args.a, args.b)
     elif args.command == "lod":
-        lod(args.families)
+        lod(args.families, args.tag)
     else:
         golden()
 

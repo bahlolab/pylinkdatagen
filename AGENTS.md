@@ -27,7 +27,7 @@ uv run ty check                          # type check src/, tests/, hooks/ (scri
 uv run pre-commit install                # lint hooks, commitizen commit-msg, the checks of scripts/prepush_checks.sh on pre-push
 uv run linkdatagen --help
 uv run scripts/fetch_data.py             # public test data and annotations
-uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
+uv run scripts/oracle.py build|run|compare|golden|lod  # Perl oracle, see docs/testing.md
 uv run scripts/validation_report.py      # rewrite the validation table of docs/credits.md (--check only tests it)
 ```
 

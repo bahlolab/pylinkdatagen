@@ -54,7 +54,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ORACLE = ROOT / "tests" / "oracle"
 IMAGE = "pylinkdatagen-oracle"
 SMITH = Path("smith") / "smith_kr_et_al_2011_test_data"
-CONTAINER_TIMEOUT_S = 6 * 3600
 MAIN = "from pylinkdatagen import main; main()"
 # r997 bins the last marker of a chromosome alone (entry 4). The port does not, so this
 # entry point patches the rule in, as `exact_runs` in tests/test_finalreport_oracle.py
@@ -586,7 +585,6 @@ def run_r997(
         container_argv(engine, memory, run, r997_script(case, variant, timed)),
         check=False,
         capture_output=True,
-        timeout=CONTAINER_TIMEOUT_S,
     )
     if not timed:
         return None, run

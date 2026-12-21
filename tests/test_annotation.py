@@ -430,3 +430,19 @@ def test_crlf_annotation_with_a_stray_cr_stops_on_its_columns(tmp_path: Path) ->
         annotation.read_annotation(path)
 
     # Assert: the message names the file.
+
+
+@pytest.mark.parametrize("tail", ["\n\n", "\r\n\r\n", "\n  \n", "\n\n\n\n"], ids=repr)
+def test_annotation_with_a_header_and_blank_lines_reads_as_empty(
+    tmp_path: Path, tail: str
+) -> None:
+    # Arrange
+    path = tmp_path / "annot610.txt"
+    path.write_bytes((ILLUMINA_HEADER + tail).encode())
+
+    # Act
+    markers, report = annotation.read_annotation(path)
+
+    # Assert
+    assert markers.frame.height == 0
+    assert report.total_lines == 0

@@ -228,6 +228,10 @@ def read_fixed_columns(path: Path, columns: tuple[str, ...]) -> pl.DataFrame:
         stop_unless_only_header(path, skipped)
         # A file with a header line and no rows is an empty annotation (entry 8).
         return pl.DataFrame(schema=dict.fromkeys(columns, pl.String))
+    if frame.width == 1 and frame.width != len(columns):
+        # Blank lines after the header read as one column; they are no rows either.
+        stop_unless_only_header(path, skipped)
+        return pl.DataFrame(schema=dict.fromkeys(columns, pl.String))
     if frame.width != len(columns):
         raise InputError(
             f"Annotation file {path} has {frame.width} columns; expected {len(columns)}."

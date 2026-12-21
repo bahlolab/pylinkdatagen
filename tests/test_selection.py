@@ -1,11 +1,13 @@
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 
 from pylinkdatagen.chromosomes import OTHER
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
+from pylinkdatagen.legacy.drand48 import PerlRand
 from pylinkdatagen.model import AnnotationFormat, Markers
 from pylinkdatagen.selection import (
     bin_walk,
@@ -14,6 +16,8 @@ from pylinkdatagen.selection import (
     sort_markers,
 )
 from pylinkdatagen.selection_tables import (
+    average_het,
+    missing_marker_lines,
     write_missing_markers,
     write_ordered_snps,
     write_selected_counts,
@@ -387,3 +391,50 @@ def test_rows_rejects_a_chromosome_number_above_x() -> None:
     # Act and assert
     with pytest.raises(ValueError, match="1 to 23 or OTHER"):
         ordered.rows(24)
+
+
+@pytest.mark.divergence(67)
+def test_random_choice_lies_in_its_bin_and_keeps_the_minimum_distance():
+    # Arrange
+    rows = [
+        (f"rs{i}", "1", i + 1, i * 0.05, 0.1 + 0.4 * (i % 3) / 2) for i in range(80)
+    ]
+    ordered = sort_markers(make_markers(rows))
+    cm = ordered.markers.frame["cm"].to_numpy()
+
+    # Act
+    selection = select_markers(ordered, "CEU", 0.3, 0.1, PerlRand(12345))
+
+    # Assert
+    chosen = cm[selection.rows]
+    assert selection.random
+    assert len(chosen) > 5
+    assert np.all(np.diff(chosen) >= 0.1 - 1e-9)
+    picked = [b for b in selection.bins if b.chosen is not None]
+    assert len(picked) == len(chosen)
+    assert all(b.chosen in b.rows for b in picked)
+
+
+def test_random_mode_missing_markers_lists_only_empty_bins():
+    # Arrange
+    markers = make_markers(
+        [
+            ("rs1", "1", 1, 0.1, 0.4),
+            ("rs2", "1", 2, 0.2, 0.5),
+            ("rs3", "1", 3, 1.0, 0.5),
+        ]
+    )
+    ordered = sort_markers(markers)
+    selection = select_markers(ordered, "CEU", 0.3, 0.0, PerlRand(7))
+
+    # Act
+    text = "".join(missing_marker_lines(ordered, selection))
+
+    # Assert
+    assert text.startswith("1No snp in interval (")
+    assert "chr1 bin" not in text
+    assert "There is no marker in this bin" not in text
+    assert (
+        "# of Snps chosen from chromosome 1 is 2\n"
+        f"Average heterozygosity of chosen snps = {average_het(selection.het)}\n\n"
+    ) in text

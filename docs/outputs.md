@@ -59,7 +59,7 @@ After each run, read the outputs in this order:
 5. `relatedness.txt`. A `Yes` in the `Flagged` column marks a pair whose genotypes disagree with the pedigree.
 6. `MendelErrorsPerSample.txt`. Look for one individual with many more errors than the others.
 7. `populationFit.txt`. If another population fits much better than the `--pop` population, think about changing `--pop`. Do this check on a run without `--min-maf` and `--max-maf`, because those options favour the `--pop` population.
-8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel.
+8. `SNP_SelectedCountPerChromosome.txt`. Make sure that every chromosome has markers and that the mean heterozygosity is near 0.5 for a common-variant panel. With `--random-snp` the mean is lower, because the choice does not prefer the most heterozygous marker.
 9. The MERLIN or PLINK files. Run the linkage analysis.
 
 The [troubleshooting page](troubleshooting.md) explains what to do when one of these checks looks wrong.
@@ -162,6 +162,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `population_test_note` | text | A warning that names the genotyped individuals with calls at less than 80% of the usable autosomal sites, or of all usable sites when the run has no autosomal site. The population tests are not reliable for them. `null` if there are none, or if you did not ask for a test. |
 | `binsize` | number, cM | `--binsize`. 0 keeps every marker. |
 | `min_dist` | number, cM | Smallest distance allowed between two selected markers: `--min-dist`, or by default half the bin size, at most 0.2 cM. |
+| `random_snp` | boolean | Whether `--random-snp` was used. |
+| `seed` | integer | The `--seed` of the random choice, 12345 by default. `null` without `--random-snp`. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
 | `x_masked` | list of objects | Genotyped individuals of unknown sex whose X calls the run set to missing, in pedigree order, each with `fid` and `iid`. Empty unless the run has X markers, an individual has sex 0 and `--sex-check` is `warn`. See [Absolute sex check](wgs.md#absolute-sex-check). |
 | `merlin_bits` | object | The size of each family as MERLIN counts it, 2*n* − *f*, keyed by family ID. *n* is the number of non-founders, and *f* is the number of founders with a child in the family. If MERLIN output for an autosome is requested, the run warns about families above 24 bits, the default limit of MERLIN. See [Troubleshooting](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree). |
@@ -384,7 +386,7 @@ Written only with `--mendel removeGPF`. One row for each family and marker at wh
 
 ## Selection tables
 
-Marker selection sorts the markers left after the Mendel and `--wfhbs` steps by chromosome and position. It then walks each chromosome in bins of `--binsize` cM. In each bin it picks the marker with the highest expected heterozygosity, 2*p*(1 − *p*) from the `--pop` frequency, among those at least `min_dist` cM from the previous selected marker. Ties go to the marker with the lower position, then the lower ID.
+Marker selection sorts the markers left after the Mendel and `--wfhbs` steps by chromosome and position. It then walks each chromosome in bins of `--binsize` cM. With `--random-snp` it picks a random marker instead, drawn with Perl's `rand`, seeded by `--seed` (default 12345), among the same candidates. Otherwise, in each bin it picks the marker with the highest expected heterozygosity, 2*p*(1 − *p*) from the `--pop` frequency, among those at least `min_dist` cM from the previous selected marker. Ties go to the marker with the lower position, then the lower ID.
 
 The default spacing leaves little linkage disequilibrium between adjacent selected markers. For a family from an admixed or founder population, such as AMR or FIN, use `--min-dist 0.3`. The [measurement](testing.md#linkage-disequilibrium-between-selected-markers) gives the numbers.
 
@@ -414,7 +416,7 @@ The IDs of the selected markers, one per line, in selection order (by chromosome
 
 ### `SNP_SelectedCountPerChromosome.txt`
 
-Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none).
+Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none). It is lower with `--random-snp`, which does not prefer the most heterozygous marker.
 
 ### `missingMarkers.txt`
 
@@ -424,6 +426,8 @@ A log of the bin walk. It is not a regular table. The header line is `Chromosome
 - After such a line, `There is no marker in this bin with distance from previous SNP greater than or equal to <d> cM.` when no candidate is far enough from the previous selected marker. No marker is selected from that bin.
 - For a bin with no markers at all, only the chromosome number, with no line break. The number therefore runs into the start of the next line, for example `1chr1 bin (12.3,12.6)` or `1# of Snps chosen...`. This follows the Perl and is listed as entry 7 in [Differences from the Perl](divergences.md).
 - At the end of each chromosome, the number of markers chosen and their mean heterozygosity, then a blank line.
+
+With `--random-snp` the file has another layout, which is r997's and which the oracle scenario `illumina_famT_610_randomsnp_exact` checks byte for byte. A bin that holds markers gets no line, so a bin from which no marker could be chosen is not listed. A bin with no markers at all gets `<N>No snp in interval (<a>,<b>)`, where `<N>` is the chromosome number, with the same one-bin shift of the label. The closing two lines and the blank line of each chromosome are as above.
 
 With `--binsize 0` the file holds only the header. See [gaps in `missingMarkers.txt`](troubleshooting.md#gaps-in-missingmarkerstxt) for how to read it.
 

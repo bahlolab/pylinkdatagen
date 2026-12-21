@@ -7,6 +7,7 @@ otherwise.
 
 import shutil
 import subprocess
+from pathlib import Path
 
 import lod_check
 import oracle
@@ -78,3 +79,24 @@ def test_family_a_lods_agree_between_r997_and_the_port() -> None:
 
     # Assert
     assert agree
+
+
+def test_differing_input_chromosomes_names_changed_and_missing_chromosomes(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    r997, port = tmp_path / "r997", tmp_path / "port"
+    r997.mkdir()
+    port.mkdir()
+    for chrom in range(1, 23):
+        for suffix in (".dat", ".map", ".ped", ".freq"):
+            (r997 / f"merlin_{chrom}_famA{suffix}").write_text("same\n")
+            if chrom != 3:
+                text = "other\n" if (chrom == 5 and suffix == ".map") else "same\n"
+                (port / f"merlin_{chrom}_famA{suffix}").write_text(text)
+
+    # Act
+    differing = oracle.differing_input_chromosomes(r997, port)
+
+    # Assert
+    assert differing == ["3", "5"]

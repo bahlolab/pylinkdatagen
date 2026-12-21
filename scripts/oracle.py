@@ -37,6 +37,15 @@ VARIANTS = ["r997", "r997-tiebreak", "main", "devel"]
 GOLDEN_RUN = ("r997-tiebreak", 0)
 # Files written by the runner itself, not by the Perl.
 RUNNER_FILES = ("step", "time", "ids.txt")
+# r997 bins the last marker of a chromosome alone (entry 4). The port does not, so the
+# LOD tier patches the rule in, as `exact_runs` in tests/test_finalreport_oracle.py does.
+LAST_BIN_MAIN = (
+    "from functools import partial\n"
+    "from pylinkdatagen.run import pipeline\n"
+    "from pylinkdatagen.selection import select_markers\n"
+    "pipeline.select_markers = partial(select_markers, last_marker_alone=True)\n"
+    "from pylinkdatagen import main; main()"
+)
 LOD_INPUTS = {".dat", ".map", ".ped", ".freq"}
 SMITH = "smith/smith_kr_et_al_2011_test_data"
 # Family: (scenario, pedigree, typed sample file prefix, MERLIN model). The scenarios are
@@ -264,30 +273,34 @@ def merlin_command() -> str:
     )
 
 
-def same_input_chromosomes(a: Path, b: Path) -> list[str]:
-    """Autosomes whose four MERLIN input files are byte-identical in folders `a` and `b`.
+def differing_input_chromosomes(a: Path, b: Path) -> list[str]:
+    """Autosomes whose four MERLIN input files are not byte-identical in folders `a` and `b`.
 
-    MERLIN is deterministic, so these chromosomes must give identical LODs. The others
-    differ in their markers (the last marker of a chromosome, entry 4 of the divergences),
-    so their LODs are not comparable line by line.
+    The port runs with r997's rule for the last marker of a chromosome, so the files
+    must match on every chromosome. A missing file counts as a difference.
     """
-    same = []
+    differing = []
     for chrom in (str(c) for c in range(1, 23)):
-        files = sorted(a.glob(f"merlin_{chrom}_*"))
-        names = [f.name for f in files if f.suffix in LOD_INPUTS]
-        if names and all(
-            (b / n).exists() and (b / n).read_bytes() == (a / n).read_bytes()
+        names = [
+            f.name
+            for f in sorted(a.glob(f"merlin_{chrom}_*"))
+            if f.suffix in LOD_INPUTS
+        ]
+        if not names or any(
+            not (b / n).exists() or (b / n).read_bytes() != (a / n).read_bytes()
             for n in names
         ):
-            same.append(chrom)
-    return same
+            differing.append(chrom)
+    return differing
 
 
 def lod_family(name: str) -> bool:
     """Run MERLIN on the r997 and port outputs of one family and compare the LODs.
 
-    Both programs read the `_exact` scenario's annotation, so they bin the same
-    markers and the LOD tables must agree. Returns whether they do.
+    Both programs read the `_exact` scenario's annotation, and the port uses r997's rule
+    for the last marker of a chromosome, so the MERLIN input files must be identical on
+    every autosome (otherwise this stops) and the LOD tables must agree. Returns whether
+    the tables agree.
     """
     scenario, ped, typed, model = LOD_FAMILIES[name]
     run = run_dir(*GOLDEN_RUN) / scenario
@@ -300,7 +313,7 @@ def lod_family(name: str) -> bool:
     shutil.copytree(run / "out_merlin", root / "r997")
     subprocess.run(
         [
-            "uv", "run", "--project", str(ROOT), "linkdatagen", "run",
+            "uv", "run", "--project", str(ROOT), "python", "-c", LAST_BIN_MAIN, "run",
             "--ped", str(run / ped),
             "--finalreport", str(cache_dir() / "data" / SMITH / typed),
             "--annot", str(run / "annot" / "annot610.txt"),
@@ -310,9 +323,12 @@ def lod_family(name: str) -> bool:
         ],
         check=True,
     )  # fmt: skip
-    chromosomes = same_input_chromosomes(root / "r997", root / "port" / "merlin")
-    if not chromosomes:
-        sys.exit(f"family {name}: no chromosome has the same MERLIN input files")
+    differing = differing_input_chromosomes(root / "r997", root / "port" / "merlin")
+    if differing:
+        sys.exit(
+            f"family {name}: the MERLIN input files differ on chromosomes "
+            f"{', '.join(differing)}"
+        )
     tables = {}
     for source, merlin_dir in (
         ("r997", root / "r997"),
@@ -326,7 +342,6 @@ def lod_family(name: str) -> bool:
                 "--ped", str(run / ped),
                 "--model", model,
                 "--merlin-command", merlin_command(),
-                "--chromosomes", ",".join(chromosomes),
                 "--out", str(tables[source]),
             ],
             check=True,
@@ -339,7 +354,7 @@ def lod_family(name: str) -> bool:
         check=False,
     )  # fmt: skip
     print(
-        f"family {name} ({model}), {len(chromosomes)} of 22 chromosomes with the same "
+        f"family {name} ({model}), 22 of 22 chromosomes with identical "
         f"MERLIN input files: {same.stdout.strip()}"
     )
     return same.returncode == 0

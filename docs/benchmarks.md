@@ -5,7 +5,7 @@
 ## What you need
 
 - A checkout of the repository and [uv](https://docs.astral.sh/uv/).
-- podman or docker. r997 runs inside the oracle container.
+- podman. r997 runs inside the oracle container, and `scripts/oracle.py` builds and runs it with podman.
 - The oracle image. Build it once with `uv run scripts/oracle.py build`.
 - The public test data. Fetch them once with `uv run scripts/fetch_data.py`. They go to `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`).
 
@@ -24,8 +24,7 @@ uv run scripts/benchmark.py report bench-small
 | --- | --- |
 | `--suite` | The suite to run. The only suite is `small`. |
 | `--out` | The folder for the runs and the results. |
-| `--repeat` | How many times each program runs on each family (default 3). |
-| `--engine` | `podman` or `docker` (default: podman if it is on the PATH, else docker). |
+| `--repeat` | How many times each program runs on each family, at least 1 (default 3). |
 | `--memory` | A memory limit for the container, such as `8g` (default: none). |
 
 ## The small suite
@@ -44,7 +43,7 @@ The two programs run alternately, so a change in the load of the machine affects
 For every run the report gives the wall time, the CPU time (user plus system) and the peak resident memory. For each family it gives the median and the range over the repeats, and the ratio of the medians, r997 over `linkdatagen`.
 
 - `linkdatagen` runs as a child process. The numbers come from the operating system's account of that process, so they are measured in the same way on Linux and on macOS. They include the start of Python and the import of the packages.
-- r997 runs under GNU `time -v` inside the container, so the start of the container is not in its numbers. The report also gives the time that an empty container takes to start, measured on its own, so that you can see what the container adds. On macOS and Windows, podman and docker run the container in a virtual machine, so r997 can run slower there than on Linux.
+- r997 runs under GNU `time -v` inside the container, so the start of the container is not in its numbers. The report also gives the time that an empty container takes to start, measured on its own, so that you can see what the container adds. On macOS and Windows, podman runs the container in a virtual machine, so r997 can run slower there than on Linux.
 - The peak memory of r997 is the largest resident set of the Perl process. It is not a limit of the container unless you give `--memory`.
 
 The timings depend on the machine, so the report records the host: the CPU model, the number of cores, the memory, the operating system, the file system of the output folder, the versions of Python, polars, numpy, cyvcf2 and `linkdatagen`, the git commit, the container engine and its version, the image digest and the memory limit. It also gives the SHA-256 of every input file.

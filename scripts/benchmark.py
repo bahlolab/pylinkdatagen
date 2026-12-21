@@ -21,7 +21,7 @@ program: `r997` under GNU `time` inside the container, `linkdatagen` as a child 
 is `small`, the Smith et al. (2011) Illumina families A and T. Add a suite by writing a
 function that returns a list of `Case` and registering it in `SUITES`.
 
-Needs podman or docker, the oracle image (`uv run scripts/oracle.py build`) and the
+Needs podman, the oracle image (`uv run scripts/oracle.py build`) and the
 public data (`uv run scripts/fetch_data.py`). See docs/benchmarks.md.
 """
 
@@ -427,12 +427,19 @@ def host_record(work: Path) -> dict:
 # --- Container --------------------------------------------------------------------
 
 
-def find_engine(requested: str | None) -> str:
-    """The container engine to use: the requested one, else podman, else docker."""
-    for engine in [requested] if requested else ["podman", "docker"]:
-        if engine and shutil.which(engine):
-            return engine
-    sys.exit("neither podman nor docker is on the PATH")
+def find_engine() -> str:
+    """The container engine: podman, which `scripts/oracle.py build` also uses."""
+    if not shutil.which("podman"):
+        sys.exit("podman is not on the PATH; the oracle image is built and run with it")
+    return "podman"
+
+
+def positive_int(text: str) -> int:
+    """An argparse type for a count of at least 1."""
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {value}")
+    return value
 
 
 def container_record(engine: str, memory: str | None) -> dict:
@@ -543,7 +550,8 @@ def prepare_case(case: Case, engine: str, work: Path) -> Path:
     Returns that annotation.
     """
     setup = work / "setup" / case.name
-    shutil.rmtree(setup, ignore_errors=True)
+    if setup.exists():
+        shutil.rmtree(setup)
     setup.mkdir(parents=True)
     shutil.copy(case.ped, setup / case.ped.name)
     shutil.copy(case.wsl, setup / case.wsl.name)
@@ -567,7 +575,8 @@ def run_r997(
 ) -> tuple[Measure | None, Path]:
     """One r997 run in a fresh folder; its measure comes from GNU time in the container."""
     run = work / "runs" / case.name / label
-    shutil.rmtree(run, ignore_errors=True)
+    if run.exists():
+        shutil.rmtree(run)
     run.mkdir(parents=True)
     setup = work / "setup" / case.name
     shutil.copy(setup / case.ped.name, run)
@@ -602,7 +611,8 @@ def run_port(
     (entry 4), set in the child process as the oracle tests set it. There is no option.
     """
     run = work / "runs" / case.name / label
-    shutil.rmtree(run, ignore_errors=True)
+    if run.exists():
+        shutil.rmtree(run)
     run.mkdir(parents=True)
     out = run / "out"
     argv = [
@@ -814,7 +824,7 @@ def run_command(args: argparse.Namespace) -> int:
     """Run a suite and write `results.json` and `report.md`."""
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    engine = find_engine(args.engine)
+    engine = find_engine()
     container = container_record(engine, args.memory)
     cases = SUITES[args.suite]()
     results = {
@@ -852,10 +862,10 @@ def main() -> None:
     p_run.add_argument("--suite", choices=sorted(SUITES), required=True)
     p_run.add_argument("--out", required=True, help="Folder for the runs and results.")
     p_run.add_argument(
-        "--repeat", type=int, default=3, help="Runs of each program (default 3)."
-    )
-    p_run.add_argument(
-        "--engine", choices=["podman", "docker"], help="Default: podman, else docker."
+        "--repeat",
+        type=positive_int,
+        default=3,
+        help="Runs of each program (default 3).",
     )
     p_run.add_argument(
         "--memory", help="Memory limit of the container, such as 8g (default none)."

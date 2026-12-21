@@ -1,5 +1,6 @@
 """Tests of the measurement, comparison and report helpers of scripts/benchmark.py."""
 
+import argparse
 import importlib.util
 import json
 import shutil
@@ -365,9 +366,9 @@ def test_git_commit_ignores_git_environment_variables(
 
 def test_container_starts_and_runs_a_command(tmp_path: Path) -> None:
     # Arrange
-    engine = shutil.which("podman") or shutil.which("docker")
+    engine = shutil.which("podman")
     if not engine:
-        pytest.skip("no container engine")
+        pytest.skip("no podman")
     if subprocess.run(
         [engine, "image", "inspect", bench.IMAGE], check=False, capture_output=True
     ).returncode:
@@ -378,3 +379,14 @@ def test_container_starts_and_runs_a_command(tmp_path: Path) -> None:
 
     # Assert
     assert len(times) == 1 and times[0] > 0
+
+
+@pytest.mark.parametrize("text", ["0", "-1"])
+def test_repeat_below_one_is_refused(text: str) -> None:
+    # Arrange
+    def call() -> int:
+        return bench.positive_int(text)
+
+    # Act and Assert
+    with pytest.raises(argparse.ArgumentTypeError, match="at least 1"):
+        call()

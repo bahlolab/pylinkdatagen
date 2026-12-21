@@ -115,12 +115,13 @@ def sex_columns() -> list[pl.Expr]:
     """`cm_female` and `cm_male` as the MERLIN map writes them.
 
     MINX reads only the female column on X and the annotations have no male X map, so
-    on X the female position is `cm_female`, or `cm` where that is null, and the male
-    position repeats it.
+    on X the female position is `cm_female` when every selected X marker has one, else
+    `cm` for all of X (never a mix of the two maps), and the male position repeats it.
     """
     on_x = linkage_chromosome(pl.col("chrom")) == X_CHROMOSOME
     female = pl.col("cm_female").fill_nan(None)
-    x_female = pl.coalesce(female, pl.col("cm"))
+    complete = (female.is_not_null() | ~on_x).all()
+    x_female = pl.when(complete).then(female).otherwise(pl.col("cm"))
     return [
         pl.when(on_x).then(x_female).otherwise(pl.col("cm_male")).alias("cm_male"),
         pl.when(on_x).then(x_female).otherwise(pl.col("cm_female")).alias("cm_female"),

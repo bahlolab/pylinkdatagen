@@ -14,6 +14,7 @@ from pylinkdatagen.cli import app
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.map_order import require_sex_map_columns, require_sex_positions
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
+from pylinkdatagen.writers.common import sex_columns
 
 SEX_HEADER = "CHROMOSOME\tMARKER_NAME\tSEX_AVERAGED_POS\tFEMALE_POS\tMALE_POS"
 AVERAGED_HEADER = "CHROMOSOME\tMARKER\tPOSITION"
@@ -297,3 +298,70 @@ def test_generated_scripts_run_with_the_sex_specific_maps(tmp_path: Path) -> Non
     assert (merlin / "merlin_1_fam-parametric.tbl").exists()
     assert (merlin / "genome" / "merlin_X_fam-parametric.tbl").exists()
     assert json.loads((inputs["out"] / "run.json").read_text())["markers"]["selected"]
+
+
+def test_x_uses_cm_female_only_when_every_x_marker_has_it() -> None:
+    # Arrange
+    frame = pl.DataFrame(
+        {
+            "chrom": ["X", "X", "1"],
+            "cm": [1.0, 2.0, 3.0],
+            "cm_female": [1.5, 2.5, 3.5],
+            "cm_male": [None, None, 3.2],
+        }
+    )
+    partial = frame.with_columns(pl.Series("cm_female", [1.5, None, 3.5]))
+
+    # Act
+    whole = frame.select(sex_columns())
+    mixed = partial.select(sex_columns())
+
+    # Assert
+    assert whole["cm_female"].to_list() == [1.5, 2.5, 3.5]
+    assert whole["cm_male"].to_list() == [1.5, 2.5, 3.2]
+    assert mixed["cm_female"].to_list() == [1.0, 2.0, 3.5]
+    assert mixed["cm_male"].to_list() == [1.0, 2.0, 3.2]
+
+
+def flat_maps() -> tuple[pl.DataFrame, dict[str, pl.DataFrame]]:
+    """Averaged, male and female maps that stay level from 300 kb to 310 kb, so ten
+    neighbouring sites of chromosome 1 share a position in every column."""
+    points = pl.DataFrame(
+        {
+            "chrom": ["1"] * 5,
+            "pos": [0, 300_000, 310_000, 1_000_000, 2_000_000],
+            "cm": [0.0, 30.0, 30.0, 100.0, 200.0],
+        }
+    )
+    base = pl.concat([points, genetic_map().filter(pl.col("chrom") == "X")])
+    male = points.with_columns(pl.col("cm") * 0.8)
+    female = base.with_columns(pl.col("cm") * 1.2)
+    return base, {"cm_male": male, "cm_female": female}
+
+
+@needs_merlin
+def test_equal_neighbouring_positions_do_not_make_merlin_skip_the_family(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    base, sex_maps = flat_maps()
+    inputs = make_inputs(tmp_path)
+    write_annotation(
+        inputs["annot"],
+        build_annotation(site_table(), base, sex_maps),
+        BuildInfo("GRCh38", "test", "test", "test", "test"),
+    )
+    assert invoke(inputs, "--sex-specific-map", "--binsize", "0").exit_code == 0
+    merlin = inputs["out"] / "merlin"
+    rows = read_map(merlin / "merlin_1_fam.map")[1:]
+    assert len({row[3] for row in rows}) == len(rows)
+    (merlin / "param.tbl").write_text(
+        readme_param_line(merlin / "README.txt", "Rare_dominant")
+    )
+
+    # Act
+    done = run_script(merlin, "merlin_1_fam.in")
+
+    # Assert
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SKIPPED" not in done.stdout + done.stderr

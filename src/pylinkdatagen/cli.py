@@ -772,7 +772,7 @@ def run(
         typer.Option(
             help="Write the MERLIN .map files with female and male positions from "
             "the annotation's cm_male and cm_female columns, beside the sex-averaged "
-            "cm. On X, both hold cm_female, or cm where it is null. Marker selection still uses cm. r997 "
+            "cm. On X, both hold cm_female if every selected X marker has one, else cm. Marker selection still uses cm. r997 "
             "has no such option."
         ),
     ] = False,

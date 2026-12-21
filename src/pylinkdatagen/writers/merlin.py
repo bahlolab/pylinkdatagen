@@ -350,11 +350,12 @@ def map_positions(cm: list[float], r997: bool = False) -> list[str]:
 
 
 def sex_positions(markers: pl.DataFrame) -> list[tuple[str, str]]:
-    """Female and male positions as `%1.4f`; `marker_fields` has set them for X."""
-    return [
-        (f"{female:.4f}", f"{male:.4f}")
-        for female, male in zip(markers["cm_female"], markers["cm_male"], strict=True)
-    ]
+    """Female and male positions with the averaged column's counter for equal
+    neighbours, which MERLIN needs apart (equal ones read as no recombination).
+    `marker_fields` has set X."""
+    female = map_positions(markers["cm_female"].to_list())
+    male = map_positions(markers["cm_male"].to_list())
+    return list(zip(female, male, strict=True))
 
 
 def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:

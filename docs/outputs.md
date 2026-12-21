@@ -416,7 +416,7 @@ The IDs of the selected markers, one per line, in selection order (by chromosome
 
 ### `SNP_SelectedCountPerChromosome.txt`
 
-Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none). It is lower with `--random-snp`, which does not prefer the most heterozygous marker..
+Selected markers per chromosome. Columns `Chr`, `#_SNPs` and `Average_Heterozygosity` (mean expected heterozygosity of the selected markers, or `na` when there are none). It is lower with `--random-snp`, which does not prefer the most heterozygous marker.
 
 ### `missingMarkers.txt`
 

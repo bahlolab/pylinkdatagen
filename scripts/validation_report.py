@@ -35,17 +35,38 @@ BEGIN = "<!-- validation-table:begin (written by scripts/validation_report.py) -
 END = "<!-- validation-table:end -->"
 REGENERATE = "uv run scripts/validation_report.py"
 
-# For each stage, the test module that compares it with r997 and the module-level
-# names in that module (or in tests/oracle_support.py) that list the scenarios its
+# For each stage, the test module that compares it with r997, the module that holds
+# the lists, and the module-level names in it that list the scenarios its
 # comparing tests run. A scenario that a test only names, without comparing it with
 # r997, is not on any of these lists and gets no stage.
 SCENARIO_LISTS = {
-    "readers": ("test_readers_oracle.py", ("READER_SCENARIOS",)),
-    "Mendel and call-rate checks": ("oracle_support.py", ("ORACLE_RUNS",)),
-    "marker selection": ("oracle_support.py", ("ORACLE_RUNS",)),
-    "allele frequencies": ("test_freq_oracle.py", ("FREQ_RUNS", "PROBE_ID_FREQ_RUN")),
-    "population tests": ("test_pop_tests_oracle.py", ("CASES",)),
+    "readers": (
+        "test_readers_oracle.py",
+        "test_readers_oracle.py",
+        ("READER_SCENARIOS",),
+    ),
+    "Mendel and call-rate checks": (
+        "test_qc_oracle.py",
+        "oracle_support.py",
+        ("ORACLE_RUNS",),
+    ),
+    "marker selection": (
+        "test_selection_oracle.py",
+        "oracle_support.py",
+        ("ORACLE_RUNS",),
+    ),
+    "allele frequencies": (
+        "test_freq_oracle.py",
+        "test_freq_oracle.py",
+        ("FREQ_RUNS", "PROBE_ID_FREQ_RUN"),
+    ),
+    "population tests": (
+        "test_pop_tests_oracle.py",
+        "test_pop_tests_oracle.py",
+        ("CASES",),
+    ),
     "`run --finalreport`": (
+        "test_finalreport_oracle.py",
         "test_finalreport_oracle.py",
         (
             "FAMILIES",
@@ -57,6 +78,15 @@ SCENARIO_LISTS = {
     ),
 }
 WRITERS_MODULE = "test_writers_oracle.py"
+# Oracle test modules that compare no scenario's outputs with the port: this one
+# compares a fresh Perl run with the golden file.
+MODULES_WITHOUT_COMPARISON = ("test_oracle.py",)
+# Scenarios that an oracle test names without comparing them with r997. They get no
+# stage on purpose.
+NAMED_WITHOUT_COMPARISON = {
+    "illumina_famT_hapmap2u": "test_library_reader_reads_the_universal_annotation_for_final_reports",
+}
+SHELL_METACHARACTERS = re.compile(r"[;|&<>]")
 DATA_TYPES = {"a": "Affymetrix", "i": "Illumina", "m": "sequencing VCF"}
 # Options that name files or the data type, left out of the options column.
 FILE_OPTIONS = {
@@ -100,7 +130,7 @@ def linkdatagen_commands(scenario: dict) -> list[str]:
 
 def option_list(command: str) -> list[str]:
     """The options of a linkdatagen.pl command that are not file names."""
-    tokens = command.split()[1:]
+    tokens = SHELL_METACHARACTERS.split(command, maxsplit=1)[0].split()[1:]
     found: list[str] = []
     i = 0
     while i < len(tokens):
@@ -207,12 +237,46 @@ def stages_for(name: str) -> list[str]:
     """The pipeline stages whose oracle tests compare a scenario with r997."""
     writers = writer_programs((TESTS / WRITERS_MODULE).read_text())
     found = []
-    for stage, (module, names) in SCENARIO_LISTS.items():
+    for stage, (_, module, names) in SCENARIO_LISTS.items():
         if name in scenario_names(module, names):
             found.append(stage)
         if stage == "marker selection" and name in writers:
             found.append(writer_label(writers[name]))
     return found
+
+
+def oracle_modules() -> list[str]:
+    """The oracle test modules in tests/, by file name."""
+    return sorted(p.name for p in TESTS.glob("*_oracle.py"))
+
+
+def coverage_problems(
+    stages: dict[str, list[str]], sources: dict[str, str]
+) -> list[str]:
+    """Reasons the table could claim less than the oracle tests compare.
+
+    `sources` maps each oracle test module to its text. A module that is in neither
+    `SCENARIO_LISTS` nor `MODULES_WITHOUT_COMPARISON` is a problem, and so is a scenario
+    with no stage that a module names, or whose prefix it builds names from.
+    """
+    fix = "add the module's scenario list to SCENARIO_LISTS in scripts/validation_report.py"
+    listed = {tests for tests, _, _ in SCENARIO_LISTS.values()} | {WRITERS_MODULE}
+    problems = [
+        f"{module} is an oracle test module with no entry in SCENARIO_LISTS: {fix}"
+        for module in sources
+        if module not in listed and module not in MODULES_WITHOUT_COMPARISON
+    ]
+    for name, found in stages.items():
+        if found or name in NAMED_WITHOUT_COMPARISON:
+            continue
+        prefix = re.escape(name.split("_")[0] + "_")
+        named = re.compile(rf'["\']{re.escape(name)}["\']|\bf["\']{prefix}[^"\']*\{{')
+        problems += [
+            f"{module} names or builds the scenario {name}, which has no stage: {fix}"
+            for module, text in sources.items()
+            if named.search(text)
+        ]
+    return problems
 
 
 def result_for(name: str, stages: list[str]) -> str:
@@ -227,10 +291,15 @@ def result_for(name: str, stages: list[str]) -> str:
 def render() -> str:
     """The generated section, from the introduction to the last pinned version."""
     golden = load_golden()
+    scenarios = load_scenarios()
+    stages_by_name = {s["name"]: stages_for(s["name"]) for s in scenarios}
+    sources = {m: (TESTS / m).read_text() for m in oracle_modules()}
+    if problems := coverage_problems(stages_by_name, sources):
+        raise ValueError("\n".join(problems))
     rows = []
-    for scenario in load_scenarios():
+    for scenario in scenarios:
         name = scenario["name"]
-        stages = stages_for(name)
+        stages = stages_by_name[name]
         files = len(golden["scenarios"][name]["files"])
         rows.append(
             f"| `{name}` | {describe_input(scenario)} "
@@ -274,7 +343,10 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="exit 1 if stale")
     args = parser.parse_args()
     page = PAGE.read_text()
-    updated = splice(page, section())
+    try:
+        updated = splice(page, section())
+    except ValueError as error:
+        sys.exit(str(error))
     if args.check:
         if updated != page:
             sys.exit(f"{PAGE.relative_to(ROOT)} is stale. Run: {REGENERATE}")

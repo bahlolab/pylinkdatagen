@@ -115,3 +115,57 @@ def test_probe_id_scenario_is_not_a_readers_comparison() -> None:
     # Assert
     assert "readers" not in stages
     assert "allele frequencies" not in stages
+
+
+def test_shell_syntax_after_the_command_is_not_an_option() -> None:
+    # Arrange
+    command = "{ldg} -data i -pop CEU -outputDir out; echo $? > ldg_exit.txt"
+
+    # Act
+    options = validation_report.option_list(command)
+
+    # Assert
+    assert options == ["-pop CEU"]
+
+
+def test_a_scenario_named_by_an_unlisted_module_is_a_problem() -> None:
+    # Arrange
+    stages = {"edge_base": [], "affy_all": ["readers"]}
+    sources = {"test_edge_cases_oracle.py": 'run = oracle_run_dir(f"edge_{case}")'}
+
+    # Act
+    problems = validation_report.coverage_problems(stages, sources)
+
+    # Assert
+    assert any("no entry in SCENARIO_LISTS" in p for p in problems)
+    assert any("edge_base" in p and "SCENARIO_LISTS" in p for p in problems)
+
+
+def test_a_scenario_named_by_a_listed_module_without_a_stage_is_a_problem() -> None:
+    # Arrange
+    stages = {"affy_new": []}
+    sources = {"test_readers_oracle.py": 'oracle_run_dir("affy_new")'}
+
+    # Act
+    problems = validation_report.coverage_problems(stages, sources)
+
+    # Assert
+    assert len(problems) == 1
+    assert "affy_new" in problems[0]
+
+
+def test_the_committed_scenarios_have_no_coverage_problem() -> None:
+    # Arrange
+    stages = {
+        s["name"]: validation_report.stages_for(s["name"])
+        for s in validation_report.load_scenarios()
+    }
+    sources = {
+        m: (ROOT / "tests" / m).read_text() for m in validation_report.oracle_modules()
+    }
+
+    # Act
+    problems = validation_report.coverage_problems(stages, sources)
+
+    # Assert
+    assert problems == []

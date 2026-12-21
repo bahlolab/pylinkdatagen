@@ -282,8 +282,13 @@ def test_publish_jobs_run_only_for_a_released_stable_release() -> None:
 
     # Assert
     stable = "github.event_name == 'release' && !github.event.release.prerelease"
-    assert guards == {"testpypi": stable, "pypi": stable}
+    # The pypi job also waits for its reviewer after a failed trial on TestPyPI.
+    assert guards == {
+        "testpypi": stable,
+        "pypi": "${{ !cancelled() && " + stable + " }}",
+    }
     assert jobs["pypi"]["needs"] == "testpypi"
+    assert jobs["pypi"]["environment"]["name"] == "pypi"
     assert jobs["testpypi"].get("needs") is None
 
 
@@ -333,9 +338,28 @@ def test_publish_jobs_upload_the_files_the_draft_job_built() -> None:
         assert "actions/checkout" not in steps
         assert 'gh release download "$TAG"' in steps
         assert "sha256sum --strict -c SHA256SUMS" in steps
-        assert "linkdatagen --version" in steps
-        assert steps.index("sha256sum") < steps.index("--version")
-        assert steps.index("--version") < steps.index("pypa/gh-action-pypi-publish@")
+        assert 'test -f "pylinkdatagen-${TAG#v}.tar.gz"' in steps
+        assert './pylinkdatagen-"${TAG#v}"-*.whl' in steps
+        assert steps.index("sha256sum") < steps.index("pypa/gh-action-pypi-publish@")
+
+
+def test_no_package_code_runs_in_a_job_that_holds_the_upload_token() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    draft = release_steps(jobs["draft"])
+    published = {name: release_steps(jobs[name]) for name in PUBLISH_JOBS}
+
+    # Assert
+    # The draft job installs the wheel and checks the version that it prints.
+    assert "uvx --isolated --from ./dist/*.whl linkdatagen --version" in draft
+    assert "id-token" not in jobs["draft"]["permissions"]
+    for steps in published.values():
+        assert "uvx" not in steps
+        assert "uv run" not in steps
+        assert "setup-uv" not in steps
+        assert "linkdatagen --version" not in steps
 
 
 def step_named(job: dict[str, Any], name: str) -> dict[str, Any]:

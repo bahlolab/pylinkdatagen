@@ -52,6 +52,16 @@ jobs:
           fi
       - run: uv build
       - run: uvx twine@7.0.0 check --strict dist/*
+      # This runs here and not in the upload jobs, so that no package code runs in a
+      # job that can ask for the upload token.
+      - name: Install the wheel in a clean environment and check its version
+        run: |
+          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
+          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
+              echo "tag $TAG but the wheel prints: $printed" >&2
+              exit 1
+          fi
+          echo "$printed"
       # The upload jobs check the files they download against this list, and check
       # that COMMIT names the commit that the tag points to.
       - name: List the SHA-256 of the package files
@@ -276,8 +286,9 @@ jobs:
   # Uploads the package files of the release to TestPyPI, as a trial for the `pypi` job.
   # Both jobs use trusted publishing (OpenID Connect), so no token is stored. The files
   # are the ones that the `draft` job attached to the release. Before the upload, the job
-  # checks their SHA-256, that they come from the commit of the tag, and the version that
-  # the wheel prints. A release marked as a pre-release is skipped. TestPyPI can hold
+  # checks their SHA-256, that they come from the commit of the tag, and the version in
+  # their names. It runs no code from the package: the `draft` job installed the wheel
+  # and checked the version that it prints. A release marked as a pre-release is skipped. TestPyPI can hold
   # this version from an earlier trial with other bytes. Then the job warns and leaves
   # that file out, so the `pypi` job still runs.
   #
@@ -310,11 +321,12 @@ jobs:
               --pattern '*.whl' --pattern COMMIT --pattern SHA256SUMS
           cd release
           sha256sum --strict -c SHA256SUMS
-          # The list must name exactly the files here: one sdist, one wheel and COMMIT.
+          # The list must name exactly the files here: COMMIT, and one sdist and one
+          # wheel of the version of the tag.
           test "$(wc -l < SHA256SUMS)" -eq 3
           test "$(ls | wc -l)" -eq 4
-          test "$(ls ./*.tar.gz | wc -l)" -eq 1
-          test "$(ls ./*.whl | wc -l)" -eq 1
+          test -f "pylinkdatagen-${TAG#v}.tar.gz"
+          test "$(ls ./pylinkdatagen-"${TAG#v}"-*.whl | wc -l)" -eq 1
       # Files from an earlier position of a moved tag, or files that a draft run was
       # still replacing, stop here.
       - name: Make sure that the files come from the commit of the tag
@@ -330,15 +342,6 @@ jobs:
           fi
           mkdir dist
           cp release/*.tar.gz release/*.whl dist/
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Install the wheel in a clean environment and check its version
-        run: |
-          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
-          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
-              echo "tag $TAG but the wheel prints: $printed" >&2
-              exit 1
-          fi
-          echo "$printed"
       # A file on the index cannot be replaced. A file that the index holds with the
       # same SHA-256 is left out, so a rerun after a partial upload sends the rest.
       - name: Leave out the files that the index holds already
@@ -388,15 +391,17 @@ jobs:
 
   # Uploads the same files to PyPI after the `testpypi` job, with the same checks. The
   # `pypi` environment has required reviewers, so a person approves each upload after
-  # the TestPyPI trial. The job downloads and checks the files again, because each job
-  # starts on a clean runner.
+  # the TestPyPI trial. The job also waits for its reviewer after a failed trial, so
+  # that a fault of TestPyPI alone cannot keep a release off PyPI. Read the result of
+  # the `testpypi` job before you approve. The job downloads and checks the files
+  # again, because each job starts on a clean runner.
   #
   # Set up by a person: a pending trusted publisher on PyPI for the project
   # `pylinkdatagen` (owner bahlolab, repository pylinkdatagen, workflow `release.yml`,
   # environment `pypi`), and the `pypi` environment with required reviewers.
   pypi:
     needs: testpypi
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    if: ${{ !cancelled() && github.event_name == 'release' && !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -421,11 +426,12 @@ jobs:
               --pattern '*.whl' --pattern COMMIT --pattern SHA256SUMS
           cd release
           sha256sum --strict -c SHA256SUMS
-          # The list must name exactly the files here: one sdist, one wheel and COMMIT.
+          # The list must name exactly the files here: COMMIT, and one sdist and one
+          # wheel of the version of the tag.
           test "$(wc -l < SHA256SUMS)" -eq 3
           test "$(ls | wc -l)" -eq 4
-          test "$(ls ./*.tar.gz | wc -l)" -eq 1
-          test "$(ls ./*.whl | wc -l)" -eq 1
+          test -f "pylinkdatagen-${TAG#v}.tar.gz"
+          test "$(ls ./pylinkdatagen-"${TAG#v}"-*.whl | wc -l)" -eq 1
       # Files from an earlier position of a moved tag, or files that a draft run was
       # still replacing, stop here.
       - name: Make sure that the files come from the commit of the tag
@@ -441,15 +447,6 @@ jobs:
           fi
           mkdir dist
           cp release/*.tar.gz release/*.whl dist/
-      - uses: astral-sh/setup-uv@v10.4.2
-      - name: Install the wheel in a clean environment and check its version
-        run: |
-          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
-          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
-              echo "tag $TAG but the wheel prints: $printed" >&2
-              exit 1
-          fi
-          echo "$printed"
       # A file on the index cannot be replaced. A file that the index holds with the
       # same SHA-256 is left out, so a rerun after a partial upload sends the rest.
       - name: Leave out the files that the index holds already

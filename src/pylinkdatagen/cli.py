@@ -430,7 +430,9 @@ def annot_fetch(
         return
     if out is not None:
         check_output_file(out, "--out", [])
-    cached = fetch_annotation(name, release or installed_release_tag())
+    cached = fetch_annotation(
+        name, release or installed_release_tag(), from_installed=release is None
+    )
     if out is None or out.resolve() == cached.resolve():
         typer.echo(cached)
         return

@@ -28,7 +28,7 @@ linkdatagen annot fetch --list
 linkdatagen annot fetch grch38_1kg30x_decode2019
 ```
 
-The name can have the ending `.tsv.gz` or not. The command takes the file from the release that matches the installed version. To use another release, give its tag with `--release`, for example `--release v0.3.0`. A development version of the tool has no release, so it needs `--release`.
+The name can have the ending `.tsv.gz` or not. The command takes the file from the release that matches the installed version. To use another release, give its tag with `--release`, for example `--release v0.3.0`. If the installed version has no published release yet, for example just before a release, the command says so, and you give the tag of a published release with `--release`.
 
 The command reads the SHA-256 from the `.sha256` file of the release, downloads the annotation to a temporary name, checks it and then gives it its final name. It stores the file and its `.sha256` file in `$PYLINKDATAGEN_CACHE/annotations/<tag>/`. The default for `$PYLINKDATAGEN_CACHE` is `~/.cache/pylinkdatagen`. If the file is already there and matches its stored `.sha256` file, the command uses it without the network. You can therefore fetch the file on a machine with internet access and use it on a compute node without. The last line on standard output is the path of the file, so the command can fill `--annot`:
 

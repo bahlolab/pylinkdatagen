@@ -33,12 +33,12 @@ def cache_dir() -> Path:
 
 
 def installed_release_tag() -> str:
-    """The release tag of the installed version, or an error for a development build."""
+    """The release tag of the installed version, or an error if it is not X.Y.Z."""
     installed = version("pylinkdatagen")
     if not re.fullmatch(r"\d+\.\d+\.\d+", installed):
         raise InputError(
-            f"The installed version {installed} is a development version and has "
-            "no release. Give the release with --release, for example --release v0.3.0."
+            f"The installed version {installed} is not of the form 1.2.3, so it names no "
+            "release. Give a published release with --release, for example --release v0.3.0."
         )
     return f"v{installed}"
 
@@ -69,11 +69,20 @@ def asset_url(tag: str, file_name: str) -> str:
     return f"{RELEASE_URL}/{tag}/{file_name}"
 
 
+class NotFoundError(InputError):
+    """The server answered 404."""
+
+
 def open_url(url: str) -> HTTPResponse:
     """Open a URL, turning a failure into an InputError that names the URL."""
     try:
         return urllib.request.urlopen(url, timeout=TIMEOUT)
     except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise NotFoundError(
+                f"Cannot download {url}: the server answered 404 Not Found. "
+                "Check the release tag and that the release holds this file."
+            ) from error
         raise InputError(
             f"Cannot download {url}: the server answered {error.code} {error.reason}. "
             "Check the release tag and that the release holds this file."
@@ -154,13 +163,14 @@ def write_text_atomically(path: Path, text: str) -> None:
         Path(name).unlink(missing_ok=True)
 
 
-def fetch_annotation(name: str, tag: str) -> Path:
+def fetch_annotation(name: str, tag: str, from_installed: bool = False) -> Path:
     """The cached path of a release annotation, downloaded and verified if needed.
 
     A cached file that matches its cached `.sha256` file is used without the network,
     so a compute node without internet access can reuse it. Each process downloads to
     its own temporary file and renames it into place, so processes that fetch the
-    same file at once do not damage each other's download.
+    same file at once do not damage each other's download. `from_installed` says that
+    the tag comes from the installed version, which a 404 then names in its message.
     """
     file_name = annotation_file(name)
     tag = check_tag(tag)
@@ -168,6 +178,26 @@ def fetch_annotation(name: str, tag: str) -> Path:
     checksum = target.with_name(file_name + ".sha256")
     if cached_annotation(target, checksum):
         return target
+    try:
+        store_release_file(file_name, tag, target, checksum)
+    except NotFoundError as error:
+        if not from_installed:
+            raise
+        raise InputError(
+            f"The release {tag} of the installed version is not published, or it "
+            "does not hold this file. Give a published release with --release, "
+            "for example the one before."
+        ) from error
+    except OSError as error:
+        raise InputError(
+            f"Cannot write to the cache folder {target.parent}: {error}. "
+            "$PYLINKDATAGEN_CACHE sets the cache folder."
+        ) from error
+    return target
+
+
+def store_release_file(file_name: str, tag: str, target: Path, checksum: Path) -> None:
+    """Download a release file into the cache, check it and write its checksum file."""
     checksum_url = asset_url(tag, file_name + ".sha256")
     expected = parse_sha256(download_text(checksum_url), checksum_url)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -190,4 +220,3 @@ def fetch_annotation(name: str, tag: str) -> Path:
         write_text_atomically(checksum, f"{expected}  {file_name}\n")
     finally:
         partial.unlink(missing_ok=True)
-    return target

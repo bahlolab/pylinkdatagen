@@ -161,7 +161,7 @@ def test_fetch_stops_on_an_unknown_name() -> None:
     assert NAME in str(result.exception)
 
 
-def test_fetch_of_a_development_version_needs_release(
+def test_fetch_of_a_version_that_is_not_x_y_z_needs_release(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
@@ -389,3 +389,37 @@ def test_fetch_out_that_cannot_be_written_is_a_usage_error(
     # Assert
     assert result.exit_code == 2 or os.geteuid() == 0
     assert "--out" in result.output or os.geteuid() == 0
+
+
+def test_fetch_names_the_installed_release_when_it_is_not_published(
+    server: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(release, "version", lambda _name: "9.9.9")
+
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME])
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "v9.9.9" in str(result.exception)
+    assert "not published" in str(result.exception)
+    assert "--release" in str(result.exception)
+
+
+def test_fetch_stops_with_a_message_when_the_cache_cannot_be_written(
+    server: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, not a folder")
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(blocker))
+
+    # Act
+    result = runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "PYLINKDATAGEN_CACHE" in str(result.exception)
+    assert str(blocker) in str(result.exception)

@@ -126,7 +126,9 @@ If `run.json` lists a file in `vcf.unknown_build_files`, look at its contig leng
 
 | What you see | Cause and solution |
 | --- | --- |
-| "is a development version and has no release" | The installed version is not a release, so no release matches it. Give a tag with `--release`, for example `--release v0.3.0`. |
+| "is not of the form 1.2.3" | The installed version is not a plain release number. Give a published tag with `--release`, for example `--release v0.3.0`. |
+| "of the installed version is not published" | The installed version names a release that does not exist yet, for example between the release preparation and the release. Give the tag of a published release with `--release`, for example the one before. |
+| "Cannot write to the cache folder" | The cache folder is not writable or the disk is full. `$PYLINKDATAGEN_CACHE` sets the folder, so point it at a folder that you can write to. |
 | "Unknown annotation" | The name is not one of the release annotations. Run `linkdatagen annot fetch --list`. |
 | "is not a release tag" | The `--release` value must look like `v0.3.0`. |
 | "the server answered 404" | The release does not hold this file or does not exist. Check the tag with `--release`, and the names on the release page. |

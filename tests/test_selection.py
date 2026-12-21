@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 
@@ -8,6 +9,7 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
 from pylinkdatagen.model import AnnotationFormat, Markers
 from pylinkdatagen.selection import (
+    SeededUniform,
     bin_walk,
     default_min_dist,
     select_markers,
@@ -387,3 +389,39 @@ def test_rows_rejects_a_chromosome_number_above_x() -> None:
     # Act and assert
     with pytest.raises(ValueError, match="1 to 23 or OTHER"):
         ordered.rows(24)
+
+
+def test_seeded_uniform_repeats_for_one_seed():
+    # Arrange
+    first, second = SeededUniform(5), SeededUniform(5)
+
+    # Act
+    a = [first.rand(10) for _ in range(5)]
+    b = [second.rand(10) for _ in range(5)]
+
+    # Assert
+    assert a == b
+    assert all(0 <= x < 10 for x in a)
+    assert a != [SeededUniform(6).rand(10) for _ in range(5)]
+
+
+@pytest.mark.divergence(67)
+def test_random_choice_lies_in_its_bin_and_keeps_the_minimum_distance():
+    # Arrange
+    rows = [
+        (f"rs{i}", "1", i + 1, i * 0.05, 0.1 + 0.4 * (i % 3) / 2) for i in range(80)
+    ]
+    ordered = sort_markers(make_markers(rows))
+    cm = ordered.markers.frame["cm"].to_numpy()
+
+    # Act
+    selection = select_markers(ordered, "CEU", 0.3, 0.1, SeededUniform(12345))
+
+    # Assert
+    chosen = cm[selection.rows]
+    assert selection.random
+    assert len(chosen) > 5
+    assert np.all(np.diff(chosen) >= 0.1 - 1e-9)
+    picked = [b for b in selection.bins if b.chosen is not None]
+    assert len(picked) == len(chosen)
+    assert all(b.chosen in b.rows for b in picked)

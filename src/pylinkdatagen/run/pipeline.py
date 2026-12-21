@@ -120,6 +120,7 @@ from pylinkdatagen.run.samples import (
 )
 from pylinkdatagen.selection import (
     OrderedMarkers,
+    SeededUniform,
     Selection,
     default_min_dist,
     select_markers,
@@ -157,6 +158,8 @@ class RunConfig:
     pop: str
     binsize: float = 0.3
     min_dist: float | None = None
+    random_snp: bool = False
+    seed: int = 12345
     mendel: MendelAction = MendelAction.REMOVE_SNPS
     wfhbs: WfhbsMode = WfhbsMode.OFF
     sex_check: SexCheckPolicy = SexCheckPolicy.WARN
@@ -324,6 +327,8 @@ class RunSummary:
     wfhbs: str
     binsize: float
     min_dist: float
+    random_snp: bool
+    seed: int | None
     sex: list[SexCall]
     x_masked: list[MaskedX]
     sample_matching: SampleMatching
@@ -776,7 +781,11 @@ def run_pipeline(
     kept, kept_genotypes = subset_rows(called, action_calls, keep)
     ordered = sort_markers(kept, config.region_chromosomes)
     selection = select_markers(
-        ordered, config.pop, config.binsize, config.resolved_min_dist
+        ordered,
+        config.pop,
+        config.binsize,
+        config.resolved_min_dist,
+        SeededUniform(config.seed) if config.random_snp else None,
     )
     return RunResult(
         inputs=inputs,
@@ -836,6 +845,8 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         wfhbs=str(config.wfhbs),
         binsize=config.binsize,
         min_dist=result.selection.min_dist,
+        random_snp=config.random_snp,
+        seed=config.seed if config.random_snp else None,
         sex=sex_calls(result.sex, result.inputs.frame),
         x_masked=result.masked_x,
         sample_matching=result.inputs.matching,

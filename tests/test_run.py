@@ -1586,3 +1586,85 @@ def test_run_skips_the_files_of_a_named_chromosome_with_a_slot_and_no_marker(
     )
     assert not list((inputs["out"] / "merlin").glob("merlin_23_*"))
     assert list((inputs["out"] / "merlin").glob("merlin_1_*"))
+
+
+def subfolder(parent: Path, name: str) -> Path:
+    """A new folder under `parent`."""
+    path = parent / name
+    path.mkdir()
+    return path
+
+
+def selected_lines(inputs: dict[str, Path], *extra: str) -> list[str]:
+    """Lines of `selectedSNPs.txt` after a `run` with the extra options."""
+    called_with(inputs, *extra)
+    return (inputs["out"] / "selectedSNPs.txt").read_text().splitlines()
+
+
+def test_random_snp_with_one_seed_gives_one_selection(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    other = make_inputs(subfolder(tmp_path, "second"))
+
+    # Act
+    first = selected_lines(inputs, "--random-snp", "--seed", "7")
+    second = selected_lines(other, "--random-snp", "--seed", "7")
+
+    # Assert
+    assert first == second
+
+
+def test_random_snp_changes_the_selection_with_the_seed(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    other = make_inputs(subfolder(tmp_path, "second"))
+    third = make_inputs(subfolder(tmp_path, "third"))
+
+    # Act
+    best = selected_lines(inputs)
+    seed_one = selected_lines(other, "--random-snp", "--seed", "1")
+    seed_two = selected_lines(third, "--random-snp", "--seed", "2")
+
+    # Assert
+    assert seed_one != seed_two
+    assert seed_one != best
+
+
+@pytest.mark.divergence(67)
+def test_random_snp_is_recorded_in_run_json_and_keeps_the_output_files(
+    inputs: dict[str, Path], tmp_path: Path
+) -> None:
+    # Arrange
+    plain = make_inputs(subfolder(tmp_path, "plain"))
+    called_with(plain)
+
+    # Act
+    called_with(inputs, "--random-snp")
+    recorded = json.loads((inputs["out"] / "run.json").read_text())
+    names = {name for name in outputs(inputs["out"])}
+
+    # Assert
+    assert (recorded["random_snp"], recorded["seed"]) == (True, 12345)
+    assert names == set(outputs(plain["out"]))
+    assert json.loads((plain["out"] / "run.json").read_text())["seed"] is None
+    assert (inputs["out"] / "merlin" / "merlin_1_fam.ped").exists()
+
+
+def test_seed_is_recorded_in_run_json(inputs: dict[str, Path]) -> None:
+    # Act
+    called_with(inputs, "--random-snp", "--seed", "-3")
+    recorded = json.loads((inputs["out"] / "run.json").read_text())
+
+    # Assert
+    assert (recorded["random_snp"], recorded["seed"]) == (True, -3)
+
+
+def test_seed_without_random_snp_is_a_usage_error(inputs: dict[str, Path]) -> None:
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--seed", "5"))
+
+    # Assert
+    assert result.exit_code == 2, result.output
+    assert not (inputs["out"] / "run.json").exists()

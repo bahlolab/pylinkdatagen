@@ -35,6 +35,8 @@ FREQ_RUNS = (
     "affy_freq_pophet",
 )
 """Oracle runs that gave r997 `-freq`."""
+PROBE_ID_FREQ_RUN = "illumina_famT_probe_ids_freq"
+"""The `-freq` run on the prefixed annotation, compared with r997 on its own."""
 FOUNDER_RUNS = FREQ_RUNS[:2]
 """Runs whose pedigree has genotyped founders, so the counts are not all zero."""
 
@@ -95,7 +97,7 @@ def probe_id_tables(
 
     The port writes the table from the same inputs as the `-freq` probe ID scenario.
     """
-    name = "illumina_famT_probe_ids_freq"
+    name = PROBE_ID_FREQ_RUN
     run = oracle_run_dir(name)
     oracle = ORACLE_RUNS[name]
     read = oracle_readers(oracle.inputs, run)

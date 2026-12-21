@@ -66,3 +66,42 @@ def test_golden_file_records_its_date() -> None:
 
     # Assert
     assert len(golden["created"]) == 10
+
+
+def test_writer_stage_names_only_the_programs_the_test_writes() -> None:
+    # Arrange
+    sources = {m: (ROOT / "tests" / m).read_text() for m in validation_report.STAGES}
+    runs = validation_report.oracle_runs_keys()
+
+    # Act
+    merlin_only = validation_report.stages_for("affy_wfhbs", sources, runs)
+    both = validation_report.stages_for("affy_all", sources, runs)
+
+    # Assert
+    assert "MERLIN files" in merlin_only
+    assert "MERLIN and PLINK files" not in merlin_only
+    assert "MERLIN and PLINK files" in both
+
+
+def test_writer_label_for_each_program_set() -> None:
+    # Act
+    labels = [
+        validation_report.writer_label(p)
+        for p in (("merlin",), ("plink",), ("merlin", "plink"))
+    ]
+
+    # Assert
+    assert labels == ["MERLIN files", "PLINK files", "MERLIN and PLINK files"]
+
+
+def test_options_cover_every_linkdatagen_step() -> None:
+    # Arrange
+    scenarios = {s["name"]: s for s in validation_report.load_scenarios()}
+    scenario = scenarios["illumina_famT_610_pophet_exact"]
+
+    # Act
+    options = validation_report.describe_all_options(scenario)
+
+    # Assert
+    for mode in ("summary", "verbose", "perChr ", "perChrVerbose"):
+        assert f"-popHetTest {mode.strip()}" in options

@@ -38,7 +38,7 @@ STAGES = {
     "test_readers_oracle.py": "readers",
     "test_qc_oracle.py": "Mendel and call-rate checks",
     "test_selection_oracle.py": "marker selection",
-    "test_writers_oracle.py": "MERLIN and PLINK files",
+    "test_writers_oracle.py": "writer files",  # the label is set per scenario
     "test_freq_oracle.py": "allele frequencies",
     "test_pop_tests_oracle.py": "population tests",
     "test_finalreport_oracle.py": "`run --finalreport`",
@@ -81,12 +81,12 @@ def pinned_versions() -> dict[str, str]:
     }
 
 
-def linkdatagen_command(scenario: dict) -> str:
-    """The step that runs linkdatagen.pl."""
-    return next(s for s in scenario["steps"] if s.startswith("{ldg}"))
+def linkdatagen_commands(scenario: dict) -> list[str]:
+    """The steps that run linkdatagen.pl."""
+    return [s for s in scenario["steps"] if s.startswith("{ldg}")]
 
 
-def describe_options(command: str) -> str:
+def option_list(command: str) -> list[str]:
     """The options of a linkdatagen.pl command that are not file names."""
     tokens = command.split()[1:]
     found: list[str] = []
@@ -97,7 +97,25 @@ def describe_options(command: str) -> str:
         if flag not in FILE_OPTIONS:
             found.append(f"{flag} {tokens[i + 1]}" if has_value else flag)
         i += 2 if has_value else 1
-    return ", ".join(f"`{f}`" for f in found)
+    return found
+
+
+def describe_all_options(scenario: dict) -> str:
+    """The options of every linkdatagen.pl step.
+
+    Options all steps share come first. When steps differ, what is left of each
+    step follows after "then", with a slash between the steps.
+    """
+    steps = [option_list(c) for c in linkdatagen_commands(scenario)]
+    common = [o for o in steps[0] if all(o in step for step in steps)]
+    varying = [", ".join(f"`{o}`" for o in step if o not in common) for step in steps]
+    distinct = [v for v in dict.fromkeys(varying) if v]
+    parts = [", ".join(f"`{o}`" for o in common)]
+    if len(distinct) == 1:
+        parts.append(distinct[0])
+    elif distinct:
+        parts.append("one step each with " + " / ".join(distinct))
+    return ", ".join(p for p in parts if p) or "defaults"
 
 
 def describe_input(scenario: dict) -> str:
@@ -123,10 +141,35 @@ def oracle_runs_keys() -> set[str]:
     return set(re.findall(r'^    "(\w+)":', block, re.MULTILINE))
 
 
+def writer_programs(source: str) -> dict[str, tuple[str, ...]]:
+    """The programs each scenario of `WRITER_PROGRAMS` in the writer tests writes."""
+    block = source.split("WRITER_PROGRAMS = {", 1)[1].split("\n}\n", 1)[0]
+    both = ("merlin", "plink")
+    programs = {}
+    for name, value in re.findall(r'^    "(\w+)": (.+),$', block, re.MULTILINE):
+        programs[name] = (
+            both if value == "BOTH" else tuple(re.findall(r'"(\w+)"', value))
+        )
+    return programs
+
+
+def writer_label(programs: tuple[str, ...]) -> str:
+    """The stage label for the programs whose files the writer tests compare."""
+    names = {"merlin": "MERLIN", "plink": "PLINK"}
+    return (
+        " and ".join(names[p] for p in ("merlin", "plink") if p in programs) + " files"
+    )
+
+
 def stages_for(name: str, sources: dict[str, str], runs: set[str]) -> list[str]:
-    """The pipeline stages whose oracle tests name a scenario, in a fixed order."""
+    """The pipeline stages whose oracle tests check a scenario, in a fixed order."""
+    writers = writer_programs(sources["test_writers_oracle.py"])
     found = []
     for module, stage in STAGES.items():
+        if module == "test_writers_oracle.py":
+            if name in writers:
+                found.append(writer_label(writers[name]))
+            continue
         named = re.search(rf'["\']{re.escape(name)}["\']', sources[module])
         if named or (module in ORACLE_RUNS_STAGES and name in runs):
             found.append(stage)
@@ -154,7 +197,7 @@ def render() -> str:
         files = len(golden["scenarios"][name]["files"])
         rows.append(
             f"| `{name}` | {describe_input(scenario)} "
-            f"| {describe_options(linkdatagen_command(scenario)) or 'defaults'} "
+            f"| {describe_all_options(scenario)} "
             f"| {files} | {', '.join(stages) or 'none'} | {result_for(name, stages)} |"
         )
     header = (

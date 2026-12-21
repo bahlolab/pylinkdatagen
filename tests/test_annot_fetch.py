@@ -1,6 +1,7 @@
 """Tests of `linkdatagen annot fetch`, against a local HTTP server."""
 
 import hashlib
+import os
 import threading
 from collections.abc import Iterator
 from functools import partial
@@ -185,7 +186,7 @@ def test_fetch_without_a_name_lists_the_names() -> None:
 def test_fetch_out_copies_the_file(server: Path, tmp_path: Path) -> None:
     # Arrange
     write_release(server, CONTENT, CONTENT)
-    target = tmp_path / "here" / "annot.tsv.gz"
+    target = tmp_path / "annot.tsv.gz"
 
     # Act
     result = runner.invoke(
@@ -265,3 +266,97 @@ def test_fetch_stops_on_a_release_that_is_not_a_tag(tag: str) -> None:
     # Assert
     assert isinstance(result.exception, InputError)
     assert "not a release tag" in str(result.exception)
+
+
+def test_fetch_makes_cached_files_readable_like_new_files(
+    server: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    umask = os.umask(0o022)
+    try:
+        # Act
+        release.fetch_annotation(NAME, TAG)
+    finally:
+        os.umask(umask)
+
+    # Assert
+    folder = tmp_path / "cache" / "annotations" / TAG
+    for path in folder.iterdir():
+        assert path.stat().st_mode & 0o777 == 0o644
+
+
+def test_cached_annotation_is_a_miss_when_the_file_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    target = tmp_path / "a.tsv.gz"
+    target.write_bytes(CONTENT)
+    checksum = tmp_path / "a.tsv.gz.sha256"
+    checksum.write_text(hashlib.sha256(CONTENT).hexdigest() + "  a.tsv.gz\n")
+    target.chmod(0)
+
+    # Act
+    try:
+        hit = release.cached_annotation(target, checksum)
+    finally:
+        target.chmod(0o644)
+
+    # Assert
+    assert hit is False or os.geteuid() == 0
+
+
+def test_fetch_out_naming_the_cached_file_prints_it(
+    server: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    cached = tmp_path / "cache" / "annotations" / TAG / f"{NAME}.tsv.gz"
+    runner.invoke(cli.app, ["annot", "fetch", NAME, "--release", TAG])
+
+    # Act
+    result = runner.invoke(
+        cli.app, ["annot", "fetch", NAME, "--release", TAG, "--out", str(cached)]
+    )
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == str(cached)
+    assert cached.read_bytes() == CONTENT
+
+
+def test_fetch_out_in_a_missing_folder_stops_before_downloading(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    target = tmp_path / "missing" / "annot.tsv.gz"
+
+    # Act
+    result = runner.invoke(
+        cli.app, ["annot", "fetch", NAME, "--release", TAG, "--out", str(target)]
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--out" in result.output
+
+
+def test_fetch_out_that_cannot_be_written_is_a_usage_error(
+    server: Path, tmp_path: Path
+) -> None:
+    # Arrange
+    write_release(server, CONTENT, CONTENT)
+    folder = tmp_path / "ro"
+    folder.mkdir()
+    target = folder / "annot.tsv.gz"
+    target.write_bytes(b"old")
+    target.chmod(0o444)
+
+    # Act
+    result = runner.invoke(
+        cli.app, ["annot", "fetch", NAME, "--release", TAG, "--out", str(target)]
+    )
+
+    # Assert
+    assert result.exit_code == 2 or os.geteuid() == 0
+    assert "--out" in result.output or os.geteuid() == 0

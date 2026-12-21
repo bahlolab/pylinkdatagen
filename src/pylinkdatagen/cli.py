@@ -428,11 +428,17 @@ def annot_fetch(
         for known in RELEASE_ANNOTATIONS:
             typer.echo(known)
         return
-    cached = fetch_annotation(name, release or installed_release_tag())
     if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
+        check_output_file(out, "--out", [])
+    cached = fetch_annotation(name, release or installed_release_tag())
+    if out is None or out.resolve() == cached.resolve():
+        typer.echo(cached)
+        return
+    try:
         shutil.copyfile(cached, out)
-    typer.echo(out if out is not None else cached)
+    except OSError as error:
+        raise typer.BadParameter(str(error), param_hint="--out") from error
+    typer.echo(out)
 
 
 def show_version(value: bool) -> None:

@@ -104,7 +104,10 @@ def cached_annotation(target: Path, checksum: Path) -> bool:
         expected = parse_sha256(checksum.read_text(), str(checksum))
     except (InputError, OSError, UnicodeDecodeError):
         return False
-    return file_sha256(target) == expected
+    try:
+        return file_sha256(target) == expected
+    except OSError:
+        return False
 
 
 def file_sha256(path: Path) -> str:
@@ -128,12 +131,20 @@ def download_file(url: str, partial: Path) -> None:
         raise InputError(f"Cannot download {url}: {error}.") from error
 
 
+def make_readable_as_created(path: Path) -> None:
+    """Give a temporary file the mode that a new file gets, as `mkstemp` makes it 0600."""
+    umask = os.umask(0)
+    os.umask(umask)
+    path.chmod(0o666 & ~umask)
+
+
 def write_text_atomically(path: Path, text: str) -> None:
     """Write a file so that a reader sees the old or the new text, never a part."""
     handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
     try:
         with os.fdopen(handle, "w") as stream:
             stream.write(text)
+        make_readable_as_created(Path(name))
         os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
@@ -170,6 +181,7 @@ def fetch_annotation(name: str, tag: str) -> Path:
                 f"the release lists {expected}. The download was removed. Run the "
                 "command again, and report the problem if it repeats."
             )
+        make_readable_as_created(partial)
         os.replace(partial, target)
         write_text_atomically(checksum, f"{expected}  {file_name}\n")
     finally:

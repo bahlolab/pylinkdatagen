@@ -6,7 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
-- `linkdatagen run --sex-specific-map` writes the MERLIN `.map` files with female and male positions from the `cm_female` and `cm_male` columns of a version-2 annotation, beside the sex-averaged `cm`. Without the option the maps are as before (#NNN).
+- `linkdatagen run --sex-specific-map` writes the MERLIN `.map` files with female and male positions from the `cm_female` and `cm_male` columns of a version-2 annotation, beside the sex-averaged `cm`. Without the option the maps are as before (#221).
 
 ## 0.3.0 (2026-12-21)
 

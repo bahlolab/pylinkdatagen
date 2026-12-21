@@ -28,6 +28,7 @@ uv run pre-commit install                # lint hooks, commitizen commit-msg, th
 uv run linkdatagen --help
 uv run scripts/fetch_data.py             # public test data and annotations
 uv run scripts/oracle.py build|run|compare|golden   # Perl oracle, see docs/testing.md
+uv run scripts/validation_report.py      # rewrite the validation table of docs/credits.md (--check only tests it)
 ```
 
 Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push `scripts/prepush_checks.sh`: the strict docs build, then the `docs`-marked tests when only Markdown files outside `src/` and `tests/` changed, or the whole suite in parallel for any other push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).

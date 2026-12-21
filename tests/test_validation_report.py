@@ -169,3 +169,52 @@ def test_the_committed_scenarios_have_no_coverage_problem() -> None:
 
     # Assert
     assert problems == []
+
+
+def test_writer_programs_read_a_wrapped_entry_and_a_named_tuple() -> None:
+    # Arrange
+    source = (
+        'BOTH = ("merlin", "plink")\nONLY = ("plink",)\n'
+        "WRITER_PROGRAMS = {\n"
+        '    "a": BOTH,\n'
+        '    "b": (\n        "merlin",\n    ),\n'
+        '    "c": ONLY,\n'
+        "}\n"
+    )
+
+    # Act
+    programs = validation_report.writer_programs(source)
+
+    # Assert
+    assert programs == {
+        "a": ("merlin", "plink"),
+        "b": ("merlin",),
+        "c": ("plink",),
+    }
+
+
+def test_writer_programs_refuse_an_unknown_constant() -> None:
+    # Arrange
+    source = 'WRITER_PROGRAMS = {\n    "a": MISSING,\n}\n'
+
+    # Act and Assert
+    with pytest.raises(ValueError, match="cannot read"):
+        validation_report.writer_programs(source)
+
+
+def test_data_column_names_only_the_data_type_and_chip() -> None:
+    # Arrange
+    scenarios = {s["name"]: s for s in validation_report.load_scenarios()}
+
+    # Act
+    rows = {
+        name: validation_report.describe_input(scenarios[name])
+        for name in ("illumina_famT_hapmap2u", "mps_famA", "illumina_famA_610_exact")
+    }
+
+    # Assert
+    assert rows == {
+        "illumina_famT_hapmap2u": "Illumina, chip 7",
+        "mps_famA": "sequencing VCF, chip 1",
+        "illumina_famA_610_exact": "Illumina, chip 2",
+    }

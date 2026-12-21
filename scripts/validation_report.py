@@ -161,29 +161,29 @@ def describe_all_options(scenario: dict) -> str:
 
 
 def describe_input(scenario: dict) -> str:
-    """The data type and chip or annotation of a scenario."""
+    """The data type and chip of a scenario."""
     steps = " ".join(scenario["steps"])
     data = re.search(r"-data (\w)", steps)
     chip = re.search(r"-chip (\w+)", steps)
-    annot = re.search(r"-annotfile \S*/(\w+)\.txt", steps) or re.search(
-        r"-annotDir \S*/(\w+)", steps
-    )
     parts = [DATA_TYPES[data[1]] if data else "unknown"]
-    if annot:
-        parts.append(annot[1])
     if chip:
         parts.append(f"chip {chip[1]}")
     return ", ".join(parts)
 
 
-def module_names(module: str) -> dict[str, ast.expr]:
-    """The module-level assignments of a file in tests/, by name."""
-    tree = ast.parse((TESTS / module).read_text())
+def assignments(source: str) -> dict[str, ast.expr]:
+    """The module-level assignments of Python source, by name."""
+    tree = ast.parse(source)
     return {
         node.targets[0].id: node.value
         for node in tree.body
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
     }
+
+
+def module_names(module: str) -> dict[str, ast.expr]:
+    """The module-level assignments of a file in tests/, by name."""
+    return assignments((TESTS / module).read_text())
 
 
 def scenario_names(module: str, names: tuple[str, ...]) -> set[str]:
@@ -214,14 +214,28 @@ def scenario_names(module: str, names: tuple[str, ...]) -> set[str]:
 
 
 def writer_programs(source: str) -> dict[str, tuple[str, ...]]:
-    """The programs each scenario of `WRITER_PROGRAMS` in the writer tests writes."""
-    block = source.split("WRITER_PROGRAMS = {", 1)[1].split("\n}\n", 1)[0]
-    both = ("merlin", "plink")
+    """The programs each scenario of `WRITER_PROGRAMS` in the writer tests writes.
+
+    A value is a tuple of program names or the name of a top-level tuple such as
+    `BOTH`. Any other value raises an error, so the table never guesses.
+    """
+    assigned = assignments(source)
+    table = assigned["WRITER_PROGRAMS"]
+    if not isinstance(table, ast.Dict):
+        raise TypeError("WRITER_PROGRAMS is not a dict literal")
     programs = {}
-    for name, value in re.findall(r'^    "(\w+)": (.+),$', block, re.MULTILINE):
-        programs[name] = (
-            both if value == "BOTH" else tuple(re.findall(r'"(\w+)"', value))
-        )
+    for key, value in zip(table.keys, table.values, strict=True):
+        if isinstance(value, ast.Name) and value.id in assigned:
+            value = assigned[value.id]
+        if not (
+            isinstance(key, ast.Constant)
+            and isinstance(value, ast.Tuple)
+            and all(isinstance(e, ast.Constant) for e in value.elts)
+        ):
+            raise ValueError(
+                f"WRITER_PROGRAMS has an entry that validation_report.py cannot read: {ast.unparse(key)}"
+            )
+        programs[key.value] = tuple(e.value for e in value.elts)
     return programs
 
 

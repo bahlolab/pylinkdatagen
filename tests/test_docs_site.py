@@ -161,7 +161,7 @@ def test_docs_job_runs_only_when_a_release_is_published() -> None:
     jobs = workflow["jobs"]
 
     # Assert
-    assert triggers["release"] == {"types": ["published"]}
+    assert triggers["release"] == {"types": ["released"]}
     assert jobs[DEPLOY_JOB]["if"] == (
         "github.event_name == 'release' && !github.event.release.prerelease"
     )
@@ -169,24 +169,31 @@ def test_docs_job_runs_only_when_a_release_is_published() -> None:
     assert jobs[DEPLOY_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
 
 
-def test_docs_job_moves_latest_only_for_the_highest_stable_tag() -> None:
+def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
     # Arrange
     job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
-    build = next(s["run"] for s in job["steps"] if "mike deploy" in s.get("run", ""))
+    steps = {s["name"]: s for s in job["steps"] if "name" in s}
+    find = steps["Find the highest published stable release"]["run"]
+    build = steps["Build this version and add it to gh-pages"]["run"]
 
     # Act
-    guarded = build.index('[ "$TAG" = "$highest" ]')
+    guarded = build.index('[ "$TAG" = "$HIGHEST" ]')
+    otherwise = build.index("else")
 
     # Assert
-    assert "sort -V" in build
-    assert "git ls-remote --tags --refs origin" in build
-    assert "git tag -l" not in build
+    assert "gh release list --exclude-drafts --exclude-pre-releases" in find
+    assert 'echo "$TAG"' in find
+    assert "sort -V" in find
+    assert "git ls-remote --tags" not in find
     assert build.index("--update-aliases") > guarded
     assert build.index("mike set-default latest") > guarded
-    assert build.rindex('mike deploy "${TAG#v}"') > build.index("else")
+    assert build.rindex('mike deploy "${TAG#v}"') > otherwise
+    # The first deploy of an older version still gets a default.
+    assert build.index('mike set-default "${TAG#v}"') > otherwise
+    assert build.index('[ "$FIRST" = true ]') > otherwise
 
 
-def test_the_token_is_set_only_on_the_push_step() -> None:
+def test_the_token_is_set_only_on_the_steps_that_call_github() -> None:
     # Arrange
     job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
 
@@ -195,4 +202,7 @@ def test_the_token_is_set_only_on_the_push_step() -> None:
 
     # Assert
     assert "GH_TOKEN" not in job["env"]
-    assert with_token == ["Push gh-pages"]
+    assert with_token == [
+        "Find the highest published stable release",
+        "Push gh-pages",
+    ]

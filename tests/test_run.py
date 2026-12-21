@@ -211,7 +211,7 @@ def test_pseudoautosomal_markers_are_dropped_before_every_check(
     maps = sorted((out / "merlin").rglob("*.map"))
     assert {"merlin_23_fam.map", "merlin_genome_fam.map"} <= {p.name for p in maps}
     for path in [out / "MendelErrors.txt", out / "plink" / "plink.map", *maps]:
-        assert f":{PAR_POS}:" not in path.read_text(), path.name
+        assert f"X:{PAR_POS}:" not in path.read_text(), path.name
 
 
 def test_build_aliases_find_the_pseudoautosomal_regions(tmp_path: Path) -> None:

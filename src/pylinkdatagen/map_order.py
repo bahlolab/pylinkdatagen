@@ -50,28 +50,27 @@ def require_map_order(frame: pl.DataFrame, source: str) -> None:
     )
 
 
-SEX_MAP_LABELS = {"cm_male": "male", "cm_female": "female"}
+SEX_MAP_LABELS = {"cm_female": "female", "cm_male": "male"}
 
 
-def require_sex_positions(frame: pl.DataFrame, x_slot: int) -> None:
-    """Stop unless each autosomal marker has a male and a female position that does
+def require_sex_positions(frame: pl.DataFrame) -> None:
+    """Stop unless each marker has a male and a female position that does
     not decrease along its chromosome.
 
     `frame` holds the selected markers in output order, with `name`, `slot`, `chrom`,
-    `pos`, `cm_male` and `cm_female`. The X chromosome (`x_slot`) is not checked,
-    because the maps write its `cm` in both columns.
+    `pos`, `cm_male` and `cm_female`, as `marker_fields` gives them (X already holds
+    its female position in both columns).
     """
-    autosomal = frame.filter(pl.col("slot") != x_slot)
     for column, label in SEX_MAP_LABELS.items():
         values = pl.col(column).fill_nan(None)
-        missing = autosomal.filter(values.is_null())
+        missing = frame.filter(values.is_null())
         if not missing.is_empty():
             row = missing.row(0, named=True)
             raise InputError(
                 f"marker {row['name']} at {row['chrom']}:{row['pos']} has no {label} "
                 f"genetic position ({column}), which --sex-specific-map needs"
             )
-        previous = autosomal.select(
+        previous = frame.select(
             "name",
             "chrom",
             "pos",
@@ -91,9 +90,9 @@ def require_sex_positions(frame: pl.DataFrame, x_slot: int) -> None:
 
 def require_sex_map_columns(frame: pl.DataFrame, source: str) -> None:
     """Stop unless the annotation has the `cm_male` and `cm_female` columns."""
-    absent = [c for c in SEX_MAP_LABELS if c not in frame.columns]
+    absent = [c for c in ("cm_male", "cm_female") if c not in frame.columns]
     if absent:
         raise InputError(
-            f"{source}: --sex-specific-map needs the columns {' and '.join(SEX_MAP_LABELS)}, "
+            f"{source}: --sex-specific-map needs the columns cm_male and cm_female, "
             f"but the annotation has no {' or '.join(absent)}"
         )

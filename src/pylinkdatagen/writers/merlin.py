@@ -349,12 +349,8 @@ def map_positions(cm: list[float], r997: bool = False) -> list[str]:
     return texts
 
 
-def sex_positions(markers: pl.DataFrame, chrom: int) -> list[tuple[str, str]]:
-    """Female and male positions as `%1.4f`. X repeats `cm`, its female map (MINX reads
-    only the female column there), because the annotations have no male X map."""
-    if chrom == X_CHROMOSOME:
-        texts = [f"{value:.4f}" for value in markers["cm"]]
-        return list(zip(texts, texts, strict=True))
+def sex_positions(markers: pl.DataFrame) -> list[tuple[str, str]]:
+    """Female and male positions as `%1.4f`; `marker_fields` has set them for X."""
     return [
         (f"{female:.4f}", f"{male:.4f}")
         for female, male in zip(markers["cm_female"], markers["cm_male"], strict=True)
@@ -369,7 +365,7 @@ def map_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     markers = data.slot_markers(chrom)
     positions = map_positions(markers["cm"].to_list(), r997)
     extra = (
-        [f"\t{f}\t{m}" for f, m in sex_positions(markers, chrom)]
+        [f"\t{f}\t{m}" for f, m in sex_positions(markers)]
         if data.sex_map
         else [""] * len(positions)
     )

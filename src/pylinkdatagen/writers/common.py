@@ -17,7 +17,6 @@ from pylinkdatagen.chromosomes import (
     chromosome_numbers,
     included_chromosomes,
 )
-from pylinkdatagen.io.annotation_v2 import SEX_MAP_COLUMNS
 from pylinkdatagen.map_order import require_sex_positions
 from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers, SampleMap
 
@@ -112,6 +111,22 @@ def allele_one_frequency(freq: np.ndarray, freq_allele: str) -> np.ndarray:
             raise ValueError(f"frequency allele must be A or B, not {freq_allele!r}")
 
 
+def sex_columns() -> list[pl.Expr]:
+    """`cm_female` and `cm_male` as the MERLIN map writes them.
+
+    MINX reads only the female column on X and the annotations have no male X map, so
+    on X the female position is `cm_female`, or `cm` where that is null, and the male
+    position repeats it.
+    """
+    on_x = linkage_chromosome(pl.col("chrom")) == X_CHROMOSOME
+    female = pl.col("cm_female").fill_nan(None)
+    x_female = pl.coalesce(female, pl.col("cm"))
+    return [
+        pl.when(on_x).then(x_female).otherwise(pl.col("cm_male")).alias("cm_male"),
+        pl.when(on_x).then(x_female).otherwise(pl.col("cm_female")).alias("cm_female"),
+    ]
+
+
 def marker_fields(markers: Markers, pop: str, sex_map: bool = False) -> pl.DataFrame:
     """The fields writers print for every annotated marker.
 
@@ -125,7 +140,7 @@ def marker_fields(markers: Markers, pop: str, sex_map: bool = False) -> pl.DataF
         pl.col("id").alias("name"),
         (pl.col("id") if legacy else pl.coalesce("rsid", "id")).alias("rsid"),
         "cm",
-        *(SEX_MAP_COLUMNS if sex_map else ()),
+        *(sex_columns() if sex_map else ()),
         "pos",
         pl.col(pop).alias("freq"),
     )
@@ -150,7 +165,7 @@ def linkage_data(
         raise ValueError("genotypes need one column per genotyped pedigree row.")
     fields = marker_fields(markers.with_frame(markers.frame[rows]), pop, sex_map)
     if sex_map:
-        require_sex_positions(fields, X_CHROMOSOME)
+        require_sex_positions(fields)
     return LinkageData(
         markers=fields,
         calls=genotypes.calls[rows],

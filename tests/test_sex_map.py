@@ -15,7 +15,6 @@ from pylinkdatagen.errors import InputError
 from pylinkdatagen.map_order import require_sex_map_columns, require_sex_positions
 from pylinkdatagen.resources.build import BuildInfo, build_annotation, write_annotation
 
-X_SLOT = 23
 SEX_HEADER = "CHROMOSOME\tMARKER_NAME\tSEX_AVERAGED_POS\tFEMALE_POS\tMALE_POS"
 AVERAGED_HEADER = "CHROMOSOME\tMARKER\tPOSITION"
 
@@ -98,7 +97,7 @@ def test_option_does_not_change_the_averaged_column_or_the_selection(
         ).read_bytes()
 
 
-def test_option_writes_female_then_male_positions_and_repeats_cm_on_x(
+def test_option_writes_female_then_male_positions_and_cm_female_on_x(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -118,9 +117,26 @@ def test_option_writes_female_then_male_positions_and_repeats_cm_on_x(
     x_rows = read_map(merlin / "merlin_23_fam.map")[1:]
     assert x_rows
     for _, _, averaged, female, male in x_rows:
-        assert female == male == f"{float(averaged[:7]):.4f}"
+        assert float(female) == pytest.approx(float(averaged[:7]) * 1.2, abs=2e-4)
+        assert male == female
     genome = read_map(merlin / "genome" / "merlin_genome_fam.map")
     assert {len(row) for row in genome} == {5}
+
+
+def test_run_json_records_the_option(tmp_path: Path) -> None:
+    # Arrange
+    plain = make_inputs(tmp_path / "plain", both_maps())
+    sexed = make_inputs(tmp_path / "sexed", both_maps())
+
+    # Act
+    invoke(plain)
+    invoke(sexed, "--sex-specific-map")
+
+    # Assert
+    first = json.loads((plain["out"] / "run.json").read_text())
+    second = json.loads((sexed["out"] / "run.json").read_text())
+    assert first["sex_specific_map"] is False
+    assert second["sex_specific_map"] is True
 
 
 def test_option_stops_when_the_annotation_has_no_sex_columns(tmp_path: Path) -> None:
@@ -198,19 +214,55 @@ def test_sex_positions_may_repeat_but_not_decrease() -> None:
     )
 
     # Act
-    require_sex_positions(level, X_SLOT)
+    require_sex_positions(level)
 
     # Assert
     with pytest.raises(InputError, match="marker m3 at 2:4 .*male genetic position"):
-        require_sex_positions(falling, X_SLOT)
+        require_sex_positions(falling)
 
 
-def test_x_rows_are_not_checked_for_sex_positions() -> None:
+def test_x_positions_are_checked_like_the_others() -> None:
     # Arrange
-    frame = sex_frame(slot=[1, 23, 23], cm_male=[1.0, None, None], cm_female=[1.0] * 3)
+    frame = sex_frame(slot=[23, 23], cm_male=[2.0, 1.0], cm_female=[2.0, 1.0])
 
     # Act and assert
-    require_sex_positions(frame, X_SLOT)
+    with pytest.raises(InputError, match="smaller female genetic position"):
+        require_sex_positions(frame)
+
+
+def test_x_with_null_female_map_writes_cm_in_both_columns(tmp_path: Path) -> None:
+    # Arrange
+    female = both_maps()["cm_female"].filter(pl.col("chrom") != "X")
+    inputs = make_inputs(tmp_path, {**both_maps(), "cm_female": female})
+
+    # Act
+    result = invoke(inputs, "--sex-specific-map")
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    rows = read_map(inputs["out"] / "merlin" / "merlin_23_fam.map")[1:]
+    assert rows
+    for _, _, averaged, female_text, male_text in rows:
+        assert female_text == male_text == f"{float(averaged[:7]):.4f}"
+
+
+def test_run_stops_on_a_decreasing_female_x_map(tmp_path: Path) -> None:
+    # Arrange
+    base = genetic_map()
+    falling = base.with_columns(
+        pl.when(pl.col("chrom") == "X")
+        .then(40.0 - pl.col("cm"))
+        .otherwise(pl.col("cm"))
+        .alias("cm")
+    )
+    inputs = make_inputs(tmp_path, {**both_maps(), "cm_female": falling})
+
+    # Act
+    result = invoke(inputs, "--sex-specific-map")
+
+    # Assert
+    assert isinstance(result.exception, InputError)
+    assert "smaller female genetic position" in str(result.exception)
 
 
 def test_missing_column_message_names_the_absent_one() -> None:

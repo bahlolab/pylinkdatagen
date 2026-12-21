@@ -333,6 +333,7 @@ class RunSummary:
     pop_het_test: str | None = None
     best_pop_test: bool = False
     founder_frequencies: bool = False
+    sex_specific_map: bool = False
     population_test_note: str | None = None
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
@@ -848,6 +849,7 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         pop_het_test=None if config.pop_het_test is None else str(config.pop_het_test),
         best_pop_test=config.best_pop_test,
         founder_frequencies=config.founder_frequencies,
+        sex_specific_map=config.sex_specific_map,
         population_test_note=(
             None
             if result.population_test_note is None

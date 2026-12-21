@@ -183,6 +183,37 @@ def test_run_removes_wfhbs_markers_when_asked(inputs: dict[str, Path]) -> None:
     assert summary["wfhbs"] == "union"
 
 
+@pytest.mark.divergence(17)
+def test_pseudoautosomal_markers_are_dropped_before_every_check(
+    tmp_path: Path,
+) -> None:
+    # Arrange: the father and the son are heterozygous at the pseudoautosomal site,
+    # which r997 counts as an error on X.
+    inputs = make_inputs(tmp_path)
+    lines = inputs["vcf"].read_text().splitlines()
+    par = next(i for i, line in enumerate(lines) if f"chrX\t{PAR_POS}\t" in line)
+    fields = lines[par].split("\t")
+    fields[9:] = ["0/1:30:99", "0/1:30:99", "0/1:30:99", "0/0:30:99"]
+    lines[par] = "\t".join(fields)
+    inputs["vcf"].write_text("\n".join(lines) + "\n")
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert "Warning" not in result.stderr
+    out = inputs["out"]
+    markers = run_markers(inputs)
+    assert markers["pseudoautosomal_dropped"] == 1
+    assert markers["called"] == AUTOSOMAL + X_SITES
+    assert markers["after_mendel"] == markers["called"] - 1
+    maps = sorted((out / "merlin").rglob("*.map"))
+    assert {"merlin_23_fam.map", "merlin_genome_fam.map"} <= {p.name for p in maps}
+    for path in [out / "MendelErrors.txt", out / "plink" / "plink.map", *maps]:
+        assert f"X:{PAR_POS}:" not in path.read_text(), path.name
+
+
 def test_build_aliases_find_the_pseudoautosomal_regions(tmp_path: Path) -> None:
     # Arrange
     inputs = make_inputs(tmp_path, build="hg38")

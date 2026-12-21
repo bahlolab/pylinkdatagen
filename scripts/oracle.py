@@ -16,7 +16,6 @@ See tests/oracle/README.md.
 """
 
 import argparse
-import datetime
 import hashlib
 import json
 import os
@@ -216,15 +215,7 @@ def golden() -> None:
     }
     path = ORACLE / "golden.json"
     path.write_text(
-        json.dumps(
-            {
-                "variant": variant,
-                "seed": seed,
-                "created": datetime.date.today().isoformat(),
-                "scenarios": data,
-            },
-            indent=1,
-        )
+        json.dumps({"variant": variant, "seed": seed, "scenarios": data}, indent=1)
         + "\n"
     )
     print(f"wrote {path.relative_to(ROOT)} ({len(data)} scenarios)")

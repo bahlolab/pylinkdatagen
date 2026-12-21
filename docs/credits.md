@@ -55,7 +55,7 @@ The table below is written by `scripts/validation_report.py` from the scenario l
 
 <!-- validation-table:begin (written by scripts/validation_report.py) -->
 
-The oracle runs 36 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which the `r997-tiebreak` run wrote on 2026-12-21. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
+The oracle runs 36 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
 
 | Scenario | Data | Options | Output files | Stages compared | Result |
 | --- | --- | --- | --- | --- | --- |

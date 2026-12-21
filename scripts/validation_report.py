@@ -211,8 +211,8 @@ def render() -> str:
     )
     return (
         f"The oracle runs {len(rows)} scenarios on public data. The output file "
-        "counts come from `tests/oracle/golden.json`, which the "
-        f"`{golden['variant']}` run wrote on {golden['created']}. Each oracle test "
+        "counts come from `tests/oracle/golden.json`, which holds the output "
+        f"checksums of the `{golden['variant']}` runs. Each oracle test "
         "compares the port with that run, and CI checks that a fresh Perl run still "
         "matches the golden file.\n\n"
         f"{header}\n"

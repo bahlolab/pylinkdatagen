@@ -1,7 +1,6 @@
 """The validation table of docs/credits.md is the one scripts/validation_report.py writes."""
 
 import importlib
-import json
 from pathlib import Path
 
 import pytest
@@ -58,14 +57,6 @@ def test_exact_scenario_with_a_finalreport_test_is_byte_for_byte() -> None:
 
     # Assert
     assert result.startswith("Whole run byte for byte")
-
-
-def test_golden_file_records_its_date() -> None:
-    # Arrange
-    golden = json.loads((ROOT / "tests" / "oracle" / "golden.json").read_text())
-
-    # Assert
-    assert len(golden["created"]) == 10
 
 
 def test_writer_stage_names_only_the_programs_the_test_writes() -> None:

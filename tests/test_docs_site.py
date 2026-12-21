@@ -10,9 +10,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MKDOCS = ROOT / "mkdocs.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
-DEPLOY_JOB = "docs"
+BUILD_JOB = "docs"
+DEPLOY_JOB = "docs-deploy"
 PUBLISH_JOBS = ["testpypi", "pypi"]
-DEPLOY_PERMISSIONS = {"contents": "write", "pages": "write", "id-token": "write"}
+DEPLOY_PERMISSIONS = {"contents": "read", "pages": "write", "id-token": "write"}
 PRIVATE_EXAMPLES = [
     "design.md",
     "design-notes.md",
@@ -100,7 +101,7 @@ def test_site_has_a_version_switcher_and_urls() -> None:
     assert config["repo_url"] == "https://github.com/bahlolab/pylinkdatagen"
 
 
-def test_only_the_docs_job_has_write_permissions() -> None:
+def test_only_the_release_jobs_have_write_permissions() -> None:
     # Arrange
     workflow = yaml.safe_load(RELEASE.read_text())
 
@@ -114,10 +115,50 @@ def test_only_the_docs_job_has_write_permissions() -> None:
     # Assert
     assert workflow["permissions"] == {}
     assert jobs[DEPLOY_JOB]["permissions"] == DEPLOY_PERMISSIONS
+    assert jobs[BUILD_JOB]["permissions"] == {"contents": "write"}
     assert writers["draft"] == {"contents": "write"}
-    assert set(jobs) == {"draft", DEPLOY_JOB, *PUBLISH_JOBS}
+    assert set(jobs) == {"draft", BUILD_JOB, DEPLOY_JOB, *PUBLISH_JOBS}
     for name in PUBLISH_JOBS:
         assert writers[name] == {"id-token": "write"}
+
+
+def test_the_job_that_builds_the_site_holds_no_token_permission() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    build = jobs[BUILD_JOB]
+    deploy = jobs[DEPLOY_JOB]
+
+    # Assert
+    assert "id-token" not in build["permissions"]
+    assert "environment" not in build
+    assert deploy["needs"] == BUILD_JOB
+    # The deploy job runs no project code: it checks out the static site and deploys it.
+    assert [step.get("uses", "").split("@")[0] for step in deploy["steps"]] == [
+        "actions/checkout",
+        "actions/upload-pages-artifact",
+        "actions/deploy-pages",
+    ]
+
+
+def test_deploy_takes_the_newest_gh_pages_and_the_push_runs_no_hook() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    checkout = jobs[DEPLOY_JOB]["steps"][0]["with"]
+    push = next(
+        s["run"]
+        for s in jobs[BUILD_JOB]["steps"]
+        if "x-access-token" in s.get("run", "")
+    )
+
+    # Assert
+    # A rerun of an older deploy then never takes later versions off the site.
+    assert checkout["ref"] == "gh-pages"
+    assert checkout["persist-credentials"] is False
+    assert "-c core.hooksPath=/dev/null push" in push
 
 
 def test_every_workflow_job_declares_its_permissions() -> None:
@@ -136,14 +177,16 @@ def test_every_workflow_job_declares_its_permissions() -> None:
     assert not missing
 
 
-def test_docs_job_deploys_with_the_github_pages_environment() -> None:
+def test_docs_jobs_deploy_with_the_github_pages_environment() -> None:
     # Arrange
-    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
 
     # Act
-    environment = job["environment"]["name"]
+    environment = jobs[DEPLOY_JOB]["environment"]["name"]
     steps = "\n".join(
-        str(step.get("run", step.get("uses", ""))) for step in job["steps"]
+        str(step.get("run", step.get("uses", "")))
+        for name in (BUILD_JOB, DEPLOY_JOB)
+        for step in jobs[name]["steps"]
     )
 
     # Assert
@@ -165,16 +208,30 @@ def test_docs_job_runs_only_when_a_release_is_published() -> None:
 
     # Assert
     assert triggers["release"] == {"types": ["released"]}
-    assert jobs[DEPLOY_JOB]["if"] == (
+    assert jobs[BUILD_JOB]["if"] == (
         "github.event_name == 'release' && !github.event.release.prerelease"
     )
     assert jobs["draft"]["if"] == "github.event_name == 'push'"
-    assert jobs[DEPLOY_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
+    assert jobs[BUILD_JOB]["env"]["TAG"] == "${{ github.event.release.tag_name }}"
+
+
+def test_release_and_tag_runs_wait_in_separate_queues() -> None:
+    # Arrange
+    workflow = yaml.safe_load(RELEASE.read_text())
+
+    # Act
+    group = workflow["concurrency"]["group"]
+
+    # Assert
+    # A queue holds one waiting run, so a shared queue lets a tag push cancel a docs run.
+    assert "${{ github.event_name }}" in group
+    assert "${{ github.ref_name }}" in group
+    assert workflow["concurrency"]["cancel-in-progress"] is False
 
 
 def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
     # Arrange
-    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][BUILD_JOB]
     steps = {s["name"]: s for s in job["steps"] if "name" in s}
     find = steps["Find the highest published stable release"]["run"]
     build = steps["Build this version and add it to gh-pages"]["run"]
@@ -199,7 +256,7 @@ def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
 
 def test_the_token_is_set_only_on_the_steps_that_call_github() -> None:
     # Arrange
-    job = yaml.safe_load(RELEASE.read_text())["jobs"][DEPLOY_JOB]
+    job = yaml.safe_load(RELEASE.read_text())["jobs"][BUILD_JOB]
 
     # Act
     with_token = [s["name"] for s in job["steps"] if "GH_TOKEN" in s.get("env", {})]

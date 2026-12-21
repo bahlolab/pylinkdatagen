@@ -21,9 +21,11 @@ on:
 
 permissions: {}
 
-# A moved tag starts a second run; it waits for the first, which made the draft.
+# A moved tag starts a second run, and it waits for the first, which made the draft.
+# The group also names the event, so a tag push never cancels a waiting docs run, and
+# a docs run never cancels a waiting draft run.
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ github.event_name }}-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -148,13 +150,17 @@ jobs:
   # abandoned tag does not count. An older fix release gets its own copy and leaves
   # `latest` alone, except on the first deploy, when its copy becomes the default. The
   # `released` event fires for a stable release and when a pre-release is promoted, and
-  # a release still marked as a pre-release is skipped. The job pushes gh-pages, then uploads
-  # the whole branch as the Pages artifact and deploys it. Only this job has the three
-  # extra permissions.
+  # a release still marked as a pre-release is skipped. This job builds the site and
+  # pushes gh-pages, with `contents: write` only. The `docs-deploy` job then checks out
+  # the current gh-pages branch and deploys it. It alone has `pages: write` and
+  # `id-token: write`, so the code that builds the site never sees the OIDC token.
   #
   # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
   # the `github-pages` environment needs a deployment rule that allows `v*` tags,
-  # because by default it allows only the main branch.
+  # because by default it allows only the main branch. Without the rule, gh-pages
+  # gets the new version but the deploy fails. After you add the rule, run the failed
+  # `docs-deploy` job again. It always deploys the newest gh-pages, so a rerun of an
+  # older release's deploy does not take later versions off the site.
   #
   # The concurrency group keeps the gh-pages push in order, but it holds only one
   # waiting run, so a third release that waits cancels the second. A cancelled run is
@@ -166,11 +172,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     # Two releases in a row must not push gh-pages at the same time.
     concurrency:
       group: docs-site
@@ -223,27 +224,48 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$TAG" = "$HIGHEST" ]; then
-              uv run --group docs mike deploy --update-aliases "${TAG#v}" latest
-              uv run --group docs mike set-default latest
+              uv run --locked --no-dev --group docs mike deploy --update-aliases "${TAG#v}" latest
+              uv run --locked --no-dev --group docs mike set-default latest
           else
               echo "$TAG is not the highest stable release ($HIGHEST); latest stays"
-              uv run --group docs mike deploy "${TAG#v}"
+              uv run --locked --no-dev --group docs mike deploy "${TAG#v}"
               if [ "$FIRST" = true ]; then
                   # A site needs a default, and this is its only version.
-                  uv run --group docs mike set-default "${TAG#v}"
+                  uv run --locked --no-dev --group docs mike set-default "${TAG#v}"
               fi
           fi
-      # The checkout keeps no credentials, so the push names the token itself.
+      # The checkout keeps no credentials, so the push names the token itself. Git hooks
+      # are off for the push. The site build runs in this job before the push, so this
+      # job trusts the locked docs dependencies with its `contents: write` token.
       - name: Push gh-pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" gh-pages
-      - name: Check out the site files
-        run: git worktree add --detach "$RUNNER_TEMP/site" gh-pages
+          git -c core.hooksPath=/dev/null push \
+              "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" gh-pages
+
+  docs-deploy:
+    needs: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: docs-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: gh-pages
+          persist-credentials: false
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
-          path: ${{ runner.temp }}/site
+          path: .
       - id: deployment
         uses: actions/deploy-pages@v5.0.1
 

@@ -134,13 +134,16 @@ jobs:
   # abandoned tag does not count. An older fix release gets its own copy and leaves
   # `latest` alone, except on the first deploy, when its copy becomes the default. The
   # `released` event fires for a stable release and when a pre-release is promoted, and
-  # a release still marked as a pre-release is skipped. The job pushes gh-pages, then uploads
-  # the whole branch as the Pages artifact and deploys it. Only this job has the three
-  # extra permissions.
+  # a release still marked as a pre-release is skipped. This job builds the site, pushes
+  # gh-pages and uploads the whole branch as the Pages artifact, with `contents: write`
+  # only. The `docs-deploy` job then deploys the artifact. It alone has `pages: write`
+  # and `id-token: write`, so the code that builds the site never sees the token.
   #
   # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
   # the `github-pages` environment needs a deployment rule that allows `v*` tags,
-  # because by default it allows only the main branch.
+  # because by default it allows only the main branch. Without the rule, gh-pages
+  # gets the new version but the deploy fails. After you add the rule, run the failed
+  # job again.
   #
   # The concurrency group keeps the gh-pages push in order, but it holds only one
   # waiting run, so a third release that waits cancels the second. A cancelled run is
@@ -152,11 +155,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     # Two releases in a row must not push gh-pages at the same time.
     concurrency:
       group: docs-site
@@ -230,5 +228,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: ${{ runner.temp }}/site
+
+  docs-deploy:
+    needs: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: docs-deploy
+      cancel-in-progress: false
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5.0.1

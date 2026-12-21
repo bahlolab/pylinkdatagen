@@ -1,6 +1,7 @@
 name: Oracle
 
 # Runs the tests marked `oracle` against the Perl r997-tiebreak outputs (docs/testing.md).
+# The oracle image holds MERLIN, so the LOD tier runs MERLIN on the r997 and port outputs.
 # Pull requests reuse cached Perl outputs; the weekly run, and a manual run with
 # `fresh`, rebuild the container and regenerate them, so drift in the base image is
 # caught by test_regenerated_oracle_matches_golden.
@@ -12,6 +13,8 @@ on:
       - "src/**"
       - "tests/**"
       - "scripts/oracle.py"
+      - "scripts/build_merlin.sh"
+      - "scripts/lod_check.py"
       - "scripts/fetch_data.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -21,6 +24,8 @@ on:
       - "src/**"
       - "tests/**"
       - "scripts/oracle.py"
+      - "scripts/build_merlin.sh"
+      - "scripts/lod_check.py"
       - "scripts/fetch_data.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -89,8 +94,9 @@ jobs:
         with:
           path: ~/.cache/pylinkdatagen/oracle/r997-tiebreak
           key: oracle-r997-tiebreak-${{ hashFiles('tests/oracle/**', 'scripts/oracle.py') }}
+      # The image also holds MERLIN for the LOD tier, so it is built on every run. It is
+      # never pushed: MERLIN may not be redistributed.
       - name: Build the oracle image
-        if: steps.perl.outputs.cache-hit != 'true'
         run: uv run scripts/oracle.py build
       # One container at a time: a scenario peaks at about 4.2 GB.
       - name: Run the Perl
@@ -98,3 +104,5 @@ jobs:
         run: uv run scripts/oracle.py run --variant r997-tiebreak --jobs 1
 
       - run: uv run pytest -m oracle -rs
+      - name: Run the LOD tier
+        run: uv run scripts/oracle.py lod

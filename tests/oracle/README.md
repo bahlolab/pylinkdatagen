@@ -4,9 +4,15 @@ Files used to run the Perl LINKDATAGEN as a reference. See `docs/testing.md` for
 
 | File | Purpose |
 | --- | --- |
-| `Containerfile` | Oracle image: Perl 5.36 with r997, r997-tiebreak, main and devel. |
+| `Containerfile` | Oracle image: Perl 5.36 with r997, r997-tiebreak, main and devel, and MERLIN 1.1.2 built by `scripts/build_merlin.sh`. The image is built locally and in CI and never pushed. |
 | `r997-tiebreak.patch` | Makes r997's two hash-order-dependent sorts deterministic. |
 | `datasets.toml` | Public test data and annotations, with SHA-256 checksums. |
 | `scenarios.toml` | Command lines run through the oracle. |
 | `pedigrees/` | Reconstructed pedigrees for the Smith et al. (2011) families. |
 | `golden.json` | Output checksums, timing and memory from the `r997-tiebreak` seed-0 run. |
+
+## Build and use
+
+`uv run scripts/oracle.py build` builds the image with podman. The build gives the Containerfile the repository's `scripts/` folder as the named context `scripts`, so that the image can run `scripts/build_merlin.sh` and check the MERLIN tarball against its SHA-256. MERLIN may not be redistributed, so never push the image. Give `--platform linux/amd64` or `--platform linux/arm64` to choose the platform. Without it podman uses the platform of the machine, but it reuses a base image that it already holds for another platform.
+
+`uv run scripts/oracle.py run` writes the Perl outputs to the cache. `uv run scripts/oracle.py lod` is the LOD tier: it runs MERLIN in the image on the r997 and `linkdatagen` outputs of families A and T of Smith et al. (2011) and checks that the LOD tables agree. `tests/test_oracle_lod.py` runs the tier for family A and skips when podman, the image or the cached runs are missing. The oracle workflow builds the image on every run and runs the tier.

@@ -4,14 +4,17 @@
 # ///
 """Run the Perl LINKDATAGEN oracle and manage its golden outputs.
 
-  uv run scripts/oracle.py build
+  uv run scripts/oracle.py build [--platform P] [--tag T]
   uv run scripts/oracle.py run [--variant V ...] [--seed S] [--jobs N] [SCENARIO ...]
   uv run scripts/oracle.py compare RUN_A RUN_B
   uv run scripts/oracle.py golden
+  uv run scripts/oracle.py lod [FAMILY ...]
 
 Runs land in $PYLINKDATAGEN_CACHE/oracle/<variant>/seed<S>/<scenario>/ (default cache
 ~/.cache/pylinkdatagen), each with a manifest.json of output checksums. `golden` copies
 the r997-tiebreak seed-0 manifests into tests/oracle/golden.json, which is committed.
+`lod` runs MERLIN, built into the image, on the r997 and port outputs of families A and T
+and checks that the LOD tables agree; it needs the `_exact` scenarios of `run`.
 See tests/oracle/README.md.
 """
 
@@ -34,6 +37,14 @@ VARIANTS = ["r997", "r997-tiebreak", "main", "devel"]
 GOLDEN_RUN = ("r997-tiebreak", 0)
 # Files written by the runner itself, not by the Perl.
 RUNNER_FILES = ("step", "time", "ids.txt")
+LOD_INPUTS = {".dat", ".map", ".ped", ".freq"}
+SMITH = "smith/smith_kr_et_al_2011_test_data"
+# Family: (scenario, pedigree, typed sample file prefix, MERLIN model). The scenarios are
+# the `_exact` ones, where r997 and the port bin the same markers.
+LOD_FAMILIES = {
+    "A": ("illumina_famA_610_exact", "famA.ped", "A-7", "recessive"),
+    "T": ("illumina_famT_610_exact", "famT.ped", "T-1", "recessive"),
+}
 
 
 def cache_dir() -> Path:
@@ -51,13 +62,17 @@ def load_scenarios() -> dict[str, dict]:
     return {s["name"]: s for s in scenarios}
 
 
-def build() -> None:
+def build(platform: str | None = None, tag: str = IMAGE) -> None:
+    option = ["--platform", platform] if platform else []
     subprocess.run(
         [
             "podman",
             "build",
+            *option,
             "-t",
-            IMAGE,
+            tag,
+            "--build-context",
+            f"scripts={ROOT / 'scripts'}",
             "-f",
             str(ORACLE / "Containerfile"),
             str(ORACLE),
@@ -221,12 +236,143 @@ def golden() -> None:
     print(f"wrote {path.relative_to(ROOT)} ({len(data)} scenarios)")
 
 
+def lod_root() -> Path:
+    """Where the LOD tier stages its inputs and writes its tables."""
+    return cache_dir() / "oracle" / "lod"
+
+
+def lod_family_names() -> list[str]:
+    return list(LOD_FAMILIES)
+
+
+def merlin_command() -> str:
+    """The command that runs MERLIN in the oracle image, with the LOD folder mounted
+    at its own path so that the paths the scripts print work inside the container."""
+    root = lod_root()
+    return shlex.join(
+        [
+            "podman",
+            "run",
+            "--rm",
+            "-v",
+            f"{root}:{root}",
+            "-w",
+            str(root),
+            IMAGE,
+            "merlin",
+        ]
+    )
+
+
+def same_input_chromosomes(a: Path, b: Path) -> list[str]:
+    """Autosomes whose four MERLIN input files are byte-identical in folders `a` and `b`.
+
+    MERLIN is deterministic, so these chromosomes must give identical LODs. The others
+    differ in their markers (the last marker of a chromosome, entry 4 of the divergences),
+    so their LODs are not comparable line by line.
+    """
+    same = []
+    for chrom in (str(c) for c in range(1, 23)):
+        files = sorted(a.glob(f"merlin_{chrom}_*"))
+        names = [f.name for f in files if f.suffix in LOD_INPUTS]
+        if names and all(
+            (b / n).exists() and (b / n).read_bytes() == (a / n).read_bytes()
+            for n in names
+        ):
+            same.append(chrom)
+    return same
+
+
+def lod_family(name: str) -> bool:
+    """Run MERLIN on the r997 and port outputs of one family and compare the LODs.
+
+    Both programs read the `_exact` scenario's annotation, so they bin the same
+    markers and the LOD tables must agree. Returns whether they do.
+    """
+    scenario, ped, typed, model = LOD_FAMILIES[name]
+    run = run_dir(*GOLDEN_RUN) / scenario
+    if not (run / "manifest.json").exists():
+        sys.exit(f"{scenario} has not been run; run scripts/oracle.py run first")
+    root = lod_root() / f"fam{name}"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    shutil.copytree(run / "out_merlin", root / "r997")
+    subprocess.run(
+        [
+            "uv", "run", "--project", str(ROOT), "linkdatagen", "run",
+            "--ped", str(run / ped),
+            "--finalreport", str(cache_dir() / "data" / SMITH / typed),
+            "--annot", str(run / "annot" / "annot610.txt"),
+            "--pop", "CEU",
+            "--out", str(root / "port"),
+            "--sex-check", "off",
+        ],
+        check=True,
+    )  # fmt: skip
+    chromosomes = same_input_chromosomes(root / "r997", root / "port" / "merlin")
+    if not chromosomes:
+        sys.exit(f"family {name}: no chromosome has the same MERLIN input files")
+    tables = {}
+    for source, merlin_dir in (
+        ("r997", root / "r997"),
+        ("port", root / "port" / "merlin"),
+    ):
+        tables[source] = root / f"lods_{source}.tsv"
+        subprocess.run(
+            [
+                "uv", "run", str(ROOT / "scripts" / "lod_check.py"), "lods",
+                "--merlin", str(merlin_dir),
+                "--ped", str(run / ped),
+                "--model", model,
+                "--merlin-command", merlin_command(),
+                "--chromosomes", ",".join(chromosomes),
+                "--out", str(tables[source]),
+            ],
+            check=True,
+        )  # fmt: skip
+    same = subprocess.run(
+        ["uv", "run", str(ROOT / "scripts" / "lod_check.py"), "same",
+         str(tables["r997"]), str(tables["port"])],
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # fmt: skip
+    print(
+        f"family {name} ({model}), {len(chromosomes)} of 22 chromosomes with the same "
+        f"MERLIN input files: {same.stdout.strip()}"
+    )
+    return same.returncode == 0
+
+
+def lod(names: list[str]) -> None:
+    """The LOD tier: parametric MERLIN on the Smith families' r997 and port outputs."""
+    unknown = set(names) - set(LOD_FAMILIES)
+    if unknown:
+        sys.exit(f"unknown family: {', '.join(sorted(unknown))}")
+    found = subprocess.run(
+        ["podman", "run", "--rm", IMAGE, "which", "merlin"],
+        capture_output=True,
+        check=False,
+    )
+    if found.returncode != 0:
+        sys.exit(
+            "the oracle image has no MERLIN; rebuild it with scripts/oracle.py build"
+        )
+    lod_root().mkdir(parents=True, exist_ok=True)
+    results = [lod_family(n) for n in names or lod_family_names()]
+    if not all(results):
+        sys.exit("the LOD tables of r997 and the port differ")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("build", help="Build the oracle container image.")
+    p_build = sub.add_parser("build", help="Build the oracle container image.")
+    p_build.add_argument("--platform", help="For example linux/amd64 or linux/arm64.")
+    p_build.add_argument("--tag", default=IMAGE, help=f"Image name (default {IMAGE}).")
     p_run = sub.add_parser("run", help="Run scenarios through the oracle.")
     p_run.add_argument(
         "--variant",
@@ -246,13 +392,17 @@ def main() -> None:
     )
     p_cmp.add_argument("a")
     p_cmp.add_argument("b")
+    p_lod = sub.add_parser(
+        "lod", help="Run MERLIN on the r997 and port outputs of the Smith families."
+    )
+    p_lod.add_argument("families", nargs="*", help="A and T by default.")
     sub.add_parser(
         "golden",
         help="Write tests/oracle/golden.json from the r997-tiebreak seed-0 run.",
     )
     args = parser.parse_args()
     if args.command == "build":
-        build()
+        build(args.platform, args.tag)
     elif args.command == "run":
         run(
             args.variant or ["r997", "r997-tiebreak"],
@@ -262,6 +412,8 @@ def main() -> None:
         )
     elif args.command == "compare":
         compare(args.a, args.b)
+    elif args.command == "lod":
+        lod(args.families)
     else:
         golden()
 

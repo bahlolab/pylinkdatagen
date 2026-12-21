@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MKDOCS = ROOT / "mkdocs.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 DEPLOY_JOB = "docs"
+PUBLISH_JOBS = ["testpypi", "pypi"]
 DEPLOY_PERMISSIONS = {"contents": "write", "pages": "write", "id-token": "write"}
 PRIVATE_EXAMPLES = [
     "design.md",
@@ -114,7 +115,9 @@ def test_only_the_docs_job_has_write_permissions() -> None:
     assert workflow["permissions"] == {}
     assert jobs[DEPLOY_JOB]["permissions"] == DEPLOY_PERMISSIONS
     assert writers["draft"] == {"contents": "write"}
-    assert [name for name in jobs if name not in (DEPLOY_JOB, "draft")] == []
+    assert set(jobs) == {"draft", DEPLOY_JOB, *PUBLISH_JOBS}
+    for name in PUBLISH_JOBS:
+        assert writers[name] == {"id-token": "write"}
 
 
 def test_every_workflow_job_declares_its_permissions() -> None:
@@ -196,3 +199,89 @@ def test_the_token_is_set_only_on_the_push_step() -> None:
     # Assert
     assert "GH_TOKEN" not in job["env"]
     assert with_token == ["Push gh-pages"]
+
+
+def release_steps(job: dict[str, Any]) -> str:
+    return "\n".join(str(s.get("run", s.get("uses", ""))) for s in job["steps"])
+
+
+def test_publish_jobs_run_only_for_a_published_stable_release() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    guards = {name: jobs[name]["if"] for name in PUBLISH_JOBS}
+
+    # Assert
+    stable = "github.event_name == 'release' && !github.event.release.prerelease"
+    assert guards == {"testpypi": stable, "pypi": stable}
+    assert jobs["pypi"]["needs"] == "testpypi"
+    assert jobs["testpypi"].get("needs") is None
+
+
+def test_publish_jobs_use_trusted_publishing_with_their_own_environment() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    permissions = {name: jobs[name]["permissions"] for name in PUBLISH_JOBS}
+    environments = {name: jobs[name]["environment"]["name"] for name in PUBLISH_JOBS}
+    uploads = {
+        name: [
+            s
+            for s in jobs[name]["steps"]
+            if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")
+        ]
+        for name in PUBLISH_JOBS
+    }
+
+    # Assert
+    for name in PUBLISH_JOBS:
+        assert permissions[name] == {"contents": "read", "id-token": "write"}
+        assert len(uploads[name]) == 1
+        assert "password" not in uploads[name][0].get("with", {})
+        assert "secrets." not in str(jobs[name])
+    assert environments == {"testpypi": "testpypi", "pypi": "pypi"}
+    assert (
+        uploads["testpypi"][0]["with"]["repository-url"]
+        == "https://test.pypi.org/legacy/"
+    )
+    assert "repository-url" not in uploads["pypi"][0]["with"]
+
+
+def test_publish_jobs_upload_the_files_the_draft_job_built() -> None:
+    # Arrange
+    jobs = yaml.safe_load(RELEASE.read_text())["jobs"]
+
+    # Act
+    draft = release_steps(jobs["draft"])
+    published = {name: release_steps(jobs[name]) for name in PUBLISH_JOBS}
+
+    # Assert
+    assert "SHA256SUMS" in draft
+    assert "gh release upload" in draft
+    for steps in published.values():
+        assert "uv build" not in steps
+        assert "actions/checkout" not in steps
+        assert 'gh release download "$TAG"' in steps
+        assert "sha256sum --strict -c SHA256SUMS" in steps
+        assert "linkdatagen --version" in steps
+        assert steps.index("sha256sum") < steps.index("--version")
+        assert steps.index("--version") < steps.index("pypa/gh-action-pypi-publish@")
+
+
+def test_pypi_job_stops_when_the_version_is_on_pypi() -> None:
+    # Arrange
+    job = yaml.safe_load(RELEASE.read_text())["jobs"]["pypi"]
+
+    # Act
+    stop = next(
+        s for s in job["steps"] if s.get("name") == "Stop if this version is on PyPI"
+    )
+    upload = next(s for s in job["steps"] if s.get("name") == "Upload to PyPI")
+
+    # Assert
+    assert stop["if"] == "steps.index.outputs.present == 'true'"
+    assert "exit 1" in stop["run"]
+    assert "if" not in upload
+    assert job["steps"].index(stop) < job["steps"].index(upload)

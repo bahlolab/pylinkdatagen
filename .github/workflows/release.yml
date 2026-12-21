@@ -9,7 +9,10 @@ name: Release
 # `gh release upload <tag> <files> --clobber`, then publish.
 #
 # Publishing the release starts the `docs` job, which publishes the docs site for that
-# version.
+# version, and the `testpypi` and `pypi` jobs, which upload the package. The package
+# files are the ones that the `draft` job built and checked: it attaches them to the
+# draft with a SHA-256 list, and the upload jobs download them from the release by tag,
+# check the list and upload them. Nothing is built again after the release is published.
 on:
   push:
     tags: ["v*"]
@@ -47,6 +50,11 @@ jobs:
           fi
       - run: uv build
       - run: uvx twine@7.0.0 check --strict dist/*
+      # The upload jobs check the files they download against this list.
+      - name: List the SHA-256 of the package files
+        run: |
+          cd dist
+          sha256sum -- *.tar.gz *.whl | tee SHA256SUMS
       - name: Write the release notes from CHANGELOG.md
         run: |
           awk -v v="${TAG#v}" '
@@ -110,6 +118,12 @@ jobs:
               echo "gh release view $TAG failed: $answer" >&2
               exit 1
           fi
+      # --clobber replaces the files of an earlier run, for example after the tag moved.
+      # The files of a published release are never changed, as the step above stops first.
+      - name: Attach the package files to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.tar.gz dist/*.whl dist/SHA256SUMS --clobber
       - name: Copy the annotation files to the draft
         if: steps.previous.outputs.tag != ''
         env:
@@ -209,3 +223,137 @@ jobs:
           path: ${{ runner.temp }}/site
       - id: deployment
         uses: actions/deploy-pages@v5.0.1
+
+  # Uploads the package files of the release to TestPyPI, as a trial for the `pypi` job.
+  # Both jobs use trusted publishing (OpenID Connect), so no token is stored. The files
+  # are the ones that the `draft` job attached to the release; the job checks their
+  # SHA-256 and the version that the wheel prints before the upload. A release marked
+  # as a pre-release is skipped. If this version is on TestPyPI already, the upload is
+  # skipped and the `pypi` job still runs, so a rerun after a refused approval works.
+  #
+  # Set up by a person: a pending trusted publisher on TestPyPI for the project
+  # `pylinkdatagen` (owner bahlolab, repository pylinkdatagen, workflow `release.yml`,
+  # environment `testpypi`), and the `testpypi` environment in the repository settings.
+  testpypi:
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/pylinkdatagen/
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      INDEX_URL: https://test.pypi.org
+    steps:
+      - name: Download the package files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --dir dist \
+              --pattern '*.tar.gz' --pattern '*.whl' --pattern SHA256SUMS
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          # The list must name exactly the files here: one sdist and one wheel.
+          test "$(ls | wc -l)" -eq 3
+          test "$(ls ./*.tar.gz | wc -l)" -eq 1
+          test "$(ls ./*.whl | wc -l)" -eq 1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install the wheel in a clean environment and check its version
+        run: |
+          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
+          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
+              echo "tag $TAG but the wheel prints: $printed" >&2
+              exit 1
+          fi
+          echo "$printed"
+      - name: Look for this version on the index
+        id: index
+        run: |
+          version="${TAG#v}"
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              "$INDEX_URL/pypi/pylinkdatagen/$version/json")
+          case "$code" in
+              200) echo "present=true" >> "$GITHUB_OUTPUT" ;;
+              404) echo "present=false" >> "$GITHUB_OUTPUT" ;;
+              *) echo "$INDEX_URL answered $code for version $version" >&2; exit 1 ;;
+          esac
+      - name: Upload to TestPyPI
+        if: steps.index.outputs.present == 'false'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist
+      - name: Say that the upload was skipped
+        if: steps.index.outputs.present == 'true'
+        run: echo "${TAG#v} is on TestPyPI already; nothing was uploaded"
+
+  # Uploads the same files to PyPI after the `testpypi` job. The `pypi` environment has
+  # required reviewers, so a person approves each upload after the TestPyPI trial. A
+  # PyPI file cannot be replaced, so a second run for a version that is on PyPI stops
+  # with a message and uploads nothing. The job downloads and checks the files again,
+  # because each job starts on a clean runner.
+  #
+  # Set up by a person: a pending trusted publisher on PyPI for the project
+  # `pylinkdatagen` (owner bahlolab, repository pylinkdatagen, workflow `release.yml`,
+  # environment `pypi`), and the `pypi` environment with required reviewers.
+  pypi:
+    needs: testpypi
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pylinkdatagen/
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      INDEX_URL: https://pypi.org
+    steps:
+      - name: Download the package files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --dir dist \
+              --pattern '*.tar.gz' --pattern '*.whl' --pattern SHA256SUMS
+          cd dist
+          sha256sum --strict -c SHA256SUMS
+          # The list must name exactly the files here: one sdist and one wheel.
+          test "$(ls | wc -l)" -eq 3
+          test "$(ls ./*.tar.gz | wc -l)" -eq 1
+          test "$(ls ./*.whl | wc -l)" -eq 1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install the wheel in a clean environment and check its version
+        run: |
+          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
+          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
+              echo "tag $TAG but the wheel prints: $printed" >&2
+              exit 1
+          fi
+          echo "$printed"
+      - name: Look for this version on the index
+        id: index
+        run: |
+          version="${TAG#v}"
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              "$INDEX_URL/pypi/pylinkdatagen/$version/json")
+          case "$code" in
+              200) echo "present=true" >> "$GITHUB_OUTPUT" ;;
+              404) echo "present=false" >> "$GITHUB_OUTPUT" ;;
+              *) echo "$INDEX_URL answered $code for version $version" >&2; exit 1 ;;
+          esac
+      - name: Stop if this version is on PyPI
+        if: steps.index.outputs.present == 'true'
+        run: |
+          echo "${TAG#v} is on PyPI already; a file cannot be replaced, so nothing was uploaded" >&2
+          exit 1
+      - name: Upload to PyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: dist

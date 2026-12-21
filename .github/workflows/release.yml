@@ -193,8 +193,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          highest=$({ gh release list --exclude-drafts --exclude-pre-releases \
-                  --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } \
+          # A failed call stops the step here, so that an older release can never
+          # take `latest` because the list came back empty.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases \
+              --limit 1000 --json tagName --jq '.[].tagName')
+          highest=$(printf '%s\n%s\n' "$published" "$TAG" \
               | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
               | sort -V | tail -n 1)
           echo "tag=$highest" >> "$GITHUB_OUTPUT"

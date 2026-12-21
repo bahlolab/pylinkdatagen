@@ -182,7 +182,8 @@ def test_docs_job_moves_latest_only_for_the_highest_stable_release() -> None:
 
     # Assert
     assert "gh release list --exclude-drafts --exclude-pre-releases" in find
-    assert 'echo "$TAG"' in find
+    assert "published=$(gh release list" in find
+    assert '"$published" "$TAG"' in find
     assert "sort -V" in find
     assert "git ls-remote --tags" not in find
     assert build.index("--update-aliases") > guarded

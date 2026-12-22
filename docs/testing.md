@@ -176,16 +176,18 @@ The score is the share of mutants that were killed or timed out. A function that
 | `writers/merlin.py` | 849 | 821 | 28 | 96.7% |
 | `io/genotypes/vcf.py` | 1,759 | 1,498 | 261 | 85.2% |
 
-The survivors are equivalent, or judged equivalent, for these reasons.
+Most survivors outside `io/genotypes/vcf.py` are equivalent mutants. An equivalent mutant is a change that no test can detect, because the program behaves the same. The reasons are these.
 
 - A change to `np.errstate`, which only decides whether numpy prints a warning, or to the `stacklevel` of a warning, which only decides the file named in it.
 - A change of a `dtype` argument to its default, where numpy picks the same type, and a change of `strict=True` in `zip` to its default, where both sides always have the same length.
 - `selection.py`: `maintain_order` in `marker_order` and the `dtype` of `int_range` in `sort_markers`, because the sort keys are unique and the default type is `Int64`.
 - `qc.py`: `<=` for `<` at the male limit and `>=` for `>` at the female limit in `infer_sex`, because a later line sets a ratio on a limit to ambiguous. Also `> 1` for `> 0` in `trio_errors` where the other factors decide first, and a division for a product where the factor is never 0.
-- `writers/merlin.py`: capital letters in the file extensions of `remove_stale_files`, because a case-insensitive file system, such as the default one of macOS, removes the same file.
 - `relatedness.py`: changes of the constants in `generation_order` that give the same order, and the `kind` of stable sorts.
 
-In `io/genotypes/vcf.py` most of the 261 survivors are in the texts of error messages (`ref_mismatch_message`, `require_reference_alleles`, `check_ref_mismatch`) and in `warn_if_index_older`. 25 are in functions that the unit tests do not reach (`peek_vcfs` and `is_stream`), which only the tests of the command line run.
+Two groups of survivors are not equivalent.
+
+- `writers/merlin.py`: capital letters in the file extensions of `remove_stale_files`. These mutants survive only on a case-insensitive file system, such as the default one of macOS, which removes the same file. A case-sensitive file system, such as the usual one of Linux, leaves the stale file in place, so the mutants change the behavior there.
+- `io/genotypes/vcf.py`: the 261 survivors are gaps in the selected tests. Most change the texts of error messages (`ref_mismatch_message`, `require_reference_alleles`, `check_ref_mismatch`) or are in `warn_if_index_older`, and no selected test reads those texts in full. 25 are in `peek_vcfs` and `is_stream`, which only the tests of the command line run.
 
 ## Running the tests
 

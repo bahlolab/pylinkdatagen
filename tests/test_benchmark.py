@@ -1718,3 +1718,23 @@ def test_download_leaves_no_part_file_when_curl_fails(
 
     # Assert
     assert list(tmp_path.iterdir()) == []
+
+
+def test_link_or_copy_copies_when_the_file_system_has_no_hard_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    (tmp_path / "a").write_text("a")
+
+    def no_link(src: str, dst: str) -> None:
+        raise OSError(45, "Operation not supported")
+
+    # Act
+    bench.link_or_copy(str(tmp_path / "a"), str(tmp_path / "linked"))
+    monkeypatch.setattr(bench.os, "link", no_link)
+    bench.link_or_copy(str(tmp_path / "a"), str(tmp_path / "copied"))
+
+    # Assert
+    assert (tmp_path / "linked").samefile(tmp_path / "a")
+    assert (tmp_path / "copied").read_text() == "a"
+    assert not (tmp_path / "copied").samefile(tmp_path / "a")

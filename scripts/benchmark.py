@@ -1284,6 +1284,14 @@ def trio_suite(suite: TrioSuite) -> list[Case]:
     ]
 
 
+def link_or_copy(src: str, dst: str) -> None:
+    """A hard link of a file, or a copy on a file system that has no hard links."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
 def combine_measures(steps: list[Measure]) -> Measure:
     """One measure for steps that run one after the other: times add, memory is the largest."""
     return Measure(
@@ -1384,7 +1392,7 @@ def run_r997_vcf(
         shutil.rmtree(run)
     # Hard links and not copies: the plain-text VCFs of the genome suite take several
     # GB, and r997 only reads the files of the setup folder.
-    shutil.copytree(work / "setup" / case.name, run, copy_function=os.link)
+    shutil.copytree(work / "setup" / case.name, run, copy_function=link_or_copy)
     reader = run_in_container(
         engine, memory, run, r997_vcf_reader_script(case, variant), "reader", limit
     )

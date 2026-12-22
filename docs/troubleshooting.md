@@ -258,3 +258,10 @@ For a small family, a LOD score near 0 can be the true result.
 To summarise the MERLIN files, run `pedstats -d <file>.dat -p <file>.ped`. For the X files, add `--chromosomeX`.
 
 Before you run a per-chromosome script again, make a fresh copy of the output folder, because the script replaces its input files.
+
+## `check` stops
+
+| Message | What to do |
+| --- | --- |
+| `give --vcf or --finalreport, not both` | Check one kind of genotype file at a time. |
+| `give the genotypes: --vcf for VCFs or --finalreport for Illumina FinalReports` | `linkdatagen check geno` needs one of the two options. |

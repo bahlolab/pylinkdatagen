@@ -6,17 +6,17 @@ This is a Python port of [LINKDATAGEN](https://bioinf.wehi.edu.au/software/linkd
 
 ## Install
 
-Install the tool from GitHub at a release tag with [uv](https://docs.astral.sh/uv/).
+Install the tool from PyPI with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0"
+uv tool install pylinkdatagen
 linkdatagen --help
 ```
 
 To try the tool without installing it, run it once with `uvx`:
 
 ```sh
-uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0" linkdatagen --help
+uvx --from pylinkdatagen linkdatagen --help
 ```
 
 The [tutorial](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.

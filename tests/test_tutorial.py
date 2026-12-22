@@ -43,7 +43,7 @@ BLOCK = re.compile(
     r"(?:<!-- tutorial: (?P<kind>[\w-]+) -->\n)?```(?P<lang>sh|bash|shell|console|zsh)\n(?P<code>.*?)```",
     re.DOTALL,
 )
-INSTALL_URL = re.compile(r"git\+(?:https|ssh)://\S+?(?=\")")
+INSTALL_URL = re.compile(r"pylinkdatagen==[\w.]+")
 
 
 def network_available(host: str = "pypi.org", port: int = 443) -> bool:
@@ -123,7 +123,9 @@ def tutorial_script(constraints: Path) -> str:
     for kind, code in tutorial_blocks():
         if kind == "install":
             code = INSTALL_URL.sub(str(ROOT), code)
-            assert str(ROOT) in code, "the install block has no git+ URL to replace"
+            assert str(ROOT) in code, (
+                "the install block has no pinned package to replace"
+            )
             assert "uv tool install" in code
             code = code.replace("uv tool install", pinned)
         if kind in {"run", "install"}:

@@ -2,13 +2,15 @@
 
 This file lists the changes that a user of `linkdatagen` can see, release by release. It is written by hand. The newest release is first. Numbers such as #152 are pull requests in the repository.
 
-## Unreleased
+## 0.4.0 (2026-12-23)
+
+This release is the first on PyPI, and the documentation is now a website. `linkdatagen check` reads the inputs of a run and reports the first error, and `linkdatagen annot fetch` downloads a release annotation. `linkdatagen run` writes MORGAN input files and sex-specific MERLIN maps, and reads a VCF with a record for every marker about three times as fast. A benchmark script times the tool against r997. The four annotations are the same as in v0.3.0.
 
 ### Added
 
 - `linkdatagen check ped`, `check annot` and `check geno` read a pedigree, an annotation or genotype files (`--vcf` or `--finalreport`) with the readers of `run`, and print a summary or the first error. They write no files (#236).
 - `linkdatagen run --sex-from-x` sets the sex of each genotyped individual recorded as unknown from the X-to-autosome heterozygosity ratio, when the ratio is clearly male or female and the individual has enough calls. Other individuals keep their sex, and the run records the changes in `sex_inferred` in `run.json`. Without the option nothing changes (#239).
-- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two The marker files break long lines, because MORGAN 2.9 stops on a line of more than 2,000 characters, and the run warns when a chromosome has more than the 500 markers that MORGAN 2.9 reads. The parameter files name an output pedigree file, which MORGAN needs when the pedigree file lists a child before a parent (#237, #243).
+- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two. The marker files break long lines, because MORGAN 2.9 stops on a line of more than 2,000 characters, and the run warns when a chromosome has more than the 500 markers that MORGAN 2.9 reads. The parameter files name an output pedigree file, which MORGAN needs when the pedigree file lists a child before a parent (#237, #243).
 - The documentation is a website at https://bahlolab.github.io/pylinkdatagen/. It shows the docs of the release that was published last (#230, #233).
 - Each release is uploaded to PyPI after a person publishes it, so `uv tool install pylinkdatagen` installs the released version (#234).
 - `linkdatagen annot fetch NAME` downloads a release annotation from the GitHub release of the installed version, checks its SHA-256 against the `.sha256` file and keeps it in the cache. `--release` picks another release, and `--list` prints the names (#227).

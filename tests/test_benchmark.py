@@ -1570,3 +1570,21 @@ def test_run_command_writes_results_json_after_each_case(
         c["name"]
         for c in json.loads((tmp_path / "out" / "results.json").read_text())["cases"]
     ] == ["a", "b"]
+
+
+def test_finished_cut_keeps_the_cut_of_an_older_finished_annot_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    old = tmp_path / "old"
+    (old / "annot").mkdir(parents=True)
+    (old / "annot" / "release_22_X.tsv.gz").write_bytes(b"")
+    new = tmp_path / "new"
+
+    # Act
+    kept = bench.finished_cut(old, ("22",))
+    named = bench.finished_cut(new, ("22",))
+
+    # Assert
+    assert kept == old / "annot" / "release_22_X.tsv.gz"
+    assert named == new / "annot" / "release_22.tsv.gz"

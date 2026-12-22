@@ -745,6 +745,16 @@ def cut_name(contigs: tuple[str, ...]) -> str:
     return f"release_{'_'.join(contigs)}.tsv.gz"
 
 
+def finished_cut(prep: Path, contigs: tuple[str, ...]) -> Path:
+    """The cut annotation of a prepared folder.
+
+    A finished `annot` folder keeps the cut that it holds, also one made under an older
+    naming rule; a folder without one gets the name for `contigs`.
+    """
+    held = sorted((prep / "annot").glob("release_*.tsv.gz"))
+    return held[0] if len(held) == 1 else prep / "annot" / cut_name(contigs)
+
+
 def prep_dir(suite: TrioSuite) -> Path:
     """The cache folder of the prepared inputs of a suite."""
     return cache_dir() / "benchmark" / suite.name
@@ -1217,7 +1227,7 @@ def prepare_trio(suite: TrioSuite, args: argparse.Namespace) -> None:
         (prep / "vcf" / f"{sample}.raw.vcf").unlink(missing_ok=True)
         shutil.rmtree(prep / "bam" / f"{sample}.windows", ignore_errors=True)
         (prep / "bam" / f"{sample}.source.bai").unlink(missing_ok=True)
-    cut = prep / "annot" / cut_name(contigs)
+    cut = finished_cut(prep, contigs)
     manifest = {
         "test_regions": limit,
         "contigs": list(contigs),

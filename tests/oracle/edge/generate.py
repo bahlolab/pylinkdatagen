@@ -319,6 +319,68 @@ def all_males(rows: list[Snp], het: str) -> Callable[[dict[str, bytes]], None]:
     return apply
 
 
+def rename_snps(names: dict[str, str]) -> Callable[[dict[str, bytes]], None]:
+    """Rename SNPs in the annotation (both name columns) and in every FinalReport."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        for key, data in list(files.items()):
+            if key == "annot610.txt" or key.endswith(".FinalReport.txt"):
+                rows = [ln.split("\t") for ln in data.decode().splitlines()]
+                rows = [[names.get(f, f) for f in row] for row in rows]
+                files[key] = ("\n".join("\t".join(r) for r in rows) + "\n").encode()
+
+    return apply
+
+
+def truncate_annotation_row(name: str, keep: int) -> Callable[[dict[str, bytes]], None]:
+    """Cut the annotation row of the SNP `name` to its first `keep` fields."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        rows = [ln.split("\t") for ln in files["annot610.txt"].decode().splitlines()]
+        rows = [r[:keep] if r[1] == name else r for r in rows]
+        files["annot610.txt"] = ("\n".join("\t".join(r) for r in rows) + "\n").encode()
+
+    return apply
+
+
+def other_snp_in_report(
+    who: str, name: str, other: str
+) -> Callable[[dict[str, bytes]], None]:
+    """Report `other` (a SNP not in the annotation) in `who`'s FinalReport instead of `name`."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        key = f"{who}.FinalReport.txt"
+        files[key] = files[key].replace(f"\t{name}\t".encode(), f"\t{other}\t".encode())
+
+    return apply
+
+
+def two_samples_per_file(files: dict[str, bytes]) -> None:
+    """Each FinalReport holds two samples, as a project export does: P1 and P2 in the
+    first file, P2 and P1 in the second, C1 and P1 in the third."""
+    rows = {
+        w: files.pop(f"{w}.FinalReport.txt").decode().splitlines()
+        for w in ("P1", "P2", "C1")
+    }
+    head = rows["P1"][:4]
+    for name, pair in (("A", ("P1", "P2")), ("B", ("P2", "P1")), ("C", ("C1", "P1"))):
+        body = rows[pair[0]][4:] + rows[pair[1]][4:]
+        files[f"{name}.FinalReport.txt"] = ("\n".join(head + body) + "\n").encode()
+    files["fam.wsl"] = b"A.FinalReport.txt\nB.FinalReport.txt\nC.FinalReport.txt\n"
+
+
+def drop_report_rows(who: str, names: set[str]) -> Callable[[dict[str, bytes]], None]:
+    """Leave the rows of the SNPs `names` out of `who`'s FinalReport."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        key = f"{who}.FinalReport.txt"
+        lines = files[key].decode().splitlines()
+        keep = [ln for ln in lines if ln.split("\t")[1:2] not in [[n] for n in names]]
+        files[key] = ("\n".join(keep) + "\n").encode()
+
+    return apply
+
+
 def divergence_cases(base: list[Snp]) -> None:
     """Inputs for the `div_*` scenarios, which show r997's side of the register."""
     # Chromosome 2 keeps one selected marker (first and last at once); 3 keeps two.
@@ -364,6 +426,33 @@ def divergence_cases(base: list[Snp]) -> None:
     stem = "div62_stem_with_space"
     write_case(stem, base, tweak=lambda f: f.update({"fam 1.ped": f.pop("fam.ped")}))
     write_case("div65_blank_pedigree_line", base, ped=TRIO + "\n")
+    write_case(
+        "div30_other_snp_in_report",
+        base,
+        tweak=both(
+            other_snp_in_report("P1", "rs3", "rs901"),
+            other_snp_in_report("C1", "rs5", "rs902"),
+        ),
+    )
+    write_case("div46_two_samples_per_file", base, tweak=two_samples_per_file)
+    missing = both(drop_report_rows("P1", {"rs3"}), drop_report_rows("C1", {"rs5"}))
+    write_case("div30_missing_rows", base, tweak=missing)
+    write_case(
+        "div58_array_style_names",
+        base,
+        tweak=rename_snps({"rs5": "exm5", "rs6": "kgp6", "rs7": "1:7000"}),
+    )
+    write_case(
+        "div66_short_annotation_row", base, tweak=truncate_annotation_row("rs12", 8)
+    )
+    long = {
+        "P1": "LongSampleNameA1",
+        "P2": "LongSampleNameA2",
+        "C1": "LongSampleNameA3",
+    }
+    write_case("div71_long_names", base, tweak=rename_people(long))
+    commas = {"C1": "C,1"}
+    write_case("div71_name_with_comma", base, tweak=rename_people(commas))
 
 
 def main() -> None:

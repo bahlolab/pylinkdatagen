@@ -35,6 +35,17 @@ REPRODUCTIONS = (
     "div_38_unknown_sex_het_child",
     "div_38_female_het_child_control",
     "div_62_stem_with_space",
+    "div_30_row_count_only",
+    "div_30_missing_rows_no_option",
+    "div_30_remove_ais",
+    "div_46_two_samples_per_file",
+    "div_51_bestpop_with_prog",
+    "div_51_bestpop_with_pop",
+    "div_58_array_style_names",
+    "div_63_genome_script_x_only",
+    "div_66_short_annotation_row",
+    "div_71_long_names",
+    "div_71_name_with_comma",
     "div_65_blank_pedigree_line",
 )
 """The `div_*` scenarios of `scenarios.toml`; each is pinned in `golden.json`."""
@@ -297,3 +308,163 @@ def test_blank_pedigree_line_stops_the_run() -> None:
     # Assert (entry 65)
     assert "A line has 0 entries instead of 6." in text
     assert exit_status(run) == 25
+
+
+def plink_markers(run: Path) -> list[str]:
+    lines = (run / "out_plink" / "plink.map").read_text().splitlines()
+    return [line.split()[1] for line in lines]
+
+
+def test_equal_row_counts_hide_a_sample_that_lacks_a_snp() -> None:
+    # Arrange: P1 reports rs901 in place of rs3, so it has 50 rows like the others.
+    run = oracle_run_dir("div_30_row_count_only")
+
+    # Act
+    calls = plink_calls(run, "rs3")
+
+    # Assert (entry 30): r997 compares only the row counts, so it raises no complaint
+    # and P1's call at rs3 is missing.
+    assert log(run).count("with rs designations = 50") == 3
+    assert exit_status(run) == 0
+    assert calls == {"P1": "0 0", "P2": "1 1", "C1": "1 1"}
+
+
+def test_unequal_row_counts_stop_the_run_without_remove_ais() -> None:
+    # Arrange: P1 lacks the row of rs3 and C1 the row of rs5.
+    run = oracle_run_dir("div_30_missing_rows_no_option")
+
+    # Act
+    text = log(run)
+
+    # Assert (entry 30)
+    assert "Samples appear to have unequal number of SNPs" in text
+    assert "consider using -removeAIS" in text
+    assert exit_status(run) == 255
+
+
+def test_remove_ais_drops_only_snps_missing_from_the_last_sample() -> None:
+    # Arrange: the same data as the stop above, with -removeAIS.
+    run = oracle_run_dir("div_30_remove_ais")
+
+    # Act
+    markers = plink_markers(run)
+
+    # Assert (entry 30): rs5 is missing from the last sample and goes; rs3 is missing
+    # from the first sample and stays, with a missing call for P1.
+    assert "rs5" not in markers
+    assert "rs3" in markers
+    assert plink_calls(run, "rs3")["P1"] == "0 0"
+    assert "there are now 49 markers remaining" in log(run)
+
+
+def test_file_with_two_samples_is_read_as_one_sample() -> None:
+    # Arrange: file A holds P1 then P2, B holds P2 then P1 and C holds C1 then P1.
+    # Each file has 100 rows, so the row counts agree.
+    run = oracle_run_dir("div_46_two_samples_per_file")
+
+    # Act
+    rs2 = plink_calls(run, "rs2")
+
+    # Assert (entry 46): the second sample of each file overwrites the first. At rs2
+    # P1 is A/G and P2 is A/A in the data, so P1 gets P2's call, and P2 and C1 get P1's.
+    assert log(run).count("line_cnts=100") == 3
+    assert rs2 == {"P1": "1 1", "P2": "1 2", "C1": "1 2"}
+
+
+@pytest.mark.parametrize(
+    ("scenario", "message"),
+    [
+        (
+            "div_51_bestpop_with_prog",
+            "Must define EITHER [ -prog and/or -popHetTest and/or -freq ] OR  [ -bestPopTest ] alone.",
+        ),
+        (
+            "div_51_bestpop_with_pop",
+            "Options -popCol, -pop and -bestPopTest are mutually exclusive",
+        ),
+    ],
+)
+def test_best_pop_test_is_refused_with_other_options(
+    scenario: str, message: str
+) -> None:
+    # Arrange
+    run = oracle_run_dir(scenario)
+
+    # Act
+    text = log(run)
+
+    # Assert (entry 51)
+    assert message in text
+    assert exit_status(run) != 0
+
+
+def test_array_style_snp_names_are_never_read() -> None:
+    # Arrange: rs5, rs6 and rs7 are named exm5, kgp6 and 1:7000 in the annotation
+    # and in every FinalReport.
+    run = oracle_run_dir("div_58_array_style_names")
+
+    # Act
+    ordered = {r[1] for r in table(run, "orderedSNPs.txt") if len(r) > 1}
+    text = log(run)
+
+    # Assert (entry 58)
+    assert not ordered & {"exm5", "kgp6", "1:7000"}
+    assert "Total number of SNPs in the Illumina map annotation file = 50" in text
+    assert text.count("with rs designations = 47") == 3
+
+
+def test_genome_script_runs_merlin_and_minx_when_only_x_has_markers() -> None:
+    # Arrange: `-regions X` leaves only X markers.
+    run = oracle_run_dir("div_63_genome_script_x_only")
+
+    # Act
+    script = (run / "out_merlin" / "genome" / "merlin_genome_fam.in").read_text()
+    chromosomes = {
+        line.split("\t")[0]
+        for line in (run / "out_merlin" / "genome" / "merlin_genome_fam.map")
+        .read_text()
+        .splitlines()[1:]
+    }
+
+    # Assert (entry 63)
+    assert chromosomes == {"X"}
+    assert "merlin -d merlin_autosome_fam.dat" in script
+    assert "minx -d merlin_X_fam.dat" in script
+
+
+def test_annotation_row_with_fewer_fields_is_read_without_a_message() -> None:
+    # Arrange: the row of rs12 stops after the CEU frequency, 8 of 18 fields.
+    run = oracle_run_dir("div_66_short_annotation_row")
+
+    # Act
+    row = next(r for r in table(run, "orderedSNPs.txt") if r[1] == "rs12")
+
+    # Assert (entry 66)
+    assert row[5] == "0.70"
+    assert "rs12" in plink_markers(run)
+    assert exit_status(run) == 0
+    assert "WARNING" not in log(run).split("Opening annotation file")[1][:600]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "ids"),
+    [
+        (
+            "div_71_long_names",
+            ["LongSampleNameA1", "LongSampleNameA2", "LongSampleNameA3"],
+        ),
+        ("div_71_name_with_comma", ["P1", "P2", "C,1"]),
+    ],
+)
+def test_morgan_files_are_written_with_names_morgan_cannot_read(
+    scenario: str, ids: list[str]
+) -> None:
+    # Arrange: three names share their first 15 characters, or one holds a comma.
+    run = oracle_run_dir(scenario)
+
+    # Act
+    rows = (run / "out_morgan" / "morgan_1_fam.ped").read_text().splitlines()[1:]
+
+    # Assert (entry 71): r997 writes the names as they are, with no message, and no family.
+    assert [row.split()[0] for row in rows] == ids
+    assert exit_status(run) == 0

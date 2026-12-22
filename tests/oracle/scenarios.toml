@@ -650,3 +650,80 @@ copy = ["/oracle/edge/div62_stem_with_space/fam 1.ped", "/oracle/edge/div62_stem
 steps = [
   "{ldg} -data i -pedfile \"fam 1.ped\" -whichSamplesList fam.wsl -callDir /oracle/edge/div62_stem_with_space/ -chip 2 -annotDir /oracle/edge/div62_stem_with_space -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
 ]
+
+[[scenario]]
+name = "div_30_row_count_only"
+copy = ["/oracle/edge/div30_other_snp_in_report/fam.ped", "/oracle/edge/div30_other_snp_in_report/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div30_other_snp_in_report/ -chip 2 -annotDir /oracle/edge/div30_other_snp_in_report -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_51_bestpop_with_prog"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -bestPopTest -prog me -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_58_array_style_names"
+copy = ["/oracle/edge/div58_array_style_names/fam.ped", "/oracle/edge/div58_array_style_names/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div58_array_style_names/ -chip 2 -annotDir /oracle/edge/div58_array_style_names -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_63_genome_script_x_only"
+copy = ["/oracle/edge/div37_male_child_control/fam.ped", "/oracle/edge/div37_male_child_control/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div37_male_child_control/ -chip 2 -annotDir /oracle/edge/div37_male_child_control -pop CEU -prog me -regions X -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_66_short_annotation_row"
+copy = ["/oracle/edge/div66_short_annotation_row/fam.ped", "/oracle/edge/div66_short_annotation_row/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div66_short_annotation_row/ -chip 2 -annotDir /oracle/edge/div66_short_annotation_row -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_71_long_names"
+copy = ["/oracle/edge/div71_long_names/fam.ped", "/oracle/edge/div71_long_names/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div71_long_names/ -chip 2 -annotDir /oracle/edge/div71_long_names -pop CEU -prog me,mo -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_30_remove_ais"
+copy = ["/oracle/edge/div30_missing_rows/fam.ped", "/oracle/edge/div30_missing_rows/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div30_missing_rows/ -chip 2 -annotDir /oracle/edge/div30_missing_rows -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -removeAIS -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_30_missing_rows_no_option"
+copy = ["/oracle/edge/div30_missing_rows/fam.ped", "/oracle/edge/div30_missing_rows/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div30_missing_rows/ -chip 2 -annotDir /oracle/edge/div30_missing_rows -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_46_two_samples_per_file"
+copy = ["/oracle/edge/div46_two_samples_per_file/fam.ped", "/oracle/edge/div46_two_samples_per_file/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div46_two_samples_per_file/ -chip 2 -annotDir /oracle/edge/div46_two_samples_per_file -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_51_bestpop_with_pop"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -bestPopTest -pop CEU -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_71_name_with_comma"
+copy = ["/oracle/edge/div71_name_with_comma/fam.ped", "/oracle/edge/div71_name_with_comma/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div71_name_with_comma/ -chip 2 -annotDir /oracle/edge/div71_name_with_comma -pop CEU -prog me,mo -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]

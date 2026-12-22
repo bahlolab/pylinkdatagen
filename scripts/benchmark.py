@@ -948,10 +948,12 @@ def prepare_targets(
         return
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    # The cut comes first, so that no step holds the genome-wide annotation in memory.
+    cut_annotation(annotation, work / CUT_ANNOT, HG19_REGIONS)
     subprocess.run(
         ["uv", "run", str(ROOT / "scripts" / "oracle_vcf.py"), "annot",
-         "--annot", str(annotation), "--pop", "CEU", "--regions", ",".join(HG19_REGIONS),
-         "--out", str(work)],
+         "--annot", str(work / CUT_ANNOT), "--pop", "CEU",
+         "--regions", ",".join(HG19_REGIONS), "--out", str(work)],
         check=True,
     )  # fmt: skip
     if limit is not None:
@@ -964,7 +966,6 @@ def prepare_targets(
         ["tabix", "-f", "-s1", "-b2", "-e2", str(work / "targets.tsv.gz")], check=True
     )
     (work / "rename_chr.txt").write_text("22\tchr22\nX\tchrX\n")
-    cut_annotation(annotation, work / CUT_ANNOT, HG19_REGIONS)
     work.rename(done)
 
 

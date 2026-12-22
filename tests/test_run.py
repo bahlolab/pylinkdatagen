@@ -15,6 +15,7 @@ import pytest
 from builders import vcf_header
 from typer.testing import CliRunner
 
+from pylinkdatagen import qc
 from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import filter_minor_allele, parse_regions
@@ -1730,3 +1731,41 @@ def test_sex_from_x_is_off_by_default(tmp_path: Path) -> None:
     record = json.loads((inputs["out"] / "run.json").read_text())
     assert record["sex_from_x"] is False
     assert record["sex_inferred"] == []
+
+
+SEX_FROM_X_PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 0 2\nF C2 P1 P2 0 2\n"
+"""C1 is a son (one X, no heterozygous X call) and C2 a daughter, both sex 0."""
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_x_sets_unknown_sexes_through_the_whole_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: the 50 X sites are fewer than 500 calls, so lower the limit for the test
+    monkeypatch.setattr(qc, "MIN_X_CALLS", 40)
+    (tmp_path / "on").mkdir()
+    (tmp_path / "off").mkdir()
+    on = make_inputs(tmp_path / "on", pedigree=SEX_FROM_X_PEDIGREE)
+    off = make_inputs(tmp_path / "off", pedigree=SEX_FROM_X_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(on, "--sex-from-x", "--binsize", "0"))
+    plain = CliRunner().invoke(app, run_args(off, "--binsize", "0"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert plain.exit_code == 0, plain.output
+    record = json.loads((on["out"] / "run.json").read_text())
+    sexes = {i["iid"]: i["sex"] for i in record["sex_inferred"]}
+    assert sexes == {"C1": "male", "C2": "female"}
+    assert record["x_masked"] == []
+    assert "Note: --sex-from-x set the sex of F C1 to male (X heterozygosity" in (
+        result.output
+    )
+    assert "Note: --sex-from-x set the sex of F C2 to female" in result.output
+    merlin = next(on["out"].glob("merlin/merlin_1_*.ped")).read_text().splitlines()
+    written = {line.split()[1]: line.split()[4] for line in merlin}
+    assert (written["C1"], written["C2"]) == ("1", "2")
+    unchanged = json.loads((off["out"] / "run.json").read_text())
+    assert unchanged["sex_inferred"] == []
+    assert {m["iid"] for m in unchanged["x_masked"]} == {"C1", "C2"}

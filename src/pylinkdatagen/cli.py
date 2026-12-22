@@ -962,6 +962,13 @@ def run(
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
         )
+    for inferred in result.sex_inferred:
+        typer.echo(
+            f"Note: --sex-from-x set the sex of {inferred.fid} {inferred.iid} to "
+            f"{inferred.sex} (X heterozygosity {inferred.x_het_ratio:.3f} times "
+            "autosomal)",
+            err=True,
+        )
     vcf_report = result.vcf_report
     if vcf_report and (uncovered := vcf_report.uncovered_chromosomes):
         typer.echo(

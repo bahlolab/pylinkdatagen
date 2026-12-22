@@ -74,12 +74,15 @@ def parameter_lines(
 
     The port names an output pedigree file, which r997 does not (divergence 73).
     MORGAN writes the pedigree there in its own order, and stops without the name,
-    when the input lists a child before a parent.
+    when the input lists a child before a parent. `overwrite` lets a second run
+    replace the file, because MORGAN stops on an output file that exists.
     """
     ordered = (
         []
         if r997
-        else [f"output pedigree file '{morgan_name(chrom, stem, ORDERED_PEDIGREE)}'"]
+        else [
+            f"output overwrite pedigree file '{morgan_name(chrom, stem, ORDERED_PEDIGREE)}'"
+        ]
     )
     return [
         f"input pedigree file '{morgan_name(chrom, stem, 'ped')}'",
@@ -270,7 +273,7 @@ def remove_stale_files(
     """Delete the files of an earlier run for each asked chromosome not written."""
     for chrom in data.asked:
         if chrom not in written:
-            for ext in ("par", "ped", "mar"):
+            for ext in ("par", "ped", "mar", ORDERED_PEDIGREE):
                 (directory / morgan_name(chrom, data.stem, ext)).unlink(missing_ok=True)
 
 

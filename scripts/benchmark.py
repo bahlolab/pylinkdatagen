@@ -96,7 +96,7 @@ EXEMPT_BY_ENTRY = {
 def cache_dir() -> Path:
     """The cache folder for downloads, data and oracle outputs."""
     default = Path.home() / ".cache" / "pylinkdatagen"
-    return Path(os.environ.get("PYLINKDATAGEN_CACHE", default))
+    return Path(os.environ.get("PYLINKDATAGEN_CACHE", default)).resolve()
 
 
 @dataclass(frozen=True)
@@ -1052,7 +1052,7 @@ def vcf_suite() -> list[Case]:
             f"missing {manifest}; run `uv run scripts/benchmark.py prepare --suite vcf`"
         )
     prepared = json.loads(manifest.read_text())
-    annotation = Path(prepared["annotation"])
+    annotation = prep / "annot" / CUT_ANNOT
     # A test-mode input gets its own name, so its report cannot pass for the full suite.
     name = "ceu_trio_test_regions" if prepared.get("test_regions") else "ceu_trio_22_X"
     return [
@@ -1178,6 +1178,10 @@ def run_r997_vcf(
         codes.append(done.returncode)
         steps.append(read_time(run / name))
     if not timed:
+        if any(codes):
+            sys.exit(
+                f"the untimed {variant} run failed (exit codes {codes}); see {run}"
+            )
         return None, run
     measure = combine_measures(steps)
     return Measure(

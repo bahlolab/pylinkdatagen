@@ -408,7 +408,7 @@ def fake_prepared(root: Path) -> Path:
     for sample in bench.HG19_SAMPLES:
         with gzip.open(prep / "vcf" / f"{sample}.vcf.gz", "wt") as handle:
             handle.write(f"##fileformat=VCFv4.2\n#CHROM\t{sample}\n")
-    annotation = root / "annotation.tsv.gz"
+    annotation = prep / "annot" / bench.CUT_ANNOT
     annotation.write_text("a\n")
     manifest = {
         "annotation": str(annotation),
@@ -505,7 +505,7 @@ def test_vcf_suite_returns_one_case_from_the_prepared_folder(
     assert [c.name for c in cases] == ["ceu_trio_22_X"]
     assert cases[0].prep == prep
     assert cases[0].calls == prep / "vcf"
-    assert cases[0].source_annot == tmp_path / "annotation.tsv.gz"
+    assert cases[0].source_annot == prep / "annot" / bench.CUT_ANNOT
 
 
 def test_vcf_suite_names_a_test_mode_input(
@@ -596,7 +596,7 @@ def test_input_checksums_read_the_vcf_digests_from_the_manifest(
     # Assert
     assert sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891"
     assert sums["release.tsv.gz (release file, before the cut)"] == "release"
-    assert "annotation.tsv.gz" in sums
+    assert bench.CUT_ANNOT in sums
 
 
 def test_count_output_lines_counts_each_kind_of_line() -> None:

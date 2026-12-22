@@ -839,7 +839,7 @@ def call_windows(
     Each window of `step` bases is read, called and deleted on its own, so the disk
     holds at most `jobs` window BAMs. Each target site is called in the one window that
     holds it, from every read that overlaps it. The window VCFs are joined in contig
-    and position order and then deleted.
+    and position order. `prepare_vcf` deletes them when the sample is finished.
     """
     bam = f"{HG19_BAM_URL}/{sample}/high_coverage_alignment/{HG19_BAM_NAME.format(sample=sample)}"
     work = prep / "bam" / f"{sample}.windows"
@@ -860,8 +860,6 @@ def call_windows(
     parts = [str(f) for f in found if f is not None]
     raw = prep / "vcf" / f"{sample}.raw.vcf"
     subprocess.run(["bcftools", "concat", "-Ov", "-o", str(raw), *parts], check=True)
-    shutil.rmtree(work)
-    index.unlink()
     return raw
 
 
@@ -1028,6 +1026,9 @@ def prepare_vcf(args: argparse.Namespace) -> None:
             continue
         raw = call_windows(sample, prep, lengths, limit=limit)
         finish_sample(sample, prep, raw)
+        # The window calls go only now, so a run that stopped before here reuses them.
+        shutil.rmtree(prep / "bam" / f"{sample}.windows", ignore_errors=True)
+        (prep / "bam" / f"{sample}.source.bai").unlink(missing_ok=True)
     manifest = {
         "test_regions": limit,
         "annotation": str(prep / "annot" / CUT_ANNOT),
@@ -1587,7 +1588,7 @@ def render_report(results: dict) -> str:
         "## Container",
         "",
         f"- Engine: {box['engine_version']}",
-        f"- Image: {box['image']}, {box['image_arch']}, id {box['image_id']}, digest {box['image_digest']}",
+        f"- Image: {box['image']}, {box.get('image_arch', 'unknown')}, id {box['image_id']}, digest {box['image_digest']}",
         f"- Memory limit: {box['memory_limit']}",
         f"- Time to start an empty container: {fmt_range(summarize(start), 1.0, 2)} s. The r997 times above are measured inside the container and do not include it.",
         "",

@@ -1,14 +1,21 @@
 """MERLIN and PLINK writers on a small synthetic family."""
 
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import polars as pl
 import pytest
 from builders import markers_from
 
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
+from pylinkdatagen.options import Program
+from pylinkdatagen.run.output import write_run
+from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
 from pylinkdatagen.writers.common import (
     allele_one_frequency,
     linkage_data,
@@ -31,6 +38,14 @@ from pylinkdatagen.writers.merlin import (
     r997_readme,
     script_stem,
     write_merlin,
+)
+from pylinkdatagen.writers.morgan import (
+    MorganParameters,
+    check_morgan_names,
+    frequency_pair,
+    morgan_parameters,
+    rising_positions,
+    write_morgan,
 )
 from pylinkdatagen.writers.plink import PlinkSamples, write_plink
 
@@ -799,3 +814,202 @@ def test_linkage_data_keeps_wanted_and_asked_chromosomes() -> None:
     # Assert
     assert data.wanted == (1, 2)
     assert data.asked == (2,)
+
+
+@pytest.mark.divergence(6)
+def test_morgan_files_print_four_decimal_frequencies(tmp_path: Path) -> None:
+    # r997 prints 0.25 0.75 and, for a frequency of 0, 0.01 0.99.
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "morgan_1_fam.mar").read_text() == (
+        "map marker positions 0.50 0.50000001 \n\n"
+        "set markers 1 freq 0.2500 0.7500\n"
+        "set markers 2 freq 0.0001 0.9999\n\n\n"
+        "set markers 2 data \n"
+        "1 1 1\t2 2\t\n"
+        "3 1 2\t0 0\t\n"
+    )
+
+
+def test_morgan_r997_mode_prints_two_decimal_frequencies(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data, r997=True)
+
+    # Assert
+    freqs = [
+        line
+        for line in (tmp_path / "morgan_1_fam.mar").read_text().splitlines()
+        if "freq" in line
+    ]
+    assert freqs == ["set markers 1 freq 0.25 0.75", "set markers 2 freq 0.01 0.99"]
+
+
+def test_morgan_pedigree_and_run_files(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1, 2))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "morgan_2_fam.ped").read_text() == (
+        "****************\n1 0 0 1 1 \n2 0 0 2 1 \n3 1 2 1 2 \n"
+    )
+    assert (tmp_path / "runmorgan.sh").read_text() == (
+        "lm_markers morgan_1_fam.par\nlm_markers morgan_2_fam.par\n"
+    )
+    assert (tmp_path / "input.seeds").read_text().count("set sampler seeds") == 3
+
+
+def test_morgan_parameter_file_has_r997_settings_by_default(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    text = (tmp_path / "morgan_1_fam.par").read_text()
+    assert "input pedigree size 3\n" in text
+    assert "set incomplete penetrances 0.05 0.9 0.9\n" in text
+    assert "set trait 1 freqs 0.9999  0.0001\n" in text
+    assert text.endswith(
+        "set L-sampler probability 0.2\n"
+        "set MC iterations 30000\nset burn-in iterations 1000\n"
+    )
+
+
+def test_morgan_parameters_come_from_options(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1,))
+    parameters = morgan_parameters("0.01,0.8,0.8", "0.99,0.01", 500, 50)
+
+    # Act
+    write_morgan(tmp_path, data, parameters)
+
+    # Assert
+    text = (tmp_path / "morgan_1_fam.par").read_text()
+    assert "set incomplete penetrances 0.01 0.8 0.8\n" in text
+    assert "set trait 1 freqs 0.99 0.01\n" in text
+    assert "set MC iterations 500\nset burn-in iterations 50\n" in text
+    assert morgan_parameters() == MorganParameters()
+
+
+@pytest.mark.parametrize(
+    ("penetrances", "freqs"), [("0.1,0.9", None), ("0.1,0.9,2", None), (None, "x,0.1")]
+)
+def test_morgan_parameters_reject_bad_lists(penetrances, freqs) -> None:
+    # Act and assert
+    with pytest.raises(InputError, match="needs"):
+        morgan_parameters(penetrances, freqs)
+
+
+def test_morgan_frequency_pair_sums_to_one() -> None:
+    # Arrange
+    values = [0.00025, 0.00065, 0.3333]
+
+    # Act
+    pairs = [frequency_pair(v, r997=False) for v in values]
+
+    # Assert
+    assert all(Decimal(a) + Decimal(b) == Decimal(1) for a, b in pairs)
+
+
+@pytest.mark.divergence(71)
+def test_morgan_stops_when_an_individual_is_in_two_families(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("fid", ["F", "F", "G"]), pl.Series("iid", ["1", "2", "1"])
+    )
+    data = replace(make_data(), pedigree=pedigree)
+
+    # Act and assert
+    with pytest.raises(InputError, match="individual 1 is in families F and G"):
+        write_morgan(tmp_path / "morgan", data)
+    assert not (tmp_path / "morgan").exists()
+
+
+@pytest.mark.divergence(71)
+def test_write_run_checks_the_morgan_names_before_it_writes(tmp_path: Path) -> None:
+    # Arrange: only the fields that write_run reads before its first write.
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("fid", ["F", "F", "G"]), pl.Series("iid", ["1", "2", "1"])
+    )
+    result = cast(
+        RunResult, SimpleNamespace(linkage=replace(make_data(), pedigree=pedigree))
+    )
+    config = cast(RunConfig, SimpleNamespace(ped=Path("fam.ped")))
+    summary = cast(RunSummary, SimpleNamespace())
+    programs = [Program.MERLIN, Program.PLINK, Program.MORGAN]
+
+    # Act and assert
+    with pytest.raises(InputError, match="individual 1 is in families F and G"):
+        write_run(tmp_path / "out", result, config, summary, programs)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.divergence(64)
+def test_morgan_skips_a_chromosome_without_markers_and_removes_old_files(
+    tmp_path: Path,
+) -> None:
+    # Arrange: regions name X, no X marker is selected, and an old X file exists.
+    data = replace(make_data(rows=(0, 1)), asked=(1, 23))
+    (tmp_path / "morgan_23_fam.par").write_text("old")
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert not list(tmp_path.glob("morgan_23_*"))
+    assert (tmp_path / "runmorgan.sh").read_text() == "lm_markers morgan_1_fam.par\n"
+
+
+def test_morgan_positions_rise_in_port_mode() -> None:
+    # Act
+    rising = rising_positions([0.5, 0.5, 0.504, 0.5041])
+
+    # Assert
+    assert rising == ["0.50", "0.50000001", "0.5040", "0.5041"]
+
+
+@pytest.mark.divergence(71)
+@pytest.mark.parametrize("character", ["'", '"', "#", ","])
+def test_morgan_stops_on_a_character_it_cannot_read_in_a_name(character: str) -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(pl.Series("iid", ["1", f"2{character}", "3"]))
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"individual 2.* has the character"):
+        check_morgan_names(pedigree)
+
+
+@pytest.mark.divergence(71)
+def test_morgan_stops_on_names_that_share_their_first_15_characters() -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("iid", ["abcdefghijklmnoX", "abcdefghijklmnoY", "3"])
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match="abcdefghijklmnoX and abcdefghijklmnoY"):
+        check_morgan_names(pedigree)
+
+
+def test_morgan_accepts_a_long_name_that_stays_unique_after_truncation() -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("iid", ["abcdefghijklmnopqrst", "bcdefghijklmnopqrstu", "3"])
+    )
+
+    # Act
+    check_morgan_names(pedigree)
+
+    # Assert: no error

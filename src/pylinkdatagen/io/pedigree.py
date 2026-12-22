@@ -237,7 +237,7 @@ def check_output_stem(path: Path) -> None:
     """
     if not SAFE_STEM.fullmatch(path.stem):
         raise InputError(
-            f"the pedigree file name {path.name!r} cannot be used: the MERLIN files and "
+            f"the pedigree file name {path.name!r} cannot be used: the MERLIN or MORGAN files and "
             "scripts are built from it, and it may hold only unaccented (ASCII) letters, "
             "digits, '.', '_' and '-'. Rename the file and run again"
         )

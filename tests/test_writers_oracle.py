@@ -46,21 +46,23 @@ from pylinkdatagen.writers.merlin import (
     script_stem,
     write_merlin,
 )
+from pylinkdatagen.writers.morgan import write_morgan
 from pylinkdatagen.writers.plink import write_plink
 
 pytestmark = pytest.mark.oracle
 
 BOTH = ("merlin", "plink")
+WITH_MORGAN = ("merlin", "plink", "morgan")
 WRITER_PROGRAMS = {
     "affy_keep_bin0": BOTH,
-    "affy_all": BOTH,
+    "affy_all": WITH_MORGAN,
     "affy_regions_maf": BOTH,
     "affy_random_seed7_bin05": ("merlin",),
-    "affy_wfhbs": ("merlin",),
+    "affy_wfhbs": ("merlin", "morgan"),
     "affy_wfhbs_union_fams": ("merlin",),
     "affy_wfhbs_inter_fams": ("merlin",),
-    "mps_famA": BOTH,
-    "mps_famM": BOTH,
+    "mps_famA": WITH_MORGAN,
+    "mps_famM": WITH_MORGAN,
     "mps_famM_hapmap3": BOTH,
     "illumina_famA_610": BOTH,
     "illumina_famT_610": BOTH,
@@ -115,6 +117,7 @@ def relative_files(directory: Path) -> list[Path]:
 
 MERLIN_RUNS = [n for n, programs in WRITER_PROGRAMS.items() if "merlin" in programs]
 PLINK_RUNS = [n for n, programs in WRITER_PROGRAMS.items() if "plink" in programs]
+MORGAN_RUNS = [n for n, programs in WRITER_PROGRAMS.items() if "morgan" in programs]
 PROBE_RUNS = [n for n in WRITER_PROGRAMS if n in LOST_GENOTYPES]
 WriterRun = tuple[str, Path, Path]
 """An oracle run's name, its cached directory, and the port's output directory."""
@@ -137,6 +140,8 @@ def written_run(
             write_merlin(out / "out_merlin", data, r997=True)
         if "plink" in programs:
             write_plink(out / "out_plink", data)
+        if "morgan" in programs:
+            write_morgan(out / "out_morgan", data, r997=True)
         _written[name] = (name, run, out)
     return _written[name]
 
@@ -159,6 +164,15 @@ def plink_run(
     return written_run(request.param, tmp_path_factory, oracle_readers)
 
 
+@pytest.fixture(scope="module", params=MORGAN_RUNS)
+def morgan_run(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    oracle_readers: Callable[[str, Path], ReaderRun],
+) -> WriterRun:
+    return written_run(request.param, tmp_path_factory, oracle_readers)
+
+
 @pytest.fixture(scope="module", params=PROBE_RUNS)
 def probe_run(
     request: pytest.FixtureRequest,
@@ -174,6 +188,10 @@ def test_merlin_writer_matches_oracle(merlin_run: WriterRun) -> None:
 
 def test_plink_writer_matches_oracle(plink_run: WriterRun) -> None:
     check_writer(plink_run, "plink")
+
+
+def test_morgan_writer_matches_oracle(morgan_run: WriterRun) -> None:
+    check_writer(morgan_run, "morgan")
 
 
 def check_writer(written: WriterRun, program: str) -> None:

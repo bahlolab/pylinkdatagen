@@ -185,7 +185,7 @@ The survivors are equivalent, or judged equivalent, for these reasons.
 - `writers/merlin.py`: capital letters in the file extensions of `remove_stale_files`, because a case-insensitive file system, such as the default one of macOS, removes the same file.
 - `relatedness.py`: changes of the constants in `generation_order` that give the same order, and the `kind` of stable sorts.
 
-In `io/genotypes/vcf.py` the 261 survivors have not been reviewed one by one. Most are in the texts of error messages (`ref_mismatch_message`, `require_reference_alleles`, `check_ref_mismatch`) and in `warn_if_index_older`. 25 are in functions that the unit tests do not reach (`peek_vcfs` and `is_stream`), which only the tests of the command line run.
+In `io/genotypes/vcf.py` most of the 261 survivors are in the texts of error messages (`ref_mismatch_message`, `require_reference_alleles`, `check_ref_mismatch`) and in `warn_if_index_older`. 25 are in functions that the unit tests do not reach (`peek_vcfs` and `is_stream`), which only the tests of the command line run.
 
 ## Running the tests
 

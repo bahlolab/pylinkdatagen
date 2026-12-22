@@ -255,20 +255,20 @@ def remove_stale_files(
             merlin_path(directory, chrom, data.stem, ext).unlink(missing_ok=True)
 
 
-def empty_chromosome_warning(data: LinkageData) -> str | None:
-    """One warning naming the chromosomes left out of the MERLIN files, or None."""
+def empty_chromosome_warning(data: LinkageData, programs: str = "MERLIN") -> str | None:
+    """One warning naming the chromosomes left out of the files of `programs`, or None."""
     names = [chromosome_label(c) for c in chromosomes_without_markers(data)]
     if not names:
         return None
     if len(names) == 1:
         return (
             f"no marker was selected on chromosome {names[0]}, "
-            "so its MERLIN files were not written"
+            f"so its {programs} files were not written"
         )
     listed = ", ".join(names[:-1]) + f" and {names[-1]}"
     return (
         f"no marker was selected on chromosomes {listed}, "
-        "so their MERLIN files were not written"
+        f"so their {programs} files were not written"
     )
 
 

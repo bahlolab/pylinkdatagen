@@ -45,6 +45,7 @@ class Program(StrEnum):
 
     MERLIN = "merlin"
     PLINK = "plink"
+    MORGAN = "morgan"
 
 
 class WfhbsMode(StrEnum):

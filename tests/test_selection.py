@@ -8,10 +8,13 @@ from pylinkdatagen.chromosomes import OTHER
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import to_markers
 from pylinkdatagen.legacy.drand48 import PerlRand
-from pylinkdatagen.model import AnnotationFormat, Markers
+from pylinkdatagen.model import AnnotationFormat, Genotypes, Markers
 from pylinkdatagen.selection import (
+    best_candidate,
     bin_walk,
     default_min_dist,
+    map_positions,
+    random_candidate,
     select_markers,
     sort_markers,
 )
@@ -438,3 +441,175 @@ def test_random_mode_missing_markers_lists_only_empty_bins():
         "# of Snps chosen from chromosome 1 is 2\n"
         f"Average heterozygosity of chosen snps = {average_het(selection.het)}\n\n"
     ) in text
+
+
+# Tests added to kill mutants found with mutmut (see docs/testing.md).
+
+
+def test_present_lists_chromosome_one() -> None:
+    # Arrange
+    markers = make_markers([("rs1", "1", 1, 0.1, 0.5), ("rs2", "2", 1, 0.1, 0.5)])
+
+    # Act
+    present = sort_markers(markers).present()
+
+    # Assert
+    assert present == {1, 2}
+
+
+def test_sort_keeps_source_rows_and_one_start_per_chromosome() -> None:
+    # Arrange
+    markers = make_markers([("b", "2", 5, 0.1, 0.5), ("a", "1", 9, 0.1, 0.5)])
+
+    # Act
+    ordered = sort_markers(markers)
+
+    # Assert
+    assert ordered.source_rows.tolist() == [1, 0]
+    assert len(ordered.starts) == 24
+    assert ordered.starts[:3].tolist() == [0, 1, 2]
+
+
+def test_missing_position_sorts_as_zero_before_position_one() -> None:
+    # Arrange
+    frame = pl.DataFrame(
+        {
+            "id": ["a", "z"],
+            "chrom": ["1", "1"],
+            "pos": [1, None],
+            "cm": ["0.1", "0.1"],
+            "allele_a": ["A", "A"],
+            "allele_b": ["G", "G"],
+            "CEU": ["0.5", "0.5"],
+        }
+    )
+
+    # Act
+    ordered = sort_markers(to_markers(frame, AnnotationFormat.UNIVERSAL))
+
+    # Assert
+    assert ordered.markers.frame["id"].to_list() == ["z", "a"]
+
+
+def test_bin_walk_rejects_a_zero_bin_size() -> None:
+    # Act and assert
+    with pytest.raises(ValueError, match="bin size must be positive, not 0"):
+        list(bin_walk([0.1], 0, False))
+
+
+def test_bin_walk_closes_a_bin_at_its_upper_edge() -> None:
+    # Act
+    walk = list(bin_walk([0.5, 1.0, 1.5], 1.0, False))
+
+    # Assert
+    assert walk == [(2.0, 0, 1), (3.0, 1, 3)]
+
+
+def test_best_candidate_with_zero_min_dist_ignores_the_previous_position() -> None:
+    # Arrange: both rows lie before the last selection
+    het, cm = [0.5, 0.4], [1.0, 2.0]
+
+    # Act
+    chosen = best_candidate(range(2), het, cm, 3.0, 0.0)
+
+    # Assert
+    assert chosen == 0
+
+
+def test_best_candidate_of_an_empty_bin_is_none() -> None:
+    # Act and assert
+    assert best_candidate(range(0), [], [], 0.0, 0.0) is None
+
+
+def test_best_candidate_accepts_a_marker_exactly_min_dist_away() -> None:
+    # Act
+    chosen = best_candidate(range(1), [0.5], [1.0], 0.5, 0.5)
+
+    # Assert
+    assert chosen == 0
+
+
+def test_random_candidate_accepts_a_marker_exactly_min_dist_away() -> None:
+    # Act
+    chosen = random_candidate(range(1), [1.0], 0.5, 0.5, FixedDraws(0.0))
+
+    # Assert
+    assert chosen == 0
+
+
+def test_missing_map_position_counts_as_zero() -> None:
+    # Arrange
+    markers = make_markers([("rs1", "1", 1, 0.5, 0.5)])
+    frame = markers.frame.with_columns(pl.lit(None, dtype=pl.Float64).alias("cm"))
+
+    # Act
+    cm = map_positions(markers.with_frame(frame))
+
+    # Assert
+    assert cm == [0.0]
+
+
+def test_nan_message_is_exact() -> None:
+    # Arrange
+    markers = make_markers([("rs1", "1", 1, float("nan"), 0.5)])
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"^Genetic map positions must not be NaN\.$"):
+        map_positions(markers)
+
+
+@pytest.mark.parametrize(("binsize", "min_dist"), [(-1.0, 0.0), (1.0, -0.1)])
+def test_negative_bin_size_or_min_dist_is_rejected(
+    binsize: float, min_dist: float
+) -> None:
+    # Arrange
+    ordered = sort_markers(make_markers([("rs1", "1", 1, 0.1, 0.5)]))
+
+    # Act and assert
+    with pytest.raises(
+        InputError, match=r"^bin size and minimum distance must not be negative$"
+    ):
+        select_markers(ordered, "CEU", binsize, min_dist)
+
+
+def test_binsize_zero_selection_records_its_settings() -> None:
+    # Arrange
+    ordered = sort_markers(make_markers([("rs1", "1", 1, 0.1, 0.5)]))
+
+    # Act
+    selection = select_markers(ordered, "CEU", 0, 0.25)
+
+    # Assert
+    assert selection.het.tolist() == [0.5]
+    assert selection.chromosomes == ordered.included
+    assert selection.binsize == 0
+    assert selection.min_dist == 0.25
+    assert selection.random is False
+
+
+def test_empty_selection_has_integer_rows() -> None:
+    # Arrange: the only marker is closer to 0 than min_dist
+    ordered = sort_markers(make_markers([("rs1", "1", 1, 0.1, 0.5)]))
+
+    # Act
+    selection = select_markers(ordered, "CEU", 1.0, 0.5)
+
+    # Assert
+    assert selection.rows.dtype == np.int64
+    assert selection.rows.size == 0
+
+
+def test_ordered_genotypes_follow_the_sorted_marker_order() -> None:
+    # Arrange
+    markers = make_markers([("b", "2", 5, 0.1, 0.5), ("a", "1", 9, 0.1, 0.5)])
+    genotypes = Genotypes(
+        marker_ids=markers.frame["id"],
+        sample_ids=(("F", "s"),),
+        calls=np.array([[2], [0]], dtype=np.int8),
+    )
+
+    # Act
+    ordered = sort_markers(markers).genotypes(genotypes)
+
+    # Assert
+    assert ordered.calls[:, 0].tolist() == [0, 2]

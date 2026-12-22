@@ -6,6 +6,7 @@ The trait is a rare dominant one at every interval midpoint, so only the penetra
 and the disease allele frequency need an analysis-specific setting.
 """
 
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ from pylinkdatagen.writers.common import (
     allele_one_frequency,
     individual_calls,
 )
+from pylinkdatagen.writers.merlin import chromosome_label
 
 SEED_FILE = "input.seeds"
 RUN_SCRIPT = "runmorgan.sh"
@@ -32,6 +34,12 @@ FREQUENCY_FLOOR = 0.0001
 
 # Printed call by code + 1 (missing, AA, AB, BB); each call ends in a tab.
 CALL_TEXT = np.array(["0 0\t", "1 1\t", "1 2\t", "2 2\t"])
+CALL_WIDTH = 4
+# MORGAN 2.9 stops on a line of more than 2000 characters (MAXLINLEN in its
+# Headers/limdefs.h) and reads a new line as a space, so long lines are broken.
+LINE_WIDTH = 1000
+# MORGAN 2.9 reads at most this many markers (MAX_MARK and MAX_LOC in limdefs.h).
+MARKER_LIMIT = 500
 
 
 @dataclass(frozen=True)
@@ -125,15 +133,37 @@ def rising_positions(cm: list[float]) -> list[str]:
     return texts
 
 
+def broken_line(pieces: Sequence[str], width: int = LINE_WIDTH) -> list[str]:
+    """`pieces` joined into lines of at most `width` characters, broken between pieces."""
+    lines: list[str] = []
+    current = ""
+    for piece in pieces:
+        if current and len(current) + len(piece) > width:
+            lines.append(current)
+            current = ""
+        current += piece
+    return [*lines, current]
+
+
+def call_pieces(calls: str) -> list[str]:
+    """One individual's calls of `individual_calls`, one piece for each marker."""
+    return [calls[i : i + CALL_WIDTH] for i in range(0, len(calls), CALL_WIDTH)]
+
+
 def marker_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
-    """The `.mar` file: map, frequencies, then one genotype line per genotyped person."""
+    """The `.mar` file: map, frequencies, then the calls of each genotyped person.
+
+    r997 writes the positions on one line and each person's calls on one line. The
+    port breaks these lines, because MORGAN stops on a long line (divergence 72).
+    """
     rows = data.slot_rows(chrom)
     markers = data.markers[rows]
     freq = allele_one_frequency(markers["freq"].to_numpy(), data.freq_allele)
     cm = markers["cm"].to_list()
     texts = r997_positions(cm) if r997 else rising_positions(cm)
-    positions = "".join(f"{t} " for t in texts)
-    lines = [f"map marker positions {positions}", ""]
+    width = sys.maxsize if r997 else LINE_WIDTH
+    lines = broken_line(["map marker positions ", *(f"{t} " for t in texts)], width)
+    lines.append("")
     for number, p in enumerate(freq, start=1):
         first, second = frequency_pair(float(p), r997)
         lines.append(f"set markers {number} freq {first} {second}")
@@ -142,8 +172,25 @@ def marker_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     genotyped = set(data.genotyped)
     for i, row in enumerate(data.pedigree.rows()):
         if i in genotyped:
-            lines.append(f"{row[1]} {calls[i]}")
+            lines += broken_line([f"{row[1]} ", *call_pieces(calls[i])], width)
     return lines
+
+
+def marker_limit_warning(data: LinkageData) -> str | None:
+    """One warning naming the chromosomes with more markers than MORGAN 2.9 reads."""
+    over = [
+        f"{chromosome_label(c)} ({len(data.slot_rows(c))})"
+        for c in data.chromosomes
+        if len(data.slot_rows(c)) > MARKER_LIMIT
+    ]
+    if not over:
+        return None
+    return (
+        f"MORGAN 2.9 reads at most {MARKER_LIMIT} markers on a chromosome, and more "
+        f"were selected on {', '.join(over)}. Select fewer markers with a larger "
+        "--binsize, or build MORGAN with larger MAX_MARK and MAX_LOC values in its "
+        "Headers/limdefs.h"
+    )
 
 
 def check_unique_names(pedigree: pl.DataFrame) -> None:

@@ -16,6 +16,7 @@ from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
 from pylinkdatagen.options import Program
 from pylinkdatagen.run.output import write_run
 from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
+from pylinkdatagen.writers import morgan
 from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
@@ -39,8 +40,11 @@ from pylinkdatagen.writers.merlin import (
 )
 from pylinkdatagen.writers.morgan import (
     MorganParameters,
+    broken_line,
+    call_pieces,
     check_morgan_names,
     frequency_pair,
+    marker_limit_warning,
     morgan_parameters,
     rising_positions,
     write_morgan,
@@ -871,6 +875,63 @@ def test_morgan_skips_a_chromosome_without_markers_and_removes_old_files(
     # Assert
     assert not list(tmp_path.glob("morgan_23_*"))
     assert (tmp_path / "runmorgan.sh").read_text() == "lm_markers morgan_1_fam.par\n"
+
+
+@pytest.mark.divergence(72)
+def test_morgan_breaks_long_lines_between_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # r997 writes the positions on one line and each person's calls on one line.
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+    monkeypatch.setattr(morgan, "LINE_WIDTH", 26)
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    lines = (tmp_path / "morgan_1_fam.mar").read_text().splitlines()
+    assert lines[:2] == ["map marker positions 0.50 ", "0.50000001 "]
+    assert lines[-2:] == ["1 1 1\t2 2\t", "3 1 2\t0 0\t"]
+
+
+def test_morgan_breaks_the_calls_of_one_person_between_markers() -> None:
+    # Act
+    lines = broken_line(["NA12878 ", *call_pieces("1 1\t1 2\t0 0\t")], width=12)
+
+    # Assert
+    assert lines == ["NA12878 1 1\t", "1 2\t0 0\t"]
+
+
+def test_morgan_r997_mode_keeps_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+    monkeypatch.setattr(morgan, "LINE_WIDTH", 26)
+
+    # Act
+    write_morgan(tmp_path, data, r997=True)
+
+    # Assert
+    lines = (tmp_path / "morgan_1_fam.mar").read_text().splitlines()
+    assert lines[0] == "map marker positions 0.50 0.50 "
+
+
+def test_morgan_warns_above_its_marker_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: chromosome 1 has two selected markers.
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+
+    # Act
+    quiet = marker_limit_warning(data)
+    monkeypatch.setattr(morgan, "MARKER_LIMIT", 1)
+    warning = marker_limit_warning(data)
+
+    # Assert
+    assert quiet is None
+    assert warning is not None
+    assert "at most 1 markers" in warning
+    assert "selected on 1 (2)" in warning
 
 
 def test_morgan_positions_rise_in_port_mode() -> None:

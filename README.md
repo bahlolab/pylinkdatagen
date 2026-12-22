@@ -19,7 +19,7 @@ To try the tool without installing it, run it once with `uvx`:
 uvx --from "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0" linkdatagen --help
 ```
 
-The [tutorial](docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.
+The [tutorial](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/tutorial.md) explains how to build MERLIN, and runs an example of producing a LOD plot on a simulated family.
 
 ## Quick start
 
@@ -34,7 +34,7 @@ linkdatagen run \
   --out run_family
 ```
 
-The run writes QC reports and the input files for MERLIN and PLINK to the `--out` folder. The [tutorial](docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](docs/wgs.md) covers the calling routes and the filters. [PLINK data](docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](docs/finalreport.md) covers array data that come as FinalReports.
+The run writes QC reports and the input files for MERLIN and PLINK to the `--out` folder. The [tutorial](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/tutorial.md) walks through a complete example and the MERLIN step. [Linkage from whole-genome sequencing](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/wgs.md) covers the calling routes and the filters. [PLINK data](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/plink.md) covers array data that come as PLINK files. [Linkage from Illumina FinalReports](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/finalreport.md) covers array data that come as FinalReports.
 
 ## Development
 
@@ -45,11 +45,11 @@ uv run pytest
 uv run linkdatagen --help
 ```
 
-Compatibility with the Perl tool is tested against a containerised copy of it running on public test data. See [docs/testing.md](docs/testing.md).
+Compatibility with the Perl tool is tested against a containerised copy of it running on public test data. See [docs/testing.md](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/testing.md).
 
 ## Credits
 
-LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself. [docs/credits.md](docs/credits.md) says how.
+LINKDATAGEN was written by Melanie Bahlo, Catherine Bromhead and colleagues at WEHI. If you use pylinkdatagen, please also cite the original papers below. Every intentional difference from the Perl is listed in [docs/divergences.md](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/divergences.md). The port is being written with the help of an AI coding assistant and checked against the Perl itself. [docs/credits.md](https://github.com/bahlolab/pylinkdatagen/blob/main/docs/credits.md) says how.
 
 ## References
 

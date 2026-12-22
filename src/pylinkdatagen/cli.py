@@ -2,6 +2,7 @@
 
 import math
 import warnings
+import zlib
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -443,6 +444,87 @@ def annot_fetch(
     typer.echo(out)
 
 
+check_app = typer.Typer(
+    no_args_is_help=True,
+    help="Check an input file with the reader of `run`. No output is written.",
+)
+app.add_typer(check_app, name="check")
+
+
+@check_app.command("ped")
+def check_ped(
+    path: Annotated[Path, typer.Argument(metavar="PED", help="Pedigree file.")],
+) -> None:
+    """Check a pedigree and print its counts, or the first error."""
+    from pylinkdatagen.check.output import pedigree_lines
+    from pylinkdatagen.check.pipeline import check_pedigree
+    from pylinkdatagen.errors import InputError
+
+    try:
+        summary = check_pedigree(path)
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
+        raise typer.BadParameter(str(error), param_hint="PED") from error
+    typer.echo("\n".join(pedigree_lines(path, summary)))
+
+
+@check_app.command("annot")
+def check_annot(
+    path: Annotated[
+        Path, typer.Argument(metavar="ANNOT", help="Annotation file of any format.")
+    ],
+    pop: Annotated[
+        str | None,
+        typer.Option(
+            help="Population to prepare the annotation for, as `run --pop` does. "
+            "Without it the file is only read and described."
+        ),
+    ] = None,
+) -> None:
+    """Describe an annotation, and with --pop apply the checks of a run."""
+    from pylinkdatagen.check.output import annotation_lines
+    from pylinkdatagen.check.pipeline import check_annotation
+    from pylinkdatagen.errors import InputError
+
+    try:
+        summary = check_annotation(path, pop)
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
+        raise typer.BadParameter(str(error), param_hint="ANNOT") from error
+    typer.echo("\n".join(annotation_lines(path, summary)))
+
+
+@check_app.command("geno")
+def check_geno(
+    vcf: Annotated[
+        list[Path] | None,
+        typer.Option("--vcf", help="VCF, BCF or gVCF file. Repeat for more files."),
+    ] = None,
+    finalreport: Annotated[
+        str | None,
+        typer.Option(
+            "--finalreport",
+            help="Illumina FinalReports: a folder, a file or a file-name prefix.",
+        ),
+    ] = None,
+) -> None:
+    """Check genotype files and list the samples in them."""
+    from pylinkdatagen.check.output import final_report_lines, vcf_lines
+    from pylinkdatagen.check.pipeline import check_final_reports, check_vcfs
+    from pylinkdatagen.errors import InputError
+
+    require_one_genotype_input(vcf, finalreport)
+    try:
+        if vcf:
+            lines = vcf_lines(check_vcfs(vcf))
+        else:
+            assert finalreport is not None
+            lines = final_report_lines(check_final_reports(finalreport))
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
+        raise typer.BadParameter(
+            str(error), param_hint="--vcf" if vcf else "--finalreport"
+        ) from error
+    typer.echo("\n".join(lines))
+
+
 def show_version(value: bool) -> None:
     """Print the package version and exit."""
     if value:
@@ -848,6 +930,16 @@ def run(
             "has no such option."
         ),
     ] = False,
+    sex_from_x: Annotated[
+        bool,
+        typer.Option(
+            help="Set the sex of each genotyped individual recorded as unknown (0) from the "
+            "X-to-autosome heterozygosity ratio of the absolute sex check, when the ratio "
+            "is clearly male or female and there are enough calls. An ambiguous ratio "
+            "or too few calls leave the sex unknown. The inferred sex goes to every "
+            "output. r997 has no such option."
+        ),
+    ] = False,
     morgan_penetrances: Annotated[
         str | None,
         typer.Option(
@@ -992,6 +1084,7 @@ def run(
         best_pop_test=best_pop_test,
         founder_frequencies=freq,
         sex_specific_map=sex_specific_map,
+        sex_from_x=sex_from_x,
         morgan=morgan,
     )
     programs = parse_programs(prog)
@@ -1005,6 +1098,13 @@ def run(
             config,
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
+        )
+    for inferred in result.sex_inferred:
+        typer.echo(
+            f"Note: --sex-from-x set the sex of {inferred.fid} {inferred.iid} to "
+            f"{inferred.sex} (X heterozygosity {inferred.x_het_ratio:.3f} times "
+            "autosomal)",
+            err=True,
         )
     vcf_report = result.vcf_report
     if vcf_report and (uncovered := vcf_report.uncovered_chromosomes):

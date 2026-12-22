@@ -1744,3 +1744,30 @@ def test_morgan_options_need_morgan_in_prog(tmp_path: Path) -> None:
     # Assert
     assert result.exit_code == 2
     assert "--prog includes morgan" in result.output
+
+
+@pytest.mark.divergence(71)
+@pytest.mark.parametrize(
+    ("pedigree", "message"),
+    [
+        (PEDIGREE + "G P1 0 0 1 1\n", "individual P1 is in families F and G"),
+        (PEDIGREE.replace("C2", "C#2"), "character # in its name"),
+        (
+            PEDIGREE + "F LONGNAME_NUMBER_ONE 0 0 1 1\nF LONGNAME_NUMBER_TWO 0 0 1 1\n",
+            "same first 15 characters",
+        ),
+    ],
+)
+def test_a_morgan_run_stops_on_bad_names_before_writing_anything(
+    tmp_path: Path, pedigree: str, message: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--prog", "morgan"))
+
+    # Assert
+    assert result.exit_code != 0
+    assert message in " ".join(result.output.split())
+    assert not inputs["out"].exists() or not list(inputs["out"].iterdir())

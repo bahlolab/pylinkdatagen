@@ -883,20 +883,26 @@ def run(
         VcfFilters,
         unique_files,
     )
-    from pylinkdatagen.io.pedigree import check_output_stem, read_sample_names
+    from pylinkdatagen.io.pedigree import (
+        check_output_stem,
+        read_pedigree,
+        read_sample_names,
+    )
     from pylinkdatagen.population_fit import fit_warning
     from pylinkdatagen.run.complexity import bit_warnings
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
     from pylinkdatagen.writers.merlin import empty_chromosome_warning
-    from pylinkdatagen.writers.morgan import morgan_parameters
+    from pylinkdatagen.writers.morgan import check_morgan_names, morgan_parameters
 
     require_one_genotype_input(vcf, finalreport)
     try:
         asked_programs = parse_programs(prog)
         if Program.MERLIN in asked_programs or Program.MORGAN in asked_programs:
             check_output_stem(ped)
+        if Program.MORGAN in asked_programs:
+            check_morgan_names(read_pedigree(ped))
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--ped") from error
     morgan_options_unset = all(

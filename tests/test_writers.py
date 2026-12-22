@@ -34,6 +34,7 @@ from pylinkdatagen.writers.merlin import (
 )
 from pylinkdatagen.writers.morgan import (
     MorganParameters,
+    check_morgan_names,
     frequency_pair,
     morgan_parameters,
     rising_positions,
@@ -854,3 +855,38 @@ def test_morgan_positions_rise_in_port_mode() -> None:
 
     # Assert
     assert rising == ["0.50", "0.50000001", "0.5040", "0.5041"]
+
+
+@pytest.mark.divergence(71)
+@pytest.mark.parametrize("character", ["'", '"', "#", ","])
+def test_morgan_stops_on_a_character_it_cannot_read_in_a_name(character: str) -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(pl.Series("iid", ["1", f"2{character}", "3"]))
+
+    # Act and assert
+    with pytest.raises(InputError, match=r"individual 2.* has the character"):
+        check_morgan_names(pedigree)
+
+
+@pytest.mark.divergence(71)
+def test_morgan_stops_on_names_that_share_their_first_15_characters() -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("iid", ["abcdefghijklmnoX", "abcdefghijklmnoY", "3"])
+    )
+
+    # Act and assert
+    with pytest.raises(InputError, match="abcdefghijklmnoX and abcdefghijklmnoY"):
+        check_morgan_names(pedigree)
+
+
+def test_morgan_accepts_a_long_name_that_stays_unique_after_truncation() -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("iid", ["abcdefghijklmnopqrst", "bcdefghijklmnopqrstu", "3"])
+    )
+
+    # Act
+    check_morgan_names(pedigree)
+
+    # Assert: no error

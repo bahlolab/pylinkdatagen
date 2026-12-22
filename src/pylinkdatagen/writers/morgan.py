@@ -159,6 +159,43 @@ def check_unique_names(pedigree: pl.DataFrame) -> None:
             )
 
 
+MAX_NAME_LENGTH = 15
+BAD_NAME_CHARACTERS = "'\"#,"
+
+
+def check_name_characters(pedigree: pl.DataFrame) -> None:
+    """Stop on an IID with a character that MORGAN cannot read in a name."""
+    for iid in pedigree["iid"]:
+        for character in BAD_NAME_CHARACTERS:
+            if character in iid:
+                raise InputError(
+                    f"individual {iid} has the character {character} in its name, "
+                    "which MORGAN cannot read. Rename the individual in the pedigree "
+                    "file, or leave out --prog morgan"
+                )
+
+
+def check_truncated_names(pedigree: pl.DataFrame) -> None:
+    """Stop if two IIDs share their first 15 characters, which MORGAN keeps."""
+    seen: dict[str, str] = {}
+    for iid in dict.fromkeys(pedigree["iid"]):
+        first = seen.setdefault(iid[:MAX_NAME_LENGTH], iid)
+        if first != iid:
+            raise InputError(
+                f"individuals {first} and {iid} have the same first "
+                f"{MAX_NAME_LENGTH} characters, and MORGAN keeps only those. Give "
+                "them names that differ within the first "
+                f"{MAX_NAME_LENGTH} characters, or leave out --prog morgan"
+            )
+
+
+def check_morgan_names(pedigree: pl.DataFrame) -> None:
+    """Every check of the names that the MORGAN files use."""
+    check_unique_names(pedigree)
+    check_name_characters(pedigree)
+    check_truncated_names(pedigree)
+
+
 def chromosomes_with_markers(data: LinkageData) -> tuple[int, ...]:
     return tuple(c for c in data.chromosomes if len(data.slot_rows(c)))
 
@@ -184,7 +221,7 @@ def write_morgan(
     With `r997`, frequencies print as r997 does (divergence 6).
     """
     parameters = parameters or MorganParameters()
-    check_unique_names(data.pedigree)
+    check_morgan_names(data.pedigree)
     directory.mkdir(parents=True, exist_ok=True)
     written = data.chromosomes if r997 else chromosomes_with_markers(data)
     if not r997:

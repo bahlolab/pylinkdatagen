@@ -38,9 +38,11 @@ jobs:
     env:
       NO_MKDOCS_2_WARNING: "1"
     steps:
-      # For a release, the checkout is the commit of its tag.
+      # For a release, this is the tag as it is now, so a rerun after the tag moved
+      # builds the new commit. A run started by hand builds the chosen branch or tag.
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Build the site from the locked docs dependencies

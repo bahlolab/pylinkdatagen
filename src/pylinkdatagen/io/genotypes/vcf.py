@@ -367,9 +367,15 @@ def flag_unusable(
     matrix: CallMatrix, rows: np.ndarray, out: np.ndarray, flagged: np.ndarray
 ) -> int:
     """Mark the flagged samples' calls at `rows` unusable; return how many are new."""
-    cells = cells_of(rows, out)
+    return flag_cells_unusable(matrix, cells_of(rows, out), flagged[None, :])
+
+
+def flag_cells_unusable(
+    matrix: CallMatrix, cells: tuple[np.ndarray, np.ndarray], flagged: np.ndarray
+) -> int:
+    """Mark the flagged calls among `cells` unusable; return how many are new."""
     before = matrix.unusable[cells]
-    new = flagged[None, :] & ~before
+    new = flagged & ~before
     matrix.unusable[cells] = before | new
     return int(new.sum())
 
@@ -481,21 +487,35 @@ PASSES_ANY = np.iinfo(np.int32).max
 # Most calls held before a batch is written, and most array cells it may hold.
 BATCH_RECORDS = 4_096
 BATCH_CELLS = 2_000_000
+# The `alt_index` of a held record with no ALT: its usable calls are 0/0.
+REF_ONLY_INDEX = 0
+
+
+def plain_kind(variant: Variant, ref: str, alts: list[str]) -> RecordKind | None:
+    """A plain record's kind, else None.
+
+    A plain record only calls the site at its POS: it is SNP-style with no symbolic
+    ALT (`SITE`), or a one-base record with no ALT (`BLOCK`, see
+    `is_single_base_ref_record`).
+    """
+    if len(ref) != 1:
+        return None
+    match classify_record(ref, alts):
+        case RecordKind.SITE if not any(alt.startswith("<") for alt in alts):
+            return RecordKind.SITE
+        case RecordKind.BLOCK if is_single_base_ref_record(variant):
+            return RecordKind.BLOCK
+        case _:
+            return None
 
 
 def plain_site(variant: Variant, sites: SiteIndex) -> int | None:
-    """Index of the one annotation site at a plain SNP-style record's POS, else None.
+    """Index of the one annotation site at a plain record's POS, else None.
 
-    A plain record has a one-base REF, no symbolic ALT and a passing FILTER, so it
-    only calls the site at its POS. `NO_SITE` means no annotation site is there.
+    `NO_SITE` means no annotation site is there.
     """
-    ref, alts = variant.REF, variant.ALT
-    if len(ref) != 1 or any(alt.startswith("<") for alt in alts):
-        return None
-    if classify_record(ref, alts) is not RecordKind.SITE:
-        return None
     pos = variant.POS
-    lo = int(np.searchsorted(sites.pos, pos, side="left"))
+    lo = int(sites.pos.searchsorted(pos, side="left"))
     if lo == sites.pos.size or sites.pos[lo] != pos:
         return NO_SITE
     if lo + 1 < sites.pos.size and sites.pos[lo + 1] == pos:
@@ -505,10 +525,12 @@ def plain_site(variant: Variant, sites: SiteIndex) -> int | None:
 
 @dataclass
 class SiteBatch:
-    """Plain SNP-style calls held back so one set of array operations writes them all.
+    """Calls of plain records held back so one set of array operations writes them all.
 
     The records held call distinct annotation sites, so writing them together gives
-    the same matrix as writing them one by one. Any other record is read with
+    the same matrix as writing them one by one. A SNP-style record is written as
+    `site_calls` writes it, and a one-base record with no ALT as `ref_only_calls`
+    writes it after a REF match. Any other record is read with
     `read_record` after `flush`, which keeps the file's order.
     """
 
@@ -543,16 +565,21 @@ class SiteBatch:
     def take(self, variant: Variant, sites: SiteIndex) -> bool:
         """Hold a plain record's calls, or note it needs none; False for any other record."""
         self.rejected = None
+        ref, alts = variant.REF, variant.ALT
+        kind = plain_kind(variant, ref, alts)
+        if kind is None:
+            return False
         i = plain_site(variant, sites)
         if i is None or not record_passes(variant, self.filters):
             return False
         if i == NO_SITE:
             return True
         row = int(sites.row[i])
-        alts = [alt.upper() for alt in variant.ALT]
+        ref_only = kind is RecordKind.BLOCK
+        alts = [alt.upper() for alt in alts]
         if (
-            variant.REF.upper() != sites.ref[i]
-            or sites.alt[i] not in alts
+            ref.upper() != sites.ref[i]
+            or not (ref_only or sites.alt[i] in alts)
             or row in self.held
         ):
             return False
@@ -560,7 +587,8 @@ class SiteBatch:
         if genotypes.shape[1] != 3:
             self.rejected = genotypes
             return False
-        self.hold(row, alts.index(sites.alt[i]) + 1, genotypes, variant)
+        alt_index = REF_ONLY_INDEX if ref_only else alts.index(sites.alt[i]) + 1
+        self.hold(row, alt_index, genotypes, variant)
         return True
 
     def hold(
@@ -588,32 +616,50 @@ class SiteBatch:
             keep &= np.stack(self.qualities)[:, self.columns] >= self.filters.min_gq
         return keep
 
-    def calls(self, passing: np.ndarray) -> np.ndarray:
-        """ALT copies per held record and sample, missing where unusable or failing."""
+    def alleles(self) -> tuple[np.ndarray, np.ndarray]:
+        """First and second allele per held record and sample; a haploid call twice."""
         pair = np.stack(self.genotypes)[:, self.columns, :2]
         first = pair[..., 0]
         second = np.where(pair[..., 1] == HAPLOID_PAD, first, pair[..., 1])
+        return first, second
+
+    def calls(
+        self, first: np.ndarray, second: np.ndarray, passing: np.ndarray
+    ) -> np.ndarray:
+        """ALT copies per held record and sample, missing where unusable or failing.
+
+        A record with no ALT (`REF_ONLY_INDEX`) has 0 copies where both alleles are REF.
+        """
         wanted = np.asarray(self.alt_index)[:, None]
-        hits = (first == wanted).astype(np.int8) + (second == wanted)
+        hits = ((first == wanted).astype(np.int8) + (second == wanted)) * (wanted > 0)
         usable = ((first == 0) | (first == wanted)) & (
             (second == 0) | (second == wanted)
         )
         return missing_unless(usable & passing, hits)
 
     def flush(self) -> None:
-        """Write the held calls into the matrix, as `site_calls` does for each record."""
+        """Write the held calls into the matrix, as `site_calls` and `ref_only_calls` do."""
         if not self.rows:
             return
         matrix, report = self.matrix, self.matrix.report
+        ref_only = (np.asarray(self.alt_index) == REF_ONLY_INDEX)[:, None]
+        first, second = self.alleles()
         passing = self.passing()
-        calls = self.calls(passing)
+        calls = self.calls(first, second, passing)
         cells = cells_of(np.asarray(self.rows), self.out)
-        matrix.alt[cells] = calls
+        other_allele = ref_only & ((first > 0) | (second > 0))
+        report.other_allele_calls += flag_cells_unusable(matrix, cells, other_allele)
+        # A record with no ALT keeps the calls a SNP-style record stored there.
+        keep_stored = ref_only & matrix.snp_stored[cells]
+        matrix.alt[cells] = np.where(keep_stored, matrix.alt[cells], calls)
         claim_calls(matrix, cells)
         matrix.seen[cells] = True
-        matrix.snp_stored[cells] = True
-        report.failed_calls += int((~passing).sum())
-        report.sites_called += len(self.rows)
+        matrix.snp_stored[cells] |= ~ref_only
+        n_ref_only = int(ref_only.sum())
+        report.failed_calls += int((~passing & ~ref_only).sum())
+        report.sites_called += len(self.rows) - n_ref_only
+        report.ref_only_matched += n_ref_only
+        report.block_sites += n_ref_only
         self.rows, self.alt_index, self.held = [], [], set()
         self.genotypes, self.depths, self.qualities = [], [], []
 

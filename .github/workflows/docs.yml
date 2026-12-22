@@ -8,6 +8,10 @@ name: Docs
 # A person can also start the workflow by hand on the Actions page. It then builds the
 # docs of the chosen branch or tag.
 #
+# The workflow does not compare versions. If a fix release of an older version is
+# published after a newer release, the site shows the older docs. To put the newest
+# docs back, start the workflow by hand on the tag of the newest release.
+#
 # Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
 # the `github-pages` environment needs a deployment rule that allows `v*` tags.
 on:

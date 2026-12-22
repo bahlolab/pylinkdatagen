@@ -216,8 +216,159 @@ def duplicate_annot_row(files: dict[str, bytes]) -> None:
     files["annot610.txt"] = ("\n".join(lines) + "\n").encode()
 
 
+def set_field(name: str, column: int, value: str) -> Callable[[dict[str, bytes]], None]:
+    """Set one field (0-based column) of the annotation row of the SNP `name`."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        rows = [
+            line.split("\t") for line in files["annot610.txt"].decode().splitlines()
+        ]
+        for row in rows:
+            if row[1] == name:
+                row[column] = value
+        files["annot610.txt"] = ("\n".join("\t".join(r) for r in rows) + "\n").encode()
+
+    return apply
+
+
+def set_calls(
+    name: str, alleles: dict[str, tuple[str, str]]
+) -> Callable[[dict[str, bytes]], None]:
+    """Set the two alleles that each sample reports at the SNP `name`."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        for who, (x, y) in alleles.items():
+            key = f"{who}.FinalReport.txt"
+            lines = files[key].decode().splitlines()
+            files[key] = (
+                "\n".join(
+                    f"{who}\t{name}\t{x}\t{y}" if ln.split("\t")[1:2] == [name] else ln
+                    for ln in lines
+                )
+                + "\n"
+            ).encode()
+
+    return apply
+
+
+def both(
+    *steps: Callable[[dict[str, bytes]], None],
+) -> Callable[[dict[str, bytes]], None]:
+    def apply(files: dict[str, bytes]) -> None:
+        for step in steps:
+            step(files)
+
+    return apply
+
+
+def x_genotypes(
+    rows: list[Snp], spec: dict[str, str]
+) -> Callable[[dict[str, bytes]], None]:
+    """Give each person in `spec` one genotype (AA, AB or BB) at every X SNP.
+
+    A is the first and B the second allele of the SNP's pair. Other SNPs keep the
+    trio calls (P1's for anyone who is not P1, P2 or C1).
+    """
+
+    def apply(files: dict[str, bytes]) -> None:
+        trio = trio_calls(rows)
+        for who, pattern in spec.items():
+            calls = list(trio.get(who, trio["P1"]))
+            for i, s in enumerate(rows):
+                if s.chrom == "X":
+                    pair = PAIRS[s.kind]
+                    calls[i] = (
+                        pair["AB".index(pattern[0])],
+                        pair["AB".index(pattern[1])],
+                    )
+            files[f"{who}.FinalReport.txt"] = final_report(who, rows, calls).encode()
+
+    return apply
+
+
+def rename_people(names: dict[str, str]) -> Callable[[dict[str, bytes]], None]:
+    """Rename people in the pedigree, the sample list and the FinalReport file names."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        for old, new in names.items():
+            for key in [k for k in files if k.startswith(old + ".")]:
+                files[new + key.removeprefix(old)] = files.pop(key)
+            files["fam.ped"] = files["fam.ped"].replace(
+                f"\t{old}\t".encode(), f"\t{new}\t".encode()
+            )
+            files["fam.wsl"] = files["fam.wsl"].replace(old.encode(), new.encode())
+
+    return apply
+
+
+def all_males(rows: list[Snp], het: str) -> Callable[[dict[str, bytes]], None]:
+    """Six unrelated genotyped males M1 to M6; M1 is heterozygous at every X SNP."""
+
+    def apply(files: dict[str, bytes]) -> None:
+        files["fam.ped"] = "".join(
+            f"F{i}\tM{i}\t0\t0\t1\t1\n" for i in range(1, 7)
+        ).encode()
+        files["fam.wsl"] = "".join(
+            f"M{i}.FinalReport.txt\n" for i in range(1, 7)
+        ).encode()
+        for key in [k for k in files if k.endswith(".FinalReport.txt")]:
+            del files[key]
+        spec = {f"M{i}": "AA" for i in range(2, 7)} | {"M1": het}
+        x_genotypes(rows, spec)(files)
+
+    return apply
+
+
+def divergence_cases(base: list[Snp]) -> None:
+    """Inputs for the `div_*` scenarios, which show r997's side of the register."""
+    # Chromosome 2 keeps one selected marker (first and last at once); 3 keeps two.
+    ends = snps({"1": 30, "2": 2, "3": 4})
+    write_case("div05_one_selected_marker", ends)
+    header = "Family\tID\tFather\tMother\tSex\tAffected2\n"
+    write_case("div19_header_with_digit", base, ped=header + TRIO)
+    write_case("div31_frequency_out_of_range", base, tweak=set_field("rs5", 7, "1.50"))
+    # rs5 is A/G. At rs6 only P1 reports alleles of the control type A/C; P2 and C1 report G.
+    calls = set_calls("rs6", {"P1": ("A", "C"), "P2": ("G", "G"), "C1": ("A", "G")})
+    write_case(
+        "div32_snp_type_control", base, tweak=both(calls, set_field("rs6", 6, "A/C"))
+    )
+    write_case(
+        "div32_unparsable_snp_type", base, tweak=both(calls, set_field("rs6", 6, "N/A"))
+    )
+    x_rows = snps({"1": 30, "X": 40})
+    for name, sex, child in (
+        ("div37_unknown_sex_child", "0", "AA"),
+        ("div37_male_child_control", "1", "AA"),
+        ("div38_unknown_sex_het_child", "0", "AB"),
+        ("div38_female_het_child_control", "2", "AB"),
+    ):
+        ped = f"F\tP1\t0\t0\t1\t1\nF\tP2\t0\t0\t2\t1\nF\tC1\tP1\tP2\t{sex}\t2\n"
+        spec = {"P1": "BB", "P2": "AA", "C1": child}
+        write_case(name, x_rows, ped=ped, tweak=x_genotypes(x_rows, spec))
+    write_case("div16_sex_check_stop", x_rows, tweak=all_males(x_rows, "AB"))
+    write_case("div16_sex_check_control", x_rows, tweak=all_males(x_rows, "AA"))
+    write_case("div33_crlf_sample_list", base, tweak=crlf("fam.wsl"))
+    parents = (
+        "F\tP1\t0\t0\t1\t1\nF\tP2\t0\t0\t2\t1\nF\tC1\tP1\t0\t1\t2\nF\tP1\t0\t0\t1\t1\n"
+    )
+    write_case(
+        "div34_two_pedigree_errors",
+        base,
+        ped=parents,
+        tweak=lambda files: files.update(
+            {
+                "fam.wsl": b"P1.FinalReport.txt\nP2.FinalReport.txt\nC1.FinalReport.txt\n0\n"
+            }
+        ),
+    )
+    stem = "div62_stem_with_space"
+    write_case(stem, base, tweak=lambda f: f.update({"fam 1.ped": f.pop("fam.ped")}))
+    write_case("div65_blank_pedigree_line", base, ped=TRIO + "\n")
+
+
 def main() -> None:
     base = snps({"1": 30, "2": 20})
+    divergence_cases(base)
     write_case("base", base)
     write_case("one_sample", base, ped="F\tP1\t0\t0\t1\t1\n", typed=("P1",))
     write_case("no_typed_parents", base, typed=("C1",))

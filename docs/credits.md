@@ -55,7 +55,7 @@ The table below is written by `scripts/validation_report.py` from the scenario l
 
 <!-- validation-table:begin (written by scripts/validation_report.py) -->
 
-The oracle runs 57 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
+The oracle runs 76 scenarios on public data. The output file counts come from `tests/oracle/golden.json`, which holds the output checksums of the `r997-tiebreak` runs. Each oracle test compares the port with that run, and CI checks that a fresh Perl run still matches the golden file.
 
 | Scenario | Data | Options | Output files | Stages compared | Result |
 | --- | --- | --- | --- | --- | --- |
@@ -116,6 +116,25 @@ The oracle runs 57 scenarios on public data. The output file counts come from `t
 | `edge_no_typed_parents` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
 | `edge_one_sample` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
 | `edge_one_snp_chrom` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 36 | edge-case outputs | Compared stage by stage, apart from documented divergences |
+| `div_01_mindist0` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-minDist 0` | 16 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_05_one_selected_marker` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 41 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_13_pedigree_path` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 17 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_18_calldir_no_slash` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_19_header_with_digit` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 2 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_31_frequency_out_of_range` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_32_unparsable_snp_type` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-binsize 0.05` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_32_snp_type_control` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs`, `-binsize 0.05` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_15_fastphase_regions` | Illumina, chip 2 | `-pop CEU`, `-prog me,fp`, `-regions 1`, `-MendelErrors removeSNPs` | 53 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_16_sex_check_stop` | Illumina, chip 2 | `-pop CEU`, `-prog me`, `-MendelErrors removeSNPs` | 9 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_16_sex_check_control` | Illumina, chip 2 | `-pop CEU`, `-prog me`, `-MendelErrors removeSNPs` | 35 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_33_crlf_sample_list` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 5 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_34_two_pedigree_errors` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 2 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_37_unknown_sex_child` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 32 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_37_male_child_control` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_38_unknown_sex_het_child` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_38_female_het_child_control` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_65_blank_pedigree_line` | Illumina, chip 2 | `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 2 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
+| `div_62_stem_with_space` | Illumina, chip 2 | `1.ped"`, `-pop CEU`, `-prog me,pl`, `-MendelErrors removeSNPs` | 37 | r997 side of register entries (port not run) | Shows what the register says r997 does; the port is not run |
 
 Pinned Perl versions:
 

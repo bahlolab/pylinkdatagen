@@ -75,6 +75,11 @@ SCENARIO_LISTS = {
         "test_edge_cases_oracle.py",
         ("STOP_SCENARIOS",),
     ),
+    "r997 side of register entries (port not run)": (
+        "test_divergence_reproductions_oracle.py",
+        "test_divergence_reproductions_oracle.py",
+        ("REPRODUCTIONS",),
+    ),
     "`run --finalreport`": (
         "test_finalreport_oracle.py",
         "test_finalreport_oracle.py",
@@ -307,6 +312,8 @@ def result_for(name: str, stages: list[str]) -> str:
     """What the repository proves for a scenario, no more than its tests check."""
     if not stages:
         return "Perl output pinned by the golden file only, no test compares the port"
+    if "r997 side of register entries (port not run)" in stages:
+        return "Shows what the register says r997 does; the port is not run"
     if "edge-case stops" in stages:
         return "Where r997 stops or does nothing, the port's stop is checked, apart from documented divergences"
     if name.endswith("_exact") and "`run --finalreport`" in stages:

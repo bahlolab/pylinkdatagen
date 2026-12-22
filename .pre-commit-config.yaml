@@ -14,9 +14,9 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: end-of-file-fixer
-        exclude: ^tests/(data|oracle/pedigrees)/|\.patch$
+        exclude: ^tests/(data|oracle/pedigrees|oracle/edge)/|\.patch$
       - id: trailing-whitespace
-        exclude: ^tests/(data|oracle/pedigrees)/|\.patch$
+        exclude: ^tests/(data|oracle/pedigrees|oracle/edge)/|\.patch$
       # Fixtures are tiny; real test data is downloaded, never committed.
       - id: check-added-large-files
         args: [--maxkb=1000]

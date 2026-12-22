@@ -7,7 +7,7 @@
   uv run scripts/oracle.py build [--platform P] [--tag T]
   uv run scripts/oracle.py run [--variant V ...] [--seed S] [--jobs N] [SCENARIO ...]
   uv run scripts/oracle.py compare RUN_A RUN_B
-  uv run scripts/oracle.py golden
+  uv run scripts/oracle.py golden [SCENARIO ...]
   uv run scripts/oracle.py lod [--tag T] [FAMILY ...]
 
 Runs land in $PYLINKDATAGEN_CACHE/oracle/<variant>/seed<S>/<scenario>/ (default cache
@@ -226,18 +226,29 @@ def compare(a: str, b: str) -> None:
             print(f"  content    {f}")
 
 
-def golden() -> None:
-    """Write the golden run's manifests to tests/oracle/golden.json."""
+def golden(names: list[str]) -> None:
+    """Write the golden run's manifests to tests/oracle/golden.json.
+
+    With `names`, only those scenarios are added (new ones at the end) or replaced, and
+    every other entry is kept as it is.
+    """
     variant, seed = GOLDEN_RUN
     manifests = load_run(f"{variant}/seed{seed}")
+    path = ORACLE / "golden.json"
+    kept: dict[str, dict] = {}
+    if names:
+        missing = [n for n in names if n not in manifests]
+        if missing:
+            sys.exit(f"no cached run for: {', '.join(missing)}")
+        kept = json.loads(path.read_text())["scenarios"]
+        manifests = {n: manifests[n] for n in names}
     failed = [n for n, m in manifests.items() if not m["ok"]]
     if not manifests or failed:
         sys.exit(f"golden run incomplete or failed: {failed or 'no manifests'}")
-    data = {
+    data = kept | {
         name: {"files": m["files"], "steps": m["steps"]}
         for name, m in manifests.items()
     }
-    path = ORACLE / "golden.json"
     path.write_text(
         json.dumps({"variant": variant, "seed": seed, "scenarios": data}, indent=1)
         + "\n"
@@ -420,9 +431,12 @@ def main() -> None:
     )
     p_lod.add_argument("--tag", default=IMAGE, help=f"Image name (default {IMAGE}).")
     p_lod.add_argument("families", nargs="*", help="A and T by default.")
-    sub.add_parser(
+    p_gold = sub.add_parser(
         "golden",
         help="Write tests/oracle/golden.json from the r997-tiebreak seed-0 run.",
+    )
+    p_gold.add_argument(
+        "scenarios", nargs="*", help="Add or replace only these, keeping the rest."
     )
     args = parser.parse_args()
     if args.command == "build":
@@ -439,7 +453,7 @@ def main() -> None:
     elif args.command == "lod":
         lod(args.families, args.tag)
     else:
-        golden()
+        golden(args.scenarios)
 
 
 if __name__ == "__main__":

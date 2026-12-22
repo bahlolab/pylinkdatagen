@@ -510,3 +510,143 @@ copy = ["/oracle/edge/one_snp_chrom/fam.ped", "/oracle/edge/one_snp_chrom/fam.ws
 steps = [
   "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/one_snp_chrom/ -chip 2 -annotDir /oracle/edge/one_snp_chrom -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out",
 ]
+
+# --- Reproductions of register entries (issue #25, inputs from tests/oracle/edge) ----
+# Each `div_<n>_*` scenario is the smallest run that shows r997's side of entry <n> of
+# docs/divergences.md. The test is tests/test_divergence_reproductions_oracle.py.
+
+[[scenario]]
+name = "div_01_mindist0"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -pop CEU -prog me,pl -MendelErrors removeSNPs -minDist 0 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_05_one_selected_marker"
+copy = ["/oracle/edge/div05_one_selected_marker/fam.ped", "/oracle/edge/div05_one_selected_marker/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div05_one_selected_marker/ -chip 2 -annotDir /oracle/edge/div05_one_selected_marker -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+# The pedigree is given by a path, not copied, so the path goes into the output names.
+[[scenario]]
+name = "div_13_pedigree_path"
+copy = ["/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile /oracle/edge/base/fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+# -callDir without the closing slash.
+[[scenario]]
+name = "div_18_calldir_no_slash"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base -chip 2 -annotDir /oracle/edge/base -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_19_header_with_digit"
+copy = ["/oracle/edge/div19_header_with_digit/fam.ped", "/oracle/edge/div19_header_with_digit/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div19_header_with_digit/ -chip 2 -annotDir /oracle/edge/div19_header_with_digit -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_31_frequency_out_of_range"
+copy = ["/oracle/edge/div31_frequency_out_of_range/fam.ped", "/oracle/edge/div31_frequency_out_of_range/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div31_frequency_out_of_range/ -chip 2 -annotDir /oracle/edge/div31_frequency_out_of_range -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_32_unparsable_snp_type"
+copy = ["/oracle/edge/div32_unparsable_snp_type/fam.ped", "/oracle/edge/div32_unparsable_snp_type/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div32_unparsable_snp_type/ -chip 2 -annotDir /oracle/edge/div32_unparsable_snp_type -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+# The control of div_32_unparsable_snp_type: the same data with the SNP_type read as A/C.
+[[scenario]]
+name = "div_32_snp_type_control"
+copy = ["/oracle/edge/div32_snp_type_control/fam.ped", "/oracle/edge/div32_snp_type_control/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div32_snp_type_control/ -chip 2 -annotDir /oracle/edge/div32_snp_type_control -pop CEU -prog me,pl -MendelErrors removeSNPs -binsize 0.05 -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_15_fastphase_regions"
+copy = ["/oracle/edge/base/fam.ped", "/oracle/edge/base/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/base/ -chip 2 -annotDir /oracle/edge/base -pop CEU -prog me,fp -regions 1 -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_16_sex_check_stop"
+copy = ["/oracle/edge/div16_sex_check_stop/fam.ped", "/oracle/edge/div16_sex_check_stop/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div16_sex_check_stop/ -chip 2 -annotDir /oracle/edge/div16_sex_check_stop -pop CEU -prog me -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_16_sex_check_control"
+copy = ["/oracle/edge/div16_sex_check_control/fam.ped", "/oracle/edge/div16_sex_check_control/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div16_sex_check_control/ -chip 2 -annotDir /oracle/edge/div16_sex_check_control -pop CEU -prog me -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_33_crlf_sample_list"
+copy = ["/oracle/edge/div33_crlf_sample_list/fam.ped", "/oracle/edge/div33_crlf_sample_list/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div33_crlf_sample_list/ -chip 2 -annotDir /oracle/edge/div33_crlf_sample_list -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_34_two_pedigree_errors"
+copy = ["/oracle/edge/div34_two_pedigree_errors/fam.ped", "/oracle/edge/div34_two_pedigree_errors/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div34_two_pedigree_errors/ -chip 2 -annotDir /oracle/edge/div34_two_pedigree_errors -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_37_unknown_sex_child"
+copy = ["/oracle/edge/div37_unknown_sex_child/fam.ped", "/oracle/edge/div37_unknown_sex_child/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div37_unknown_sex_child/ -chip 2 -annotDir /oracle/edge/div37_unknown_sex_child -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_37_male_child_control"
+copy = ["/oracle/edge/div37_male_child_control/fam.ped", "/oracle/edge/div37_male_child_control/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div37_male_child_control/ -chip 2 -annotDir /oracle/edge/div37_male_child_control -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_38_unknown_sex_het_child"
+copy = ["/oracle/edge/div38_unknown_sex_het_child/fam.ped", "/oracle/edge/div38_unknown_sex_het_child/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div38_unknown_sex_het_child/ -chip 2 -annotDir /oracle/edge/div38_unknown_sex_het_child -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_38_female_het_child_control"
+copy = ["/oracle/edge/div38_female_het_child_control/fam.ped", "/oracle/edge/div38_female_het_child_control/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div38_female_het_child_control/ -chip 2 -annotDir /oracle/edge/div38_female_het_child_control -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_65_blank_pedigree_line"
+copy = ["/oracle/edge/div65_blank_pedigree_line/fam.ped", "/oracle/edge/div65_blank_pedigree_line/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile fam.ped -whichSamplesList fam.wsl -callDir /oracle/edge/div65_blank_pedigree_line/ -chip 2 -annotDir /oracle/edge/div65_blank_pedigree_line -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]
+
+[[scenario]]
+name = "div_62_stem_with_space"
+copy = ["/oracle/edge/div62_stem_with_space/fam 1.ped", "/oracle/edge/div62_stem_with_space/fam.wsl"]
+steps = [
+  "{ldg} -data i -pedfile \"fam 1.ped\" -whichSamplesList fam.wsl -callDir /oracle/edge/div62_stem_with_space/ -chip 2 -annotDir /oracle/edge/div62_stem_with_space -pop CEU -prog me,pl -MendelErrors removeSNPs -outputDir out; echo $? > ldg_exit.txt",
+]

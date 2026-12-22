@@ -930,6 +930,16 @@ def run(
             "has no such option."
         ),
     ] = False,
+    sex_from_x: Annotated[
+        bool,
+        typer.Option(
+            help="Set the sex of each genotyped individual recorded as unknown (0) from the "
+            "X-to-autosome heterozygosity ratio of the absolute sex check, when the ratio "
+            "is clearly male or female and there are enough calls. An ambiguous ratio "
+            "or too few calls leave the sex unknown. The inferred sex goes to every "
+            "output. r997 has no such option."
+        ),
+    ] = False,
     morgan_penetrances: Annotated[
         str | None,
         typer.Option(
@@ -1074,6 +1084,7 @@ def run(
         best_pop_test=best_pop_test,
         founder_frequencies=freq,
         sex_specific_map=sex_specific_map,
+        sex_from_x=sex_from_x,
         morgan=morgan,
     )
     programs = parse_programs(prog)
@@ -1087,6 +1098,13 @@ def run(
             config,
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
+        )
+    for inferred in result.sex_inferred:
+        typer.echo(
+            f"Note: --sex-from-x set the sex of {inferred.fid} {inferred.iid} to "
+            f"{inferred.sex} (X heterozygosity {inferred.x_het_ratio:.3f} times "
+            "autosomal)",
+            err=True,
         )
     vcf_report = result.vcf_report
     if vcf_report and (uncovered := vcf_report.uncovered_chromosomes):

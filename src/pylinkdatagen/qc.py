@@ -165,6 +165,16 @@ class MaskedX:
 
 
 @dataclass(frozen=True)
+class SexInferred:
+    """An individual of unknown sex whose sex `--sex-from-x` set from X."""
+
+    fid: str
+    iid: str
+    sex: str
+    x_het_ratio: float
+
+
+@dataclass(frozen=True)
 class MendelCheck:
     """Mendelian errors (markers by genotyped samples) and the male-X-wiped calls.
 
@@ -465,6 +475,49 @@ def unknown_sex_rows(check: SexCheck) -> np.ndarray:
     if check.x_snps == 0:
         return np.zeros(0, dtype=np.int64)
     return np.flatnonzero(check.genotyped & ~np.isin(check.sex, (MALE, FEMALE)))
+
+
+def inferable_rows(check: SexCheck) -> np.ndarray:
+    """Genotyped rows of unknown sex whose ratio infers a male or a female.
+
+    Ambiguous ratios and rows with too few calls are left out, and so is any run
+    without X markers.
+    """
+    return np.array(
+        [
+            int(row)
+            for row in unknown_sex_rows(check)
+            if check.inferred_sex[row] in (MALE, FEMALE)
+        ],
+        dtype=np.int64,
+    )
+
+
+def sex_from_ratio(
+    check: SexCheck, pedigree: Pedigree
+) -> tuple[Pedigree, list[SexInferred]]:
+    """`pedigree` with the sex of each `inferable_rows` individual set from X.
+
+    Everyone else keeps their recorded sex.
+    """
+    rows = inferable_rows(check)
+    if rows.size == 0:
+        return pedigree, []
+    codes = pedigree_sexes(pedigree).copy()
+    codes[rows] = check.inferred_sex[rows]
+    column = pedigree.frame["sex"]
+    frame = pedigree.frame.with_columns(
+        pl.Series("sex", codes.astype(str)).cast(column.dtype)
+    )
+    inferred = [
+        SexInferred(
+            *pedigree.frame.row(int(row))[:2],
+            sex=SEX_LABELS[int(check.inferred_sex[row])],
+            x_het_ratio=float(check.x_het_ratio[row]),
+        )
+        for row in rows
+    ]
+    return dataclasses.replace(pedigree, frame=frame), inferred
 
 
 def mask_unknown_sex_x(

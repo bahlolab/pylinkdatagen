@@ -1441,6 +1441,68 @@ def test_run_case_keeps_a_stopped_r997_row_and_makes_no_comparison(
     assert result["ok"]
 
 
+def test_run_case_ends_the_r997_repeats_after_a_failure_and_fails_the_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    case = bench.Case("c", tmp_path, tmp_path, "", tmp_path, tmp_path)
+    r997_calls: list[str] = []
+
+    def fake_r997(*args: object) -> tuple:
+        r997_calls.append(str(args[5]))
+        return bench.Measure(1.0, 0.5, 300, ok=False, exit_code=137), tmp_path
+
+    def fake_port(case: object, annot: Path, work: Path, label: str) -> tuple:
+        out = work / label
+        out.mkdir()
+        (out / "a.txt").write_text("a")
+        return bench.Measure(2.0, 2.0, 200), out
+
+    monkeypatch.setattr(bench, "prepare_case", lambda c, e, w: tmp_path)
+    monkeypatch.setattr(bench, "run_r997", fake_r997)
+    monkeypatch.setattr(bench, "run_port", fake_port)
+
+    # Act
+    result = bench.run_case(case, "podman", None, 2, tmp_path, limit=60)
+
+    # Assert
+    assert r997_calls == ["r997_0"]
+    assert len(result["linkdatagen"]["runs"]) == 2
+    assert result["comparison"]["reason"] == "r997 failed (exit code 137)"
+    assert not result["ok"]
+    assert not bench.not_compared(result)
+
+
+def test_run_case_keeps_the_timings_when_the_tiebreak_run_of_a_vcf_case_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    case = bench.Case("c", tmp_path, tmp_path, "", tmp_path, tmp_path, prep=tmp_path)
+
+    def fake_r997(*args: object) -> tuple:
+        failed = args[3] == "r997-tiebreak"
+        return bench.Measure(1.0, 0.5, 300, not failed, 2 if failed else 0), tmp_path
+
+    def fake_port(case: object, annot: Path, work: Path, label: str) -> tuple:
+        out = work / label
+        out.mkdir()
+        (out / "a.txt").write_text("a")
+        return bench.Measure(2.0, 2.0, 200), out
+
+    monkeypatch.setattr(bench, "prepare_case", lambda c, e, w: tmp_path)
+    monkeypatch.setattr(bench, "run_r997", fake_r997)
+    monkeypatch.setattr(bench, "run_port", fake_port)
+
+    # Act
+    result = bench.run_case(case, "podman", None, 1, tmp_path)
+
+    # Assert
+    assert len(result["r997"]["runs"]) == 1
+    assert result["comparison"]["kind"] == "none"
+    assert "r997-tiebreak run failed (exit code 2)" in result["comparison"]["reason"]
+    assert not result["ok"]
+
+
 def test_render_report_says_that_r997_did_not_finish() -> None:
     # Arrange
     results = results_fixture()

@@ -790,8 +790,12 @@ def require_tools(names: Iterable[str]) -> None:
 
 
 def download(url: str, dest: Path) -> None:
-    """Download a file with curl, five tries, into `dest` (through a `.part` file)."""
-    part = dest.with_name(dest.name + ".part")
+    """Download a file with curl, five tries, into `dest` (through a `.part` file).
+
+    The `.part` name holds the process id, so two preparations that share a folder do
+    not write to one file.
+    """
+    part = dest.with_name(f"{dest.name}.{os.getpid()}.part")
     subprocess.run(["curl", "-fsSL", "--retry", "5", "-o", str(part), url], check=True)
     part.rename(dest)
 
@@ -1590,8 +1594,17 @@ def run_port(
     return measure_command(argv, run, run / "linkdatagen.log"), out
 
 
+def ending_text(run: Measure) -> str:
+    """How one r997 run ended, for the progress line and for the reason of no comparison."""
+    if run.stopped:
+        return "stopped at the limit"
+    if not run.ok:
+        return f"failed (exit code {run.exit_code})"
+    return f"{run.wall_s:.1f}s"
+
+
 def no_comparison(reason: str) -> dict:
-    """The comparison of a case whose r997 run did not finish: there is none."""
+    """The comparison of a case whose r997 run did not finish or failed: there is none."""
     return {"kind": "none", "status": "none", "reason": reason, "unexpected": []}
 
 
@@ -1606,32 +1619,33 @@ def run_case(
     """Run one case: r997 and `linkdatagen` alternately, then `r997-tiebreak` once.
 
     An r997 run stopped at `limit` stays in the results with its time and memory at the
-    stop. r997 then runs no more repeats, and there is no comparison.
+    stop. r997 then runs no more repeats, and there is no comparison. The same holds
+    for an r997 run that failed, and the case is then a failure. A VCF case whose
+    untimed r997-tiebreak run failed is a failure with no comparison too.
     """
     annot = prepare_case(case, engine, work)
     r997_runs: list[Measure] = []
     port_runs: list[Measure] = []
     r997_dir = work
     for i in range(repeat):
-        if not any(r.stopped for r in r997_runs):
+        if all(r.ok for r in r997_runs):
             measure, r997_dir = run_r997(
                 case, engine, memory, "r997", work, f"r997_{i}", limit
             )
             r997_runs.append(measure)
         port_measure, port_out = run_port(case, annot, work, f"port_{i}")
         port_runs.append(port_measure)
-        r997_text = (
-            "stopped at the limit"
-            if r997_runs[-1].stopped
-            else f"{r997_runs[-1].wall_s:.1f}s"
-        )
+        r997_text = ending_text(r997_runs[-1])
         print(
             f"{case.name} repeat {i + 1}/{repeat}: r997 {r997_text}, linkdatagen {port_runs[-1].wall_s:.1f}s",
             flush=True,
         )
     ours = port_outputs(port_out)
+    tiebreak_ok = True
     if any(r.stopped for r in r997_runs):
         comparison = no_comparison(f"r997 did not finish within {limit:.0f} s")
+    elif not r997_runs[-1].ok:
+        comparison = no_comparison(f"r997 {ending_text(r997_runs[-1])}")
     else:
         tiebreak, tiebreak_dir = run_r997(
             case, engine, memory, "r997-tiebreak", work, "r997-tiebreak", limit
@@ -1640,11 +1654,12 @@ def run_case(
             comparison = no_comparison(
                 f"r997-tiebreak did not finish within {limit:.0f} s"
             )
+        elif case.prep is not None and not tiebreak.ok:
+            tiebreak_ok = False
+            comparison = no_comparison(
+                f"the untimed r997-tiebreak run {ending_text(tiebreak)}; see {tiebreak_dir}"
+            )
         elif case.prep is not None:
-            if not tiebreak.ok:
-                sys.exit(
-                    f"the untimed r997-tiebreak run failed (exit code {tiebreak.exit_code}); see {tiebreak_dir}"
-                )
             comparison = compare_vcf_case(case, tiebreak_dir, port_out, work)
         else:
             _, last_bin_out = run_port(
@@ -1670,6 +1685,7 @@ def run_case(
         "output_digest": output_digest(ours),
         "ok": all(r.ok or r.stopped for r in r997_runs)
         and all(r.ok for r in port_runs)
+        and tiebreak_ok
         and comparison["status"] != "unexpected",
     }
 
@@ -1814,11 +1830,16 @@ def r997_stopped(case: dict) -> bool:
 
 
 def not_compared(case: dict) -> bool:
-    """Whether a case has no output comparison though its timed r997 runs finished.
+    """Whether a case that passed has no output comparison though its timed r997 runs finished.
 
-    This happens when only the untimed r997-tiebreak run was stopped at the limit.
+    This happens when only the untimed r997-tiebreak run was stopped at the limit. A
+    case with a failed r997 run has no comparison either, but it is a failure.
     """
-    return case["comparison"].get("kind") == "none" and not r997_stopped(case)
+    return (
+        case["comparison"].get("kind") == "none"
+        and case["ok"]
+        and not r997_stopped(case)
+    )
 
 
 def all_good(cases: list[dict]) -> bool:

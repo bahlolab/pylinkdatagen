@@ -1936,6 +1936,8 @@ def run_command(args: argparse.Namespace) -> int:
         "container": container,
         "container_start_s": time_container_start(engine, max(args.repeat, 3), out),
         "cases": [],
+        # Filled in after the last case; `report` can read the file before that.
+        "inputs": {},
     }
     for c in cases:
         results["cases"].append(

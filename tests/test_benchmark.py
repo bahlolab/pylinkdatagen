@@ -1541,11 +1541,13 @@ def test_run_command_writes_results_json_after_each_case(
     template = results_fixture()["cases"][0]
     cases = [bench.Case(n, tmp_path, tmp_path, "", tmp_path, tmp_path) for n in "ab"]
     seen_before: list[list[str]] = []
+    seen_inputs: list[object] = []
 
     def fake_case(case: bench.Case, *args: object) -> dict:
         written = tmp_path / "out" / "results.json"
-        before = json.loads(written.read_text())["cases"] if written.exists() else []
-        seen_before.append([c["name"] for c in before])
+        before = json.loads(written.read_text()) if written.exists() else {"cases": []}
+        seen_before.append([c["name"] for c in before["cases"]])
+        seen_inputs.append(before.get("inputs"))
         return {**template, "name": case.name}
 
     monkeypatch.setattr(bench, "find_engine", lambda: "podman")
@@ -1565,6 +1567,7 @@ def test_run_command_writes_results_json_after_each_case(
 
     # Assert
     assert seen_before == [[], ["a"]]
+    assert seen_inputs == [None, {}]
     assert code == 0
     assert [
         c["name"]

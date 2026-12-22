@@ -53,6 +53,7 @@ from pylinkdatagen.writers.common import (
 from pylinkdatagen.writers.merlin import write_merlin
 from pylinkdatagen.writers.morgan import (
     MorganParameters,
+    check_morgan_names,
     write_morgan,
 )
 from pylinkdatagen.writers.plink import write_plink, write_plink_frequencies
@@ -190,6 +191,8 @@ def write_run(
 ) -> None:
     if Program.MERLIN in programs or Program.MORGAN in programs:
         check_output_stem(config.ped)
+    if Program.MORGAN in programs:
+        check_morgan_names(result.linkage.pedigree)
     out.mkdir(parents=True, exist_ok=True)
     write_qc_tables(out, result, config)
     if result.relatedness is not None:

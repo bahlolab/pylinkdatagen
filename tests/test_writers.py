@@ -3,6 +3,8 @@
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import polars as pl
@@ -11,6 +13,9 @@ from builders import markers_from
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
+from pylinkdatagen.options import Program
+from pylinkdatagen.run.output import write_run
+from pylinkdatagen.run.pipeline import RunConfig, RunResult, RunSummary
 from pylinkdatagen.writers.common import (
     linkage_data,
     output_chromosomes,
@@ -831,6 +836,25 @@ def test_morgan_stops_when_an_individual_is_in_two_families(tmp_path: Path) -> N
     with pytest.raises(InputError, match="individual 1 is in families F and G"):
         write_morgan(tmp_path / "morgan", data)
     assert not (tmp_path / "morgan").exists()
+
+
+@pytest.mark.divergence(71)
+def test_write_run_checks_the_morgan_names_before_it_writes(tmp_path: Path) -> None:
+    # Arrange: only the fields that write_run reads before its first write.
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("fid", ["F", "F", "G"]), pl.Series("iid", ["1", "2", "1"])
+    )
+    result = cast(
+        RunResult, SimpleNamespace(linkage=replace(make_data(), pedigree=pedigree))
+    )
+    config = cast(RunConfig, SimpleNamespace(ped=Path("fam.ped")))
+    summary = cast(RunSummary, SimpleNamespace())
+    programs = [Program.MERLIN, Program.PLINK, Program.MORGAN]
+
+    # Act and assert
+    with pytest.raises(InputError, match="individual 1 is in families F and G"):
+        write_run(tmp_path / "out", result, config, summary, programs)
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.divergence(64)

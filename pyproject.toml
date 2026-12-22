@@ -112,9 +112,9 @@ extra-paths = ["scripts"]
 # Mutation testing, run one module at a time (see docs/testing.md). Set `only_mutate`
 # and `pytest_add_cli_args_test_selection` to the module and the test files that cover it.
 source_paths = ["src/pylinkdatagen"]
-only_mutate = ["src/pylinkdatagen/population_fit.py"]
+only_mutate = ["src/pylinkdatagen/writers/merlin.py"]
 also_copy = ["scripts/"]
 pytest_add_cli_args = ["-m", "not oracle and not docs", "-p", "no:cacheprovider"]
-pytest_add_cli_args_test_selection = ["tests/test_population_fit.py", "tests/test_population_fit_mutants.py"]
+pytest_add_cli_args_test_selection = ["tests/test_writers.py", "tests/test_merlin_scripts.py", "tests/test_sex_map.py", "tests/test_merlin_mutants.py"]
 process_isolation = "spawn"
 mutants_dir = ".mutmut"

@@ -9,6 +9,11 @@ name: PyPI
 # The upload jobs use trusted publishing (OpenID Connect), so no token is stored. They
 # run no code from the package: they only download the build and upload it.
 #
+# A run uploads only the commit of its release event. If the tag moved after that
+# event, the build stops. Then set the release back to a draft and publish it again,
+# which starts a new run at the new commit. A file on PyPI cannot be replaced, so a
+# version that is on PyPI needs a new version number.
+#
 # Set up by a person, once: a trusted publisher for the project `pylinkdatagen` on
 # TestPyPI and on PyPI (owner bahlolab, repository pylinkdatagen, workflow `pypi.yml`,
 # environment `testpypi` on TestPyPI and `pypi` on PyPI), and the two environments in
@@ -29,17 +34,34 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      # The full ref of the tag, given by name. The checkout then takes the tag as it
-      # is now, so a rerun after the tag moved builds the new commit.
+      # The full ref of the tag, given by name, so the checkout takes the tag as it
+      # is now.
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # The upload names the commit of the release event, so the build must be that
+      # commit.
+      - name: Stop if the tag moved after the release event
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "$TAG is now $head, but this run is for $GITHUB_SHA" >&2
+              echo "set the release back to a draft and publish it again" >&2
+              exit 1
+          fi
       # No shared cache, so the build installs only what it resolves in this run.
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
       - run: uv build
+      # The upload comes before the checks, so no code that the checks install can
+      # change the files. A failed check stops the upload jobs.
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
       - run: uvx twine@7.0.0 check --strict dist/*
       - name: Install the wheel in a clean environment and check its version
         run: |
@@ -49,14 +71,9 @@ jobs:
               exit 1
           fi
           echo "$printed"
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: dist
-          path: dist/
-          if-no-files-found: error
 
-  # A trial for the `pypi` job. A file that the index holds already is skipped in both
-  # upload jobs, so a rerun finishes an upload that failed part way.
+  # A trial for the `pypi` job. A file that TestPyPI holds already is skipped, so a
+  # rerun passes.
   testpypi:
     needs: build
     runs-on: ubuntu-latest
@@ -77,9 +94,8 @@ jobs:
           skip-existing: true
 
   # The `pypi` environment has required reviewers, so a person approves each upload
-  # after the TestPyPI trial. A file on PyPI cannot be replaced, and the job skips a
-  # file that PyPI holds already. A new build of a version that is on PyPI therefore
-  # needs a new version number.
+  # after the TestPyPI trial. If PyPI holds a file of this version already, the upload
+  # stops with an error, so a passed run always means that PyPI has this build.
   pypi:
     needs: testpypi
     runs-on: ubuntu-latest
@@ -95,5 +111,3 @@ jobs:
           name: dist
           path: dist
       - uses: pypa/gh-action-pypi-publish@v1.14.3
-        with:
-          skip-existing: true

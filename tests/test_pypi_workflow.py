@@ -58,8 +58,13 @@ def test_build_job_holds_no_upload_token_and_checks_the_version() -> None:
         "ref": "${{ github.ref }}",
         "persist-credentials": False,
     }
-    assert build["steps"][1]["with"] == {"enable-cache": False}
-    assert actions(build)[-1] == "actions/upload-artifact"
+    assert 'if [ "$head" != "$GITHUB_SHA" ]' in runs
+    assert build["steps"][2]["with"] == {"enable-cache": False}
+    # The artifact is uploaded straight after the build, before any check installs code.
+    order = [
+        step.get("run", step.get("uses", "")).split("@")[0] for step in build["steps"]
+    ]
+    assert order.index("actions/upload-artifact") == order.index("uv build") + 1
 
 
 def test_upload_jobs_use_trusted_publishing_and_run_no_package_code() -> None:
@@ -81,7 +86,7 @@ def test_upload_jobs_use_trusted_publishing_and_run_no_package_code() -> None:
         assert "password" not in str(jobs[name])
 
 
-def test_both_upload_jobs_skip_a_file_that_the_index_holds() -> None:
+def test_testpypi_skips_a_held_file_and_pypi_stops_on_one() -> None:
     # Arrange
     jobs = load_workflow()["jobs"]
 
@@ -94,5 +99,6 @@ def test_both_upload_jobs_skip_a_file_that_the_index_holds() -> None:
         "repository-url": "https://test.pypi.org/legacy/",
         "skip-existing": True,
     }
-    # The default index is PyPI. A rerun finishes an upload that failed part way.
-    assert real == {"skip-existing": True}
+    # The default index is PyPI, and a file that it holds already is an error, so a
+    # passed run always means that PyPI has this build.
+    assert real == {}

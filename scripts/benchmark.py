@@ -8,7 +8,7 @@
 """Time `linkdatagen` against the Perl r997 on the same inputs and the same machine.
 
   uv run scripts/benchmark.py prepare --suite vcf     # once; the `small` suite needs none
-  uv run scripts/benchmark.py run --suite small --out RESULTS [--repeat 3]
+  uv run scripts/benchmark.py run --suite small --out RESULTS [--repeat 3] [--r997-limit S]
   uv run scripts/benchmark.py report RESULTS
 
 `run` runs each case of the suite with plain r997 (inside the oracle container) and with
@@ -17,15 +17,18 @@ and compares its outputs with those of `linkdatagen`. It writes `results.json` a
 `report.md` to RESULTS. `report` writes `report.md` again from `results.json`.
 
 Wall time, CPU time and peak resident memory are measured on the process that runs the
-program: `r997` under GNU `time` inside the container, `linkdatagen` as a child process
-(`wait4`). The time to start an empty container is measured on its own. The suites
-are `small`, the Smith et al. (2011) Illumina families A and T, and `vcf`, the 1000 Genomes
-CEU trio on hg19 (chromosomes 22 and X) through the VCF readers. Add a suite by writing a
-function that returns a list of `Case` and registering it in `SUITES`.
+program: `r997` under GNU `time` inside the podman container (with apptainer, from
+outside, as `linkdatagen`), `linkdatagen` as a child process (`wait4`). The time to start
+an empty container is measured on its own. The suites are `small`, the Smith et al.
+(2011) Illumina families A and T, `vcf`, the 1000 Genomes CEU trio on hg19 (chromosomes
+22 and X) through the VCF readers, and `genome`, the same trio on chromosomes 1 to 22 and
+X. Add a suite by writing a function that returns a list of `Case` and registering it in
+`SUITES`.
 
-Needs podman, the oracle image (`uv run scripts/oracle.py build`) and the public data
-(`uv run scripts/fetch_data.py` for `small`; `prepare --suite vcf`, which also needs
-samtools and bcftools, for `vcf`). See docs/benchmarks.md.
+Needs podman and the oracle image (`uv run scripts/oracle.py build`), or apptainer and a
+sif file of the image in `PYLINKDATAGEN_ORACLE_SIF`, and the public data
+(`uv run scripts/fetch_data.py` for `small`; `prepare --suite vcf` or `--suite genome`,
+which also needs samtools and bcftools, for the trio suites). See docs/benchmarks.md.
 """
 
 import argparse
@@ -1813,7 +1816,7 @@ def render_report(results: dict) -> str:
             r = case[key]
             label = key
             if key == "r997" and r997_stopped(case):
-                label = f"r997, did not finish: stopped at the limit of {case['r997_limit_s']:.0f} s"
+                label = f"r997, did not finish: stopped at the limit of {case['r997_limit_s']:.0f} s; no later repeat"
             lines.append(
                 f"| {case['name']} | {label} | {fmt_range(r['wall_s'])} | {fmt_range(r['cpu_s'])} | {fmt_range(r['max_rss_bytes'], 2**20, 0)} |"
             )
@@ -1921,6 +1924,12 @@ def main() -> None:
     )
     p_run.add_argument(
         "--memory", help="Memory limit of the container, such as 8g (default none)."
+    )
+    p_run.add_argument(
+        "--r997-limit",
+        type=positive_int,
+        metavar="SECONDS",
+        help="Stop an r997 run after this many seconds and keep its row (default: no limit).",
     )
     p_prep = sub.add_parser(
         "prepare",

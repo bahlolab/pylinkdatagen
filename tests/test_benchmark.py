@@ -1432,7 +1432,10 @@ def test_render_report_says_that_r997_did_not_finish() -> None:
     text = bench.render_report(results)
 
     # Assert
-    assert "| famA | r997, did not finish: stopped at the limit of 60 s | 10.0" in text
+    assert (
+        "| famA | r997, did not finish: stopped at the limit of 60 s; no later repeat | 10.0"
+        in text
+    )
     assert "| famA | at least 2.0 |" in text
     assert "none: r997 did not finish within 60 s" in text
     assert "r997 did not finish for famA" in text

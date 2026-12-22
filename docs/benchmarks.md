@@ -5,7 +5,7 @@
 ## What you need
 
 - A checkout of the repository and [uv](https://docs.astral.sh/uv/).
-- podman. r997 runs inside the oracle container, and `scripts/oracle.py` builds and runs it with podman.
+- podman or apptainer. r997 runs inside the oracle container. `scripts/oracle.py` builds the image with podman, and the benchmark runs it with podman when podman is on the `PATH`, else with apptainer (see [Apptainer](#apptainer)).
 - The oracle image. Build it once with `uv run scripts/oracle.py build`. The image must be built for the CPU of your machine. If it is built for another CPU, the run stops, because r997 then runs under emulation and its times are too long.
 - The public test data. Fetch them once with `uv run scripts/fetch_data.py`. They go to `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`).
 
@@ -22,10 +22,11 @@ uv run scripts/benchmark.py report bench-small
 
 | Option | Meaning |
 | --- | --- |
-| `--suite` | The suite to run: `small` or `vcf`. |
+| `--suite` | The suite to run: `small`, `vcf` or `genome`. |
 | `--out` | The folder for the runs and the results. |
 | `--repeat` | How many times each program runs on each family, at least 1 (default 3). |
-| `--memory` | A memory limit for the container, such as `8g` (default: none). |
+| `--memory` | A memory limit for the container, such as `8g` (default: none). podman only. |
+| `--r997-limit` | Stop an r997 run after this many seconds (default: no limit). See [Time limit](#time-limit). |
 
 ## The small suite
 
@@ -58,16 +59,16 @@ uv run scripts/benchmark.py prepare --suite vcf
 You need samtools, bcftools (which brings bgzip and tabix with htslib), curl and uv on the `PATH`. The command does these steps and skips any that are already done:
 
 1. It downloads the GRCh37 release annotation with `linkdatagen annot fetch`, which checks its SHA-256. Use `--annot-release TAG` to name the release.
-2. It downloads the hs37d5 reference (about 0.9 GB) from the 1000 Genomes server, and checks the size and the SHA-256 of the FASTA, its index and its gzip index. The values are in `scripts/benchmark.py`; the server does not publish them.
+2. It downloads the hs37d5 reference (about 0.9 GB) from the 1000 Genomes server into `$PYLINKDATAGEN_CACHE/benchmark/ref`, which the `vcf` and `genome` suites share, and checks the size and the SHA-256 of the FASTA, its index and its gzip index. The values are in `scripts/benchmark.py`; the server does not publish them.
 3. It writes the annotations of r997, the call targets, and the copy of the release annotation cut to chromosomes 22 and X (the markers of the annotation on those chromosomes).
-4. For each of the three people it takes chromosomes 22 and X of the public high-coverage BAM file from the 1000 Genomes copy on Amazon S3, one window of 5 Mb at a time, four windows at a time. It checks the contig names and lengths against the reference. For each window that holds a target site, it reads every read that overlaps the window (five tries), calls the window's target sites with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and deletes the window's BAM. A window without a target site is not read. Each site is called in the one window that holds it, from all the reads that overlap it.
+4. For each of the three people it takes chromosomes 22 and X of the public high-coverage BAM file from the 1000 Genomes copy on Amazon S3, one window of 5 Mb at a time, four windows at a time (`--jobs N` sets another number). It checks the contig names and lengths against the reference. For each window that holds a target site, it reads every read that overlaps the window (five tries), calls the window's target sites with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and deletes the window's BAM. A window without a target site is not read. Each site is called in the one window that holds it, from all the reads that overlap it.
 5. It joins the window calls with `bcftools concat` and writes one VCF with `chr` contigs for each person. A window whose call is finished stays on disk, so a run that stopped goes on where it was.
 
-The BAM files of a person are never on the disk as a whole: the disk holds at most four window BAMs. One window (chromosome 22, 20,000,000 to 24,999,999, NA12891) was 371 MB (370,641,063 bytes, 1,075,558 reads) and took 41 seconds to read on one connection, so four windows hold about 1.5 GB. The download size is the same as for whole BAM files. Windows of another place have another size.
+The BAM files of a person are never on the disk as a whole: the disk holds at most four window BAMs (or `--jobs`). One window (chromosome 22, 20,000,000 to 24,999,999, NA12891) was 371 MB (370,641,063 bytes, 1,075,558 reads) and took 41 seconds to read on one connection, so four windows hold about 1.5 GB. The download size is the same as for whole BAM files. Windows of another place have another size.
 
 The preparation writes `request.json` in its folder, with the test regions and the SHA-256 of the release annotation. A later preparation in a folder that holds files of another request, or files with no `request.json`, stops with a message and deletes nothing: delete the folder or use another cache folder. A preparation that stops leaves no `prepared.json`, so the suite does not run on half-made inputs.
 
-To test the preparation and the suite on a few megabytes of reads, add `--test-region CONTIG:START-END` (repeatable, chromosome 22 or X) and use a cache folder of its own, so that the small input never sits where the full suite looks for it:
+To test the preparation and the suite on a few megabytes of reads, add `--test-region CONTIG:START-END` (repeatable, on a contig of the suite) and use a cache folder of its own, so that the small input never sits where the full suite looks for it:
 
 ```sh
 export PYLINKDATAGEN_CACHE=$PWD/bench-cache
@@ -88,12 +89,37 @@ uv run scripts/benchmark.py run --suite vcf --out bench-vcf
 
 The suite needs podman and the oracle image, as the `small` suite does, but not the data of `scripts/fetch_data.py`. The comparison of the outputs differs from the one of the `small` suite, as the next section says. The time and memory depend on the machine; the report records them for your run.
 
+A `vcf` folder made before the reference moved to `benchmark/ref` holds it in `benchmark/vcf/ref`. The preparation uses that copy when `benchmark/ref` has none. To share it with the `genome` suite, move it once: `mv $PYLINKDATAGEN_CACHE/benchmark/vcf/ref $PYLINKDATAGEN_CACHE/benchmark/ref`.
+
+## The genome suite
+
+The `genome` suite is the `vcf` suite on chromosomes 1 to 22 and X: the same trio, the same steps and the same comparison. Its inputs go to `$PYLINKDATAGEN_CACHE/benchmark/genome`:
+
+```sh
+uv run scripts/benchmark.py prepare --suite genome --jobs 16
+uv run scripts/benchmark.py run --suite genome --r997-limit 21600 --out bench-genome
+```
+
+The GRCh37 release annotation holds only chromosomes 1 to 22 and X, so `linkdatagen` reads a copy of it with every row, and r997 reads the annotation that `scripts/oracle_vcf.py annot` makes from the same rows. `linkdatagen` drops the rows in the pseudoautosomal regions of X (entry 17), and so does the r997 annotation. A test region can be on any of the 23 chromosomes, and a test-mode preparation covers only the chromosomes of its test regions. With the test regions `1:20000000-20050000`, `22:20000000-20050000` and `X:20000000-20050000`, the VCFs hold 476 markers for each person and `linkdatagen` selects one marker on each chromosome. The MERLIN maps then differ from r997 by the small number that r997 adds to the position of a marker alone on its chromosome (entry 5).
+
+The preparation reads all of the three BAM files, window by window, so it needs a fast and stable network connection. Use `scripts/annotation/benchmark_genome.sbatch` to run the two commands as a Slurm job. The script only sets the variables of its header and calls `prepare` and `run`.
+
+## Time limit
+
+`run --r997-limit SECONDS` stops an r997 run that is still running after that many seconds. The run goes under GNU `timeout` inside the container, which sends TERM at the limit and KILL 10 seconds later. In the `vcf` and `genome` suites the limit holds for the two Perl steps together. A stopped run stays in the report, with its time and peak memory at the stop, and the report says that r997 did not finish. The ratios are then lower bounds ("at least"). r997 runs no more repeats after a stop, `linkdatagen` runs all of its repeats, and the report gives no output comparison. A stop does not make the run a failure.
+
+## Apptainer
+
+When podman is not on the `PATH`, the benchmark runs r997 with apptainer, from the file that `PYLINKDATAGEN_ORACLE_SIF` names. To make the file, build the oracle image with podman on a machine of the same CPU type, write it to an archive with `podman save -o oracle.tar pylinkdatagen-oracle`, and convert the archive with `apptainer build oracle.sif docker-archive://oracle.tar`.
+
+Apptainer runs the container as a normal child process, without a virtual machine. So the benchmark measures each r997 step from outside the container, as it measures `linkdatagen`, and the r997 numbers include the start of the container. The report says so. The container record gives the version of apptainer, the path and SHA-256 of the sif file and the CPU architecture that `uname -m` gives inside the container. The run stops if that architecture is not the one of the host. `--memory` needs podman.
+
 ## What is measured
 
 For every run the report gives the wall time, the CPU time (user plus system) and the peak resident memory. For each family it gives the median and the range over the repeats, and the ratio of the medians, r997 over `linkdatagen`.
 
 - `linkdatagen` runs as a child process. The numbers come from the operating system's account of that process, so they are measured in the same way on Linux and on macOS. They include the start of Python and the import of the packages.
-- r997 runs under GNU `time -v` inside the container, so the start of the container is not in its numbers. The report also gives the time that an empty container takes to start, measured on its own, so that you can see what the container adds. On macOS and Windows, podman runs the container in a virtual machine, so r997 can run slower there than on Linux.
+- With podman, r997 runs under GNU `time -v` inside the container, so the start of the container is not in its numbers. With apptainer, r997 is measured from outside the container, so its numbers include the start of the container. The report also gives the time that an empty container takes to start, measured on its own, so that you can see what the container adds. On macOS and Windows, podman runs the container in a virtual machine, so r997 can run slower there than on Linux.
 - The peak memory of r997 is the largest resident set of the Perl process. It is not a limit of the container unless you give `--memory`.
 
 The timings depend on the machine, so the report records the host: the CPU model, the number of cores, the memory, the operating system, the file system of the output folder, the versions of Python, polars, numpy, cyvcf2 and `linkdatagen`, the git commit, the container engine and its version, the image digest and the memory limit. It also gives the SHA-256 of every input file.

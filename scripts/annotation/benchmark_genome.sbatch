@@ -1,0 +1,72 @@
+#!/bin/bash
+# Run a suite of scripts/benchmark.py as a batch job: the `genome` suite by default, the
+# 1000 Genomes CEU trio on hg19, chromosomes 1 to 22 and X, through r997 and
+# `linkdatagen`. The job only sets variables and runs the two commands of
+# docs/benchmarks.md, `prepare` and `run`:
+#
+#   sbatch --export=ALL,OUT=<out>,SRC=<checkout>,PYLINKDATAGEN_ORACLE_SIF=<oracle.sif> \
+#     scripts/annotation/benchmark_genome.sbatch
+#
+# Variables:
+#   OUT                       work and results folder (required)
+#   SRC                       the pylinkdatagen checkout (required)
+#   PYLINKDATAGEN_CACHE       cache of the prepared inputs (default $OUT/cache)
+#   PYLINKDATAGEN_ORACLE_SIF  apptainer image of the oracle, needed when podman is not
+#                             on the PATH (docs/benchmarks.md says how to make it)
+#   SUITE                     suite to prepare and run (default genome)
+#   MODE                      prepare, run or all (default all)
+#   JOBS                      BAM windows read at a time (default the CPUs of the job)
+#   REPEAT                    runs of each program (default 3)
+#   R997_LIMIT                seconds after which one r997 run is stopped (default 21600,
+#                             6 hours, so that a stopped run and the other runs fit the
+#                             time of the job)
+#   TEST_REGIONS              optional, space separated CONTIG:START-END regions, for a
+#                             small trial; use a cache folder of its own
+#   ANNOT_RELEASE             optional release tag of the annotation
+#
+# The report is $OUT/results/report.md. The compute nodes need access to the internet,
+# because `prepare` reads the public BAM files over HTTPS. The #SBATCH values below are
+# a starting point.
+#SBATCH --job-name=benchmark-genome
+#SBATCH --cpus-per-task=16
+#SBATCH --mem=128G
+#SBATCH --time=24:00:00
+#SBATCH --output=%x_%j.log
+
+set -euo pipefail
+: "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
+if command -v module > /dev/null 2>&1; then
+    module load uv samtools bcftools htslib apptainer
+fi
+export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
+export PYLINKDATAGEN_CACHE="${PYLINKDATAGEN_CACHE:-$OUT/cache}"
+SUITE="${SUITE:-genome}"
+MODE="${MODE:-all}"
+JOBS="${JOBS:-${SLURM_CPUS_PER_TASK:-4}}"
+REPEAT="${REPEAT:-3}"
+R997_LIMIT="${R997_LIMIT:-21600}"
+TEST_REGIONS="${TEST_REGIONS:-}"
+ANNOT_RELEASE="${ANNOT_RELEASE:-}"
+
+case "$MODE" in
+    prepare | run | all) ;;
+    *) echo "MODE must be prepare, run or all, not $MODE" >&2; exit 1 ;;
+esac
+mkdir -p "$OUT"
+cd "$SRC"
+
+prepare_args=(--suite "$SUITE" --jobs "$JOBS")
+for region in $TEST_REGIONS; do
+    prepare_args+=(--test-region "$region")
+done
+if [ -n "$ANNOT_RELEASE" ]; then
+    prepare_args+=(--annot-release "$ANNOT_RELEASE")
+fi
+
+if [ "$MODE" != run ]; then
+    uv run scripts/benchmark.py prepare "${prepare_args[@]}"
+fi
+if [ "$MODE" != prepare ]; then
+    uv run scripts/benchmark.py run --suite "$SUITE" --repeat "$REPEAT" \
+        --r997-limit "$R997_LIMIT" --out "$OUT/results"
+fi

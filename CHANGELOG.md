@@ -17,6 +17,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - `scripts/annotation/morgan_check.sbatch` runs `lm_markers` of MORGAN 2.9 on the files of `--prog morgan` for the Platinum Pedigree and checks that the planted traits give a LOD peak at their locus. `scripts/build_morgan.sh` downloads and builds MORGAN 2.9 (#244).
 - `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#225).
 - The `vcf` suite of `scripts/benchmark.py` times the two VCF readers on chromosomes 22 and X of the 1000 Genomes CEU trio on hg19. `scripts/benchmark.py prepare --suite vcf` makes its inputs from the public reads (#245).
+- The `genome` suite of `scripts/benchmark.py` runs the same trio on chromosomes 1 to 22 and X. `run --r997-limit SECONDS` stops an r997 run at a time limit and keeps its row in the report, `prepare --jobs` sets the BAM windows read at a time, r997 can run in an apptainer image named by `PYLINKDATAGEN_ORACLE_SIF`, and `scripts/annotation/benchmark_genome.sbatch` runs a suite as a Slurm job.
 
 ### Fixed
 

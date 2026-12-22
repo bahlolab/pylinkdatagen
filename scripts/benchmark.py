@@ -610,9 +610,14 @@ KILLED_EXITS = (137, 9, -9)
 """Exit codes of a run that KILL ended: from `timeout`, from GNU time, from `wait4`."""
 
 
-def limit_exit(code: int, limit: float | None) -> int:
-    """The exit code of a limited run, with an end by KILL counted as a stop (124)."""
-    return TIMEOUT_EXIT if limit and code in KILLED_EXITS else code
+def limit_exit(code: int, limit: float | None, wall_s: float) -> int:
+    """The exit code of a limited run, with a KILL at the limit counted as a stop (124).
+
+    A KILL before the limit has another cause, for example a memory limit, and stays a
+    failure.
+    """
+    at_limit = limit is not None and wall_s >= limit
+    return TIMEOUT_EXIT if at_limit and code in KILLED_EXITS else code
 
 
 def run_in_container(
@@ -635,13 +640,14 @@ def run_in_container(
             run,
             run / f"container_{name}.log",
         )
-        return replace(measure, exit_code=limit_exit(measure.exit_code, limit))
+        code = limit_exit(measure.exit_code, limit, measure.wall_s)
+        return replace(measure, exit_code=code)
     timed = f"/usr/bin/time -v -o /work/time_{name}.txt {limited(command, limit)}"
     done = subprocess.run(
         container_argv(engine, memory, run, timed), check=False, capture_output=True
     )
     measure = read_time(run / f"time_{name}.txt")
-    code = limit_exit(measure.exit_code or done.returncode, limit)
+    code = limit_exit(measure.exit_code or done.returncode, limit, measure.wall_s)
     return Measure(
         measure.wall_s,
         measure.cpu_s,
@@ -1262,7 +1268,7 @@ def trio_suite(suite: TrioSuite) -> list[Case]:
             prep / "ceu_trio.ws",
             "",
             prep / "vcf",
-            prep / "annot" / cut_name(contigs),
+            finished_cut(prep, contigs),
             prep=prep,
             regions=contigs,
         )

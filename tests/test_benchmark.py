@@ -1176,6 +1176,23 @@ def test_genome_suite_reads_its_contigs_from_the_manifest(
     assert argv[argv.index("--regions") + 1] == "1,X"
 
 
+def test_trio_suite_uses_the_cut_that_an_older_test_mode_folder_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = fake_prepared(tmp_path)
+    manifest = {"test_regions": [["22", 1, 2]], "contigs": ["22"]}
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps(manifest))
+
+    # Act
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
+
+    # Assert
+    assert case.source_annot == prep / "annot" / "release_22_X.tsv.gz"
+    assert case.regions == ("22",)
+
+
 def test_genome_suite_without_test_regions_covers_1_to_22_and_x(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1507,10 +1524,12 @@ def test_run_in_container_with_podman_counts_a_kill_after_the_limit_as_a_stop(
 
     # Act
     limited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 5)
+    early = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 100)
     unlimited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997")
 
     # Assert
     assert limited.stopped
+    assert not early.stopped and early.exit_code == returncode
     assert not unlimited.stopped and unlimited.exit_code == returncode
 
 
@@ -1526,11 +1545,13 @@ def test_run_in_container_with_apptainer_counts_a_kill_after_the_limit_as_a_stop
     monkeypatch.setattr(bench, "oracle_sif", lambda: tmp_path / "oracle.sif")
 
     # Act
-    limited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 5)
+    limited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 2)
+    early = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 5)
     unlimited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997")
 
     # Assert
     assert limited.stopped
+    assert not early.stopped
     assert not unlimited.stopped
 
 

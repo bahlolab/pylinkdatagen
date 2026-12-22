@@ -547,7 +547,7 @@ When `--prog` includes `morgan`, the run writes the input of MORGAN's `lm_marker
 | --- | --- |
 | `input.seeds` | Three lines with the seeds of MORGAN's sampler, the same in every run. |
 | `runmorgan.sh` | One `lm_markers morgan_<chr>_<stem>.par` line for each chromosome. |
-| `morgan_<chr>_<stem>.par` | The settings of one chromosome: the file names, the pedigree size, the trait penetrances and allele frequencies, and the Monte Carlo and burn-in iterations. |
+| `morgan_<chr>_<stem>.par` | The settings of one chromosome: the file names (with `morgan_<chr>_<stem>.oped`, where MORGAN writes the pedigree in its own order if the file lists a child before a parent, and replaces it on a later run, entry 73), the pedigree size, the trait penetrances and allele frequencies, and the Monte Carlo and burn-in iterations. |
 | `morgan_<chr>_<stem>.ped` | Every pedigree individual, genotyped or not, as individual, father, mother, sex and affection, without genotypes. |
 | `morgan_<chr>_<stem>.mar` | The marker positions in cM, the allele frequencies of the selected markers, and the calls (`1 1`, `1 2`, `2 2`, or `0 0` for missing) of each genotyped individual after its name. |
 

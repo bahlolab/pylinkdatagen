@@ -31,6 +31,8 @@ SEEDS = (
     "set sampler seeds  0xc1cda0f9 0xc81f30ae",
 )
 FREQUENCY_FLOOR = 0.0001
+# The extension of the pedigree file that MORGAN writes in its own order.
+ORDERED_PEDIGREE = "oped"
 
 # Printed call by code + 1 (missing, AA, AB, BB); each call ends in a tab.
 CALL_TEXT = np.array(["0 0\t", "1 1\t", "1 2\t", "2 2\t"])
@@ -62,11 +64,29 @@ def morgan_name(chrom: int, stem: str, ext: str) -> str:
 
 
 def parameter_lines(
-    chrom: int, stem: str, pedigree_size: int, parameters: MorganParameters
+    chrom: int,
+    stem: str,
+    pedigree_size: int,
+    parameters: MorganParameters,
+    r997: bool = False,
 ) -> list[str]:
-    """One chromosome's `.par` file."""
+    """One chromosome's `.par` file.
+
+    The port names an output pedigree file, which r997 does not (divergence 73).
+    MORGAN writes the pedigree there in its own order, and stops without the name,
+    when the input lists a child before a parent. `overwrite` lets a second run
+    replace the file, because MORGAN stops on an output file that exists.
+    """
+    ordered = (
+        []
+        if r997
+        else [
+            f"output overwrite pedigree file '{morgan_name(chrom, stem, ORDERED_PEDIGREE)}'"
+        ]
+    )
     return [
         f"input pedigree file '{morgan_name(chrom, stem, 'ped')}'",
+        *ordered,
         f"input seed file '{SEED_FILE}'",
         f"input pedigree size {pedigree_size}",
         "input pedigree record names 3 integers 2",
@@ -253,7 +273,7 @@ def remove_stale_files(
     """Delete the files of an earlier run for each asked chromosome not written."""
     for chrom in data.asked:
         if chrom not in written:
-            for ext in ("par", "ped", "mar"):
+            for ext in ("par", "ped", "mar", ORDERED_PEDIGREE):
                 (directory / morgan_name(chrom, data.stem, ext)).unlink(missing_ok=True)
 
 
@@ -282,7 +302,7 @@ def write_morgan(
         size = data.pedigree.height
         write_lines(
             directory / morgan_name(chrom, data.stem, "par"),
-            parameter_lines(chrom, data.stem, size, parameters),
+            parameter_lines(chrom, data.stem, size, parameters, r997),
         )
         write_lines(
             directory / morgan_name(chrom, data.stem, "ped"), pedigree_lines(data)

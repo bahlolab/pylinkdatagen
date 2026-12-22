@@ -1,0 +1,62 @@
+name: Docs
+
+# Publishes the docs site at https://bahlolab.github.io/pylinkdatagen/ after a person
+# publishes a stable release. The site holds one version: the docs at the tag of the
+# release that was published last. A release marked as a pre-release is skipped. The
+# `released` event also fires when a pre-release is promoted to a stable release.
+#
+# A person can also start the workflow by hand on the Actions page. It then builds the
+# docs of the chosen branch or tag.
+#
+# Two settings, made by a person: Settings > Pages > Source is "GitHub Actions", and
+# the `github-pages` environment needs a deployment rule that allows `v*` tags.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions: {}
+
+# Two releases in a row deploy one after the other.
+concurrency:
+  group: docs-site
+  cancel-in-progress: false
+
+jobs:
+  # Builds the site with read access only. The deploy job alone holds the Pages
+  # permissions, so the code that builds the site never sees its token.
+  build:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      # For a release, the checkout is the commit of its tag.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build the site from the locked docs dependencies
+        run: |
+          uv run --locked --no-dev --group docs \
+              mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

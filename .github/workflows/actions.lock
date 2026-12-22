@@ -7,14 +7,17 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
+    '.github/workflows/docs.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/deploy-pages@v5.0.1'
+        - 'actions/upload-pages-artifact@v5.0.1'
+        - 'astral-sh/setup-uv@v10.4.2'
     '.github/workflows/oracle.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
-        - 'actions/deploy-pages@v5.0.1'
-        - 'actions/upload-pages-artifact@v5.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
 dependencies:
     'actions/cache@v6.1.0':

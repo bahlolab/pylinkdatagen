@@ -6,7 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
-- The documentation is a website at https://bahlolab.github.io/pylinkdatagen/ with one copy for each release and a version switcher. Each published release adds its copy, and the newest release is the default (#230).
+- The documentation is a website at https://bahlolab.github.io/pylinkdatagen/. It shows the docs of the latest release (#230, #233).
 - `linkdatagen annot fetch NAME` downloads a release annotation from the GitHub release of the installed version, checks its SHA-256 against the `.sha256` file and keeps it in the cache. `--release` picks another release, and `--list` prints the names (#227).
 - `linkdatagen run --sex-specific-map` writes the MERLIN `.map` files with female and male positions from the `cm_female` and `cm_male` columns of a version-2 annotation, beside the sex-averaged `cm`. Without the option the maps are as before (#221).
 - `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`. The choice can differ from r997 in the last bin of a chromosome and in the bins after it, because the port bins the last marker of a chromosome with the others (#223).

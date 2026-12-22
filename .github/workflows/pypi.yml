@@ -29,9 +29,10 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      # For a release, the checkout is the commit of its tag.
+      # The tag as it is now, so a rerun after the tag moved builds the new commit.
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv build
@@ -50,8 +51,8 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # A trial for the `pypi` job. A file that TestPyPI holds already is skipped, so a
-  # rerun passes.
+  # A trial for the `pypi` job. A file that the index holds already is skipped in both
+  # upload jobs, so a rerun finishes an upload that failed part way.
   testpypi:
     needs: build
     runs-on: ubuntu-latest
@@ -72,8 +73,9 @@ jobs:
           skip-existing: true
 
   # The `pypi` environment has required reviewers, so a person approves each upload
-  # after the TestPyPI trial. A file on PyPI cannot be replaced. If PyPI holds a file
-  # of this version already, the upload stops with an error.
+  # after the TestPyPI trial. A file on PyPI cannot be replaced, and the job skips a
+  # file that PyPI holds already. A new build of a version that is on PyPI therefore
+  # needs a new version number.
   pypi:
     needs: testpypi
     runs-on: ubuntu-latest
@@ -89,3 +91,5 @@ jobs:
           name: dist
           path: dist
       - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          skip-existing: true

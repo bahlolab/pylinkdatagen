@@ -52,6 +52,11 @@ def test_build_job_holds_no_upload_token_and_checks_the_version() -> None:
     assert "uv build" in runs
     assert "twine@7.0.0 check --strict" in runs
     assert 'if [ "$printed" != "linkdatagen ${TAG#v}" ]' in runs
+    # The tag by name, so a rerun after the tag moved builds the new commit.
+    assert build["steps"][0]["with"] == {
+        "ref": "${{ github.event.release.tag_name }}",
+        "persist-credentials": False,
+    }
     assert actions(build)[-1] == "actions/upload-artifact"
 
 
@@ -74,7 +79,7 @@ def test_upload_jobs_use_trusted_publishing_and_run_no_package_code() -> None:
         assert "password" not in str(jobs[name])
 
 
-def test_testpypi_skips_a_held_file_and_pypi_stops_on_one() -> None:
+def test_both_upload_jobs_skip_a_file_that_the_index_holds() -> None:
     # Arrange
     jobs = load_workflow()["jobs"]
 
@@ -87,5 +92,5 @@ def test_testpypi_skips_a_held_file_and_pypi_stops_on_one() -> None:
         "repository-url": "https://test.pypi.org/legacy/",
         "skip-existing": True,
     }
-    # The default index is PyPI, and a file that it holds already is an error.
-    assert real == {}
+    # The default index is PyPI. A rerun finishes an upload that failed part way.
+    assert real == {"skip-existing": True}

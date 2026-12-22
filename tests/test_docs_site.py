@@ -173,11 +173,13 @@ def test_docs_build_job_reads_only_and_builds_from_the_lock() -> None:
     assert "mkdocs build --strict" in steps
     assert "actions/upload-pages-artifact@" in steps
     assert "GH_TOKEN" not in str(build)
-    assert all(
-        s["with"]["persist-credentials"] is False
-        for s in build["steps"]
-        if s.get("uses", "").startswith("actions/checkout@")
-    )
+    checkout = build["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"] == {
+        # The tag by name, so a rerun after the tag moved builds the new commit.
+        "ref": "${{ github.event.release.tag_name || github.ref }}",
+        "persist-credentials": False,
+    }
 
 
 def test_docs_deploy_job_alone_holds_the_pages_token_and_runs_no_project_code() -> None:

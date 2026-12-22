@@ -43,9 +43,9 @@ The two programs run alternately, so a change in the load of the machine affects
 The `vcf` suite runs chromosomes 22 and X of the 1000 Genomes CEU trio (NA12891, NA12892 and NA12878) on hg19, through the two VCF readers:
 
 - r997 runs `vcf2linkdatagen.pl -vc ug` and then `linkdatagen.pl -data m -chip 1 -pop CEU -prog me,pl -binsize 0.3 -MendelErrors removeSNPs`, with its annotation in its own format. Both steps are timed and their times are added; the memory is the larger of the two. Between them, `scripts/oracle_vcf.py recode` exchanges the genotype codes at the markers where the reader and the run annotation order the alleles differently. It runs on the host and is not timed.
-- `linkdatagen run --vcf` reads the same three VCFs, one `--vcf` option for each file, with the GRCh37 release annotation, `--regions 22,X` and `--sex-check off`.
+- `linkdatagen run --vcf` reads the same three VCFs, one `--vcf` option for each file, with the rows of the GRCh37 release annotation on chromosomes 22 and X, `--regions 22,X` and `--sex-check off`.
 
-r997 reads the VCFs as plain text, because its gzip reader stops after the first block of a bgzip file. The suite makes the plain copies before the timed steps. The two programs read the same markers: the annotation of r997 is made from the release annotation by `scripts/oracle_vcf.py annot`.
+r997 reads the VCFs as plain text, because its gzip reader stops after the first block of a bgzip file. The suite makes the plain copies before the timed steps. The two programs read the same markers on the same two chromosomes: `linkdatagen` reads a copy of the release annotation that holds only the rows of chromosomes 22 and X (every header line and every row kept as it was), and r997 reads an annotation that `scripts/oracle_vcf.py annot` makes from the release annotation for the same chromosomes.
 
 ### Preparing the inputs
 
@@ -59,11 +59,13 @@ You need samtools, bcftools (which brings bgzip and tabix with htslib), curl and
 
 1. It downloads the GRCh37 release annotation with `linkdatagen annot fetch`, which checks its SHA-256. Use `--annot-release TAG` to name the release.
 2. It downloads the hs37d5 reference (about 0.9 GB) from the 1000 Genomes server, and checks the size and the SHA-256 of the FASTA, its index and its gzip index. The values are in `scripts/benchmark.py`; the server does not publish them.
-3. It writes the annotations of r997 and the call targets (the markers of the annotation on chromosomes 22 and X).
+3. It writes the annotations of r997, the call targets, and the copy of the release annotation cut to chromosomes 22 and X (the markers of the annotation on those chromosomes).
 4. For each of the three people it takes chromosomes 22 and X of the public high-coverage BAM file from the 1000 Genomes copy on Amazon S3, one window of 5 Mb at a time, four windows at a time. It checks the contig names and lengths against the reference. For each window that holds a target site, it reads every read that overlaps the window (five tries), calls the window's target sites with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and deletes the window's BAM. A window without a target site is not read. Each site is called in the one window that holds it, from all the reads that overlap it.
 5. It joins the window calls with `bcftools concat` and writes one VCF with `chr` contigs for each person. A window whose call is finished stays on disk, so a run that stopped goes on where it was.
 
 The BAM files of a person are never on the disk as a whole: the disk holds at most four window BAMs. One window (chromosome 22, 20,000,000 to 24,999,999, NA12891) was 371 MB (370,641,063 bytes, 1,075,558 reads) and took 41 seconds to read on one connection, so four windows hold about 1.5 GB. The download size is the same as for whole BAM files. Windows of another place have another size.
+
+The preparation writes `request.json` in its folder, with the test regions and the SHA-256 of the release annotation. A later preparation in a folder that holds files of another request, or files with no `request.json`, stops with a message and deletes nothing: delete the folder or use another cache folder. A preparation that stops leaves no `prepared.json`, so the suite does not run on half-made inputs.
 
 To test the preparation and the suite on a few megabytes of reads, add `--test-region CONTIG:START-END` (repeatable, chromosome 22 or X) and use a cache folder of its own, so that the small input never sits where the full suite looks for it:
 

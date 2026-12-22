@@ -409,7 +409,14 @@ def fake_prepared(root: Path) -> Path:
             handle.write(f"##fileformat=VCFv4.2\n#CHROM\t{sample}\n")
     annotation = root / "annotation.tsv.gz"
     annotation.write_text("a\n")
-    (prep / bench.VCF_MANIFEST).write_text(json.dumps({"annotation": str(annotation)}))
+    manifest = {
+        "annotation": str(annotation),
+        "annotation_sha256": "cut",
+        "release_annotation": "release.tsv.gz",
+        "release_annotation_sha256": "release",
+        "vcf_sha256": {s: f"records-{s}" for s in bench.HG19_SAMPLES},
+    }
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps(manifest))
     return prep
 
 
@@ -573,23 +580,22 @@ def test_prepare_vcf_case_writes_plain_text_vcfs_and_the_id_list(
     assert (setup / "annot" / "reader" / "annotHapMap2U.txt").is_file()
 
 
-def test_input_checksums_cover_the_vcfs_and_annotations_of_a_vcf_case(
+def test_input_checksums_read_the_vcf_digests_from_the_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PATH", "")
     fake_prepared(tmp_path / "cache")
     case = bench.vcf_suite()[0]
-    monkeypatch.setattr(bench, "vcf_records_sha256", lambda vcf: "records-" + vcf.name)
 
     # Act
     sums = bench.input_checksums([case], tmp_path / "work")
 
     # Assert
+    assert sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891"
+    assert sums["release.tsv.gz (release file, before the cut)"] == "release"
     assert "annotation.tsv.gz" in sums
-    assert (
-        sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891.vcf.gz"
-    )
 
 
 def test_count_output_lines_counts_each_kind_of_line() -> None:
@@ -806,3 +812,162 @@ def test_vcf_records_sha256_ignores_the_header(tmp_path: Path) -> None:
 
     # Assert
     assert first == second
+
+
+def write_annotation(path: Path, rows: list[str]) -> None:
+    columns = "#chrom\tpos\tid\tref\talt\tallele_a\tallele_b\tcm\n"
+    header = "##linkdatagen_annotation=2\n##build=GRCh37\n"
+    with gzip.open(path, "wt") as handle:
+        handle.write(header + columns + "".join(rows))
+
+
+def test_cut_annotation_keeps_the_header_and_the_rows_of_the_contigs(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    rows = [
+        "1\t5\ta\tA\tG\tA\tG\t0.5\n",
+        "22\t6\tb\tA\tG\tA\tG\t0.60\n",
+        "X\t7\tc\tA\tG\tA\tG\t0.7\n",
+        "10\t8\td\tA\tG\tA\tG\t0.8\n",
+    ]
+    source, dest = tmp_path / "all.tsv.gz", tmp_path / "cut.tsv.gz"
+    write_annotation(source, rows)
+
+    # Act
+    kept = bench.cut_annotation(source, dest, ("22", "X"))
+
+    # Assert
+    with gzip.open(dest, "rt") as handle:
+        lines = handle.readlines()
+    assert kept == 2
+    assert (
+        lines[:3]
+        == ["##linkdatagen_annotation=2\n", "##build=GRCh37\n"]
+        + ["#chrom\tpos\tid\tref\talt\tallele_a\tallele_b\tcm\n"][:1]
+    )
+    assert lines[3:] == [rows[1], rows[2]]
+    assert not (tmp_path / "cut.tsv.gz.part").exists()
+
+
+def test_check_request_accepts_the_same_request_and_an_empty_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    request = {"test_regions": [("22", 1, 5)], "annotation_sha256": "a"}
+    bench.check_request(tmp_path, request)
+    (tmp_path / "vcf").mkdir()
+    (tmp_path / "vcf" / "NA12891.vcf.gz.tbi").write_text("x")
+    (tmp_path / bench.REQUEST).write_text(json.dumps(request))
+
+    # Act, Assert
+    bench.check_request(tmp_path, request)
+
+
+def test_check_request_stops_for_another_request_and_for_an_unmarked_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    request = {"test_regions": None, "annotation_sha256": "a"}
+    (tmp_path / "vcf").mkdir()
+    (tmp_path / "vcf" / "NA12891.vcf.gz.tbi").write_text("x")
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="another preparation"):
+        bench.check_request(tmp_path, request)
+    (tmp_path / bench.REQUEST).write_text(
+        json.dumps({"test_regions": [["22", 1, 5]], "annotation_sha256": "a"})
+    )
+    with pytest.raises(SystemExit, match="PYLINKDATAGEN_CACHE"):
+        bench.check_request(tmp_path, request)
+
+
+def test_finish_sample_writes_the_index_after_the_fields_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    for sub in ("vcf", "fields", "annot"):
+        (tmp_path / sub).mkdir()
+    raw = tmp_path / "vcf" / "S.raw.vcf"
+    raw.write_text("raw")
+    steps: list[str] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        if argv[0] == "tabix":
+            steps.append("tabix")
+            assert (tmp_path / "fields" / "S.tsv.gz").is_file()
+            assert (tmp_path / "vcf" / "S.vcf.gz").is_file()
+        elif argv[:2] == ["bcftools", "annotate"]:
+            Path(argv[argv.index("-o") + 1]).write_text("vcf")
+        text = kwargs.get("text", False)
+        out = "60\t5\n" if text else b"60\t5\n"
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    bench.finish_sample("S", tmp_path, raw)
+
+    # Assert
+    assert steps == ["tabix"]
+    assert not raw.exists()
+    assert not any(p.name.endswith(".part") for p in tmp_path.rglob("*"))
+
+
+def test_prepare_targets_skips_a_finished_annot_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    (tmp_path / "annot").mkdir()
+    monkeypatch.setattr(
+        bench.subprocess, "run", lambda *a, **k: pytest.fail("ran a program")
+    )
+
+    # Act
+    bench.prepare_targets(tmp_path, tmp_path / "release.tsv.gz")
+
+    # Assert
+    assert (tmp_path / "annot").is_dir()
+
+
+def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = bench.vcf_prep_dir()
+    prep.mkdir(parents=True)
+    (prep / bench.VCF_MANIFEST).write_text("{}")
+    release = tmp_path / "release.tsv.gz"
+    release.write_text("r")
+    request = {"test_regions": None, "annotation_sha256": bench.sha256_file(release)}
+    (prep / bench.REQUEST).write_text(json.dumps(request))
+    seen: list[bool] = []
+
+    def fake_targets(prep: Path, annotation: Path, limit: object = None) -> None:
+        seen.append((prep / bench.VCF_MANIFEST).exists())
+        (prep / "annot").mkdir()
+        (prep / "annot" / bench.CUT_ANNOT).write_text("cut")
+
+    def fake_finish(sample: str, prep: Path, raw: Path) -> None:
+        (prep / "vcf" / f"{sample}.vcf.gz.tbi").write_text("x")
+
+    monkeypatch.setattr(bench, "require_tools", lambda names: None)
+    monkeypatch.setattr(bench, "fetch_annotation", lambda release_tag: release)
+    monkeypatch.setattr(bench, "fetch_reference", lambda ref: None)
+    monkeypatch.setattr(bench, "prepare_targets", fake_targets)
+    monkeypatch.setattr(bench, "contig_lengths", lambda fai: {})
+    monkeypatch.setattr(bench, "call_windows", lambda *a, **k: prep / "raw")
+    monkeypatch.setattr(bench, "finish_sample", fake_finish)
+    monkeypatch.setattr(bench, "vcf_records_sha256", lambda vcf: "digest")
+    args = bench.argparse.Namespace(annot_release=None, test_region=None)
+
+    # Act
+    bench.prepare_vcf(args)
+
+    # Assert
+    assert seen == [False]
+    assert json.loads((prep / bench.REQUEST).read_text())["test_regions"] is None
+    manifest = json.loads((prep / bench.VCF_MANIFEST).read_text())
+    assert manifest["annotation"].endswith(bench.CUT_ANNOT)
+    assert manifest["release_annotation"] == "release.tsv.gz"

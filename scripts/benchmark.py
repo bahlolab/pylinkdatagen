@@ -47,6 +47,7 @@ from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from pylinkdatagen.io.annotation_v2 import read_header
 from pylinkdatagen.writers.merlin import (
     dat_halves,
     is_genome_script,
@@ -569,6 +570,8 @@ WINDOW = 5_000_000
 connection drops."""
 VCF_TOOLS = ("samtools", "bcftools", "bgzip", "tabix", "curl", "uv")
 VCF_MANIFEST = "prepared.json"
+REQUEST = "request.json"
+CUT_ANNOT = "release_22_X.tsv.gz"
 
 
 def vcf_prep_dir() -> Path:
@@ -739,12 +742,14 @@ def call_bam(ref: Path, targets: Path, bam: Path, dest: Path) -> None:
          "-I", "-a", "FORMAT/DP", "-Ou", str(bam)],
         stdout=subprocess.PIPE,
     )  # fmt: skip
-    call = subprocess.run(
+    call = subprocess.Popen(
         ["bcftools", "call", "-m", "-a", "GQ", "-Ov", "-o", str(dest)],
         stdin=mpileup.stdout,
-        check=False,
     )
-    if mpileup.wait() != 0 or call.returncode != 0:
+    # Close the parent's copy of the pipe, so that mpileup stops when call fails.
+    assert mpileup.stdout is not None
+    mpileup.stdout.close()
+    if call.wait() != 0 or mpileup.wait() != 0:
         sys.exit(f"bcftools mpileup or call failed for {bam.name}")
 
 
@@ -828,6 +833,7 @@ def finish_sample(sample: str, prep: Path, raw: Path) -> None:
     `scripts/hg19_reader_compare.py` explains calls with.
     """
     final = prep / "vcf" / f"{sample}.vcf.gz"
+    part = final.with_name(final.name + ".part")
     query = subprocess.run(
         ["bcftools", "query", "-f", "%INFO/MQ\t[%DP]\n", str(raw)],
         check=True, capture_output=True, text=True,
@@ -835,16 +841,20 @@ def finish_sample(sample: str, prep: Path, raw: Path) -> None:
     check_mq_dp(query.stdout.splitlines()[:1000])
     subprocess.run(
         ["bcftools", "annotate", "--rename-chrs", str(prep / "annot" / "rename_chr.txt"),
-         "-Oz", "-o", str(final), str(raw)],
+         "-Oz", "-o", str(part), str(raw)],
         check=True,
     )  # fmt: skip
-    subprocess.run(["tabix", "-f", "-p", "vcf", str(final)], check=True)
     table = subprocess.run(
-        ["bcftools", "query", "-f", FIELDS_FORMAT, str(final)],
+        ["bcftools", "query", "-f", FIELDS_FORMAT, str(part)],
         check=True, capture_output=True,
     )  # fmt: skip
-    with gzip.open(prep / "fields" / f"{sample}.tsv.gz", "wb") as handle:
+    fields = prep / "fields" / f"{sample}.tsv.gz"
+    with gzip.open(fields.with_name(fields.name + ".part"), "wb") as handle:
         handle.write(table.stdout)
+    fields.with_name(fields.name + ".part").rename(fields)
+    part.rename(final)
+    # The index is the mark of a finished sample, so it comes last.
+    subprocess.run(["tabix", "-f", "-p", "vcf", str(final)], check=True)
     raw.unlink()
 
 
@@ -864,28 +874,84 @@ def check_mq_dp(lines: list[str]) -> None:
         )
 
 
+def cut_annotation(source: Path, dest: Path, contigs: tuple[str, ...]) -> int:
+    """Write the rows of `contigs` of an annotation, with every header line as it was.
+
+    The rows keep their text. The file is written under a temporary name and renamed.
+    Returns the number of rows kept.
+    """
+    header = read_header(source)
+    column = header.columns.index("chrom")
+    part = dest.with_name(dest.name + ".part")
+    kept = 0
+    with gzip.open(source, "rt") as src, gzip.open(part, "wt") as out:
+        for number, line in enumerate(src):
+            if number < header.lines or line.split("\t", column + 1)[column] in contigs:
+                out.write(line)
+                kept += number >= header.lines
+    part.rename(dest)
+    return kept
+
+
 def prepare_targets(
     prep: Path, annotation: Path, limit: list[tuple[str, int, int]] | None = None
 ) -> None:
-    """Write r997's two annotations and the call targets for chromosomes 22 and X."""
-    annot = prep / "annot"
-    annot.mkdir(parents=True, exist_ok=True)
+    """Write the annotations of both programs and the call targets for 22 and X.
+
+    Everything goes into `annot.part`, which is renamed to `annot` at the end, so a
+    folder `annot` is a finished one and a later preparation of the same request skips this.
+    """
+    done, work = prep / "annot", prep / "annot.part"
+    if done.is_dir():
+        return
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
     subprocess.run(
         ["uv", "run", str(ROOT / "scripts" / "oracle_vcf.py"), "annot",
          "--annot", str(annotation), "--pop", "CEU", "--regions", ",".join(HG19_REGIONS),
-         "--out", str(annot)],
+         "--out", str(work)],
         check=True,
     )  # fmt: skip
     if limit is not None:
         print(
-            f"{keep_targets_in(annot / 'targets.tsv', limit)} target sites in the test regions"
+            f"{keep_targets_in(work / 'targets.tsv', limit)} target sites in the test regions"
         )
-    subprocess.run(["bgzip", "-f", str(annot / "targets.tsv")], check=True)
+    subprocess.run(["bgzip", "-f", str(work / "targets.tsv")], check=True)
     subprocess.run(
-        ["tabix", "-f", "-s1", "-b2", "-e2", str(annot / "targets.tsv.gz")], check=True
+        ["tabix", "-f", "-s1", "-b2", "-e2", str(work / "targets.tsv.gz")], check=True
     )
-    (annot / "rename_chr.txt").write_text("22\tchr22\nX\tchrX\n")
-    (prep / "ceu_trio.ws").write_text("1 2 3\n")
+    (work / "rename_chr.txt").write_text("22\tchr22\nX\tchrX\n")
+    cut_annotation(annotation, work / CUT_ANNOT, HG19_REGIONS)
+    work.rename(done)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write a small file under a temporary name and rename it."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text)
+    part.rename(path)
+
+
+def check_request(prep: Path, request: dict) -> None:
+    """Stop when the folder holds files of another preparation, or of an unmarked one.
+
+    The marker `request.json` names the test regions and the annotation of the
+    preparation that wrote the files. Nothing is deleted.
+    """
+    marker = prep / REQUEST
+    earlier = [prep / VCF_MANIFEST, prep / "annot"] + [
+        f for sub in ("vcf", "bam", "fields") for f in (prep / sub).glob("*")
+    ]
+    if marker.is_file():
+        same = json.loads(marker.read_text()) == json.loads(json.dumps(request))
+    else:
+        same = not any(f.exists() for f in earlier)
+    if not same:
+        sys.exit(
+            f"{prep} holds files of another preparation (other test regions or "
+            "annotation, or none recorded). Delete the folder, or use another "
+            "PYLINKDATAGEN_CACHE."
+        )
 
 
 def vcf_records_sha256(vcf: Path) -> str:
@@ -900,12 +966,17 @@ def prepare_vcf(args: argparse.Namespace) -> None:
     """Make the inputs of the `vcf` suite in the cache. A finished sample is not redone."""
     require_tools(VCF_TOOLS)
     prep = vcf_prep_dir()
-    for sub in ("ref", "annot", "bam", "vcf", "fields"):
-        (prep / sub).mkdir(parents=True, exist_ok=True)
     annotation = fetch_annotation(args.annot_release)
-    fetch_reference(prep / "ref")
     limit = args.test_region or None
+    request = {"test_regions": limit, "annotation_sha256": sha256_file(annotation)}
+    check_request(prep, request)
+    for sub in ("ref", "bam", "vcf", "fields"):
+        (prep / sub).mkdir(parents=True, exist_ok=True)
+    write_atomic(prep / REQUEST, json.dumps(request, indent=1) + "\n")
+    (prep / VCF_MANIFEST).unlink(missing_ok=True)
+    fetch_reference(prep / "ref")
     prepare_targets(prep, annotation, limit)
+    write_atomic(prep / "ceu_trio.ws", "1 2 3\n")
     lengths = contig_lengths(prep / "ref" / "hs37d5.fa.gz.fai")
     for sample in HG19_SAMPLES:
         if (prep / "vcf" / f"{sample}.vcf.gz.tbi").is_file():
@@ -914,13 +985,15 @@ def prepare_vcf(args: argparse.Namespace) -> None:
         finish_sample(sample, prep, raw)
     manifest = {
         "test_regions": args.test_region or None,
-        "annotation": str(annotation),
-        "annotation_sha256": sha256_file(annotation),
+        "annotation": str(prep / "annot" / CUT_ANNOT),
+        "annotation_sha256": sha256_file(prep / "annot" / CUT_ANNOT),
+        "release_annotation": annotation.name,
+        "release_annotation_sha256": request["annotation_sha256"],
         "vcf_sha256": {
             s: vcf_records_sha256(prep / "vcf" / f"{s}.vcf.gz") for s in HG19_SAMPLES
         },
     }
-    (prep / VCF_MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
+    write_atomic(prep / VCF_MANIFEST, json.dumps(manifest, indent=1) + "\n")
     print(f"prepared {prep}")
 
 
@@ -1322,11 +1395,12 @@ def input_checksums(cases: Iterable[Case], work: Path) -> dict[str, str]:
     }
     for case in cases:
         if case.prep is not None:
-            for sample in HG19_SAMPLES:
-                vcf = case.calls / f"{sample}.vcf.gz"
-                sums[f"{vcf.name} (records, without the header)"] = vcf_records_sha256(
-                    vcf
-                )
+            prepared = json.loads((case.prep / VCF_MANIFEST).read_text())
+            sums[f"{prepared['release_annotation']} (release file, before the cut)"] = (
+                prepared["release_annotation_sha256"]
+            )
+            for sample, digest in prepared["vcf_sha256"].items():
+                sums[f"{sample}.vcf.gz (records, without the header)"] = digest
     return sums
 
 

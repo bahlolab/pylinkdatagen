@@ -106,7 +106,7 @@ The preparation reads all of the three BAM files, window by window, so it needs 
 
 ## Time limit
 
-`run --r997-limit SECONDS` stops an r997 run that is still running after that many seconds. The run goes under GNU `timeout` inside the container, which sends TERM at the limit and KILL 10 seconds later. In the `vcf` and `genome` suites the limit holds for the two Perl steps together. A stopped run stays in the report, with its time and peak memory at the stop, and the report says that r997 did not finish. The ratios are then lower bounds ("at least"). r997 runs no more repeats after a stop, `linkdatagen` runs all of its repeats, and the report gives no output comparison. A stop does not make the run a failure.
+`run --r997-limit SECONDS` stops an r997 run that is still running after that many seconds. The run goes under GNU `timeout` inside the container, which sends TERM at the limit and KILL 10 seconds later. In the `vcf` and `genome` suites the limit holds for the two Perl steps together. A stopped run stays in the report, with its time and peak memory at the stop, and the report says that r997 did not finish. The ratios are then lower bounds ("at least"). r997 runs no more repeats after a stop, `linkdatagen` runs all of its repeats, and the report gives no output comparison. A stop does not make the run a failure. The limit also holds for the untimed r997-tiebreak run of the output comparison. If only that run is stopped, the case has no output comparison, the report says "NOT COMPARED" for it, and the command exits with 1.
 
 ## Apptainer
 

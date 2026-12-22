@@ -1778,12 +1778,31 @@ def r997_stopped(case: dict) -> bool:
     return any(was_stopped(r) for r in case["r997"].get("runs", []))
 
 
+def not_compared(case: dict) -> bool:
+    """Whether a case has no output comparison though its timed r997 runs finished.
+
+    This happens when only the untimed r997-tiebreak run was stopped at the limit.
+    """
+    return case["comparison"].get("kind") == "none" and not r997_stopped(case)
+
+
+def all_good(cases: list[dict]) -> bool:
+    """Whether every case passed and every case with finished r997 runs was compared."""
+    return all(c["ok"] and not not_compared(c) for c in cases)
+
+
 def result_text(cases: list[dict]) -> str:
-    """The result line of the report: failed cases, stopped cases, or all good."""
+    """The result line of the report: failed, not compared or stopped cases, or all good."""
     failed = [c["name"] for c in cases if not c["ok"]]
+    uncompared = [c["name"] for c in cases if not_compared(c)]
     stopped = [c["name"] for c in cases if r997_stopped(c)]
     if failed:
         return "FAILED for " + ", ".join(failed)
+    if uncompared:
+        return (
+            f"NOT COMPARED for {', '.join(uncompared)}, because the untimed "
+            "r997-tiebreak run did not finish"
+        )
     if stopped:
         return (
             f"r997 did not finish for {', '.join(stopped)}; every other run finished "
@@ -1817,6 +1836,8 @@ def render_report(results: dict) -> str:
             label = key
             if key == "r997" and r997_stopped(case):
                 label = f"r997, did not finish: stopped at the limit of {case['r997_limit_s']:.0f} s; no later repeat"
+            elif key == "r997" and not_compared(case):
+                label = f"r997, not compared: the untimed r997-tiebreak run was stopped at the limit of {case['r997_limit_s']:.0f} s"
             lines.append(
                 f"| {case['name']} | {label} | {fmt_range(r['wall_s'])} | {fmt_range(r['cpu_s'])} | {fmt_range(r['max_rss_bytes'], 2**20, 0)} |"
             )
@@ -1895,7 +1916,7 @@ def run_command(args: argparse.Namespace) -> int:
     report = render_report(results)
     (out / "report.md").write_text(report)
     print(report)
-    return 0 if all(c["ok"] for c in results["cases"]) else 1
+    return 0 if all_good(results["cases"]) else 1
 
 
 def report_command(args: argparse.Namespace) -> int:
@@ -1905,7 +1926,7 @@ def report_command(args: argparse.Namespace) -> int:
     report = render_report(results)
     (folder / "report.md").write_text(report)
     print(report)
-    return 0 if all(c["ok"] for c in results["cases"]) else 1
+    return 0 if all_good(results["cases"]) else 1
 
 
 def main() -> None:

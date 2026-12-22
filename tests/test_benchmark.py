@@ -1451,3 +1451,27 @@ def test_render_report_says_when_r997_is_measured_from_outside() -> None:
 
     # Assert
     assert "measured from outside the container, so they include its start" in text
+
+
+def test_render_report_does_not_call_a_case_good_when_only_the_tiebreak_run_stopped(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    results = results_fixture()
+    case = results["cases"][0]
+    case["r997"]["runs"] = [{"exit_code": 0}]
+    case["r997_limit_s"] = 60
+    case["comparison"] = bench.no_comparison("r997-tiebreak did not finish within 60 s")
+    (tmp_path / "results.json").write_text(json.dumps(results))
+
+    # Act
+    text = bench.render_report(results)
+    code = bench.report_command(argparse.Namespace(folder=str(tmp_path)))
+
+    # Assert
+    assert "every run finished" not in text
+    assert "NOT COMPARED for famA" in text
+    assert (
+        "| famA | r997, not compared: the untimed r997-tiebreak run was stopped" in text
+    )
+    assert code == 1

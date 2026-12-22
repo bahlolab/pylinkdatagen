@@ -29,12 +29,16 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name }}
     steps:
-      # The tag as it is now, so a rerun after the tag moved builds the new commit.
+      # The full ref of the tag, given by name. The checkout then takes the tag as it
+      # is now, so a rerun after the tag moved builds the new commit.
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.ref }}
           persist-credentials: false
+      # No shared cache, so the build installs only what it resolves in this run.
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
       - run: uv build
       - run: uvx twine@7.0.0 check --strict dist/*
       - name: Install the wheel in a clean environment and check its version

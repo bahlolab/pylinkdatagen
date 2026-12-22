@@ -176,10 +176,12 @@ def test_docs_build_job_reads_only_and_builds_from_the_lock() -> None:
     checkout = build["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {
-        # The tag by name, so a rerun after the tag moved builds the new commit.
-        "ref": "${{ github.event.release.tag_name || github.ref }}",
+        # The full ref by name, so a rerun after the tag moved builds the new commit,
+        # and a branch with the name of the tag is never taken.
+        "ref": "${{ github.ref }}",
         "persist-credentials": False,
     }
+    assert build["steps"][1]["with"] == {"enable-cache": False}
 
 
 def test_docs_deploy_job_alone_holds_the_pages_token_and_runs_no_project_code() -> None:

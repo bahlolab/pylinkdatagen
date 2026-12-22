@@ -38,13 +38,17 @@ jobs:
     env:
       NO_MKDOCS_2_WARNING: "1"
     steps:
-      # For a release, this is the tag as it is now, so a rerun after the tag moved
-      # builds the new commit. A run started by hand builds the chosen branch or tag.
+      # The full ref, given by name: `refs/tags/<tag>` for a release, or the branch or
+      # tag of a run started by hand. The checkout then takes the ref as it is now, so
+      # a rerun after the tag moved builds the new commit.
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.ref }}
           persist-credentials: false
+      # No shared cache, so every run installs only what the lock names.
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
       - name: Build the site from the locked docs dependencies
         run: |
           uv run --locked --no-dev --group docs \

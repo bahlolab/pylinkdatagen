@@ -52,11 +52,13 @@ def test_build_job_holds_no_upload_token_and_checks_the_version() -> None:
     assert "uv build" in runs
     assert "twine@7.0.0 check --strict" in runs
     assert 'if [ "$printed" != "linkdatagen ${TAG#v}" ]' in runs
-    # The tag by name, so a rerun after the tag moved builds the new commit.
+    # The full tag ref by name, so a rerun after the tag moved builds the new commit,
+    # and a branch with the name of the tag is never taken.
     assert build["steps"][0]["with"] == {
-        "ref": "${{ github.event.release.tag_name }}",
+        "ref": "${{ github.ref }}",
         "persist-credentials": False,
     }
+    assert build["steps"][1]["with"] == {"enable-cache": False}
     assert actions(build)[-1] == "actions/upload-artifact"
 
 

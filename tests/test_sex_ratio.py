@@ -391,3 +391,67 @@ def test_masked_counts_match_across_chunks(monkeypatch: pytest.MonkeyPatch) -> N
     # Assert
     assert called.tolist() == (calls[rows] != MISSING).sum(axis=0).tolist()
     assert hets.tolist() == (calls[rows] == 1).sum(axis=0).tolist()
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_ratio_sets_only_unknown_sexes_that_the_ratio_settles() -> None:
+    # Arrange: the son and the girl are recorded as unknown
+    calls = ROUTES["all_sites"](np.random.default_rng(SEED))
+    check, pedigree = family_check(calls, sexes=(MALE, FEMALE, 0, 0))
+
+    # Act
+    updated, inferred = qc.sex_from_ratio(check, pedigree)
+
+    # Assert
+    assert qc.pedigree_sexes(updated).tolist() == list(TRUE_SEX)
+    assert [(i.iid, i.sex) for i in inferred] == [("son", "male"), ("girl", "female")]
+    assert qc.pedigree_sexes(pedigree).tolist() == [MALE, FEMALE, 0, 0]
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_ratio_keeps_recorded_sexes_even_when_they_disagree() -> None:
+    # Arrange: the girl is recorded as male, the son as unknown
+    calls = ROUTES["all_sites"](np.random.default_rng(SEED))
+    check, pedigree = family_check(calls, sexes=(MALE, FEMALE, 0, MALE))
+
+    # Act
+    updated, inferred = qc.sex_from_ratio(check, pedigree)
+
+    # Assert
+    assert qc.pedigree_sexes(updated).tolist() == [MALE, FEMALE, MALE, MALE]
+    assert [i.iid for i in inferred] == ["son"]
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_ratio_leaves_ambiguous_and_thin_individuals_unknown() -> None:
+    # Arrange: the son's X heterozygosity is set to an in-between ratio, and the
+    # girl has too few X calls
+    calls = ROUTES["all_sites"](np.random.default_rng(SEED)).copy()
+    x = slice(AUTOSOMAL, None)
+    first, _ = family_check(calls)
+    het_every = round(1 / (0.3 * first.autosome_het_rate[2]))
+    calls[x, 2] = np.where(np.arange(X_SITES) % het_every == 0, 1, 0)
+    calls[AUTOSOMAL : AUTOSOMAL + X_SITES - MIN_X_CALLS + 1, 3] = MISSING
+    check, pedigree = family_check(calls, sexes=(MALE, FEMALE, 0, 0))
+
+    # Act
+    updated, inferred = qc.sex_from_ratio(check, pedigree)
+
+    # Assert
+    assert check.inferred_sex[2] == AMBIGUOUS
+    assert check.inferred_sex[3] == NOT_INFERRED
+    assert inferred == []
+    assert qc.pedigree_sexes(updated).tolist() == [MALE, FEMALE, 0, 0]
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_ratio_does_nothing_without_x_markers() -> None:
+    # Arrange
+    calls = ROUTES["all_sites"](np.random.default_rng(SEED))[:AUTOSOMAL]
+    check, pedigree = family_check(calls, sexes=(MALE, FEMALE, 0, 0))
+
+    # Act
+    _, inferred = qc.sex_from_ratio(check, pedigree)
+
+    # Assert
+    assert inferred == []

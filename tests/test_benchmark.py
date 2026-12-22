@@ -1700,3 +1700,21 @@ def test_genome_sbatch_stops_at_once_on_a_sif_path_that_names_no_file(
     # Assert
     assert done.returncode == 1
     assert "PYLINKDATAGEN_ORACLE_SIF does not name a file: typo/o.sif" in done.stderr
+
+
+def test_download_leaves_no_part_file_when_curl_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        Path(argv[argv.index("-o") + 1]).write_bytes(b"half")
+        raise subprocess.CalledProcessError(56, argv)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    with pytest.raises(subprocess.CalledProcessError):
+        bench.download("https://example.org/x", tmp_path / "x")
+
+    # Assert
+    assert list(tmp_path.iterdir()) == []

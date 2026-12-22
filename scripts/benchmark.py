@@ -793,11 +793,16 @@ def download(url: str, dest: Path) -> None:
     """Download a file with curl, five tries, into `dest` (through a `.part` file).
 
     The `.part` name holds the process id, so two preparations that share a folder do
-    not write to one file.
+    not write to one file. A failed download leaves no `.part` file.
     """
     part = dest.with_name(f"{dest.name}.{os.getpid()}.part")
-    subprocess.run(["curl", "-fsSL", "--retry", "5", "-o", str(part), url], check=True)
-    part.rename(dest)
+    try:
+        subprocess.run(
+            ["curl", "-fsSL", "--retry", "5", "-o", str(part), url], check=True
+        )
+        part.rename(dest)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def fetch_reference(ref: Path) -> None:
@@ -1377,7 +1382,9 @@ def run_r997_vcf(
     run = work / "runs" / case.name / label
     if run.exists():
         shutil.rmtree(run)
-    shutil.copytree(work / "setup" / case.name, run)
+    # Hard links and not copies: the plain-text VCFs of the genome suite take several
+    # GB, and r997 only reads the files of the setup folder.
+    shutil.copytree(work / "setup" / case.name, run, copy_function=os.link)
     reader = run_in_container(
         engine, memory, run, r997_vcf_reader_script(case, variant), "reader", limit
     )

@@ -12,7 +12,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 
 ## MERLIN files are missing for a chromosome
 
-**Symptom.** The run prints `Warning: no marker was selected on chromosome X, so its MERLIN files were not written` (or `chromosomes 5, 7 and X`), and the `merlin` folder has no `merlin_<chr>_<stem>.*` files for them.
+**Symptom.** The run prints `Warning: no marker was selected on chromosome X, so its MERLIN files were not written` (or `chromosomes 5, 7 and X`), and the `merlin` folder has no `merlin_<chr>_<stem>.*` files for them. With `--prog morgan` the warning says "MERLIN and MORGAN files" and the `morgan` folder has no `morgan_<chr>_<stem>.*` files for them.
 
 **Likely cause.** The chromosome has no selected marker. With `--regions` the warning names every chromosome that the regions name and that has no selected marker, including one that the annotation or the VCF never had. Without `--regions` it names a chromosome that had markers before selection and has none selected. Selection picks a marker only when its genetic position is at least `--min-dist` cM past the previous selected marker, and the first one counts from position 0 (a missing position counts as 0). So the cause without `--regions` is that every marker on the chromosome has a missing position or lies within `--min-dist` cM of the start of the map. With `--regions` the other causes apply too: the annotation or the VCF holds no marker there, or the filters or the Mendel check removed them all. MERLIN stops on a data file with no marker, so the files would not run.
 
@@ -31,6 +31,10 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `has a smaller female genetic position` or `has a smaller male genetic position` | The `cm_male` or `cm_female` value of a selected marker is below that of the marker before it on its chromosome, and MERLIN stops on a decreasing map. Correct the column, or run without `--sex-specific-map`. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
 | `min_maf must be a number from 0 to 0.5`, `max_maf must be a number from 0 to 0.5` or `min_maf must be at most max_maf` | Give `--min-maf` and `--max-maf` values from 0 to 0.5, with the minimum not above the maximum. The message comes from a caller that builds the run settings in code. The command line reports the same mistakes as an option error. |
+| `--morgan-penetrances needs 3 numbers from 0 to 1` or `--morgan-disease-freqs needs 2 numbers from 0 to 1` | Give the penetrances as three numbers and the trait allele frequencies as two, each from 0 to 1, separated by commas, for example `--morgan-penetrances 0.05,0.9,0.9`. |
+| `individual <IID> is in families <A> and <B>, and MORGAN files name individuals without a family` | MORGAN files hold no family ID. Rename the individual in one family in the pedigree file, or leave out `--prog morgan`. |
+| `individual <IID> has the character <c> in its name, which MORGAN cannot read` | A MORGAN name cannot hold a single or double quote, a hash mark or a comma. Rename the individual in the pedigree file, or leave out `--prog morgan`. |
+| `individuals <IID> and <IID> have the same first 15 characters` | MORGAN keeps only the first 15 characters of a name. Rename one of them so that the names differ within those 15 characters, or leave out `--prog morgan`. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
 | `<file> line <n> has <k> entries instead of 6` | Line `<n>` of the pedigree file does not have the six columns FID, IID, PID, MID, sex and affection. Separate the columns with white space. Blank lines are skipped, and the line number counts newlines only. |
 | `<file> line <n>: the 5th column of your pedfile` | Line `<n>` has a sex code other than 0 (unknown), 1 (male) or 2 (female). |
@@ -225,7 +229,7 @@ Try these steps in order:
 4. Use fewer markers, with a `--binsize` of 0.5 or 1.
 5. Run the chromosomes in parallel. The per-chromosome scripts can run at the same time in one folder.
 6. Split the family into parts, and add the LOD scores. Do not put a genotyped individual in two parts, because their data then count twice.
-7. Use a program that samples inheritance patterns, such as MORGAN. You must prepare its input files yourself.
+7. Use a program that samples inheritance patterns, such as MORGAN. `--prog morgan` writes input files for MORGAN 2.9 (see [MORGAN files](outputs.md#morgan-files)).
 
 ## The error check of a MERLIN script stops with "command not found"
 

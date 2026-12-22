@@ -197,7 +197,7 @@ def test_check_annot_binary_file_is_reported(tmp_path: Path) -> None:
     assert "Traceback" not in output
 
 
-def test_check_annot_mixed_ref_stops(tmp_path: Path) -> None:
+def test_check_annot_mixed_ref_is_a_note_without_pop(tmp_path: Path) -> None:
     # Arrange
     annot = tmp_path / "a.tsv"
     annot.write_text(ANNOT_V2.replace("rs2\trs2\tC\tT", "rs2\trs2\t\t"))
@@ -206,7 +206,7 @@ def test_check_annot_mixed_ref_stops(tmp_path: Path) -> None:
     code, output = run_check("annot", str(annot))
 
     # Assert
-    assert code == 2
+    assert code == 0, output
     assert "have no REF allele" in output
 
 
@@ -670,3 +670,77 @@ def test_check_array_annot_first_allele_not_a_is_a_note(tmp_path: Path) -> None:
     # Assert
     assert code == 0, output
     assert "Note: 1 markers have a first allele that is not A" in output
+
+
+def test_check_annot_mixed_ref_stops_with_pop(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2.replace("rs2\trs2\tC\tT", "rs2\trs2\t\t"))
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 2
+    assert "have no REF allele" in output
+
+
+def test_check_annot_pop_value_with_space_stops_like_run(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2.replace("\t0.2\n1\t200", "\t 0.2\n1\t200"))
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output
+
+
+def test_check_annot_filtered_row_with_repeated_id_does_not_stop(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2 + "MT\t100\trs1\trs1\t\tG\tA\tG\t0.1\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 0, output
+    assert "Markers a run can use: 3" in output
+
+
+def test_check_annot_pop_count_leaves_out_par_markers(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        ANNOT_V2
+        + "X\t100000\trsx1\trsx1\tA\tG\tA\tG\t0.5\t0.2\n"
+        + "X\t50000000\trsx2\trsx2\tA\tG\tA\tG\t1.5\t0.2\n"
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 0, output
+    assert "Markers a run can use: 4" in output
+
+
+def test_check_annot_unknown_build_with_x_markers_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        ANNOT_V2.replace("GRCh38", "nonsense")
+        + "X\t100000\trsx1\trsx1\tA\tG\tA\tG\t0.5\t0.2\n"
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 2
+    assert "pseudoautosomal" in output

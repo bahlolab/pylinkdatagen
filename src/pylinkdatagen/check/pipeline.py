@@ -11,7 +11,7 @@ import polars as pl
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation as annotation_io
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
+from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.io.genotypes import illumina
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.map_order import require_map_order
@@ -48,6 +48,7 @@ class AnnotationSummary:
     meta: dict[str, str]
     array: bool
     no_alt: int = 0
+    no_ref: int = 0
     pop: str | None = None
     usable: int = 0
     first_not_a: int = 0
@@ -104,38 +105,37 @@ def check_annotation(path: Path, pop: str | None = None) -> AnnotationSummary:
         raise InputError(f"{path}: cannot read as an annotation: {error}") from error
 
 
-def prepared_array(path: Path, pop: str) -> Markers:
-    """The markers of `run --finalreport` for `pop`, after the map order check."""
-    kept, _ = array_annotation(path, pop)
-    require_map_order(kept.frame, str(path))
-    return kept
-
-
 def first_allele_not_a(markers: Markers) -> int:
     """The number of markers whose first allele is not A."""
     return int((markers.frame["allele_a"] != "A").sum())
 
 
-def prepare_for_run(
-    path: Path, markers: Markers, header: AnnotationHeader, pop: str, array: bool
-) -> tuple[int, int]:
-    """Prepare the annotation for `pop` with the functions and defaults of `run`.
+def prepare_for_run(path: Path, pop: str, array: bool) -> tuple[int, int]:
+    """Prepare the annotation for `pop` as `run_pipeline` does, in its order.
 
-    Returns the number of markers a run can use, and the number of array markers
-    whose first allele is not A.
+    The order is that of `run_pipeline`: read (`read_run_annotation`, or
+    `read_array_annotation` for the array route), `check_population`,
+    `filter_chromosomes`, `require_markers`, `drop_pseudoautosomal`, then, for
+    `--vcf` only, `require_vcf_annotation` on the rows left (as `read_vcf` does),
+    and `require_map_order`. Returns the number of markers a run can use and the
+    number of array markers whose first allele is not A.
     """
     if array:
-        kept = prepared_array(path, pop)
-        first_not_a = first_allele_not_a(kept)
-        return kept.frame.height, first_not_a
-    vcf_io.require_vcf_annotation(markers)
-    kept, _ = run_pipeline.prepare_vcf_annotation(markers, header, pop, None)
+        markers, header = array_annotation(path, pop)
+    else:
+        markers, header = read_annotation_v2(path, text_populations=(pop,))
+    run_pipeline.check_population(header, pop)
+    usable = run_pipeline.filter_chromosomes(markers, pop, None)
+    run_pipeline.require_markers(usable.frame)
+    kept, _ = run_pipeline.drop_pseudoautosomal(usable, header.meta.get("build", ""))
+    if not array:
+        vcf_io.require_vcf_annotation(kept)
     require_map_order(kept.frame, str(path))
-    return kept.frame.height, 0
+    return kept.frame.height, first_allele_not_a(kept) if array else 0
 
 
 def summarise_annotation(path: Path, pop: str | None) -> AnnotationSummary:
-    no_alt = usable = first_not_a = 0
+    no_alt = no_ref = usable = first_not_a = 0
     meta: dict[str, str] = {}
     populations: tuple[str, ...] = ()
     if annotation_io.sniff_format(path) is AnnotationFormat.LINKDATAGEN:
@@ -143,18 +143,15 @@ def summarise_annotation(path: Path, pop: str | None) -> AnnotationSummary:
         meta, populations = header.meta, header.populations
         array = is_array_annotation(markers)
         if not array:
-            vcf_io.require_reference_alleles(markers)
+            no_ref = markers.frame["ref"].null_count()
             no_alt = markers.frame["alt"].null_count()
-        if pop is not None:
-            usable, first_not_a = prepare_for_run(path, markers, header, pop, array)
     else:
         markers, _ = annotation_io.read_annotation(path)
         array = True
         if markers.frame.is_empty():
             raise InputError(f"{path}: no markers")
-        if pop is not None:
-            kept = prepared_array(path, pop)
-            usable, first_not_a = kept.frame.height, first_allele_not_a(kept)
+    if pop is not None:
+        usable, first_not_a = prepare_for_run(path, pop, array)
     frame = markers.frame
     chroms = frame["chrom"]
     return AnnotationSummary(
@@ -166,6 +163,7 @@ def summarise_annotation(path: Path, pop: str | None) -> AnnotationSummary:
         meta=meta,
         array=array,
         no_alt=no_alt,
+        no_ref=no_ref,
         pop=pop,
         usable=usable,
         first_not_a=first_not_a,

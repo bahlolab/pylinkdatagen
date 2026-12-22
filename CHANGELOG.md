@@ -7,6 +7,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 ### Added
 
 - `linkdatagen check ped`, `check annot` and `check geno` read a pedigree, an annotation or genotype files (`--vcf` or `--finalreport`) with the readers of `run`, and print a summary or the first error. They write no files (#236).
+- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two (#237).
 - The documentation is a website at https://bahlolab.github.io/pylinkdatagen/. It shows the docs of the release that was published last (#230, #233).
 - Each release is uploaded to PyPI after a person publishes it, so `uv tool install pylinkdatagen` installs the released version (#234).
 - `linkdatagen annot fetch NAME` downloads a release annotation from the GitHub release of the installed version, checks its SHA-256 against the `.sha256` file and keeps it in the cache. `--release` picks another release, and `--list` prints the names (#227).

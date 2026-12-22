@@ -454,17 +454,19 @@ def positive_int(text: str) -> int:
 ARCH_NAMES = {"x86_64": "amd64", "AMD64": "amd64", "aarch64": "arm64"}
 
 
-def host_arch() -> str:
-    """The CPU architecture of this machine, as container images name it."""
-    machine = platform.machine()
-    return ARCH_NAMES.get(machine, machine)
+def engine_arch(engine: str) -> str:
+    """The CPU architecture that the container engine runs on, as images name it."""
+    arch = (
+        run_text([engine, "info", "--format", "{{.Host.Arch}}"]) or platform.machine()
+    )
+    return ARCH_NAMES.get(arch, arch)
 
 
 def check_image_arch(image_arch: str, host: str) -> None:
     """Stop when the image is for another CPU, because r997 then runs under emulation."""
     if image_arch != host:
         sys.exit(
-            f"the image {IMAGE} is built for {image_arch} and this machine is {host}, "
+            f"the image {IMAGE} is built for {image_arch} and the container engine runs on {host}, "
             "so r997 runs under emulation and its times are too long. Build the image "
             "for this machine with `uv run scripts/oracle.py build`."
         )
@@ -479,7 +481,7 @@ def container_record(engine: str, memory: str | None) -> dict:
     if not inspected:
         sys.exit(f"no image {IMAGE}; build it with `uv run scripts/oracle.py build`")
     image_id, image_arch, *digest = inspected.split(" ")
-    check_image_arch(image_arch, host_arch())
+    check_image_arch(image_arch, engine_arch(engine))
     digest = " ".join(digest)
     return {
         "engine": engine,
@@ -890,9 +892,7 @@ def finish_sample(sample: str, prep: Path, raw: Path) -> None:
         handle.write(table.stdout)
     fields.with_name(fields.name + ".part").rename(fields)
     part.rename(final)
-    # The index is the mark of a finished sample, so it comes last.
     subprocess.run(["tabix", "-f", "-p", "vcf", str(final)], check=True)
-    raw.unlink()
 
 
 FIELDS_FORMAT = (
@@ -1022,11 +1022,14 @@ def prepare_vcf(args: argparse.Namespace) -> None:
     write_atomic(prep / "ceu_trio.ws", "1 2 3\n")
     lengths = contig_lengths(prep / "ref" / "hs37d5.fa.gz.fai")
     for sample in HG19_SAMPLES:
-        if (prep / "vcf" / f"{sample}.vcf.gz.tbi").is_file():
-            continue
-        raw = call_windows(sample, prep, lengths, limit=limit)
-        finish_sample(sample, prep, raw)
-        # The window calls go only now, so a run that stopped before here reuses them.
+        done = prep / "vcf" / f"{sample}.done"
+        if not done.is_file():
+            raw = call_windows(sample, prep, lengths, limit=limit)
+            finish_sample(sample, prep, raw)
+            done.touch()
+        # The work files go after the mark, so a run that stopped before it reuses the
+        # window calls, and a run that stopped after it still cleans up.
+        (prep / "vcf" / f"{sample}.raw.vcf").unlink(missing_ok=True)
         shutil.rmtree(prep / "bam" / f"{sample}.windows", ignore_errors=True)
         (prep / "bam" / f"{sample}.source.bai").unlink(missing_ok=True)
     manifest = {
@@ -1223,10 +1226,21 @@ def count_output_lines(report: str) -> dict[str, int]:
     return kinds
 
 
+def differing_genotypes(readers: Path) -> int:
+    """The markers at which the two readers give different genotypes, from `readers.md`."""
+    total = 0
+    for line in readers.read_text().splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 5 and cells[1] == "both, different genotype":
+            total += int(cells[4])
+    return total
+
+
 def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> dict:
     """Compare the two readers and the two sets of outputs, as `hg19_trio_compare.sbatch` does.
 
-    The reader comparison (`hg19_reader_compare.py`) must pass. The outputs follow from
+    The reader comparison (`hg19_reader_compare.py`) must pass and must find no marker
+    with different genotypes. The outputs follow from
     the calls, which differ at a few hundred markers (entries 20 and 40), so the count of
     each kind of line is information and does not decide the result.
     """
@@ -1259,12 +1273,15 @@ def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> 
     # `oracle_vcf.py compare` exits 1 when a file differs, so only another exit code,
     # or no line at all, means that it did not compare.
     outputs_ok = outputs.returncode in (0, 1) and any(counts.values())
-    ok = reader.returncode == 0 and outputs_ok
+    compared = reader.returncode == 0 and (folder / "readers.md").is_file()
+    differing = differing_genotypes(folder / "readers.md") if compared else 0
+    ok = compared and differing == 0 and outputs_ok
     return {
         "kind": "vcf",
         "status": "exempt" if ok else "unexpected",
         "unexpected": [] if ok else ["reader comparison or output comparison failed"],
-        "readers_ok": reader.returncode == 0,
+        "readers_ok": compared and differing == 0,
+        "genotypes_differ": differing,
         "outputs_ok": outputs_ok,
         "output_lines": counts,
         "report_folder": folder.relative_to(work).as_posix(),
@@ -1477,11 +1494,12 @@ def comparison_text(comparison: dict) -> str:
     """One cell that says whether the outputs match."""
     if comparison.get("kind") == "vcf":
         lines = comparison["output_lines"]
-        readers = (
-            "readers agree"
-            if comparison["readers_ok"]
-            else "READER COMPARISON FAILED (readers.md and the messages of the run give the reason)"
-        )
+        if comparison["readers_ok"]:
+            readers = "readers agree"
+        elif comparison.get("genotypes_differ"):
+            readers = f"READERS DIFFER at {comparison['genotypes_differ']} genotypes (see readers.md)"
+        else:
+            readers = "READER COMPARISON FAILED (readers.md and the messages of the run give the reason)"
         if not comparison.get("outputs_ok", True):
             return f"{readers}; OUTPUT COMPARISON FAILED (no result; see outputs.txt and the messages of the run)"
         return (

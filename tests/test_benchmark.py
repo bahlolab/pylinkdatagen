@@ -911,7 +911,6 @@ def test_finish_sample_writes_the_index_after_the_fields_table(
 
     # Assert
     assert steps == ["tabix"]
-    assert not raw.exists()
     assert not any(p.name.endswith(".part") for p in tmp_path.rglob("*"))
 
 
@@ -951,7 +950,7 @@ def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
         (prep / "annot" / bench.CUT_ANNOT).write_text("cut")
 
     def fake_finish(sample: str, prep: Path, raw: Path) -> None:
-        (prep / "vcf" / f"{sample}.vcf.gz.tbi").write_text("x")
+        (prep / "vcf" / f"{sample}.done").write_text("")
 
     monkeypatch.setattr(bench, "require_tools", lambda names: None)
     monkeypatch.setattr(bench, "fetch_annotation", lambda release_tag: release)
@@ -1039,7 +1038,9 @@ def test_render_report_says_when_the_comparison_steps_failed() -> None:
 
 def test_an_image_for_another_cpu_stops_the_run() -> None:
     # Act, Assert
-    with pytest.raises(SystemExit, match="built for amd64 and this machine is arm64"):
+    with pytest.raises(
+        SystemExit, match="built for amd64 and the container engine runs on arm64"
+    ):
         bench.check_image_arch("amd64", "arm64")
 
 
@@ -1049,3 +1050,43 @@ def test_an_image_for_this_cpu_passes() -> None:
 
     # Assert
     assert result is None
+
+
+def test_differing_genotypes_counts_the_rows_of_that_class(tmp_path: Path) -> None:
+    # Arrange
+    readers = tmp_path / "readers.md"
+    readers.write_text(
+        "| sample | class | r997 | port | len |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        "| NA12878 | both, same genotype |  |  | 500 |\n"
+        "| NA12878 | both, different genotype |  |  | 3 |\n"
+        "| NA12891 | both, different genotype |  |  | 4 |\n"
+    )
+
+    # Act
+    count = bench.differing_genotypes(readers)
+
+    # Assert
+    assert count == 7
+
+
+def test_the_report_names_readers_that_differ() -> None:
+    # Arrange
+    comparison = {
+        "kind": "vcf",
+        "readers_ok": False,
+        "genotypes_differ": 7,
+        "outputs_ok": True,
+        "output_lines": {
+            "same": 1,
+            "same after normalising": 0,
+            "known divergence": 0,
+            "DIFF": 0,
+        },
+    }
+
+    # Act
+    text = bench.comparison_text(comparison)
+
+    # Assert
+    assert text.startswith("READERS DIFFER at 7 genotypes")

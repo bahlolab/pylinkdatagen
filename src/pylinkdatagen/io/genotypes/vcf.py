@@ -1255,6 +1255,13 @@ def require_reference_alleles(markers: Markers) -> None:
         )
 
 
+def require_vcf_annotation(markers: Markers) -> None:
+    """Stop unless the annotation can be matched to VCF records."""
+    if (duplicate := markers.duplicate_id()) is not None:
+        raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
+    require_reference_alleles(markers)
+
+
 def read_vcf(
     paths: Sequence[Path],
     markers: Markers,
@@ -1273,9 +1280,7 @@ def read_vcf(
     filters = filters or VcfFilters()
     for path in paths:
         warn_if_index_older(path)
-    if (duplicate := markers.duplicate_id()) is not None:
-        raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
-    require_reference_alleles(markers)
+    require_vcf_annotation(markers)
     expected = canonical_build(build) if build else None
     evidence = read_fill_evidence(absent, samples) if absent else None
     matrix = empty_matrix(markers.frame.height, len(samples), len(paths))

@@ -1673,3 +1673,30 @@ def test_genome_sbatch_makes_relative_paths_absolute_before_it_changes_folder(
     assert cache == str(out / "cache")
     assert sif == str((tmp_path / "o.sif").resolve())
     assert rest[-1] == str(out / "results")
+
+
+def test_genome_sbatch_stops_at_once_on_a_sif_path_that_names_no_file(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    script = SCRIPT.parent / "annotation" / "benchmark_genome.sbatch"
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "OUT": "relout",
+        "SRC": str(SCRIPT.parents[1]),
+        "PYLINKDATAGEN_ORACLE_SIF": "typo/o.sif",
+    }
+
+    # Act
+    done = subprocess.run(
+        ["bash", str(script)],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    # Assert
+    assert done.returncode == 1
+    assert "PYLINKDATAGEN_ORACLE_SIF does not name a file: typo/o.sif" in done.stderr

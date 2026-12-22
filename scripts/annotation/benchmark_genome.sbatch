@@ -42,7 +42,12 @@ mkdir -p "$OUT"
 OUT="$(realpath "$OUT")"
 SRC="$(realpath "$SRC")"
 if [ -n "${PYLINKDATAGEN_ORACLE_SIF:-}" ]; then
-    export PYLINKDATAGEN_ORACLE_SIF="$(realpath "$PYLINKDATAGEN_ORACLE_SIF")"
+    if [ ! -f "$PYLINKDATAGEN_ORACLE_SIF" ]; then
+        echo "PYLINKDATAGEN_ORACLE_SIF does not name a file: $PYLINKDATAGEN_ORACLE_SIF" >&2
+        exit 1
+    fi
+    PYLINKDATAGEN_ORACLE_SIF="$(realpath "$PYLINKDATAGEN_ORACLE_SIF")"
+    export PYLINKDATAGEN_ORACLE_SIF
 fi
 if command -v module > /dev/null 2>&1; then
     module load uv samtools bcftools htslib apptainer
@@ -50,7 +55,8 @@ fi
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 PYLINKDATAGEN_CACHE="${PYLINKDATAGEN_CACHE:-$OUT/cache}"
 mkdir -p "$PYLINKDATAGEN_CACHE"
-export PYLINKDATAGEN_CACHE="$(realpath "$PYLINKDATAGEN_CACHE")"
+PYLINKDATAGEN_CACHE="$(realpath "$PYLINKDATAGEN_CACHE")"
+export PYLINKDATAGEN_CACHE
 SUITE="${SUITE:-genome}"
 MODE="${MODE:-all}"
 JOBS="${JOBS:-${SLURM_CPUS_PER_TASK:-4}}"

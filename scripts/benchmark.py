@@ -45,6 +45,7 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -107,6 +108,21 @@ class Measure:
     cpu_s: float
     max_rss_bytes: int
     ok: bool = True
+    exit_code: int = 0
+
+    @property
+    def stopped(self) -> bool:
+        """Whether the run was stopped at the time limit (the exit code of `timeout`)."""
+        return self.exit_code == TIMEOUT_EXIT
+
+
+TIMEOUT_EXIT = 124
+"""The exit code of GNU `timeout` when it stops the command."""
+
+
+def was_stopped(run: dict) -> bool:
+    """Whether a run of `results.json` was stopped at the time limit."""
+    return run.get("exit_code") == TIMEOUT_EXIT
 
 
 @dataclass(frozen=True)
@@ -126,6 +142,8 @@ class Case:
     prep: Path | None = None
     """Folder of the prepared inputs of the `vcf` suite. Set only for a case that reads
     VCFs: `calls` is then its `vcf` folder and `source_annot` the version-2 annotation."""
+    regions: tuple[str, ...] = ()
+    """Contigs of a case that reads VCFs, as `--regions` gets them."""
 
 
 # --- Measurement ------------------------------------------------------------------
@@ -161,6 +179,7 @@ def measure_command(
         cpu_s=usage.ru_utime + usage.ru_stime,
         max_rss_bytes=maxrss_bytes(usage.ru_maxrss),
         ok=child.returncode == 0,
+        exit_code=child.returncode,
     )
 
 
@@ -188,6 +207,7 @@ def parse_gnu_time(text: str) -> Measure:
         + float(field_of("System time (seconds)")),
         max_rss_bytes=int(field_of("Maximum resident set size (kbytes)")) * 1024,
         ok=exit_status is None or exit_status[1] == "0",
+        exit_code=int(exit_status[1]) if exit_status else 0,
     )
 
 
@@ -435,12 +455,28 @@ def host_record(work: Path) -> dict:
 
 # --- Container --------------------------------------------------------------------
 
+SIF_ENV = "PYLINKDATAGEN_ORACLE_SIF"
+"""The variable that names the apptainer image file (`.sif`) of the oracle image."""
+
 
 def find_engine() -> str:
-    """The container engine: podman, which `scripts/oracle.py build` also uses."""
-    if not shutil.which("podman"):
-        sys.exit("podman is not on the PATH; the oracle image is built and run with it")
-    return "podman"
+    """The container engine: podman if it is on the PATH, else apptainer with a sif file."""
+    if shutil.which("podman"):
+        return "podman"
+    if shutil.which("apptainer") and os.environ.get(SIF_ENV):
+        return "apptainer"
+    sys.exit(
+        f"neither podman nor apptainer is on the PATH, or apptainer is and {SIF_ENV} is "
+        "not set; r997 runs in the oracle container (see docs/benchmarks.md)"
+    )
+
+
+def oracle_sif() -> Path:
+    """The sif file of the oracle image that `PYLINKDATAGEN_ORACLE_SIF` names."""
+    sif = Path(os.environ.get(SIF_ENV, "")).resolve()
+    if not sif.is_file():
+        sys.exit(f"{SIF_ENV} does not name a file: {sif}")
+    return sif
 
 
 def positive_int(text: str) -> int:
@@ -472,8 +508,33 @@ def check_image_arch(image_arch: str, host: str) -> None:
         )
 
 
-def container_record(engine: str, memory: str | None) -> dict:
-    """Engine, version, image digest and memory limit of the container."""
+def container_record(engine: str, memory: str | None, work: Path) -> dict:
+    """Engine, version, image digest and memory limit of the container.
+
+    With podman, r997 is measured by GNU time inside the container. With apptainer it is
+    measured from outside, so its numbers include the start of the container.
+    """
+    if engine == "apptainer":
+        if memory:
+            sys.exit("--memory needs podman; apptainer sets no memory limit here")
+        sif = oracle_sif()
+        inside = run_text(container_argv(engine, None, work, "uname -m"))
+        if not inside:
+            sys.exit(f"apptainer cannot run {sif}")
+        image_arch = ARCH_NAMES.get(inside, inside)
+        check_image_arch(
+            image_arch, ARCH_NAMES.get(platform.machine(), platform.machine())
+        )
+        return {
+            "engine": engine,
+            "engine_version": run_text([engine, "--version"]),
+            "image": str(sif),
+            "image_id": f"sha256:{sha256_file(sif)} (the sif file)",
+            "image_arch": image_arch,
+            "image_digest": "none (a sif file)",
+            "memory_limit": "none",
+            "r997_measured": "outside",
+        }
     inspected = run_text(
         [engine, "image", "inspect", IMAGE,
          "--format", "{{.Id}} {{.Architecture}} {{.Digest}}"]
@@ -491,6 +552,7 @@ def container_record(engine: str, memory: str | None) -> dict:
         "image_arch": image_arch,
         "image_digest": digest.strip() or "none (built locally)",
         "memory_limit": memory or "none",
+        "r997_measured": "inside",
     }
 
 
@@ -498,41 +560,83 @@ def container_argv(
     engine: str, memory: str | None, work: Path, script: str
 ) -> list[str]:
     """The command that runs a shell script in the oracle container."""
-    return [
-        engine,
-        "run",
-        "--rm",
-        *(["--memory", memory] if memory else []),
-        "-e",
-        "PERL_HASH_SEED=0",
-        *(
-            ["-v", f"{data}:/data:ro"]
-            if (data := cache_dir() / "data").is_dir()
-            else []
-        ),
-        "-v",
-        f"{ORACLE}:/oracle:ro",
-        "-v",
-        f"{work}:/work",
-        "-w",
-        "/work",
-        IMAGE,
-        "sh",
-        "-c",
-        script,
+    data = cache_dir() / "data"
+    mounts = [(data, "/data", True)] if data.is_dir() else []
+    mounts += [(ORACLE, "/oracle", True), (work, "/work", False)]
+    if engine == "apptainer":
+        binds = [
+            a
+            for source, target, ro in mounts
+            for a in ("--bind", f"{source}:{target}" + (":ro" if ro else ""))
+        ]
+        return [
+            "apptainer", "exec", "--cleanenv", "--env", "PERL_HASH_SEED=0",
+            *binds, "--pwd", "/work", str(oracle_sif()), "sh", "-c", script,
+        ]  # fmt: skip
+    volumes = [
+        a
+        for source, target, ro in mounts
+        for a in ("-v", f"{source}:{target}" + (":ro" if ro else ""))
     ]
+    return [
+        engine, "run", "--rm",
+        *(["--memory", memory] if memory else []),
+        "-e", "PERL_HASH_SEED=0",
+        *volumes, "-w", "/work", IMAGE, "sh", "-c", script,
+    ]  # fmt: skip
 
 
-def r997_script(case: Case, variant: str, timed: bool) -> str:
-    """The shell script of one r997 run, with the Perl command under GNU time."""
-    perl = (
+def limited(command: str, limit: float | None) -> str:
+    """A command under GNU `timeout` when there is a limit, else as it is.
+
+    `timeout` sends TERM at the limit and KILL 10 s later, and exits with 124.
+    """
+    return f"timeout -k 10 {limit:.0f} {command}" if limit else command
+
+
+def run_in_container(
+    engine: str,
+    memory: str | None,
+    run: Path,
+    command: str,
+    name: str,
+    limit: float | None = None,
+) -> Measure:
+    """Run one r997 step in the container and measure it, with an optional time limit.
+
+    With podman the step runs under GNU time inside the container, which writes
+    `time_<name>.txt`. With apptainer the container runs as a child process with no
+    virtual machine, so it is measured from outside as `linkdatagen` is.
+    """
+    if engine == "apptainer":
+        return measure_command(
+            container_argv(engine, memory, run, limited(command, limit)),
+            run,
+            run / f"container_{name}.log",
+        )
+    timed = f"/usr/bin/time -v -o /work/time_{name}.txt {limited(command, limit)}"
+    done = subprocess.run(
+        container_argv(engine, memory, run, timed), check=False, capture_output=True
+    )
+    measure = read_time(run / f"time_{name}.txt")
+    code = measure.exit_code or done.returncode
+    return Measure(
+        measure.wall_s,
+        measure.cpu_s,
+        measure.max_rss_bytes,
+        measure.ok and done.returncode == 0,
+        code,
+    )
+
+
+def r997_script(case: Case, variant: str) -> str:
+    """The shell command of one r997 run on FinalReports."""
+    return (
         f"perl /opt/ldg/{variant}/linkdatagen.pl -data i -pedfile {case.ped.name} "
         f"-whichSamplesList {case.wsl.name} -callDir /data/{SMITH.as_posix()}/ "
         f"{' '.join(case.options[:2])} -annotDir annot {' '.join(case.options[2:])} "
-        "-prog me,pl -MendelErrors removeSNPs -outputDir out"
+        "-prog me,pl -MendelErrors removeSNPs -outputDir out > /work/r997.log 2>&1"
     )
-    prefix = "/usr/bin/time -v -o /work/time.txt " if timed else ""
-    return f"{prefix}{perl} > /work/r997.log 2>&1"
 
 
 def time_container_start(engine: str, repeat: int, work: Path) -> list[float]:
@@ -590,19 +694,52 @@ HG19_REF_SUMS = {
 HG19_BAM_URL = "https://1000genomes.s3.amazonaws.com/phase3/data"
 HG19_BAM_NAME = "{sample}.mapped.ILLUMINA.bwa.CEU.high_coverage_pcr_free.20130906.bam"
 HG19_ANNOT = "grch37_1kg_p3_decode2019"
-HG19_REGIONS = ("22", "X")
 WINDOW = 5_000_000
 """Bases of one BAM read. One read of a whole chromosome takes hours and fails when the
 connection drops."""
 VCF_TOOLS = ("samtools", "bcftools", "bgzip", "tabix", "curl", "uv")
 VCF_MANIFEST = "prepared.json"
 REQUEST = "request.json"
-CUT_ANNOT = "release_22_X.tsv.gz"
 
 
-def vcf_prep_dir() -> Path:
-    """The cache folder of the prepared `vcf` inputs."""
-    return cache_dir() / "benchmark" / "vcf"
+@dataclass(frozen=True)
+class TrioSuite:
+    """A suite of the CEU trio on hg19: its contigs and the name of its full case."""
+
+    name: str
+    contigs: tuple[str, ...]
+    case_name: str
+
+
+VCF_SUITE = TrioSuite("vcf", ("22", "X"), "ceu_trio_22_X")
+GENOME_SUITE = TrioSuite(
+    "genome", (*(str(n) for n in range(1, 23)), "X"), "ceu_trio_genome"
+)
+TRIO_SUITES = {s.name: s for s in (VCF_SUITE, GENOME_SUITE)}
+
+
+def cut_name(contigs: tuple[str, ...]) -> str:
+    """File name of the release annotation cut to `contigs`."""
+    return f"release_{'_'.join(contigs)}.tsv.gz"
+
+
+def prep_dir(suite: TrioSuite) -> Path:
+    """The cache folder of the prepared inputs of a suite."""
+    return cache_dir() / "benchmark" / suite.name
+
+
+def reference_dir() -> Path:
+    """The folder of hs37d5, shared by the suites.
+
+    A `vcf` folder made before the reference was shared holds it in `benchmark/vcf/ref`.
+    That copy is used when the shared folder has none, and nothing is moved.
+    """
+    shared = cache_dir() / "benchmark" / "ref"
+    legacy = prep_dir(VCF_SUITE) / "ref"
+    fasta = "hs37d5.fa.gz"
+    if not (shared / fasta).is_file() and (legacy / fasta).is_file():
+        return legacy
+    return shared
 
 
 def require_tools(names: Iterable[str]) -> None:
@@ -658,11 +795,9 @@ def windows(length: int, step: int = WINDOW) -> list[tuple[int, int]]:
 
 def parse_test_region(text: str) -> tuple[str, int, int]:
     """A test region such as `22:20000000-20050000` as (contig, start, end)."""
-    found = re.fullmatch(r"(22|X):(\d+)-(\d+)", text)
+    found = re.fullmatch(r"([0-9]+|X):(\d+)-(\d+)", text)
     if not found or int(found[2]) > int(found[3]):
-        raise argparse.ArgumentTypeError(
-            f"{text!r} is not CONTIG:START-END on chromosome 22 or X"
-        )
+        raise argparse.ArgumentTypeError(f"{text!r} is not CONTIG:START-END")
     return found[1], int(found[2]), int(found[3])
 
 
@@ -684,16 +819,33 @@ def read_windows(
 
 
 def sort_test_regions(
-    regions: list[tuple[str, int, int]] | None,
+    regions: list[tuple[str, int, int]] | None, contigs: tuple[str, ...]
 ) -> list[tuple[str, int, int]] | None:
-    """Test regions in contig order (22, then X) and position order; stop on an overlap."""
+    """Test regions in the order of `contigs` and of position.
+
+    Stops on a region outside `contigs` and on two regions that overlap.
+    """
     if regions is None:
         return None
-    ordered = sorted(regions, key=lambda r: (HG19_REGIONS.index(r[0]), r[1]))
+    for region in regions:
+        if region[0] not in contigs:
+            sys.exit(
+                f"the test region {region} is not on a contig of the suite ({', '.join(contigs)})"
+            )
+    ordered = sorted(regions, key=lambda r: (contigs.index(r[0]), r[1]))
     for first, second in itertools.pairwise(ordered):
         if first[0] == second[0] and second[1] <= first[2]:
             sys.exit(f"the test regions {first} and {second} overlap")
     return ordered
+
+
+def used_contigs(
+    suite: TrioSuite, limit: list[tuple[str, int, int]] | None
+) -> tuple[str, ...]:
+    """The contigs that a preparation covers: those of the suite, or of the test regions."""
+    if limit is None:
+        return suite.contigs
+    return tuple(c for c in suite.contigs if any(r[0] == c for r in limit))
 
 
 def keep_targets_in(path: Path, limit: list[tuple[str, int, int]]) -> int:
@@ -717,7 +869,9 @@ def contig_lengths(fai: Path) -> dict[str, int]:
     }
 
 
-def check_bam_header(header: str, lengths: dict[str, int]) -> None:
+def check_bam_header(
+    header: str, lengths: dict[str, int], wanted: tuple[str, ...]
+) -> None:
     """Stop unless the BAM is on hs37d5: contigs without `chr`, lengths as the reference."""
     contigs = {
         m[1]: int(m[2])
@@ -725,7 +879,7 @@ def check_bam_header(header: str, lengths: dict[str, int]) -> None:
     }
     if "hs37d5" not in contigs or any(c.startswith("chr") for c in contigs):
         sys.exit("the BAM is not on the hs37d5 reference")
-    for contig in HG19_REGIONS:
+    for contig in wanted:
         if contigs.get(contig) != lengths[contig]:
             sys.exit(
                 f"contig {contig} differs: reference {lengths[contig]}, BAM {contigs.get(contig)}"
@@ -821,7 +975,7 @@ def call_window(
     fetch_window(bam_url, index, region, bounds, window_bam)
     subprocess.run(["samtools", "index", str(window_bam)], check=True)
     part = work / f"{name}.vcf.part"
-    call_bam(prep / "ref" / "hs37d5.fa.gz", targets, window_bam, part)
+    call_bam(reference_dir() / "hs37d5.fa.gz", targets, window_bam, part)
     part.rename(done)
     for path in (window_bam, Path(f"{window_bam}.bai"), targets):
         path.unlink()
@@ -832,11 +986,12 @@ def call_windows(
     sample: str,
     prep: Path,
     lengths: dict[str, int],
+    contigs: tuple[str, ...],
     jobs: int = 4,
     limit: list[tuple[str, int, int]] | None = None,
     step: int = WINDOW,
 ) -> Path:
-    """Call chromosomes 22 and X of a public BAM window by window; return one raw VCF.
+    """Call `contigs` of a public BAM window by window; return one raw VCF.
 
     Each window of `step` bases is read, called and deleted on its own, so the disk
     holds at most `jobs` window BAMs. Each target site is called in the one window that
@@ -849,12 +1004,10 @@ def call_windows(
     header = subprocess.run(
         ["samtools", "view", "-H", bam], check=True, capture_output=True, text=True
     ).stdout
-    check_bam_header(header, lengths)
+    check_bam_header(header, lengths, contigs)
     index = prep / "bam" / f"{sample}.source.bai"
     download(f"{bam}.bai", index)
-    todo = [
-        (c, w) for c in HG19_REGIONS for w in read_windows(c, lengths[c], limit, step)
-    ]
+    todo = [(c, w) for c in contigs for w in read_windows(c, lengths[c], limit, step)]
     with ThreadPoolExecutor(jobs) as pool:
         found = list(
             pool.map(lambda t: call_window(bam, index, prep, work, t[0], t[1]), todo)
@@ -936,9 +1089,12 @@ def cut_annotation(source: Path, dest: Path, contigs: tuple[str, ...]) -> int:
 
 
 def prepare_targets(
-    prep: Path, annotation: Path, limit: list[tuple[str, int, int]] | None = None
+    prep: Path,
+    annotation: Path,
+    contigs: tuple[str, ...],
+    limit: list[tuple[str, int, int]] | None = None,
 ) -> None:
-    """Write the annotations of both programs and the call targets for 22 and X.
+    """Write the annotations of both programs and the call targets for `contigs`.
 
     Everything goes into `annot.part`, which is renamed to `annot` at the end, so a
     folder `annot` is a finished one and a later preparation of the same request skips this.
@@ -949,11 +1105,12 @@ def prepare_targets(
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     # The cut comes first, so that no step holds the genome-wide annotation in memory.
-    cut_annotation(annotation, work / CUT_ANNOT, HG19_REGIONS)
+    cut = work / cut_name(contigs)
+    cut_annotation(annotation, cut, contigs)
     subprocess.run(
         ["uv", "run", str(ROOT / "scripts" / "oracle_vcf.py"), "annot",
-         "--annot", str(work / CUT_ANNOT), "--pop", "CEU",
-         "--regions", ",".join(HG19_REGIONS), "--out", str(work)],
+         "--annot", str(cut), "--pop", "CEU",
+         "--regions", ",".join(contigs), "--out", str(work)],
         check=True,
     )  # fmt: skip
     if limit is not None:
@@ -965,7 +1122,7 @@ def prepare_targets(
     subprocess.run(
         ["tabix", "-f", "-s1", "-b2", "-e2", str(work / "targets.tsv.gz")], check=True
     )
-    (work / "rename_chr.txt").write_text("22\tchr22\nX\tchrX\n")
+    (work / "rename_chr.txt").write_text("".join(f"{c}\tchr{c}\n" for c in contigs))
     work.rename(done)
 
 
@@ -1006,27 +1163,31 @@ def vcf_records_sha256(vcf: Path) -> str:
     return hashlib.sha256(records).hexdigest()
 
 
-def prepare_vcf(args: argparse.Namespace) -> None:
-    """Make the inputs of the `vcf` suite in the cache. A finished sample is not redone."""
+def prepare_trio(suite: TrioSuite, args: argparse.Namespace) -> None:
+    """Make the inputs of a trio suite in the cache. A finished sample is not redone."""
     require_tools(VCF_TOOLS)
-    limit = sort_test_regions(args.test_region or None)
-    prep = vcf_prep_dir()
+    limit = sort_test_regions(args.test_region or None, suite.contigs)
+    contigs = used_contigs(suite, limit)
+    prep = prep_dir(suite)
     annotation = fetch_annotation(args.annot_release)
     request = {"test_regions": limit, "annotation_sha256": sha256_file(annotation)}
     check_request(prep, request)
-    for sub in ("ref", "bam", "vcf", "fields"):
+    for sub in ("bam", "vcf", "fields"):
         (prep / sub).mkdir(parents=True, exist_ok=True)
     (prep / VCF_MANIFEST).unlink(missing_ok=True)
-    fetch_reference(prep / "ref")
-    prepare_targets(prep, annotation, limit)
+    ref = reference_dir()
+    fetch_reference(ref)
+    prepare_targets(prep, annotation, contigs, limit)
     # The marker comes after the targets, so a request that they refuse locks nothing.
     write_atomic(prep / REQUEST, json.dumps(request, indent=1) + "\n")
     write_atomic(prep / "ceu_trio.ws", "1 2 3\n")
-    lengths = contig_lengths(prep / "ref" / "hs37d5.fa.gz.fai")
+    lengths = contig_lengths(ref / "hs37d5.fa.gz.fai")
     for sample in HG19_SAMPLES:
         done = prep / "vcf" / f"{sample}.done"
         if not done.is_file():
-            raw = call_windows(sample, prep, lengths, limit=limit)
+            raw = call_windows(
+                sample, prep, lengths, contigs, jobs=args.jobs, limit=limit
+            )
             finish_sample(sample, prep, raw)
             done.touch()
         # The work files go after the mark, so a run that stopped before it reuses the
@@ -1034,10 +1195,12 @@ def prepare_vcf(args: argparse.Namespace) -> None:
         (prep / "vcf" / f"{sample}.raw.vcf").unlink(missing_ok=True)
         shutil.rmtree(prep / "bam" / f"{sample}.windows", ignore_errors=True)
         (prep / "bam" / f"{sample}.source.bai").unlink(missing_ok=True)
+    cut = prep / "annot" / cut_name(contigs)
     manifest = {
         "test_regions": limit,
-        "annotation": str(prep / "annot" / CUT_ANNOT),
-        "annotation_sha256": sha256_file(prep / "annot" / CUT_ANNOT),
+        "contigs": list(contigs),
+        "annotation": str(cut),
+        "annotation_sha256": sha256_file(cut),
         "release_annotation": annotation.name,
         "release_annotation_sha256": request["annotation_sha256"],
         "vcf_sha256": {
@@ -1048,18 +1211,18 @@ def prepare_vcf(args: argparse.Namespace) -> None:
     print(f"prepared {prep}")
 
 
-def vcf_suite() -> list[Case]:
-    """The CEU trio on hg19, chromosomes 22 and X, from the inputs of `prepare`."""
-    prep = vcf_prep_dir()
+def trio_suite(suite: TrioSuite) -> list[Case]:
+    """The CEU trio on hg19, on the contigs of `suite`, from the inputs of `prepare`."""
+    prep = prep_dir(suite)
     manifest = prep / VCF_MANIFEST
     if not manifest.is_file():
         sys.exit(
-            f"missing {manifest}; run `uv run scripts/benchmark.py prepare --suite vcf`"
+            f"missing {manifest}; run `uv run scripts/benchmark.py prepare --suite {suite.name}`"
         )
     prepared = json.loads(manifest.read_text())
-    annotation = prep / "annot" / CUT_ANNOT
+    contigs = tuple(prepared.get("contigs", suite.contigs))
     # A test-mode input gets its own name, so its report cannot pass for the full suite.
-    name = "ceu_trio_test_regions" if prepared.get("test_regions") else "ceu_trio_22_X"
+    name = "ceu_trio_test_regions" if prepared.get("test_regions") else suite.case_name
     return [
         Case(
             name,
@@ -1067,8 +1230,9 @@ def vcf_suite() -> list[Case]:
             prep / "ceu_trio.ws",
             "",
             prep / "vcf",
-            annotation,
+            prep / "annot" / cut_name(contigs),
             prep=prep,
+            regions=contigs,
         )
     ]
 
@@ -1080,22 +1244,23 @@ def combine_measures(steps: list[Measure]) -> Measure:
         sum(m.cpu_s for m in steps),
         max(m.max_rss_bytes for m in steps),
         all(m.ok for m in steps),
+        next((m.exit_code for m in steps if m.exit_code), 0),
     )
 
 
 def r997_vcf_reader_script(case: Case, variant: str) -> str:
-    """Shell script of `vcf2linkdatagen.pl -vc ug`, under GNU time, on plain-text VCFs."""
+    """Shell command of `vcf2linkdatagen.pl -vc ug` on plain-text VCFs."""
     return (
-        f"/usr/bin/time -v -o /work/time_reader.txt perl /opt/ldg/{variant}/vcf2linkdatagen.pl "
+        f"perl /opt/ldg/{variant}/vcf2linkdatagen.pl "
         "-idlist ids.txt -annotfile annot/reader/annotHapMap2U.txt -vc ug -pop CEU "
         "> calls.reader.brlmm 2> vcf2linkdatagen.log"
     )
 
 
 def r997_vcf_linkage_script(case: Case, variant: str) -> str:
-    """Shell script of `linkdatagen.pl -data m` on the recoded calls, under GNU time."""
+    """Shell command of `linkdatagen.pl -data m` on the recoded calls."""
     return (
-        f"/usr/bin/time -v -o /work/time_linkage.txt perl /opt/ldg/{variant}/linkdatagen.pl "
+        f"perl /opt/ldg/{variant}/linkdatagen.pl "
         f"-data m -pedfile {case.ped.name} -whichSamplesFile {case.wsl.name} "
         "-callFile calls.brlmm -chip 1 -annotDir annot -pop CEU -prog me,pl "
         "-binsize 0.3 -MendelErrors removeSNPs -outputDir out > linkdatagen.log 2>&1"
@@ -1138,6 +1303,19 @@ def read_time(path: Path) -> Measure:
         return Measure(0.0, 0.0, 0, ok=False)
 
 
+def recode_calls(case: Case, run: Path) -> Measure:
+    """Turn the reader's allele order into that of the run annotation (on the host, untimed)."""
+    assert case.prep is not None
+    done = subprocess.run(
+        ["uv", "run", str(ROOT / "scripts" / "oracle_vcf.py"), "recode",
+         "--brlmm", str(run / "calls.reader.brlmm"),
+         "--flipped", str(case.prep / "annot" / "flipped.txt"),
+         "--out", str(run / "calls.brlmm")],
+        check=False, capture_output=True,
+    )  # fmt: skip
+    return Measure(0.0, 0.0, 0, done.returncode == 0, done.returncode)
+
+
 def run_r997_vcf(
     case: Case,
     engine: str,
@@ -1145,55 +1323,38 @@ def run_r997_vcf(
     variant: str,
     work: Path,
     label: str,
-    timed: bool,
-) -> tuple[Measure | None, Path]:
+    limit: float | None = None,
+) -> tuple[Measure, Path]:
     """One r997 run on the VCFs: `vcf2linkdatagen.pl`, a recode, then `linkdatagen.pl`.
 
     The two Perl steps are timed and added. The recode (`oracle_vcf.py recode`) runs on the
     host between them and is not timed: it only turns the reader's allele order into the
-    order of the run annotation, which the version-2 annotation needs.
+    order of the run annotation, which the version-2 annotation needs. `limit` holds for
+    the two Perl steps together; a step that is stopped ends the run.
     """
-    assert case.prep is not None
     run = work / "runs" / case.name / label
     if run.exists():
         shutil.rmtree(run)
     shutil.copytree(work / "setup" / case.name, run)
-    steps = []
-    codes = []
-    for script, name in (
-        (r997_vcf_reader_script(case, variant), "time_reader.txt"),
-        (None, ""),
-        (r997_vcf_linkage_script(case, variant), "time_linkage.txt"),
-    ):
-        if script is None:
-            done = subprocess.run(
-                ["uv", "run", str(ROOT / "scripts" / "oracle_vcf.py"), "recode",
-                 "--brlmm", str(run / "calls.reader.brlmm"),
-                 "--flipped", str(case.prep / "annot" / "flipped.txt"),
-                 "--out", str(run / "calls.brlmm")],
-                check=False, capture_output=True,
-            )  # fmt: skip
-            codes.append(done.returncode)
-            continue
-        done = subprocess.run(
-            container_argv(engine, memory, run, script),
-            check=False,
-            capture_output=True,
-        )
-        codes.append(done.returncode)
-        steps.append(read_time(run / name))
-    if not timed:
-        if any(codes):
-            sys.exit(
-                f"the untimed {variant} run failed (exit codes {codes}); see {run}"
-            )
-        return None, run
-    measure = combine_measures(steps)
+    reader = run_in_container(
+        engine, memory, run, r997_vcf_reader_script(case, variant), "reader", limit
+    )
+    if reader.stopped:
+        return reader, run
+    recode = recode_calls(case, run)
+    left = None if limit is None else max(limit - reader.wall_s, 1.0)
+    linkage = run_in_container(
+        engine, memory, run, r997_vcf_linkage_script(case, variant), "linkage", left
+    )
+    measure = combine_measures([reader, linkage])
+    if linkage.stopped:
+        return measure, run
     return Measure(
         measure.wall_s,
         measure.cpu_s,
         measure.max_rss_bytes,
-        measure.ok and not any(codes),
+        measure.ok and recode.ok,
+        measure.exit_code or recode.exit_code,
     ), run
 
 
@@ -1205,7 +1366,7 @@ def port_vcf_argv(case: Case, out: Path) -> list[str]:
         *[a for s in HG19_SAMPLES for a in ("--vcf", str(case.calls / f"{s}.vcf.gz"))],
         "--annot", str(case.source_annot),
         "--pop", "CEU",
-        "--regions", ",".join(HG19_REGIONS),
+        "--regions", ",".join(case.regions),
         "--sex-check", "off",
         "--out", str(out),
     ]  # fmt: skip
@@ -1261,6 +1422,7 @@ def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> 
          "--ped", str(case.ped),
          "--vcf", *[str(case.calls / f"{s}.vcf.gz") for s in HG19_SAMPLES],
          "--annot", str(case.source_annot), "--pop", "CEU",
+         "--regions", ",".join(case.regions),
          "--out", str(folder / "readers.md"), "--details", str(folder / "details.tsv")],
         check=False,
     )  # fmt: skip
@@ -1290,10 +1452,15 @@ def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> 
     }
 
 
-SUITES: dict[str, Callable[[], list[Case]]] = {"small": small_suite, "vcf": vcf_suite}
-"""Suites by name. A new suite (`genome`) returns its own cases."""
+SUITES: dict[str, Callable[[], list[Case]]] = {
+    "small": small_suite,
+    **{name: partial(trio_suite, suite) for name, suite in TRIO_SUITES.items()},
+}
+"""Suites by name."""
 
-PREPARE: dict[str, Callable[[argparse.Namespace], None]] = {"vcf": prepare_vcf}
+PREPARE: dict[str, Callable[[argparse.Namespace], None]] = {
+    name: partial(prepare_trio, suite) for name, suite in TRIO_SUITES.items()
+}
 """Suites whose inputs need a slow preparation step, run once and cached."""
 
 
@@ -1329,11 +1496,11 @@ def run_r997(
     variant: str,
     work: Path,
     label: str,
-    timed: bool,
-) -> tuple[Measure | None, Path]:
-    """One r997 run in a fresh folder; its measure comes from GNU time in the container."""
+    limit: float | None = None,
+) -> tuple[Measure, Path]:
+    """One r997 run in a fresh folder, measured by `run_in_container`."""
     if case.prep is not None:
-        return run_r997_vcf(case, engine, memory, variant, work, label, timed)
+        return run_r997_vcf(case, engine, memory, variant, work, label, limit)
     run = work / "runs" / case.name / label
     if run.exists():
         shutil.rmtree(run)
@@ -1342,23 +1509,10 @@ def run_r997(
     shutil.copy(setup / case.ped.name, run)
     shutil.copy(setup / case.wsl.name, run)
     shutil.copytree(setup / "annot", run / "annot")
-    done = subprocess.run(
-        container_argv(engine, memory, run, r997_script(case, variant, timed)),
-        check=False,
-        capture_output=True,
+    measure = run_in_container(
+        engine, memory, run, r997_script(case, variant), "r997", limit
     )
-    if not timed:
-        return None, run
-    try:
-        measure = parse_gnu_time((run / "time.txt").read_text())
-    except (OSError, ValueError):
-        measure = Measure(0.0, 0.0, 0, ok=False)
-    return Measure(
-        measure.wall_s,
-        measure.cpu_s,
-        measure.max_rss_bytes,
-        measure.ok and done.returncode == 0,
-    ), run
+    return measure, run
 
 
 def run_port(
@@ -1398,40 +1552,74 @@ def run_port(
     return measure_command(argv, run, run / "linkdatagen.log"), out
 
 
+def no_comparison(reason: str) -> dict:
+    """The comparison of a case whose r997 run did not finish: there is none."""
+    return {"kind": "none", "status": "none", "reason": reason, "unexpected": []}
+
+
 def run_case(
-    case: Case, engine: str, memory: str | None, repeat: int, work: Path
+    case: Case,
+    engine: str,
+    memory: str | None,
+    repeat: int,
+    work: Path,
+    limit: float | None = None,
 ) -> dict:
-    """Run one case: r997 and `linkdatagen` alternately, then `r997-tiebreak` once."""
+    """Run one case: r997 and `linkdatagen` alternately, then `r997-tiebreak` once.
+
+    An r997 run stopped at `limit` stays in the results with its time and memory at the
+    stop. r997 then runs no more repeats, and there is no comparison.
+    """
     annot = prepare_case(case, engine, work)
     r997_runs: list[Measure] = []
     port_runs: list[Measure] = []
+    r997_dir = work
     for i in range(repeat):
-        measure, r997_dir = run_r997(
-            case, engine, memory, "r997", work, f"r997_{i}", True
-        )
-        r997_runs.append(measure or Measure(0.0, 0.0, 0, ok=False))
+        if not any(r.stopped for r in r997_runs):
+            measure, r997_dir = run_r997(
+                case, engine, memory, "r997", work, f"r997_{i}", limit
+            )
+            r997_runs.append(measure)
         port_measure, port_out = run_port(case, annot, work, f"port_{i}")
         port_runs.append(port_measure)
+        r997_text = (
+            "stopped at the limit"
+            if r997_runs[-1].stopped
+            else f"{r997_runs[-1].wall_s:.1f}s"
+        )
         print(
-            f"{case.name} repeat {i + 1}/{repeat}: r997 {r997_runs[-1].wall_s:.1f}s, linkdatagen {port_runs[-1].wall_s:.1f}s",
+            f"{case.name} repeat {i + 1}/{repeat}: r997 {r997_text}, linkdatagen {port_runs[-1].wall_s:.1f}s",
             flush=True,
         )
-    _, tiebreak_dir = run_r997(
-        case, engine, memory, "r997-tiebreak", work, "r997-tiebreak", False
-    )
     ours = port_outputs(port_out)
-    if case.prep is not None:
-        comparison = compare_vcf_case(case, tiebreak_dir, port_out, work)
+    if any(r.stopped for r in r997_runs):
+        comparison = no_comparison(f"r997 did not finish within {limit:.0f} s")
     else:
-        _, last_bin_out = run_port(case, annot, work, "port_last_bin", last_bin=True)
-        theirs = r997_outputs(tiebreak_dir)
-        comparison = compare_outputs(theirs, port_outputs(last_bin_out))
-        comparison["default_run_files_differing"] = count_differing(theirs, ours)
-        comparison["r997_matches_tiebreak_files"] = sorted(
-            n
-            for n, p in r997_outputs(r997_dir).items()
-            if n in theirs and p.read_bytes() != theirs[n].read_bytes()
+        tiebreak, tiebreak_dir = run_r997(
+            case, engine, memory, "r997-tiebreak", work, "r997-tiebreak", limit
         )
+        if tiebreak.stopped:
+            comparison = no_comparison(
+                f"r997-tiebreak did not finish within {limit:.0f} s"
+            )
+        elif case.prep is not None:
+            if not tiebreak.ok:
+                sys.exit(
+                    f"the untimed r997-tiebreak run failed (exit code {tiebreak.exit_code}); see {tiebreak_dir}"
+                )
+            comparison = compare_vcf_case(case, tiebreak_dir, port_out, work)
+        else:
+            _, last_bin_out = run_port(
+                case, annot, work, "port_last_bin", last_bin=True
+            )
+            theirs = r997_outputs(tiebreak_dir)
+            comparison = compare_outputs(theirs, port_outputs(last_bin_out))
+            comparison["default_run_files_differing"] = count_differing(theirs, ours)
+            comparison["r997_matches_tiebreak_files"] = sorted(
+                n
+                for n, p in r997_outputs(r997_dir).items()
+                if n in theirs and p.read_bytes() != theirs[n].read_bytes()
+            )
     return {
         "name": case.name,
         "r997": {"runs": [asdict(r) for r in r997_runs], **summarize_runs(r997_runs)},
@@ -1439,9 +1627,11 @@ def run_case(
             "runs": [asdict(r) for r in port_runs],
             **summarize_runs(port_runs),
         },
+        "r997_limit_s": limit,
         "comparison": comparison,
         "output_digest": output_digest(ours),
-        "ok": all(r.ok for r in r997_runs + port_runs)
+        "ok": all(r.ok or r.stopped for r in r997_runs)
+        and all(r.ok for r in port_runs)
         and comparison["status"] != "unexpected",
     }
 
@@ -1494,6 +1684,8 @@ def ratio(a: dict[str, float], b: dict[str, float]) -> str:
 
 def comparison_text(comparison: dict) -> str:
     """One cell that says whether the outputs match."""
+    if comparison.get("kind") == "none":
+        return f"none: {comparison['reason']}"
     if comparison.get("kind") == "vcf":
         lines = comparison["output_lines"]
         if comparison["readers_ok"]:
@@ -1550,8 +1742,9 @@ def vcf_lines(case: dict) -> list[str]:
 def comparison_section(cases: list[dict]) -> list[str]:
     """The `Output comparison` section, for the cases of the small suite and of the vcf suite."""
     lines = ["## Output comparison", ""]
-    small = [c for c in cases if c["comparison"].get("kind") != "vcf"]
+    small = [c for c in cases if c["comparison"].get("kind") is None]
     vcf = [c for c in cases if c["comparison"].get("kind") == "vcf"]
+    stopped = [c for c in cases if c["comparison"].get("kind") == "none"]
     if small:
         lines += [
             "r997-tiebreak against `linkdatagen` with r997's rule for the last marker of a chromosome (entry 4), in an untimed run. Files not listed are identical byte for byte.",
@@ -1566,7 +1759,34 @@ def comparison_section(cases: list[dict]) -> list[str]:
             *[line for c in vcf for line in vcf_lines(c)],
             "",
         ]
+    if stopped:
+        lines += [
+            *[
+                f"- {c['name']}: no comparison, because {c['comparison']['reason']}."
+                for c in stopped
+            ],
+            "",
+        ]
     return lines
+
+
+def r997_stopped(case: dict) -> bool:
+    """Whether an r997 run of a case of `results.json` was stopped at the time limit."""
+    return any(was_stopped(r) for r in case["r997"].get("runs", []))
+
+
+def result_text(cases: list[dict]) -> str:
+    """The result line of the report: failed cases, stopped cases, or all good."""
+    failed = [c["name"] for c in cases if not c["ok"]]
+    stopped = [c["name"] for c in cases if r997_stopped(c)]
+    if failed:
+        return "FAILED for " + ", ".join(failed)
+    if stopped:
+        return (
+            f"r997 did not finish for {', '.join(stopped)}; every other run finished "
+            "and every output compared matches the known state"
+        )
+    return "every run finished and every output matches the known state"
 
 
 def render_report(results: dict) -> str:
@@ -1589,8 +1809,11 @@ def render_report(results: dict) -> str:
         "| --- | --- | --- | --- | --- |",
     ]
     for case in results["cases"]:
-        for key, label in (("r997", "r997"), ("linkdatagen", "linkdatagen")):
+        for key in ("r997", "linkdatagen"):
             r = case[key]
+            label = key
+            if key == "r997" and r997_stopped(case):
+                label = f"r997, did not finish: stopped at the limit of {case['r997_limit_s']:.0f} s"
             lines.append(
                 f"| {case['name']} | {label} | {fmt_range(r['wall_s'])} | {fmt_range(r['cpu_s'])} | {fmt_range(r['max_rss_bytes'], 2**20, 0)} |"
             )
@@ -1601,20 +1824,23 @@ def render_report(results: dict) -> str:
     ]
     for case in results["cases"]:
         a, b = case["r997"], case["linkdatagen"]
+        # The numbers of a stopped run are those at the stop, so a ratio is a lower bound.
+        at_least = "at least " if r997_stopped(case) else ""
         lines.append(
-            f"| {case['name']} | {ratio(a['wall_s'], b['wall_s'])} | {ratio(a['cpu_s'], b['cpu_s'])} | {ratio(a['max_rss_bytes'], b['max_rss_bytes'])} | {comparison_text(case['comparison'])} |"
+            f"| {case['name']} | {at_least}{ratio(a['wall_s'], b['wall_s'])} | {at_least}{ratio(a['cpu_s'], b['cpu_s'])} | {at_least}{ratio(a['max_rss_bytes'], b['max_rss_bytes'])} | {comparison_text(case['comparison'])} |"
         )
-    failed = [c["name"] for c in results["cases"] if not c["ok"]]
+    lines += ["", f"Result: {result_text(results['cases'])}.", ""]
+    if box.get("r997_measured") == "outside":
+        measured = "The r997 times above are measured from outside the container, so they include its start."
+    else:
+        measured = "The r997 times above are measured inside the container and do not include it."
     lines += [
-        "",
-        f"Result: {'FAILED for ' + ', '.join(failed) if failed else 'every run finished and every output matches the known state'}.",
-        "",
         "## Container",
         "",
         f"- Engine: {box['engine_version']}",
         f"- Image: {box['image']}, {box.get('image_arch', 'unknown')}, id {box['image_id']}, digest {box['image_digest']}",
         f"- Memory limit: {box['memory_limit']}",
-        f"- Time to start an empty container: {fmt_range(summarize(start), 1.0, 2)} s. The r997 times above are measured inside the container and do not include it.",
+        f"- Time to start an empty container: {fmt_range(summarize(start), 1.0, 2)} s. {measured}",
         "",
         "## Host",
         "",
@@ -1648,7 +1874,7 @@ def run_command(args: argparse.Namespace) -> int:
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     engine = find_engine()
-    container = container_record(engine, args.memory)
+    container = container_record(engine, args.memory, out)
     cases = SUITES[args.suite]()
     results = {
         "suite": args.suite,
@@ -1656,7 +1882,10 @@ def run_command(args: argparse.Namespace) -> int:
         "host": host_record(out),
         "container": container,
         "container_start_s": time_container_start(engine, max(args.repeat, 3), out),
-        "cases": [run_case(c, engine, args.memory, args.repeat, out) for c in cases],
+        "cases": [
+            run_case(c, engine, args.memory, args.repeat, out, args.r997_limit)
+            for c in cases
+        ],
     }
     results["inputs"] = input_checksums(cases, out)
     (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
@@ -1703,11 +1932,17 @@ def main() -> None:
         help="Release tag to fetch the annotation from (default: that of the installed version).",
     )
     p_prep.add_argument(
+        "--jobs",
+        type=positive_int,
+        default=4,
+        help="BAM windows read and called at a time (default 4).",
+    )
+    p_prep.add_argument(
         "--test-region",
         action="append",
         type=parse_test_region,
         metavar="CONTIG:START-END",
-        help="Read and call only this region (repeatable, chromosome 22 or X), to test "
+        help="Read and call only this region (repeatable, a contig of the suite), to test "
         "the preparation on a few megabytes. Use a cache folder of its own.",
     )
     p_rep = sub.add_parser("report", help="Write report.md from a results folder.")

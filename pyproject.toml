@@ -66,7 +66,6 @@ dev = [
     "vl-convert-python>=1.9.0.post1",
 ]
 docs = [
-    "mike>=2.2.0",
     "mkdocs-material>=9.7.7",
 ]
 
@@ -81,7 +80,6 @@ update_changelog_on_bump = false
 # --files-only <version>` rewrites the version on the matching lines only.
 version_files = [
     "CITATION.cff:^version",
-    "README.md:^\\*\\*Status:\\*\\* version",
     "README.md:pylinkdatagen@v",
     "docs/tutorial.md:pylinkdatagen@v",
     "docs/tutorial.md:--branch v",

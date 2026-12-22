@@ -22,7 +22,7 @@ uv run scripts/benchmark.py report bench-small
 
 | Option | Meaning |
 | --- | --- |
-| `--suite` | The suite to run. The only suite is `small`. |
+| `--suite` | The suite to run: `small` or `vcf`. |
 | `--out` | The folder for the runs and the results. |
 | `--repeat` | How many times each program runs on each family, at least 1 (default 3). |
 | `--memory` | A memory limit for the container, such as `8g` (default: none). |
@@ -37,6 +37,41 @@ The `small` suite runs the Illumina families A and T of Smith et al. (2011) on t
 Before the timed runs, the suite makes the annotation that both programs read. It runs `tests/oracle/exact_annot.pl` on the family's FinalReports, which removes the markers that `linkdatagen` drops and r997 keeps (entries 17 and 44 of [Differences from the Perl](divergences.md)). Both programs then bin the same markers. This step is not timed.
 
 The two programs run alternately, so a change in the load of the machine affects both. Each repeat starts from an empty output folder.
+
+## The vcf suite
+
+The `vcf` suite runs chromosomes 22 and X of the 1000 Genomes CEU trio (NA12891, NA12892 and NA12878) on hg19, through the two VCF readers:
+
+- r997 runs `vcf2linkdatagen.pl -vc ug` and then `linkdatagen.pl -data m -chip 1 -pop CEU -prog me,pl -binsize 0.3 -MendelErrors removeSNPs`, with its annotation in its own format. Both steps are timed and their times are added; the memory is the larger of the two. Between them, `scripts/oracle_vcf.py recode` exchanges the genotype codes at the markers where the reader and the run annotation order the alleles differently. It runs on the host and is not timed.
+- `linkdatagen run --vcf` reads the same three VCFs, one `--vcf` option for each file, with the GRCh37 release annotation, `--regions 22,X` and `--sex-check off`.
+
+r997 reads the VCFs as plain text, because its gzip reader stops after the first block of a bgzip file. The suite makes the plain copies before the timed steps. The two programs read the same markers: the annotation of r997 is made from the release annotation by `scripts/oracle_vcf.py annot`.
+
+### Preparing the inputs
+
+The VCFs come from public reads, and making them takes much longer than the suite, so a separate command does it once and keeps the result in `$PYLINKDATAGEN_CACHE/benchmark/vcf`:
+
+```sh
+uv run scripts/benchmark.py prepare --suite vcf
+```
+
+You need samtools, bcftools (which brings bgzip and tabix with htslib), curl and uv on the `PATH`. The command does these steps and skips any that are already done:
+
+1. It downloads the GRCh37 release annotation with `linkdatagen annot fetch`, which checks its SHA-256. Use `--annot-release TAG` to name the release.
+2. It downloads the hs37d5 reference (about 0.9 GB) from the 1000 Genomes server, and checks the size and the SHA-256 of the FASTA, its index and its gzip index. The values are in `scripts/benchmark.py`; the server does not publish them.
+3. It writes the annotations of r997 and the call targets (the markers of the annotation on chromosomes 22 and X).
+4. For each of the three people it reads chromosomes 22 and X of the public high-coverage BAM file in windows of 5 Mb (four at a time, five tries each) from the 1000 Genomes copy on Amazon S3, and checks the contig names and lengths against the reference. It then calls every target site with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and writes one VCF with `chr` contigs.
+5. It deletes the BAM slices to save disk space. `--keep-bams` keeps them.
+
+Each person's slice of the two chromosomes is about 15 GB, so the preparation needs about 20 GB of free disk space at its peak, a stable network connection, and a long time (hours; the time depends on the network). The BAM files have no checksum in the script. The SHA-256 of each VCF is written to `prepared.json` and printed in the report as an input checksum, so two people can check that they made the same calls.
+
+### Running the suite
+
+```sh
+uv run scripts/benchmark.py run --suite vcf --out bench-vcf
+```
+
+The suite needs podman and the oracle image, as the `small` suite does, but not the data of `scripts/fetch_data.py`. The comparison of the outputs differs from the one of the `small` suite, as the next section says. The time and memory depend on the machine; the report records them for your run.
 
 ## What is measured
 
@@ -69,6 +104,15 @@ The comparison gives one of three results:
 
 The report also says how many files of the timed runs differ from `r997-tiebreak` because of entry 4. This number is for information only. It also gives a SHA-256 over the outputs of the timed `linkdatagen` runs for each family. Two machines must report the same digest.
 
+### The vcf suite
+
+The two programs do not read a VCF in the same way, so their outputs are not byte for byte the same. `linkdatagen` calls a few hundred markers that r997 skips because their mapping quality is below 10 (entry 40), and r997 calls a few markers with an allele that the annotation does not have (entry 20). The suite therefore does this, in an untimed step:
+
+- `scripts/hg19_reader_compare.py` compares the genotypes of the two readers at every marker and writes `readers.md` and `details.tsv`. The run fails if r997 loses calls at its heterozygote lookup.
+- `scripts/oracle_vcf.py compare` compares the outputs of `r997-tiebreak` with those of `linkdatagen` file by file and writes `outputs.txt`. The report counts its lines (same, same after normalising, known divergence, DIFF). A DIFF is expected where the called markers differ, so the count does not decide the result.
+
+The files are in the `reports` folder of the output folder. The report also gives a SHA-256 over the outputs of the timed `linkdatagen` runs.
+
 ## Adding a suite
 
-A suite is a function in `scripts/benchmark.py` that returns a list of `Case` and is registered in `SUITES`. The functions that run and measure a case, compare outputs and write the report do not depend on the suite.
+A suite is a function in `scripts/benchmark.py` that returns a list of `Case` and is registered in `SUITES`. The functions that run and measure a case and write the report do not depend on the suite. A suite whose inputs take long to make also registers a function in `PREPARE`, which `prepare --suite` runs.

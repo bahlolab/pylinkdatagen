@@ -1,6 +1,7 @@
 """Tests of the measurement, comparison and report helpers of scripts/benchmark.py."""
 
 import argparse
+import gzip
 import importlib.util
 import json
 import shutil
@@ -390,3 +391,231 @@ def test_repeat_below_one_is_refused(text: str) -> None:
     # Act and Assert
     with pytest.raises(argparse.ArgumentTypeError, match="at least 1"):
         call()
+
+
+# --- vcf suite --------------------------------------------------------------------
+
+
+def fake_prepared(root: Path) -> Path:
+    """A prepared folder of the vcf suite with tiny files."""
+    prep = root / "benchmark" / "vcf"
+    for sub in ("annot/reader", "vcf", "fields"):
+        (prep / sub).mkdir(parents=True)
+    (prep / "annot" / "annotHapMap2U.txt").write_text("u\n")
+    (prep / "annot" / "reader" / "annotHapMap2U.txt").write_text("r\n")
+    (prep / "ceu_trio.ws").write_text("1 2 3\n")
+    for sample in bench.HG19_SAMPLES:
+        with gzip.open(prep / "vcf" / f"{sample}.vcf.gz", "wt") as handle:
+            handle.write(f"##fileformat=VCFv4.2\n#CHROM\t{sample}\n")
+    annotation = root / "annotation.tsv.gz"
+    annotation.write_text("a\n")
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps({"annotation": str(annotation)}))
+    return prep
+
+
+def test_windows_cover_a_contig_once_with_a_short_last_window() -> None:
+    # Arrange
+    length = 12
+
+    # Act
+    found = bench.windows(length, step=5)
+
+    # Assert
+    assert found == [(1, 5), (6, 10), (11, 12)]
+
+
+def test_combine_measures_adds_times_and_takes_the_largest_memory() -> None:
+    # Arrange
+    steps = [bench.Measure(1.0, 0.5, 100), bench.Measure(2.0, 1.5, 300, ok=False)]
+
+    # Act
+    combined = bench.combine_measures(steps)
+
+    # Assert
+    assert combined == bench.Measure(3.0, 2.0, 300, ok=False)
+
+
+def test_check_mq_dp_stops_when_no_record_has_mq_or_dp() -> None:
+    # Arrange
+    good, bad = ["60\t12", "40\t8"], [".\t12", ".\t8"]
+
+    # Act
+    bench.check_mq_dp(good)
+
+    # Assert
+    with pytest.raises(SystemExit, match="INFO/MQ"):
+        bench.check_mq_dp(bad)
+    with pytest.raises(SystemExit, match="INFO/MQ"):
+        bench.check_mq_dp([])
+
+
+def test_check_bam_header_accepts_hs37d5_and_refuses_other_references() -> None:
+    # Arrange
+    lengths = {"22": 100, "X": 200}
+    header = "@SQ\tSN:22\tLN:100\n@SQ\tSN:X\tLN:200\n@SQ\tSN:hs37d5\tLN:5\n"
+
+    # Act
+    bench.check_bam_header(header, lengths)
+
+    # Assert
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("hs37d5", "other"), lengths)
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("LN:200", "LN:201"), lengths)
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("SN:22", "SN:chr22"), lengths)
+
+
+def test_require_tools_names_the_missing_program() -> None:
+    # Arrange, Act, Assert
+    with pytest.raises(SystemExit, match="no-such-program-xyz"):
+        bench.require_tools(["no-such-program-xyz"])
+
+
+def test_vcf_suite_asks_for_the_preparation_when_it_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="prepare --suite vcf"):
+        bench.vcf_suite()
+
+
+def test_vcf_suite_returns_one_case_from_the_prepared_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = fake_prepared(tmp_path)
+
+    # Act
+    cases = bench.vcf_suite()
+
+    # Assert
+    assert [c.name for c in cases] == ["ceu_trio_22_X"]
+    assert cases[0].prep == prep
+    assert cases[0].calls == prep / "vcf"
+    assert cases[0].source_annot == tmp_path / "annotation.tsv.gz"
+
+
+def test_port_vcf_argv_gives_one_vcf_option_for_each_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    fake_prepared(tmp_path)
+    case = bench.vcf_suite()[0]
+
+    # Act
+    argv = bench.port_vcf_argv(case, tmp_path / "out")
+
+    # Assert
+    assert argv.count("--vcf") == 3
+    assert argv[argv.index("--regions") + 1] == "22,X"
+    assert [a for a in argv if a.endswith("NA12878.vcf.gz")]
+
+
+def test_r997_vcf_scripts_run_the_reader_then_the_linkage_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    fake_prepared(tmp_path)
+    case = bench.vcf_suite()[0]
+
+    # Act
+    reader = bench.r997_vcf_reader_script(case, "r997")
+    linkage = bench.r997_vcf_linkage_script(case, "r997")
+
+    # Assert
+    assert "/opt/ldg/r997/vcf2linkdatagen.pl" in reader
+    assert "-vc ug" in reader
+    assert "/opt/ldg/r997/linkdatagen.pl" in linkage
+    assert "-data m" in linkage
+    assert "-callFile calls.brlmm" in linkage
+
+
+def test_prepare_vcf_case_writes_plain_text_vcfs_and_the_id_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    fake_prepared(tmp_path / "cache")
+    case = bench.vcf_suite()[0]
+
+    # Act
+    bench.prepare_vcf_case(case, tmp_path / "work")
+
+    # Assert
+    setup = tmp_path / "work" / "setup" / "ceu_trio_22_X"
+    assert (setup / "vcf" / "NA12891.vcf").read_text().startswith("##fileformat")
+    assert (setup / "ids.txt").read_text().splitlines() == [
+        f"/work/vcf/{s}.vcf" for s in bench.HG19_SAMPLES
+    ]
+    assert (setup / "annot" / "reader" / "annotHapMap2U.txt").is_file()
+
+
+def test_input_checksums_cover_the_vcfs_and_annotations_of_a_vcf_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    fake_prepared(tmp_path / "cache")
+    case = bench.vcf_suite()[0]
+
+    # Act
+    sums = bench.input_checksums([case], tmp_path / "work")
+
+    # Assert
+    assert {"NA12891.vcf.gz", "NA12878.vcf.gz", "annotation.tsv.gz"} <= set(sums)
+
+
+def test_count_output_lines_counts_each_kind_of_line() -> None:
+    # Arrange
+    report = (
+        "same: a\nsame after normalising: b (x)\nknown divergence: c (d)\n"
+        "    < indented line\nDIFF: e (3 lines)\nDIFF: f (1 lines)\nr997 only: g\n"
+    )
+
+    # Act
+    counts = bench.count_output_lines(report)
+
+    # Assert
+    assert counts == {
+        "same after normalising": 1,
+        "same": 1,
+        "known divergence": 1,
+        "DIFF": 2,
+        "r997 only": 1,
+    }
+
+
+def test_render_report_describes_the_output_comparison_of_a_vcf_case() -> None:
+    # Arrange
+    results = results_fixture()
+    results["suite"] = "vcf"
+    results["cases"][0]["comparison"] = {
+        "kind": "vcf",
+        "status": "exempt",
+        "unexpected": [],
+        "readers_ok": True,
+        "output_lines": {
+            "same": 20,
+            "same after normalising": 30,
+            "known divergence": 2,
+            "DIFF": 21,
+            "r997 only": 1,
+        },
+        "report_folder": "reports/famA",
+    }
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert "readers agree; outputs: 20 same, 30 same after normalising" in text
+    assert "21 DIFF" in text
+    assert "`reports/famA`" in text
+    assert "Entry 50" not in text

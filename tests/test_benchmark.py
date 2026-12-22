@@ -408,7 +408,7 @@ def fake_prepared(root: Path) -> Path:
     for sample in bench.HG19_SAMPLES:
         with gzip.open(prep / "vcf" / f"{sample}.vcf.gz", "wt") as handle:
             handle.write(f"##fileformat=VCFv4.2\n#CHROM\t{sample}\n")
-    annotation = prep / "annot" / bench.CUT_ANNOT
+    annotation = prep / "annot" / bench.cut_name(("22", "X"))
     annotation.write_text("a\n")
     manifest = {
         "annotation": str(annotation),
@@ -463,15 +463,17 @@ def test_check_bam_header_accepts_hs37d5_and_refuses_other_references() -> None:
     header = "@SQ\tSN:22\tLN:100\n@SQ\tSN:X\tLN:200\n@SQ\tSN:hs37d5\tLN:5\n"
 
     # Act
-    bench.check_bam_header(header, lengths)
+    bench.check_bam_header(header, lengths, ("22", "X"))
 
     # Assert
     with pytest.raises(SystemExit):
-        bench.check_bam_header(header.replace("hs37d5", "other"), lengths)
+        bench.check_bam_header(header.replace("hs37d5", "other"), lengths, ("22", "X"))
     with pytest.raises(SystemExit):
-        bench.check_bam_header(header.replace("LN:200", "LN:201"), lengths)
+        bench.check_bam_header(header.replace("LN:200", "LN:201"), lengths, ("22", "X"))
     with pytest.raises(SystemExit):
-        bench.check_bam_header(header.replace("SN:22", "SN:chr22"), lengths)
+        bench.check_bam_header(
+            header.replace("SN:22", "SN:chr22"), lengths, ("22", "X")
+        )
 
 
 def test_require_tools_names_the_missing_program() -> None:
@@ -488,7 +490,7 @@ def test_vcf_suite_asks_for_the_preparation_when_it_is_missing(
 
     # Act, Assert
     with pytest.raises(SystemExit, match="prepare --suite vcf"):
-        bench.vcf_suite()
+        bench.trio_suite(bench.VCF_SUITE)
 
 
 def test_vcf_suite_returns_one_case_from_the_prepared_folder(
@@ -499,13 +501,13 @@ def test_vcf_suite_returns_one_case_from_the_prepared_folder(
     prep = fake_prepared(tmp_path)
 
     # Act
-    cases = bench.vcf_suite()
+    cases = bench.trio_suite(bench.VCF_SUITE)
 
     # Assert
     assert [c.name for c in cases] == ["ceu_trio_22_X"]
     assert cases[0].prep == prep
     assert cases[0].calls == prep / "vcf"
-    assert cases[0].source_annot == prep / "annot" / bench.CUT_ANNOT
+    assert cases[0].source_annot == prep / "annot" / bench.cut_name(("22", "X"))
 
 
 def test_vcf_suite_names_a_test_mode_input(
@@ -518,7 +520,7 @@ def test_vcf_suite_names_a_test_mode_input(
     manifest.write_text(json.dumps({**prepared, "test_regions": [["22", 1, 2]]}))
 
     # Act
-    cases = bench.vcf_suite()
+    cases = bench.trio_suite(bench.VCF_SUITE)
 
     # Assert
     assert [c.name for c in cases] == ["ceu_trio_test_regions"]
@@ -530,7 +532,7 @@ def test_port_vcf_argv_gives_one_vcf_option_for_each_file(
     # Arrange
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
     fake_prepared(tmp_path)
-    case = bench.vcf_suite()[0]
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
 
     # Act
     argv = bench.port_vcf_argv(case, tmp_path / "out")
@@ -547,7 +549,7 @@ def test_r997_vcf_scripts_run_the_reader_then_the_linkage_program(
     # Arrange
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
     fake_prepared(tmp_path)
-    case = bench.vcf_suite()[0]
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
 
     # Act
     reader = bench.r997_vcf_reader_script(case, "r997")
@@ -567,7 +569,7 @@ def test_prepare_vcf_case_writes_plain_text_vcfs_and_the_id_list(
     # Arrange
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
     fake_prepared(tmp_path / "cache")
-    case = bench.vcf_suite()[0]
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
 
     # Act
     bench.prepare_vcf_case(case, tmp_path / "work")
@@ -588,7 +590,7 @@ def test_input_checksums_read_the_vcf_digests_from_the_manifest(
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PATH", "")
     fake_prepared(tmp_path / "cache")
-    case = bench.vcf_suite()[0]
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
 
     # Act
     sums = bench.input_checksums([case], tmp_path / "work")
@@ -596,7 +598,7 @@ def test_input_checksums_read_the_vcf_digests_from_the_manifest(
     # Assert
     assert sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891"
     assert sums["release.tsv.gz (release file, before the cut)"] == "release"
-    assert bench.CUT_ANNOT in sums
+    assert bench.cut_name(("22", "X")) in sums
 
 
 def test_count_output_lines_counts_each_kind_of_line() -> None:
@@ -654,7 +656,7 @@ def test_parse_test_region_reads_a_region_and_refuses_other_text() -> None:
 
     # Assert
     assert region == ("X", 20000000, 20050000)
-    for bad in ("1:5-10", "22:10-5", "22"):
+    for bad in ("chr1:5-10", "22:10-5", "22"):
         with pytest.raises(bench.argparse.ArgumentTypeError):
             bench.parse_test_region(bad)
 
@@ -924,7 +926,7 @@ def test_prepare_targets_skips_a_finished_annot_folder(
     )
 
     # Act
-    bench.prepare_targets(tmp_path, tmp_path / "release.tsv.gz")
+    bench.prepare_targets(tmp_path, tmp_path / "release.tsv.gz", ("22", "X"))
 
     # Assert
     assert (tmp_path / "annot").is_dir()
@@ -935,7 +937,7 @@ def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
 ) -> None:
     # Arrange
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
-    prep = bench.vcf_prep_dir()
+    prep = bench.prep_dir(bench.VCF_SUITE)
     prep.mkdir(parents=True)
     (prep / bench.VCF_MANIFEST).write_text("{}")
     release = tmp_path / "release.tsv.gz"
@@ -944,10 +946,12 @@ def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
     (prep / bench.REQUEST).write_text(json.dumps(request))
     seen: list[bool] = []
 
-    def fake_targets(prep: Path, annotation: Path, limit: object = None) -> None:
+    def fake_targets(
+        prep: Path, annotation: Path, contigs: tuple, limit: object = None
+    ) -> None:
         seen.append((prep / bench.VCF_MANIFEST).exists())
         (prep / "annot").mkdir()
-        (prep / "annot" / bench.CUT_ANNOT).write_text("cut")
+        (prep / "annot" / bench.cut_name(("22", "X"))).write_text("cut")
 
     def fake_finish(sample: str, prep: Path, raw: Path) -> None:
         (prep / "vcf" / f"{sample}.done").write_text("")
@@ -960,16 +964,16 @@ def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
     monkeypatch.setattr(bench, "call_windows", lambda *a, **k: prep / "raw")
     monkeypatch.setattr(bench, "finish_sample", fake_finish)
     monkeypatch.setattr(bench, "vcf_records_sha256", lambda vcf: "digest")
-    args = bench.argparse.Namespace(annot_release=None, test_region=None)
+    args = bench.argparse.Namespace(annot_release=None, test_region=None, jobs=4)
 
     # Act
-    bench.prepare_vcf(args)
+    bench.prepare_trio(bench.VCF_SUITE, args)
 
     # Assert
     assert seen == [False]
     assert json.loads((prep / bench.REQUEST).read_text())["test_regions"] is None
     manifest = json.loads((prep / bench.VCF_MANIFEST).read_text())
-    assert manifest["annotation"].endswith(bench.CUT_ANNOT)
+    assert manifest["annotation"].endswith(bench.cut_name(("22", "X")))
     assert manifest["release_annotation"] == "release.tsv.gz"
 
 
@@ -996,7 +1000,7 @@ def test_sort_test_regions_orders_by_contig_then_start() -> None:
     regions = [("X", 5, 9), ("22", 50, 60), ("22", 10, 20)]
 
     # Act
-    ordered = bench.sort_test_regions(regions)
+    ordered = bench.sort_test_regions(regions, bench.VCF_SUITE.contigs)
 
     # Assert
     assert ordered == [("22", 10, 20), ("22", 50, 60), ("X", 5, 9)]
@@ -1008,7 +1012,7 @@ def test_sort_test_regions_stops_when_two_regions_on_one_contig_overlap() -> Non
 
     # Act, Assert
     with pytest.raises(SystemExit, match="overlap"):
-        bench.sort_test_regions(regions)
+        bench.sort_test_regions(regions, bench.VCF_SUITE.contigs)
 
 
 def test_render_report_says_when_the_comparison_steps_failed() -> None:
@@ -1090,3 +1094,647 @@ def test_the_report_names_readers_that_differ() -> None:
 
     # Assert
     assert text.startswith("READERS DIFFER at 7 genotypes")
+
+
+# --- genome suite, time limit and apptainer ---------------------------------------
+
+
+def test_sort_test_regions_takes_any_contig_of_the_suite_and_refuses_others() -> None:
+    # Arrange
+    regions = [("X", 5, 9), ("1", 50, 60), ("22", 10, 20)]
+
+    # Act
+    ordered = bench.sort_test_regions(regions, bench.GENOME_SUITE.contigs)
+
+    # Assert
+    assert ordered == [("1", 50, 60), ("22", 10, 20), ("X", 5, 9)]
+    with pytest.raises(SystemExit, match="not on a contig of the suite"):
+        bench.sort_test_regions([("1", 5, 9)], bench.VCF_SUITE.contigs)
+
+
+def test_used_contigs_are_those_of_the_test_regions_in_suite_order() -> None:
+    # Arrange
+    limit = [("X", 5, 9), ("1", 50, 60), ("1", 70, 80)]
+
+    # Act
+    used = bench.used_contigs(bench.GENOME_SUITE, limit)
+
+    # Assert
+    assert used == ("1", "X")
+    assert bench.used_contigs(bench.GENOME_SUITE, None) == bench.GENOME_SUITE.contigs
+    assert len(bench.GENOME_SUITE.contigs) == 23
+
+
+def test_cut_name_of_the_vcf_suite_is_the_name_it_always_had() -> None:
+    # Act
+    name = bench.cut_name(bench.VCF_SUITE.contigs)
+
+    # Assert
+    assert name == "release_22_X.tsv.gz"
+
+
+def test_reference_dir_is_shared_and_falls_back_to_an_old_vcf_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    shared = tmp_path / "benchmark" / "ref"
+    legacy = tmp_path / "benchmark" / "vcf" / "ref"
+
+    # Act
+    empty = bench.reference_dir()
+    legacy.mkdir(parents=True)
+    (legacy / "hs37d5.fa.gz").write_text("x")
+    old = bench.reference_dir()
+    shared.mkdir(parents=True)
+    (shared / "hs37d5.fa.gz").write_text("x")
+    both = bench.reference_dir()
+
+    # Assert
+    assert empty == shared
+    assert old == legacy
+    assert both == shared
+
+
+def test_genome_suite_reads_its_contigs_from_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = tmp_path / "benchmark" / "genome"
+    prep.mkdir(parents=True)
+    manifest = {"test_regions": [["1", 1, 2], ["X", 1, 2]], "contigs": ["1", "X"]}
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps(manifest))
+
+    # Act
+    case = bench.SUITES["genome"]()[0]
+    argv = bench.port_vcf_argv(case, tmp_path / "out")
+
+    # Assert
+    assert case.name == "ceu_trio_test_regions"
+    assert case.source_annot == prep / "annot" / "release_1_X.tsv.gz"
+    assert argv[argv.index("--regions") + 1] == "1,X"
+
+
+def test_trio_suite_uses_the_cut_that_an_older_test_mode_folder_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = fake_prepared(tmp_path)
+    manifest = {"test_regions": [["22", 1, 2]], "contigs": ["22"]}
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps(manifest))
+
+    # Act
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
+
+    # Assert
+    assert case.source_annot == prep / "annot" / "release_22_X.tsv.gz"
+    assert case.regions == ("22",)
+
+
+def test_genome_suite_without_test_regions_covers_1_to_22_and_x(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = tmp_path / "benchmark" / "genome"
+    prep.mkdir(parents=True)
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps({"test_regions": None}))
+
+    # Act
+    case = bench.SUITES["genome"]()[0]
+
+    # Assert
+    assert case.name == "ceu_trio_genome"
+    assert case.regions == bench.GENOME_SUITE.contigs
+
+
+def test_find_engine_takes_apptainer_when_a_sif_is_named_else_podman(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    on_path: set[str] = {"podman", "apptainer"}
+    monkeypatch.setattr(bench.shutil, "which", lambda n: n if n in on_path else None)
+    monkeypatch.setenv(bench.SIF_ENV, "/images/oracle.sif")
+
+    # Act
+    with_sif = bench.find_engine()
+    monkeypatch.delenv(bench.SIF_ENV)
+    without_sif = bench.find_engine()
+    on_path.discard("podman")
+
+    # Assert
+    assert (with_sif, without_sif) == ("apptainer", "podman")
+    with pytest.raises(SystemExit, match="PYLINKDATAGEN_ORACLE_SIF"):
+        bench.find_engine()
+    monkeypatch.setenv(bench.SIF_ENV, "/images/oracle.sif")
+    on_path.discard("apptainer")
+    with pytest.raises(SystemExit, match="apptainer is not on the PATH"):
+        bench.find_engine()
+
+
+def test_container_argv_with_apptainer_binds_the_folders_and_cleans_the_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    sif = tmp_path / "oracle.sif"
+    sif.write_text("sif")
+    monkeypatch.setenv(bench.SIF_ENV, str(sif))
+    work = tmp_path / "work"
+
+    # Act
+    argv = bench.container_argv("apptainer", None, work, "true")
+
+    # Assert
+    assert argv == [
+        "apptainer", "exec", "--cleanenv", "--env", "PERL_HASH_SEED=0",
+        "--bind", f"{tmp_path / 'data'}:/data:ro",
+        "--bind", f"{bench.ORACLE}:/oracle:ro",
+        "--bind", f"{work}:/work",
+        "--pwd", "/work", str(sif), "sh", "-c", "true",
+    ]  # fmt: skip
+
+
+def test_container_record_with_apptainer_gives_the_sif_digest_and_architecture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    sif = tmp_path / "oracle.sif"
+    sif.write_text("sif")
+    monkeypatch.setenv(bench.SIF_ENV, str(sif))
+    monkeypatch.setattr(bench.platform, "machine", lambda: "x86_64")
+    answers = {"uname -m": "x86_64", "--version": "apptainer version 1.3.4"}
+    monkeypatch.setattr(
+        bench, "run_text", lambda argv: answers.get(argv[-1], "unexpected")
+    )
+
+    # Act
+    record = bench.container_record("apptainer", None, tmp_path)
+
+    # Assert
+    assert record["engine_version"] == "apptainer version 1.3.4"
+    assert record["image_id"].startswith(f"sha256:{bench.sha256_file(sif)}")
+    assert record["image_arch"] == "amd64"
+    assert record["r997_measured"] == "outside"
+
+
+def test_container_record_with_apptainer_refuses_a_memory_limit(
+    tmp_path: Path,
+) -> None:
+    # Act, Assert
+    with pytest.raises(SystemExit, match="--memory needs podman"):
+        bench.container_record("apptainer", "8g", tmp_path)
+
+
+def test_container_record_with_apptainer_stops_for_another_cpu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    sif = tmp_path / "oracle.sif"
+    sif.write_text("sif")
+    monkeypatch.setenv(bench.SIF_ENV, str(sif))
+    monkeypatch.setattr(bench.platform, "machine", lambda: "aarch64")
+    monkeypatch.setattr(bench, "run_text", lambda argv: "x86_64")
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="built for amd64"):
+        bench.container_record("apptainer", None, tmp_path)
+
+
+def test_limited_puts_the_command_under_timeout_only_with_a_limit() -> None:
+    # Act
+    with_limit = bench.limited("perl x.pl > log", 60)
+    without = bench.limited("perl x.pl > log", None)
+
+    # Assert
+    assert with_limit == "timeout -k 10 60 perl x.pl > log"
+    assert without == "perl x.pl > log"
+
+
+def test_parse_gnu_time_marks_a_run_stopped_by_timeout() -> None:
+    # Arrange
+    text = GNU_TIME.replace("Exit status: 0", "Exit status: 124")
+
+    # Act
+    measure = bench.parse_gnu_time(text)
+
+    # Assert
+    assert measure.stopped and not measure.ok
+    assert measure.max_rss_bytes == 2048 * 1024
+
+
+def test_run_in_container_with_podman_reads_gnu_time_and_keeps_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    seen: list[str] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        seen.append(argv[-1])
+        (tmp_path / "time_r997.txt").write_text(
+            GNU_TIME.replace("Exit status: 0", "Exit status: 124")
+        )
+        return subprocess.CompletedProcess(argv, 124)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    measure = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 5)
+
+    # Assert
+    assert seen == ["/usr/bin/time -v -o /work/time_r997.txt timeout -k 10 5 perl x"]
+    assert measure.stopped
+    assert measure.wall_s == 62.5
+
+
+def test_run_in_container_with_apptainer_measures_from_outside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    seen: list[list[str]] = []
+
+    def fake_measure(argv: list[str], cwd: Path, log: Path) -> object:
+        seen.append(argv)
+        return bench.Measure(3.0, 2.0, 100, ok=False, exit_code=124)
+
+    monkeypatch.setattr(bench, "measure_command", fake_measure)
+    monkeypatch.setattr(bench, "oracle_sif", lambda: tmp_path / "oracle.sif")
+
+    # Act
+    measure = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 5)
+
+    # Assert
+    assert seen[0][-1] == "timeout -k 10 5 perl x"
+    assert "/usr/bin/time" not in seen[0][-1]
+    assert measure.stopped
+
+
+def test_measure_command_records_the_exit_code(tmp_path: Path) -> None:
+    # Act
+    measure = bench.measure_command(
+        [sys.executable, "-c", "raise SystemExit(124)"], tmp_path, tmp_path / "log"
+    )
+
+    # Assert
+    assert measure.exit_code == 124 and measure.stopped
+
+
+def test_run_r997_vcf_ends_the_run_when_the_reader_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    fake_prepared(tmp_path / "cache")
+    case = bench.trio_suite(bench.VCF_SUITE)[0]
+    (tmp_path / "work" / "setup" / case.name).mkdir(parents=True)
+    names: list[str] = []
+
+    def fake_step(*args: object) -> object:
+        names.append(str(args[4]))
+        return bench.Measure(5.0, 5.0, 10, ok=False, exit_code=124)
+
+    monkeypatch.setattr(bench, "run_in_container", fake_step)
+    monkeypatch.setattr(bench, "recode_calls", lambda c, r: pytest.fail("recoded"))
+
+    # Act
+    measure, _ = bench.run_r997_vcf(
+        case, "podman", None, "r997", tmp_path / "work", "r997_0", 5
+    )
+
+    # Assert
+    assert names == ["reader"]
+    assert measure.stopped
+
+
+def test_run_case_keeps_a_stopped_r997_row_and_makes_no_comparison(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    case = bench.Case("c", tmp_path, tmp_path, "", tmp_path, tmp_path)
+    r997_calls: list[str] = []
+
+    def fake_r997(*args: object) -> tuple:
+        r997_calls.append(str(args[5]))
+        return bench.Measure(1.0, 0.5, 300, ok=False, exit_code=124), tmp_path
+
+    def fake_port(case: object, annot: Path, work: Path, label: str) -> tuple:
+        out = work / label
+        out.mkdir()
+        (out / "a.txt").write_text("a")
+        return bench.Measure(2.0, 2.0, 200), out
+
+    monkeypatch.setattr(bench, "prepare_case", lambda c, e, w: tmp_path)
+    monkeypatch.setattr(bench, "run_r997", fake_r997)
+    monkeypatch.setattr(bench, "run_port", fake_port)
+
+    # Act
+    result = bench.run_case(case, "podman", None, 2, tmp_path, limit=1)
+
+    # Assert
+    assert r997_calls == ["r997_0"]
+    assert len(result["linkdatagen"]["runs"]) == 2
+    assert result["comparison"]["kind"] == "none"
+    assert result["comparison"]["reason"] == "r997 did not finish within 1 s"
+    assert result["ok"]
+
+
+def test_run_case_ends_the_r997_repeats_after_a_failure_and_fails_the_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    case = bench.Case("c", tmp_path, tmp_path, "", tmp_path, tmp_path)
+    r997_calls: list[str] = []
+
+    def fake_r997(*args: object) -> tuple:
+        r997_calls.append(str(args[5]))
+        return bench.Measure(1.0, 0.5, 300, ok=False, exit_code=137), tmp_path
+
+    def fake_port(case: object, annot: Path, work: Path, label: str) -> tuple:
+        out = work / label
+        out.mkdir()
+        (out / "a.txt").write_text("a")
+        return bench.Measure(2.0, 2.0, 200), out
+
+    monkeypatch.setattr(bench, "prepare_case", lambda c, e, w: tmp_path)
+    monkeypatch.setattr(bench, "run_r997", fake_r997)
+    monkeypatch.setattr(bench, "run_port", fake_port)
+
+    # Act
+    result = bench.run_case(case, "podman", None, 2, tmp_path, limit=60)
+
+    # Assert
+    assert r997_calls == ["r997_0"]
+    assert len(result["linkdatagen"]["runs"]) == 2
+    assert result["comparison"]["reason"] == "r997 failed (exit code 137)"
+    assert not result["ok"]
+    assert not bench.not_compared(result)
+
+
+def test_run_case_keeps_the_timings_when_the_tiebreak_run_of_a_vcf_case_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    case = bench.Case("c", tmp_path, tmp_path, "", tmp_path, tmp_path, prep=tmp_path)
+
+    def fake_r997(*args: object) -> tuple:
+        failed = args[3] == "r997-tiebreak"
+        return bench.Measure(1.0, 0.5, 300, not failed, 2 if failed else 0), tmp_path
+
+    def fake_port(case: object, annot: Path, work: Path, label: str) -> tuple:
+        out = work / label
+        out.mkdir()
+        (out / "a.txt").write_text("a")
+        return bench.Measure(2.0, 2.0, 200), out
+
+    monkeypatch.setattr(bench, "prepare_case", lambda c, e, w: tmp_path)
+    monkeypatch.setattr(bench, "run_r997", fake_r997)
+    monkeypatch.setattr(bench, "run_port", fake_port)
+
+    # Act
+    result = bench.run_case(case, "podman", None, 1, tmp_path)
+
+    # Assert
+    assert len(result["r997"]["runs"]) == 1
+    assert result["comparison"]["kind"] == "none"
+    assert "r997-tiebreak run failed (exit code 2)" in result["comparison"]["reason"]
+    assert not result["ok"]
+
+
+def test_render_report_says_that_r997_did_not_finish() -> None:
+    # Arrange
+    results = results_fixture()
+    case = results["cases"][0]
+    case["r997"]["runs"] = [{"exit_code": 124}]
+    case["r997_limit_s"] = 60
+    case["comparison"] = bench.no_comparison("r997 did not finish within 60 s")
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert (
+        "| famA | r997, did not finish: stopped at the limit of 60 s; no later repeat | 10.0"
+        in text
+    )
+    assert "| famA | at least 2.0 |" in text
+    assert "none: r997 did not finish within 60 s" in text
+    assert "r997 did not finish for famA" in text
+
+
+def test_render_report_says_when_r997_is_measured_from_outside() -> None:
+    # Arrange
+    results = results_fixture()
+    results["container"]["r997_measured"] = "outside"
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert "measured from outside the container, so they include its start" in text
+
+
+def test_render_report_does_not_call_a_case_good_when_only_the_tiebreak_run_stopped(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    results = results_fixture()
+    case = results["cases"][0]
+    case["r997"]["runs"] = [{"exit_code": 0}]
+    case["r997_limit_s"] = 60
+    case["comparison"] = bench.no_comparison("r997-tiebreak did not finish within 60 s")
+    (tmp_path / "results.json").write_text(json.dumps(results))
+
+    # Act
+    text = bench.render_report(results)
+    code = bench.report_command(argparse.Namespace(folder=str(tmp_path)))
+
+    # Assert
+    assert "every run finished" not in text
+    assert "NOT COMPARED for famA" in text
+    assert (
+        "| famA | r997, not compared: the untimed r997-tiebreak run was stopped" in text
+    )
+    assert code == 1
+
+
+def test_parse_gnu_time_gives_128_plus_the_signal_of_a_killed_command() -> None:
+    # Arrange
+    text = GNU_TIME.replace("Exit status: 0", "Command terminated by signal 9")
+
+    # Act
+    measure = bench.parse_gnu_time(text)
+
+    # Assert
+    assert measure.exit_code == 137 and not measure.ok
+
+
+@pytest.mark.parametrize("returncode", [137, 9])
+def test_run_in_container_with_podman_counts_a_kill_after_the_limit_as_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+) -> None:
+    # Arrange
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        (tmp_path / "time_r997.txt").write_text(
+            GNU_TIME.replace("Exit status: 0\n", "")
+        )
+        return subprocess.CompletedProcess(argv, returncode)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    limited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 5)
+    early = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 100)
+    unlimited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997")
+
+    # Assert
+    assert limited.stopped
+    assert not early.stopped and early.exit_code == returncode
+    assert not unlimited.stopped and unlimited.exit_code == returncode
+
+
+@pytest.mark.parametrize("code", [137, -9])
+def test_run_in_container_with_apptainer_counts_a_kill_after_the_limit_as_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    # Arrange
+    def fake_measure(argv: list[str], cwd: Path, log: Path) -> object:
+        return bench.Measure(3.0, 2.0, 100, ok=False, exit_code=code)
+
+    monkeypatch.setattr(bench, "measure_command", fake_measure)
+    monkeypatch.setattr(bench, "oracle_sif", lambda: tmp_path / "oracle.sif")
+
+    # Act
+    limited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 2)
+    early = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 5)
+    unlimited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997")
+
+    # Assert
+    assert limited.stopped
+    assert not early.stopped
+    assert not unlimited.stopped
+
+
+def test_finished_cut_keeps_the_cut_of_an_older_finished_annot_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    old = tmp_path / "old"
+    (old / "annot").mkdir(parents=True)
+    (old / "annot" / "release_22_X.tsv.gz").write_bytes(b"")
+    new = tmp_path / "new"
+
+    # Act
+    kept = bench.finished_cut(old, ("22",))
+    named = bench.finished_cut(new, ("22",))
+
+    # Assert
+    assert kept == old / "annot" / "release_22_X.tsv.gz"
+    assert named == new / "annot" / "release_22.tsv.gz"
+
+
+@pytest.mark.skipif(shutil.which("realpath") is None, reason="needs realpath")
+def test_genome_sbatch_makes_relative_paths_absolute_before_it_changes_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "uv").write_text(
+        '#!/bin/sh\necho "$PYLINKDATAGEN_CACHE $PYLINKDATAGEN_ORACLE_SIF $*"\n'
+    )
+    (stubs / "uv").chmod(0o755)
+    (tmp_path / "o.sif").write_bytes(b"")
+    script = SCRIPT.parent / "annotation" / "benchmark_genome.sbatch"
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "OUT": "relout",
+        "SRC": str(SCRIPT.parents[1]),
+        "PYLINKDATAGEN_ORACLE_SIF": "o.sif",
+        "MODE": "run",
+    }
+
+    # Act
+    done = subprocess.run(
+        ["bash", str(script)],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    # Assert
+    assert done.returncode == 0, done.stderr
+    cache, sif, *rest = done.stdout.split()
+    out = (tmp_path / "relout").resolve()
+    assert cache == str(out / "cache")
+    assert sif == str((tmp_path / "o.sif").resolve())
+    assert rest[-1] == str(out / "results")
+
+
+def test_genome_sbatch_stops_at_once_on_a_sif_path_that_names_no_file(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    script = SCRIPT.parent / "annotation" / "benchmark_genome.sbatch"
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "OUT": "relout",
+        "SRC": str(SCRIPT.parents[1]),
+        "PYLINKDATAGEN_ORACLE_SIF": "typo/o.sif",
+    }
+
+    # Act
+    done = subprocess.run(
+        ["bash", str(script)],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    # Assert
+    assert done.returncode == 1
+    assert "PYLINKDATAGEN_ORACLE_SIF does not name a file: typo/o.sif" in done.stderr
+
+
+def test_download_leaves_no_part_file_when_curl_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        Path(argv[argv.index("-o") + 1]).write_bytes(b"half")
+        raise subprocess.CalledProcessError(56, argv)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    with pytest.raises(subprocess.CalledProcessError):
+        bench.download("https://example.org/x", tmp_path / "x")
+
+    # Assert
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_link_or_copy_copies_when_the_file_system_has_no_hard_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    (tmp_path / "a").write_text("a")
+
+    def no_link(src: str, dst: str) -> None:
+        raise OSError(45, "Operation not supported")
+
+    # Act
+    bench.link_or_copy(str(tmp_path / "a"), str(tmp_path / "linked"))
+    monkeypatch.setattr(bench.os, "link", no_link)
+    bench.link_or_copy(str(tmp_path / "a"), str(tmp_path / "copied"))
+
+    # Assert
+    assert (tmp_path / "linked").samefile(tmp_path / "a")
+    assert (tmp_path / "copied").read_text() == "a"
+    assert not (tmp_path / "copied").samefile(tmp_path / "a")

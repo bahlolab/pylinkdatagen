@@ -1925,11 +1925,14 @@ def run_command(args: argparse.Namespace) -> int:
         "host": host_record(out),
         "container": container,
         "container_start_s": time_container_start(engine, max(args.repeat, 3), out),
-        "cases": [
-            run_case(c, engine, args.memory, args.repeat, out, args.r997_limit)
-            for c in cases
-        ],
+        "cases": [],
     }
+    for c in cases:
+        results["cases"].append(
+            run_case(c, engine, args.memory, args.repeat, out, args.r997_limit)
+        )
+        # Written after each case, so a job that ends early keeps the finished cases.
+        (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     results["inputs"] = input_checksums(cases, out)
     (out / "results.json").write_text(json.dumps(results, indent=1) + "\n")
     report = render_report(results)

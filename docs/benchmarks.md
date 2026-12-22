@@ -18,7 +18,7 @@ uv run scripts/benchmark.py run --suite small --out bench-small
 uv run scripts/benchmark.py report bench-small
 ```
 
-`run` writes `results.json` and `report.md` to the output folder, together with the folders of every run. `report` writes `report.md` again from `results.json`. The command exits with status 1 if a run failed or an output differs in a way that is not a known difference.
+`run` writes `results.json` and `report.md` to the output folder, together with the folders of every run. `run` writes `results.json` again after each case, so a job that ends early keeps the cases that finished. `report` writes `report.md` again from `results.json`. The command exits with status 1 if a run failed or an output differs in a way that is not a known difference.
 
 | Option | Meaning |
 | --- | --- |
@@ -97,7 +97,7 @@ The `genome` suite is the `vcf` suite on chromosomes 1 to 22 and X: the same tri
 
 ```sh
 uv run scripts/benchmark.py prepare --suite genome --jobs 16
-uv run scripts/benchmark.py run --suite genome --r997-limit 21600 --out bench-genome
+uv run scripts/benchmark.py run --suite genome --r997-limit 14400 --out bench-genome
 ```
 
 The GRCh37 release annotation holds only chromosomes 1 to 22 and X, so `linkdatagen` reads a copy of it with every row, and r997 reads the annotation that `scripts/oracle_vcf.py annot` makes from the same rows. `linkdatagen` drops the rows in the pseudoautosomal regions of X (entry 17), and so does the r997 annotation. A test region can be on any of the 23 chromosomes, and a test-mode preparation covers only the chromosomes of its test regions. With the test regions `1:20000000-20050000`, `22:20000000-20050000` and `X:20000000-20050000`, the VCFs hold 476 markers for each person and `linkdatagen` selects one marker on each chromosome. The MERLIN maps then differ from r997 by the small number that r997 adds to the position of a marker alone on its chromosome (entry 5).

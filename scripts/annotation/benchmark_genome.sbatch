@@ -18,9 +18,10 @@
 #   MODE                      prepare, run or all (default all)
 #   JOBS                      BAM windows read at a time (default the CPUs of the job)
 #   REPEAT                    runs of each program (default 3)
-#   R997_LIMIT                seconds after which one r997 run is stopped (default 21600,
-#                             6 hours, so that a stopped run and the other runs fit the
-#                             time of the job)
+#   R997_LIMIT                seconds after which one r997 run is stopped (default 14400,
+#                             4 hours: four r997 runs, three timed and one untimed, of
+#                             at most 4 hours each leave 8 hours of the 24 for `prepare`
+#                             and `linkdatagen`)
 #   TEST_REGIONS              optional, space separated CONTIG:START-END regions, for a
 #                             small trial; use a cache folder of its own
 #   ANNOT_RELEASE             optional release tag of the annotation
@@ -45,7 +46,7 @@ SUITE="${SUITE:-genome}"
 MODE="${MODE:-all}"
 JOBS="${JOBS:-${SLURM_CPUS_PER_TASK:-4}}"
 REPEAT="${REPEAT:-3}"
-R997_LIMIT="${R997_LIMIT:-21600}"
+R997_LIMIT="${R997_LIMIT:-14400}"
 TEST_REGIONS="${TEST_REGIONS:-}"
 ANNOT_RELEASE="${ANNOT_RELEASE:-}"
 

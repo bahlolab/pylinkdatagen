@@ -167,6 +167,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `seed` | integer | The `--seed` of the random choice, 12345 by default. `null` without `--random-snp`. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
 | `x_masked` | list of objects | Genotyped individuals of unknown sex whose X calls the run set to missing, in pedigree order, each with `fid` and `iid`. Empty unless the run has X markers, an individual has sex 0 and `--sex-check` is `warn`. See [Absolute sex check](wgs.md#absolute-sex-check). |
+| `sex_from_x` | boolean | Whether `--sex-from-x` was used. |
+| `sex_inferred` | list of objects | Individuals of unknown sex whose sex `--sex-from-x` set from X, in pedigree order, each with `fid`, `iid`, `sex` (`male` or `female`) and `x_het_ratio`. Empty unless the option is used and some individual has a clear ratio. |
 | `merlin_bits` | object | The size of each family as MERLIN counts it, 2*n* − *f*, keyed by family ID. *n* is the number of non-founders, and *f* is the number of founders with a child in the family. If MERLIN output for an autosome is requested, the run warns about families above 24 bits, the default limit of MERLIN. See [Troubleshooting](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree). |
 | `sample_matching` | object | How pedigree individuals matched VCF samples. |
 | `sample_matching.unmatched_individuals` | list of objects | Pedigree individuals without a VCF sample, in pedigree order. Each object has `fid`, `iid` and `sample`, the VCF sample name that the run looked for. |
@@ -255,6 +257,8 @@ The absolute sex check, one row per pedigree individual. The Perl does not write
 | `HetRatioX` | `ProHetX` divided by `ProHetAuto`. |
 | `InferredSex` | `male` below a ratio of 0.2, `female` above 0.4, `ambiguous` between the two. `na` when the individual has fewer than 500 X calls or fewer than 1,000 autosomal calls. |
 | `Flag` | `ok`, the reason that the individual fails the check, or `not checked:` and the reason. `na` for an individual without genotypes. |
+
+With `--sex-from-x`, an individual recorded as unknown whose ratio is clearly male or female (and who has enough calls) is given that sex before the check, so the `Sex` column and every later output show it, and the individual is not flagged or masked as unknown. An ambiguous ratio or too few calls leave the sex unknown, with the flag below. A recorded sex is never changed.
 
 A genotyped individual fails when the inferred sex differs from the recorded sex, when the ratio is ambiguous, or when the recorded sex is unknown and the run has X markers. `--sex-check` applies to this check as it does to the z-score. Individuals without genotypes show `na` in every column after `Sex`. If such an individual has an unknown sex and the run has X markers, the `Flag` column says so and the run prints a warning.
 

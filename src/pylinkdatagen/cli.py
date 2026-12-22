@@ -846,6 +846,16 @@ def run(
             "has no such option."
         ),
     ] = False,
+    sex_from_x: Annotated[
+        bool,
+        typer.Option(
+            help="Set the sex of each genotyped individual recorded as unknown (0) from the "
+            "X-to-autosome heterozygosity ratio of the absolute sex check, when the ratio "
+            "is clearly male or female and there are enough calls. An ambiguous ratio "
+            "or too few calls leave the sex unknown. The inferred sex goes to every "
+            "output. r997 has no such option."
+        ),
+    ] = False,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -938,6 +948,7 @@ def run(
         best_pop_test=best_pop_test,
         founder_frequencies=freq,
         sex_specific_map=sex_specific_map,
+        sex_from_x=sex_from_x,
     )
     programs = parse_programs(prog)
 

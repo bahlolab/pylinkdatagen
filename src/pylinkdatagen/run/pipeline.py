@@ -81,6 +81,7 @@ from pylinkdatagen.qc import (
     MendelCheck,
     SexCall,
     SexCheck,
+    SexInferred,
     check_masked_calls,
     enforce_absolute_sex_check,
     enforce_sex_check,
@@ -92,6 +93,7 @@ from pylinkdatagen.qc import (
     qc_inputs,
     sex_calls,
     sex_check,
+    sex_from_ratio,
     wfhbs_mask,
 )
 from pylinkdatagen.relatedness import (
@@ -187,6 +189,7 @@ class RunConfig:
     best_pop_test: bool = False
     founder_frequencies: bool = False
     sex_specific_map: bool = False
+    sex_from_x: bool = False
 
     @property
     def genotype_kind(self) -> str:
@@ -289,6 +292,8 @@ class RunResult:
     pop_het: PopHetTest | None = None
     best_pop: BestPopTest | None = None
     population_test_note: PopulationTestNote | None = None
+    sex_inferred: list[SexInferred] = field(default_factory=list)
+    """Individuals of unknown sex whose sex `--sex-from-x` set from X."""
 
 
 @dataclass(frozen=True)
@@ -340,6 +345,8 @@ class RunSummary:
     founder_frequencies: bool = False
     sex_specific_map: bool = False
     population_test_note: str | None = None
+    sex_from_x: bool = False
+    sex_inferred: list[SexInferred] = field(default_factory=list)
     merlin_bits: dict[str, int] = field(default_factory=dict)
     """2n - f of each family in the written pedigree (see `complexity`)."""
 
@@ -736,6 +743,15 @@ def run_pipeline(
     require_calls(inputs.sample_ids, tallies)
     qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
     sex = sex_check(qc, config.sex_check)
+    sex_inferred: list[SexInferred] = []
+    if config.sex_from_x:
+        pedigree, sex_inferred = sex_from_ratio(sex, inputs.pedigree)
+        if sex_inferred:
+            inputs = dataclasses.replace(
+                inputs, pedigree=pedigree, frame=pedigree.frame
+            )
+            qc = qc_inputs(called, called_genotypes, inputs.pedigree, inputs.samples)
+            sex = sex_check(qc, config.sex_check)
     enforce_sex_check(sex, inputs.pedigree, config.sex_check)
     enforce_absolute_sex_check(sex, inputs.pedigree, config.sex_check)
     people = genotyped_individuals(inputs)
@@ -815,6 +831,7 @@ def run_pipeline(
         pop_het=pop_het,
         best_pop=best_pop,
         population_test_note=test_note,
+        sex_inferred=sex_inferred,
     )
 
 
@@ -861,6 +878,8 @@ def summarise(result: RunResult, config: RunConfig) -> RunSummary:
         best_pop_test=config.best_pop_test,
         founder_frequencies=config.founder_frequencies,
         sex_specific_map=config.sex_specific_map,
+        sex_from_x=config.sex_from_x,
+        sex_inferred=result.sex_inferred,
         population_test_note=(
             None
             if result.population_test_note is None

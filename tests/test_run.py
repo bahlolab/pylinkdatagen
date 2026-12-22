@@ -1698,3 +1698,35 @@ def test_seed_without_random_snp_is_a_usage_error(inputs: dict[str, Path]) -> No
     # Assert
     assert result.exit_code == 2, result.output
     assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_x_option_is_recorded_and_leaves_thin_individuals_unknown(
+    tmp_path: Path,
+) -> None:
+    # Arrange: C1 has unknown sex, and the run has far fewer than 500 X calls
+    inputs = make_inputs(tmp_path, pedigree=UNKNOWN_SEX_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-from-x"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    record = json.loads((inputs["out"] / "run.json").read_text())
+    assert record["sex_from_x"] is True
+    assert record["sex_inferred"] == []
+    assert record["x_masked"] == [{"fid": "F", "iid": "C1"}]
+
+
+def test_sex_from_x_is_off_by_default(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=UNKNOWN_SEX_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    record = json.loads((inputs["out"] / "run.json").read_text())
+    assert record["sex_from_x"] is False
+    assert record["sex_inferred"] == []

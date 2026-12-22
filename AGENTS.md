@@ -1,59 +1,52 @@
 # pylinkdatagen - prepare family SNP genotypes for linkage analysis
 
-pylinkdatagen is a Python package and CLI (`linkdatagen`) porting the Perl LINKDATAGEN (r997, 2016) and extending it with GRCh38, new GRCh37 annotations from 1000 Genomes, and VCF and gVCF input read directly. PLINK 1/2 data work only as a VCF exported with plink2 (see `docs/plink.md`). T2T-CHM13 and a direct PLINK reader are not implemented.
+pylinkdatagen is a Python package and CLI (`linkdatagen`) that ports the Perl LINKDATAGEN (r997, 2016). The pages under `docs/` describe the tool. This file gives the rules for work on it.
 
-## Conventions
+## Code and docs
 
-- Run Python and manage dependencies with `uv` only (`uv add`, `uv run`), never pip.
+- Use `uv` only (`uv add`, `uv run`), never pip.
 - Prefer a well-maintained package to a hand-rolled function.
-- Type-hint every function signature. Give each function one job; if its name needs "and", split it.
+- Type-hint every function signature. Give each function one job. If its name needs "and", split it.
 - Tests follow Arrange, Act, Assert, with the phases separated by blank lines or comments.
+- A new command delegates from `src/pylinkdatagen/cli.py` to a package with a `pipeline.py` (pure computation) and an `output.py` (writers), as `src/pylinkdatagen/run/` does.
+- Outputs must match the Perl `r997-tiebreak` exactly. An intentional difference needs an entry in `docs/divergences.md` and a test with the `divergence(n)` marker.
 - Docs, commit bodies and PR descriptions use full sentences and no em-dashes.
-- Licence is GPL-2.0-or-later (the port translates GPL Perl); contributions are released under the same licence. Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND); write documentation fresh.
+- The licence is GPL-2.0-or-later, and contributions are released under it. Do not copy text from the LINKDATAGEN manual (CC BY-NC-ND).
 
-## Data governance
+## Data
 
-Only public data (the WEHI LINKDATAGEN test sets, 1000 Genomes, published maps) may be used in tests, fixtures, docs, CI or issues. Controlled-access data never enter this repository. Downloaded test data live in `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`), never in git; committed fixtures under `tests/data/` must be small and synthetic.
+- Use only public data (the WEHI LINKDATAGEN test sets, 1000 Genomes, published maps) in tests, fixtures, docs, CI and issues. Controlled-access data never enter this repository.
+- Downloaded test data live in `$PYLINKDATAGEN_CACHE`, never in git. Fixtures under `tests/data/` must be small and synthetic.
+- `docs/design*.md`, `docs/tasks.md`, `docs/readiness*.md` and `papers/` are private and git-ignored. Never commit or publish them. Never copy their details (collaborators, cluster paths, job IDs) into issues, PRs or commits.
 
 ## Commands
 
 ```sh
-uv sync                                  # dev env
-uv run pytest                            # full suite, serial (oracle-marked tests skip without a cached run)
-uv run pytest -q -n 4 --dist loadgroup   # full suite in parallel, as the pre-push hook runs it
-uv run pytest -m docs                    # only the tests that read docs/*.md (the hook's choice for a Markdown-only push)
+uv sync
+uv run pre-commit install
+uv run pytest                            # oracle-marked tests skip without a cached run
+uv run pytest -q -n 4 --dist loadgroup   # the whole suite in parallel
 uv run ruff check --fix && uv run ruff format
-uv run ty check                          # type check src/, tests/, hooks/ (scripts/ are standalone uv scripts)
-uv run pre-commit install                # lint hooks, commitizen commit-msg, the checks of scripts/prepush_checks.sh on pre-push
-uv run linkdatagen --help
-uv run scripts/fetch_data.py             # public test data and annotations
-uv run scripts/oracle.py build|run|compare|golden|lod  # Perl oracle, see docs/testing.md
-uv run scripts/validation_report.py      # rewrite the validation table of docs/credits.md (--check only tests it)
+uv run ty check
 ```
 
-Pre-commit is the quality gate: ruff, ty and `uv lock --check` on commit, commitizen on the message, and on push `scripts/prepush_checks.sh`: the strict docs build, then the `docs`-marked tests when only Markdown files outside `src/` and `tests/` changed, or the whole suite in parallel for any other push. Never skip it with `--no-verify`; fix what it reports. Claude Code hooks in `.claude/settings.json` enforce this and run `ruff format` and `ruff check --fix` on each edited Python file (scripts in `.claude/hooks/`, distinct from the mkdocs `hooks/`).
+`docs/testing.md` lists the scripts for the test data, the Perl oracle and the validation table.
 
-## Architecture
+## Quality gate
 
-`src/pylinkdatagen/cli.py` is the single typer app. As commands are added, each delegates to a package with a `pipeline.py` (pure computation returning dataclass results) and an `output.py` (writers), as `src/pylinkdatagen/run/` does.
+Pre-commit is the quality gate. It runs lint, type and lock checks on each commit, and `scripts/prepush_checks.sh` (the strict docs build and the tests) on each push. Never skip it with `--no-verify`. Fix what it reports.
 
-Compatibility testing: `tests/oracle/` holds a container running the Perl (`r997`, `r997-tiebreak`, `main`, `devel`), the public datasets it uses, the scenarios run through it, and `golden.json` with output checksums from `r997-tiebreak`. Python outputs must match `r997-tiebreak` exactly except for documented, intentional divergences.
+## Branches, PRs and releases
 
-`docs/` is the mkdocs site (`mkdocs.yml`). A `::: linkdatagen <command>` directive renders a command's options from the typer help (`hooks/cli_docs.py`). Private planning documents (`docs/design*.md`, `docs/tasks.md`, `docs/readiness*.md`) and `papers/` are git-ignored and excluded from the site; never commit or publish them, and never copy their private details (collaborators, cluster paths, job IDs) into issues or PRs.
+- Branch from `origin/main`. Push one branch at a time, from its own checkout, because the pre-push checks read the checked-out files.
+- Commit messages are conventional commits, `type(scope): summary`. The scope names the area (`io`, `match`, `oracle`).
+- Open a PR and close its issues with `Closes #n`. A person merges.
+- A PR that changes what a user sees adds a line with its PR number under `## Unreleased` in `CHANGELOG.md`.
+- A person makes each tag and publishes each release. The header comments in `.github/workflows/` say what the workflows do.
+- The release preparation PR renames `## Unreleased` to the version and date, and runs `uv run cz bump --files-only <version>`. It also sets the date in `CITATION.cff` and the release tags in the README and the tutorial.
 
-## Workflow
+## Issues and parallel work
 
-Branch from `origin/main`. Push one branch at a time, from its own checkout, because the pre-push checks read the checked-out files and look at the first pushed branch only. Commit messages are conventional commits, `type(scope): summary`, with the scope naming the area touched (`io`, `match`, `oracle`). Open a PR and leave merging to a person.
+Open work is in GitHub issues, grouped by milestone. A label says where an issue can run: `agent:cloud` (code and unit tests), `agent:local` (the oracle cache or container), `needs-hpc` (the HPC cluster), `human` (a person). If you find new work, open an issue. If `docs/tasks.md` exists, read it at the start of a session.
 
-`CHANGELOG.md` lists what a user can see, release by release, and is written by hand. A PR that changes what a user sees adds a line under `## Unreleased` at the top, with its PR number.
-
-A release has four steps. The comments in `.github/workflows/` give the details.
-
-1. The release preparation PR renames `## Unreleased` to the version and date. It sets the version in `pyproject.toml`, the version and release date in `CITATION.cff`, and the release tags in the README and the tutorial. `uv run cz bump --files-only <version>` sets the lines that `version_files` in `pyproject.toml` names. For the first release on PyPI, it also changes the README install to `uv tool install pylinkdatagen`.
-2. A person makes the tag. The `Release` workflow drafts the release page with the changelog section as its notes. It copies the annotation files of the release before it to the draft.
-3. A person uploads the new build of any annotation that changed over its copy, checks the draft and publishes it.
-4. The `Docs` workflow then deploys the docs at the tag as the docs site. The `PyPI` workflow uploads the package to TestPyPI and, after a reviewer approves it, to PyPI.
-
-Start parallel work with `claude -w <name>`. The session gets its own worktree with the local files listed in `.worktreeinclude`. Before you push, rename its `worktree-<name>` branch to a `type/scope-summary` name with `git branch -m`.
-
-Open work is in GitHub issues (`gh issue list`), grouped by milestone and labelled by where it can run: `agent:cloud` (code and unit tests only), `agent:local` (needs the oracle cache or container), `needs-hpc` (needs the HPC cluster), `human` (needs a person). Close issues from PRs with `Closes #n`. When you find new work, open an issue rather than leaving a note. If `docs/tasks.md` exists (private notes and validation records), read it at the start of a session.
+Start parallel work with `claude -w <name>`, which makes a worktree with the files that `.worktreeinclude` lists. Before you push, rename its `worktree-<name>` branch to a `type/scope-summary` name.

@@ -85,6 +85,8 @@ We ran the tool on the Platinum Pedigree (CEPH 1463, Porubsky et al., 2025) and 
 
 In all four runs on the Platinum Pedigree, the highest LOD score was at the correct locus. It was 1.204 for a dominant trait and 0.977 for a recessive trait. The DeepVariant and DRAGEN genotypes differed at 1 to 6 in 10,000 markers.
 
+We also ran `lm_markers` of MORGAN 2.9 on the files of `--prog morgan` for the DeepVariant calls, on the chromosome of each planted locus. The run used the MORGAN build as it is downloaded and `--binsize 0.6`, which keeps each chromosome under the 500 markers that MORGAN 2.9 reads. The highest LOD score was at the correct locus: 1.202 for the dominant trait and 0.976 for the recessive trait. MORGAN gave the same values on the 11 members that MERLIN reads, where it computes the LOD exactly, and on all 22 members, where it uses its Monte Carlo sampler. `scripts/annotation/morgan_check.sbatch` runs this check, and `scripts/build_morgan.sh` builds MORGAN.
+
 ## Calling routes
 
 We compared the [ways to get calls](wgs.md#getting-calls-at-every-panel-site) on chromosome 22 of the Platinum Pedigree. The last column compares the genotypes with the published truth set.

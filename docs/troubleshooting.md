@@ -10,6 +10,14 @@ The run stops if no name matches. If some names do not match, it warns and treat
 2. If the names differ, write a [`--sample-names`](wgs.md#matching-pedigree-individuals-to-vcf-samples) file.
 3. If a file has no sample from the pedigree, remove it from the command.
 
+## MORGAN stops with "Too many marker positions"
+
+**Symptom.** The run prints `Warning: MORGAN 2.9 reads at most 500 markers on a chromosome, and more were selected on 5 (656)`, and `lm_markers` stops on that chromosome with `Too many marker positions`.
+
+**Cause.** The limit is set when MORGAN is built. The default selection of one marker in each 0.3 cM gives more than 500 markers on the larger chromosomes.
+
+**Fix.** Select fewer markers with a larger `--binsize`. Or set `MAX_MARK` and `MAX_LOC` in `Headers/limdefs.h` of the MORGAN source to a larger value and build MORGAN again.
+
 ## MERLIN files are missing for a chromosome
 
 **Symptom.** The run prints `Warning: no marker was selected on chromosome X, so its MERLIN files were not written` (or `chromosomes 5, 7 and X`), and the `merlin` folder has no `merlin_<chr>_<stem>.*` files for them. With `--prog morgan` the warning says "MERLIN and MORGAN files" and the `morgan` folder has no `morgan_<chr>_<stem>.*` files for them.

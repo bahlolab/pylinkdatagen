@@ -24,9 +24,13 @@
 #     scripts/annotation/morgan_check.sbatch
 #
 # lm_markers is built once into $OUT/morgan/bin by scripts/build_morgan.sh, which needs
-# gcc, make and curl. The trait models are those of lod_check.py, with penetrances of
-# 0.001 and 0.999 in place of 0 and 1, because a Monte Carlo sampler cannot leave a
-# state of probability 0. The disease allele frequency is 0.0001. ITERATIONS and
+# gcc, make and curl. The trait models are those of lod_check.py, with a small
+# penetrance in place of 0 and 0.999 in place of 1, because a Monte Carlo sampler
+# cannot leave a state of probability 0. The disease allele frequency is 0.0001. The
+# penetrance without the trait genotype (the phenocopy rate) is 0.001 for the
+# dominant trait and 0.0000001 for the recessive trait. With 0.001, two phenocopies
+# are more likely than two carrier parents at this allele frequency, and the
+# recessive LOD is then about 0 at every position. ITERATIONS and
 # BURN_IN set the Monte Carlo iterations (default: r997's 30000 and 1000). FAMILIES,
 # VCF, POP, ABSENT and MODELS name other inputs, for a trial on a small family.
 #
@@ -61,7 +65,7 @@ PATH="$PWD/$work/bin:$PATH"
 penetrances() {
     case "$1" in
     dominant)  echo 0.001,0.999,0.999 ;;
-    recessive) echo 0.001,0.001,0.999 ;;
+    recessive) echo 0.0000001,0.0000001,0.999 ;;
     *) echo "unknown model $1" >&2; exit 2 ;;
     esac
 }

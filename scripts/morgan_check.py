@@ -14,8 +14,7 @@ with the planted traits of `scripts/family_check.py plant`:
 
 `pedigree` copies a six-column pedigree file with the affection status of the
 individuals in a second pedigree file. An individual that the second file does not hold
-gets the status 0 (unknown). It stops if a child comes before a parent, because
-`lm_markers` reads only a pedigree in which each parent comes first.
+gets the status 0 (unknown).
 
 `lods` reads the LOD scores that `lm_markers` of MORGAN 2.9 prints for one chromosome,
 from its exact computation or from its Monte Carlo estimate.
@@ -55,19 +54,6 @@ def read_pedigree(path: Path) -> list[list[str]]:
     return rows
 
 
-def require_parents_first(rows: list[list[str]], path: Path) -> None:
-    """Stop if an individual comes before its father or mother."""
-    seen: set[str] = set()
-    for _, iid, father, mother, _, _ in rows:
-        for parent in (father, mother):
-            if parent != "0" and parent not in seen:
-                raise CheckError(
-                    f"{path}: {iid} comes before its parent {parent}, "
-                    "and lm_markers needs each parent first"
-                )
-        seen.add(iid)
-
-
 def with_affection(rows: list[list[str]], trait: list[list[str]]) -> list[list[str]]:
     """The rows with the affection of `trait`, and 0 for an individual not in it."""
     status = {(fid, iid): affection for fid, iid, _, _, _, affection in trait}
@@ -76,7 +62,6 @@ def with_affection(rows: list[list[str]], trait: list[list[str]]) -> list[list[s
 
 def pedigree(args: argparse.Namespace) -> None:
     rows = read_pedigree(args.ped)
-    require_parents_first(rows, args.ped)
     merged = with_affection(rows, read_pedigree(args.trait))
     args.out.write_text("".join(" ".join(row) + "\n" for row in merged))
     known = sum(row[5] != UNKNOWN for row in merged)

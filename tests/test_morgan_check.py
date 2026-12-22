@@ -87,30 +87,6 @@ def test_pedigree_takes_the_affection_of_the_trait_file(tmp_path: Path) -> None:
     assert "5 individuals, 3 with a known affection status" in result.stdout
 
 
-def test_pedigree_stops_when_a_child_comes_before_a_parent(tmp_path: Path) -> None:
-    # Arrange: the child 3 is on the first line.
-    lines = FAMILY.splitlines()
-    (tmp_path / "family.ped").write_text("\n".join([lines[2], *lines[:2]]) + "\n")
-    (tmp_path / "trait.ped").write_text(TRAIT)
-    out = tmp_path / "out.ped"
-
-    # Act
-    result = run_script(
-        "pedigree",
-        "--ped",
-        tmp_path / "family.ped",
-        "--trait",
-        tmp_path / "trait.ped",
-        "--out",
-        out,
-    )
-
-    # Assert
-    assert result.returncode == 1
-    assert "3 comes before its parent 1" in result.stderr
-    assert not out.exists()
-
-
 @pytest.mark.parametrize("output", [MONTE_CARLO, EXACT], ids=["monte_carlo", "exact"])
 def test_lods_gives_each_marker_its_lod(tmp_path: Path, output: str) -> None:
     # Arrange

@@ -6,7 +6,7 @@
 
 - A checkout of the repository and [uv](https://docs.astral.sh/uv/).
 - podman. r997 runs inside the oracle container, and `scripts/oracle.py` builds and runs it with podman.
-- The oracle image. Build it once with `uv run scripts/oracle.py build`.
+- The oracle image. Build it once with `uv run scripts/oracle.py build`. The image must be built for the CPU of your machine. If it is built for another CPU, the run stops, because r997 then runs under emulation and its times are too long.
 - The public test data. Fetch them once with `uv run scripts/fetch_data.py`. They go to `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`).
 
 The `small` suite needs about 2 GB of free memory for each program, and about 1 GB of disk space in the output folder for each repeat. With the default three repeats it takes 5 to 10 minutes on a laptop.

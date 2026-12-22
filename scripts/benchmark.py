@@ -451,19 +451,42 @@ def positive_int(text: str) -> int:
     return value
 
 
+ARCH_NAMES = {"x86_64": "amd64", "AMD64": "amd64", "aarch64": "arm64"}
+
+
+def host_arch() -> str:
+    """The CPU architecture of this machine, as container images name it."""
+    machine = platform.machine()
+    return ARCH_NAMES.get(machine, machine)
+
+
+def check_image_arch(image_arch: str, host: str) -> None:
+    """Stop when the image is for another CPU, because r997 then runs under emulation."""
+    if image_arch != host:
+        sys.exit(
+            f"the image {IMAGE} is built for {image_arch} and this machine is {host}, "
+            "so r997 runs under emulation and its times are too long. Build the image "
+            "for this machine with `uv run scripts/oracle.py build`."
+        )
+
+
 def container_record(engine: str, memory: str | None) -> dict:
     """Engine, version, image digest and memory limit of the container."""
     inspected = run_text(
-        [engine, "image", "inspect", IMAGE, "--format", "{{.Id}} {{.Digest}}"]
-    )
+        [engine, "image", "inspect", IMAGE,
+         "--format", "{{.Id}} {{.Architecture}} {{.Digest}}"]
+    )  # fmt: skip
     if not inspected:
         sys.exit(f"no image {IMAGE}; build it with `uv run scripts/oracle.py build`")
-    image_id, _, digest = inspected.partition(" ")
+    image_id, image_arch, *digest = inspected.split(" ")
+    check_image_arch(image_arch, host_arch())
+    digest = " ".join(digest)
     return {
         "engine": engine,
         "engine_version": run_text([engine, "--version"]),
         "image": IMAGE,
         "image_id": image_id,
+        "image_arch": image_arch,
         "image_digest": digest.strip() or "none (built locally)",
         "memory_limit": memory or "none",
     }
@@ -1564,7 +1587,7 @@ def render_report(results: dict) -> str:
         "## Container",
         "",
         f"- Engine: {box['engine_version']}",
-        f"- Image: {box['image']}, id {box['image_id']}, digest {box['image_digest']}",
+        f"- Image: {box['image']}, {box['image_arch']}, id {box['image_id']}, digest {box['image_digest']}",
         f"- Memory limit: {box['memory_limit']}",
         f"- Time to start an empty container: {fmt_range(summarize(start), 1.0, 2)} s. The r997 times above are measured inside the container and do not include it.",
         "",

@@ -279,6 +279,7 @@ def results_fixture() -> dict:
             "engine_version": "podman version 5",
             "image": "img",
             "image_id": "id",
+            "image_arch": "arm64",
             "image_digest": "sha256:dd",
             "memory_limit": "none",
         },
@@ -1034,3 +1035,17 @@ def test_render_report_says_when_the_comparison_steps_failed() -> None:
     assert "READER COMPARISON FAILED" in text
     assert "OUTPUT COMPARISON FAILED" in text
     assert "0 DIFF" not in text
+
+
+def test_an_image_for_another_cpu_stops_the_run() -> None:
+    # Act, Assert
+    with pytest.raises(SystemExit, match="built for amd64 and this machine is arm64"):
+        bench.check_image_arch("amd64", "arm64")
+
+
+def test_an_image_for_this_cpu_passes() -> None:
+    # Act
+    result = bench.check_image_arch("arm64", "arm64")
+
+    # Assert
+    assert result is None

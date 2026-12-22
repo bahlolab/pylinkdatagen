@@ -24,6 +24,12 @@ on:
 
 permissions: {}
 
+# A new run for a tag cancels an older run for it. An older run that still waits for
+# its reviewer can therefore never upload after the release was published again.
+concurrency:
+  group: pypi-${{ github.event.release.tag_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     if: ${{ !github.event.release.prerelease }}

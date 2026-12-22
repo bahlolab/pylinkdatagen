@@ -32,6 +32,11 @@ def test_workflow_runs_only_for_a_published_stable_release() -> None:
     # Assert
     assert workflow["on"] == {"release": {"types": ["released"]}}
     assert jobs["build"]["if"] == "${{ !github.event.release.prerelease }}"
+    # A second run for the tag cancels a run that still waits for its reviewer.
+    assert workflow["concurrency"] == {
+        "group": "pypi-${{ github.event.release.tag_name }}",
+        "cancel-in-progress": True,
+    }
     # A skipped build skips the jobs that need it.
     assert jobs["testpypi"]["needs"] == "build"
     assert jobs["pypi"]["needs"] == "testpypi"

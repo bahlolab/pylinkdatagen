@@ -1588,3 +1588,43 @@ def test_finished_cut_keeps_the_cut_of_an_older_finished_annot_folder(
     # Assert
     assert kept == old / "annot" / "release_22_X.tsv.gz"
     assert named == new / "annot" / "release_22.tsv.gz"
+
+
+@pytest.mark.skipif(shutil.which("realpath") is None, reason="needs realpath")
+def test_genome_sbatch_makes_relative_paths_absolute_before_it_changes_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "uv").write_text(
+        '#!/bin/sh\necho "$PYLINKDATAGEN_CACHE $PYLINKDATAGEN_ORACLE_SIF $*"\n'
+    )
+    (stubs / "uv").chmod(0o755)
+    (tmp_path / "o.sif").write_bytes(b"")
+    script = SCRIPT.parent / "annotation" / "benchmark_genome.sbatch"
+    env = {
+        "PATH": f"{stubs}:/usr/bin:/bin",
+        "OUT": "relout",
+        "SRC": str(SCRIPT.parents[1]),
+        "PYLINKDATAGEN_ORACLE_SIF": "o.sif",
+        "MODE": "run",
+    }
+
+    # Act
+    done = subprocess.run(
+        ["bash", str(script)],
+        check=False,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    # Assert
+    assert done.returncode == 0, done.stderr
+    cache, sif, *rest = done.stdout.split()
+    out = (tmp_path / "relout").resolve()
+    assert cache == str(out / "cache")
+    assert sif == str((tmp_path / "o.sif").resolve())
+    assert rest[-1] == str(out / "results")

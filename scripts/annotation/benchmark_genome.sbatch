@@ -37,11 +37,20 @@
 
 set -euo pipefail
 : "${OUT:?set OUT}" "${SRC:?set SRC to the pylinkdatagen checkout}"
+# The job changes to SRC below, so every path is made absolute first.
+mkdir -p "$OUT"
+OUT="$(realpath "$OUT")"
+SRC="$(realpath "$SRC")"
+if [ -n "${PYLINKDATAGEN_ORACLE_SIF:-}" ]; then
+    export PYLINKDATAGEN_ORACLE_SIF="$(realpath "$PYLINKDATAGEN_ORACLE_SIF")"
+fi
 if command -v module > /dev/null 2>&1; then
     module load uv samtools bcftools htslib apptainer
 fi
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
-export PYLINKDATAGEN_CACHE="${PYLINKDATAGEN_CACHE:-$OUT/cache}"
+PYLINKDATAGEN_CACHE="${PYLINKDATAGEN_CACHE:-$OUT/cache}"
+mkdir -p "$PYLINKDATAGEN_CACHE"
+export PYLINKDATAGEN_CACHE="$(realpath "$PYLINKDATAGEN_CACHE")"
 SUITE="${SUITE:-genome}"
 MODE="${MODE:-all}"
 JOBS="${JOBS:-${SLURM_CPUS_PER_TASK:-4}}"
@@ -54,7 +63,6 @@ case "$MODE" in
     prepare | run | all) ;;
     *) echo "MODE must be prepare, run or all, not $MODE" >&2; exit 1 ;;
 esac
-mkdir -p "$OUT"
 cd "$SRC"
 
 prepare_args=(--suite "$SUITE" --jobs "$JOBS")

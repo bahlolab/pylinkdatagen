@@ -478,8 +478,11 @@ def container_argv(
         *(["--memory", memory] if memory else []),
         "-e",
         "PERL_HASH_SEED=0",
-        "-v",
-        f"{cache_dir() / 'data'}:/data:ro",
+        *(
+            ["-v", f"{data}:/data:ro"]
+            if (data := cache_dir() / "data").is_dir()
+            else []
+        ),
         "-v",
         f"{ORACLE}:/oracle:ro",
         "-v",
@@ -622,6 +625,44 @@ def windows(length: int, step: int = WINDOW) -> list[tuple[int, int]]:
     return [(a, min(a + step - 1, length)) for a in range(1, length + 1, step)]
 
 
+def parse_test_region(text: str) -> tuple[str, int, int]:
+    """A test region such as `22:20000000-20050000` as (contig, start, end)."""
+    found = re.fullmatch(r"(22|X):(\d+)-(\d+)", text)
+    if not found or int(found[2]) > int(found[3]):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not CONTIG:START-END on chromosome 22 or X"
+        )
+    return found[1], int(found[2]), int(found[3])
+
+
+def read_windows(
+    contig: str, length: int, limit: list[tuple[str, int, int]] | None
+) -> list[tuple[int, int]]:
+    """The windows to read on a contig: all of it, or only those of the test regions."""
+    if limit is None:
+        return windows(length)
+    return [
+        (a + start - 1, b + start - 1)
+        for c, start, end in limit
+        if c == contig
+        for a, b in windows(min(end, length) - start + 1)
+    ]
+
+
+def keep_targets_in(path: Path, limit: list[tuple[str, int, int]]) -> int:
+    """Keep only the target sites inside the test regions; return how many are left."""
+    kept = [
+        line
+        for line in path.read_text().splitlines()
+        if any(
+            (f := line.split("\t"))[0] == c and start <= int(f[1]) <= end
+            for c, start, end in limit
+        )
+    ]
+    path.write_text("".join(f"{line}\n" for line in kept))
+    return len(kept)
+
+
 def contig_lengths(fai: Path) -> dict[str, int]:
     """Contig name and length from a FASTA index."""
     return {
@@ -670,7 +711,13 @@ def fetch_window(
     sys.exit(f"window {region}:{start}-{end} failed {tries} times")
 
 
-def fetch_bam(sample: str, prep: Path, lengths: dict[str, int], jobs: int = 4) -> Path:
+def fetch_bam(
+    sample: str,
+    prep: Path,
+    lengths: dict[str, int],
+    jobs: int = 4,
+    limit: list[tuple[str, int, int]] | None = None,
+) -> Path:
     """Read chromosomes 22 and X of a public BAM in windows, and join them.
 
     Windows already on disk are kept, so a run that stopped goes on where it was.
@@ -687,7 +734,7 @@ def fetch_bam(sample: str, prep: Path, lengths: dict[str, int], jobs: int = 4) -
     todo = [
         (c, w, parts / f"{c}_{w[0]:09d}.bam")
         for c in HG19_REGIONS
-        for w in windows(lengths[c])
+        for w in read_windows(c, lengths[c], limit)
     ]
     with ThreadPoolExecutor(jobs) as pool:
         list(
@@ -764,7 +811,9 @@ def check_mq_dp(lines: list[str]) -> None:
         )
 
 
-def prepare_targets(prep: Path, annotation: Path) -> None:
+def prepare_targets(
+    prep: Path, annotation: Path, limit: list[tuple[str, int, int]] | None = None
+) -> None:
     """Write r997's two annotations and the call targets for chromosomes 22 and X."""
     annot = prep / "annot"
     annot.mkdir(parents=True, exist_ok=True)
@@ -774,6 +823,10 @@ def prepare_targets(prep: Path, annotation: Path) -> None:
          "--out", str(annot)],
         check=True,
     )  # fmt: skip
+    if limit is not None:
+        print(
+            f"{keep_targets_in(annot / 'targets.tsv', limit)} target sites in the test regions"
+        )
     subprocess.run(["bgzip", "-f", str(annot / "targets.tsv")], check=True)
     subprocess.run(
         ["tabix", "-f", "-s1", "-b2", "-e2", str(annot / "targets.tsv.gz")], check=True
@@ -790,18 +843,20 @@ def prepare_vcf(args: argparse.Namespace) -> None:
         (prep / sub).mkdir(parents=True, exist_ok=True)
     annotation = fetch_annotation(args.annot_release)
     fetch_reference(prep / "ref")
-    prepare_targets(prep, annotation)
+    limit = args.test_region or None
+    prepare_targets(prep, annotation, limit)
     lengths = contig_lengths(prep / "ref" / "hs37d5.fa.gz.fai")
     for sample in HG19_SAMPLES:
         if (prep / "vcf" / f"{sample}.vcf.gz.tbi").is_file():
             continue
-        bam = fetch_bam(sample, prep, lengths)
+        bam = fetch_bam(sample, prep, lengths, limit=limit)
         call_sample(sample, prep, bam)
         if not args.keep_bams:
             shutil.rmtree(prep / "bam" / f"{sample}.parts", ignore_errors=True)
             for path in (prep / "bam").glob(f"{sample}.*"):
                 path.unlink(missing_ok=True)
     manifest = {
+        "test_regions": args.test_region or None,
         "annotation": str(annotation),
         "annotation_sha256": sha256_file(annotation),
         "vcf_sha256": {
@@ -1424,6 +1479,14 @@ def main() -> None:
     p_prep.add_argument(
         "--annot-release",
         help="Release tag to fetch the annotation from (default: that of the installed version).",
+    )
+    p_prep.add_argument(
+        "--test-region",
+        action="append",
+        type=parse_test_region,
+        metavar="CONTIG:START-END",
+        help="Read and call only this region (repeatable, chromosome 22 or X), to test "
+        "the preparation on a few megabytes. Use a cache folder of its own.",
     )
     p_prep.add_argument(
         "--keep-bams",

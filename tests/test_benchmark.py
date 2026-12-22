@@ -619,3 +619,57 @@ def test_render_report_describes_the_output_comparison_of_a_vcf_case() -> None:
     assert "21 DIFF" in text
     assert "`reports/famA`" in text
     assert "Entry 50" not in text
+
+
+def test_parse_test_region_reads_a_region_and_refuses_other_text() -> None:
+    # Arrange, Act
+    region = bench.parse_test_region("X:20000000-20050000")
+
+    # Assert
+    assert region == ("X", 20000000, 20050000)
+    for bad in ("1:5-10", "22:10-5", "22"):
+        with pytest.raises(bench.argparse.ArgumentTypeError):
+            bench.parse_test_region(bad)
+
+
+def test_read_windows_limits_the_read_to_the_test_regions() -> None:
+    # Arrange
+    limit = [("22", 1000, 1011), ("X", 50, 60)]
+
+    # Act
+    on_22 = bench.read_windows("22", 10**8, limit)
+    whole = bench.read_windows("22", 12, None)
+
+    # Assert
+    assert on_22 == [(1000, 1011)]
+    assert bench.read_windows("X", 10**8, limit) == [(50, 60)]
+    assert whole == [(1, 12)]
+
+
+def test_keep_targets_in_keeps_only_sites_inside_the_regions(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "targets.tsv"
+    path.write_text("22\t5\n22\t15\nX\t7\nX\t30\n")
+
+    # Act
+    kept = bench.keep_targets_in(path, [("22", 10, 20), ("X", 1, 10)])
+
+    # Assert
+    assert kept == 2
+    assert path.read_text() == "22\t15\nX\t7\n"
+
+
+def test_container_argv_leaves_out_the_data_mount_when_there_is_no_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+
+    # Act
+    without = bench.container_argv("podman", None, tmp_path, "true")
+    (tmp_path / "data").mkdir()
+    with_data = bench.container_argv("podman", None, tmp_path, "true")
+
+    # Assert
+    assert not any(a.endswith(":/data:ro") for a in without)
+    assert any(a.endswith(":/data:ro") for a in with_data)

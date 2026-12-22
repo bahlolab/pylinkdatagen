@@ -63,6 +63,17 @@ You need samtools, bcftools (which brings bgzip and tabix with htslib), curl and
 4. For each of the three people it reads chromosomes 22 and X of the public high-coverage BAM file in windows of 5 Mb (four at a time, five tries each) from the 1000 Genomes copy on Amazon S3, and checks the contig names and lengths against the reference. It then calls every target site with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and writes one VCF with `chr` contigs.
 5. It deletes the BAM slices to save disk space. `--keep-bams` keeps them.
 
+To test the preparation and the suite on a few megabytes of reads, add `--test-region CONTIG:START-END` (repeatable, chromosome 22 or X) and use a cache folder of its own, so that the small input never sits where the full suite looks for it:
+
+```sh
+export PYLINKDATAGEN_CACHE=$PWD/bench-cache
+uv run scripts/benchmark.py prepare --suite vcf \
+    --test-region 22:20000000-20050000 --test-region X:20000000-20050000
+uv run scripts/benchmark.py run --suite vcf --repeat 1 --out bench-vcf-test
+```
+
+With these two regions the VCFs hold 280 markers for each person. This test mode still downloads the hs37d5 reference (0.9 GB) and the release annotation (0.7 GB). On one M4 Mac with a slow connection (about 0.5 MB/s) the preparation took 26 minutes, most of it the downloads, and the folder `benchmark` of the cache held 0.97 GB afterwards. The suite then took 1.5 minutes in total, with `--repeat 1`: 34 s for r997 (peak 577 MiB) and 10 s for `linkdatagen` (peak 5.9 GiB). These are numbers of the test mode; they say nothing of the full suite.
+
 Each person's slice of the two chromosomes is about 15 GB, so the preparation needs about 20 GB of free disk space at its peak, a stable network connection, and a long time (hours; the time depends on the network). The BAM files have no checksum in the script. The SHA-256 of each VCF is written to `prepared.json` and printed in the report as an input checksum, so two people can check that they made the same calls.
 
 ### Running the suite

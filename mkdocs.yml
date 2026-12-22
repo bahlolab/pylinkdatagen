@@ -23,6 +23,10 @@ nav:
   - Running your own model: models.md
   - Commands:
       - linkdatagen run: cli/run.md
+      - linkdatagen check: cli/check.md
+      - linkdatagen check annot: cli/check/annot.md
+      - linkdatagen check geno: cli/check/geno.md
+      - linkdatagen check ped: cli/check/ped.md
       - linkdatagen annot: cli/annot.md
       - linkdatagen annot build: cli/annot/build.md
       - linkdatagen annot convert-legacy: cli/annot/convert-legacy.md

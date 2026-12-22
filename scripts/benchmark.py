@@ -1016,10 +1016,11 @@ def prepare_vcf(args: argparse.Namespace) -> None:
     check_request(prep, request)
     for sub in ("ref", "bam", "vcf", "fields"):
         (prep / sub).mkdir(parents=True, exist_ok=True)
-    write_atomic(prep / REQUEST, json.dumps(request, indent=1) + "\n")
     (prep / VCF_MANIFEST).unlink(missing_ok=True)
     fetch_reference(prep / "ref")
     prepare_targets(prep, annotation, limit)
+    # The marker comes after the targets, so a request that they refuse locks nothing.
+    write_atomic(prep / REQUEST, json.dumps(request, indent=1) + "\n")
     write_atomic(prep / "ceu_trio.ws", "1 2 3\n")
     lengths = contig_lengths(prep / "ref" / "hs37d5.fa.gz.fai")
     for sample in HG19_SAMPLES:

@@ -971,3 +971,66 @@ def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
     manifest = json.loads((prep / bench.VCF_MANIFEST).read_text())
     assert manifest["annotation"].endswith(bench.CUT_ANNOT)
     assert manifest["release_annotation"] == "release.tsv.gz"
+
+
+def test_cut_annotation_gives_the_same_bytes_for_the_same_source(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    source = tmp_path / "all.tsv.gz"
+    write_annotation(source, ["22\t6\tb\tA\tG\tA\tG\t0.60\n"])
+
+    # Act
+    bench.cut_annotation(source, tmp_path / "one.tsv.gz", ("22",))
+    bench.time.sleep(1.1)
+    bench.cut_annotation(source, tmp_path / "two.tsv.gz", ("22",))
+
+    # Assert
+    assert (tmp_path / "one.tsv.gz").read_bytes() == (
+        tmp_path / "two.tsv.gz"
+    ).read_bytes()
+
+
+def test_sort_test_regions_orders_by_contig_then_start() -> None:
+    # Arrange
+    regions = [("X", 5, 9), ("22", 50, 60), ("22", 10, 20)]
+
+    # Act
+    ordered = bench.sort_test_regions(regions)
+
+    # Assert
+    assert ordered == [("22", 10, 20), ("22", 50, 60), ("X", 5, 9)]
+
+
+def test_sort_test_regions_stops_when_two_regions_on_one_contig_overlap() -> None:
+    # Arrange
+    regions = [("22", 10, 20), ("22", 20, 30)]
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="overlap"):
+        bench.sort_test_regions(regions)
+
+
+def test_render_report_says_when_the_comparison_steps_failed() -> None:
+    # Arrange
+    results = results_fixture()
+    results["cases"][0]["comparison"] = {
+        "kind": "vcf",
+        "status": "unexpected",
+        "unexpected": ["x"],
+        "readers_ok": False,
+        "outputs_ok": False,
+        "output_lines": dict.fromkeys(
+            ("same", "same after normalising", "known divergence", "DIFF", "r997 only"),
+            0,
+        ),
+        "report_folder": "reports/famA",
+    }
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert "READER COMPARISON FAILED" in text
+    assert "OUTPUT COMPARISON FAILED" in text
+    assert "0 DIFF" not in text

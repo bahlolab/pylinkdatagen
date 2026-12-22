@@ -31,6 +31,7 @@ samtools and bcftools, for `vcf`). See docs/benchmarks.md.
 import argparse
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -619,7 +620,9 @@ def fetch_annotation(release: str | None) -> Path:
     argv = [sys.executable, "-c", MAIN, "annot", "fetch", HG19_ANNOT]
     if release:
         argv += ["--release", release]
-    done = subprocess.run(argv, check=True, capture_output=True, text=True)
+    done = subprocess.run(argv, check=False, stdout=subprocess.PIPE, text=True)
+    if done.returncode != 0 or not done.stdout.strip():
+        sys.exit(f"`linkdatagen annot fetch {HG19_ANNOT}` failed; its message is above")
     return Path(done.stdout.strip().splitlines()[-1])
 
 
@@ -653,6 +656,19 @@ def read_windows(
         if c == contig
         for a, b in windows(min(end, length) - start + 1, step)
     ]
+
+
+def sort_test_regions(
+    regions: list[tuple[str, int, int]] | None,
+) -> list[tuple[str, int, int]] | None:
+    """Test regions in contig order (22, then X) and position order; stop on an overlap."""
+    if regions is None:
+        return None
+    ordered = sorted(regions, key=lambda r: (HG19_REGIONS.index(r[0]), r[1]))
+    for first, second in itertools.pairwise(ordered):
+        if first[0] == second[0] and second[1] <= first[2]:
+            sys.exit(f"the test regions {first} and {second} overlap")
+    return ordered
 
 
 def keep_targets_in(path: Path, limit: list[tuple[str, int, int]]) -> int:
@@ -884,10 +900,15 @@ def cut_annotation(source: Path, dest: Path, contigs: tuple[str, ...]) -> int:
     column = header.columns.index("chrom")
     part = dest.with_name(dest.name + ".part")
     kept = 0
-    with gzip.open(source, "rt") as src, gzip.open(part, "wt") as out:
+    # No file name and a zero time in the gzip header: the bytes depend on the rows only.
+    with (
+        gzip.open(source, "rt") as src,
+        part.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as out,
+    ):
         for number, line in enumerate(src):
             if number < header.lines or line.split("\t", column + 1)[column] in contigs:
-                out.write(line)
+                out.write(line.encode())
                 kept += number >= header.lines
     part.rename(dest)
     return kept
@@ -913,9 +934,10 @@ def prepare_targets(
         check=True,
     )  # fmt: skip
     if limit is not None:
-        print(
-            f"{keep_targets_in(work / 'targets.tsv', limit)} target sites in the test regions"
-        )
+        sites = keep_targets_in(work / "targets.tsv", limit)
+        if sites == 0:
+            sys.exit("the test regions hold no target site of the annotation")
+        print(f"{sites} target sites in the test regions")
     subprocess.run(["bgzip", "-f", str(work / "targets.tsv")], check=True)
     subprocess.run(
         ["tabix", "-f", "-s1", "-b2", "-e2", str(work / "targets.tsv.gz")], check=True
@@ -965,9 +987,9 @@ def vcf_records_sha256(vcf: Path) -> str:
 def prepare_vcf(args: argparse.Namespace) -> None:
     """Make the inputs of the `vcf` suite in the cache. A finished sample is not redone."""
     require_tools(VCF_TOOLS)
+    limit = sort_test_regions(args.test_region or None)
     prep = vcf_prep_dir()
     annotation = fetch_annotation(args.annot_release)
-    limit = args.test_region or None
     request = {"test_regions": limit, "annotation_sha256": sha256_file(annotation)}
     check_request(prep, request)
     for sub in ("ref", "bam", "vcf", "fields"):
@@ -984,7 +1006,7 @@ def prepare_vcf(args: argparse.Namespace) -> None:
         raw = call_windows(sample, prep, lengths, limit=limit)
         finish_sample(sample, prep, raw)
     manifest = {
-        "test_regions": args.test_region or None,
+        "test_regions": limit,
         "annotation": str(prep / "annot" / CUT_ANNOT),
         "annotation_sha256": sha256_file(prep / "annot" / CUT_ANNOT),
         "release_annotation": annotation.name,
@@ -1185,6 +1207,7 @@ def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> 
     folder = work / "reports" / case.name
     folder.mkdir(parents=True, exist_ok=True)
     scripts = ROOT / "scripts"
+    (folder / "readers.md").unlink(missing_ok=True)
     reader = subprocess.run(
         ["uv", "run", str(scripts / "hg19_reader_compare.py"),
          "--brlmm", str(tiebreak / "calls.brlmm"),
@@ -1195,22 +1218,26 @@ def compare_vcf_case(case: Case, tiebreak: Path, port_out: Path, work: Path) -> 
          "--vcf", *[str(case.calls / f"{s}.vcf.gz") for s in HG19_SAMPLES],
          "--annot", str(case.source_annot), "--pop", "CEU",
          "--out", str(folder / "readers.md"), "--details", str(folder / "details.tsv")],
-        check=False, capture_output=True, text=True,
+        check=False,
     )  # fmt: skip
     outputs = subprocess.run(
         ["uv", "run", str(scripts / "oracle_vcf.py"), "compare",
          "--perl", str(tiebreak), "--port", str(port_out),
          "--names", str(prep / "annot" / "names.tsv")],
-        check=False, capture_output=True, text=True,
+        check=False, stdout=subprocess.PIPE, text=True,
     )  # fmt: skip
     (folder / "outputs.txt").write_text(outputs.stdout)
     counts = count_output_lines(outputs.stdout)
-    ok = reader.returncode == 0 and any(counts.values())
+    # `oracle_vcf.py compare` exits 1 when a file differs, so only another exit code,
+    # or no line at all, means that it did not compare.
+    outputs_ok = outputs.returncode in (0, 1) and any(counts.values())
+    ok = reader.returncode == 0 and outputs_ok
     return {
         "kind": "vcf",
         "status": "exempt" if ok else "unexpected",
         "unexpected": [] if ok else ["reader comparison or output comparison failed"],
         "readers_ok": reader.returncode == 0,
+        "outputs_ok": outputs_ok,
         "output_lines": counts,
         "report_folder": folder.relative_to(work).as_posix(),
     }
@@ -1422,7 +1449,13 @@ def comparison_text(comparison: dict) -> str:
     """One cell that says whether the outputs match."""
     if comparison.get("kind") == "vcf":
         lines = comparison["output_lines"]
-        readers = "readers agree" if comparison["readers_ok"] else "READERS DIFFER"
+        readers = (
+            "readers agree"
+            if comparison["readers_ok"]
+            else "READER COMPARISON FAILED (readers.md and the messages of the run give the reason)"
+        )
+        if not comparison.get("outputs_ok", True):
+            return f"{readers}; OUTPUT COMPARISON FAILED (no result; see outputs.txt and the messages of the run)"
         return (
             f"{readers}; outputs: {lines['same']} same, {lines['same after normalising']} "
             f"same after normalising, {lines['known divergence']} known divergence, "

@@ -986,7 +986,11 @@ def run(
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
     from pylinkdatagen.writers.merlin import empty_chromosome_warning
-    from pylinkdatagen.writers.morgan import check_morgan_names, morgan_parameters
+    from pylinkdatagen.writers.morgan import (
+        check_morgan_names,
+        marker_limit_warning,
+        morgan_parameters,
+    )
 
     require_one_genotype_input(vcf, finalreport)
     try:
@@ -1146,6 +1150,9 @@ def run(
         empty = empty_chromosome_warning(result.linkage, " and ".join(asked))
         if empty:
             typer.echo(f"Warning: {empty}", err=True)
+    limit = marker_limit_warning(result.linkage)
+    if Program.MORGAN in programs and limit is not None:
+        typer.echo(f"Warning: {limit}", err=True)
     write_run(out, result, config, summary, programs)
     counts = summary.markers
     wfhbs_note = (

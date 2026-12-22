@@ -465,12 +465,17 @@ def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
     return kept
 
 
+def pseudoautosomal_mask(build: str) -> pl.Expr:
+    """Rows inside the X pseudoautosomal regions of `build`."""
+    return region_mask({"X": list(pseudoautosomal_regions(build))})
+
+
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
     """Markers outside the build's X PARs, and how many were dropped (divergence 17)."""
     frame = markers.frame
     if not (frame["chrom"] == "X").any():
         return markers, 0
-    par = region_mask({"X": list(pseudoautosomal_regions(build))})
+    par = pseudoautosomal_mask(build)
     kept = frame.filter(~par)
     require_markers(kept)
     return markers.with_frame(kept), frame.height - kept.height

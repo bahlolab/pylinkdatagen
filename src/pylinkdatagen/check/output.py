@@ -77,6 +77,7 @@ def annotation_lines(path: Path, summary: AnnotationSummary) -> list[str]:
     if "build" in summary.meta:
         lines.append(f"Build: {summary.meta['build']}")
     lines.append(f"Use: {annotation_use(summary)}")
+    lines.extend(f"Note: {text}" for text in summary.notes)
     if summary.no_alt:
         lines.append(f"Note: {summary.no_alt} markers have no ALT allele")
     return lines

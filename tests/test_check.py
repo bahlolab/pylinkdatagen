@@ -492,3 +492,144 @@ def test_check_finalreport_keeps_calls_of_one_sample(tmp_path: Path) -> None:
     # Assert
     assert code == 0, output
     assert "2 samples" in output
+
+
+TWO_POPS = "#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\tYRI\n"
+ARRAY_COLUMNS = "#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\n"
+
+
+def array_annot(tmp_path: Path, rows: str) -> Path:
+    path = tmp_path / "arr.tsv"
+    path.write_text(v2_text(rows, columns=ARRAY_COLUMNS))
+    return path
+
+
+def test_check_array_annot_decreasing_map_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(
+        tmp_path,
+        "1\t100\trs1\trs1\t\t\tA\tG\t0.5\t0.2\n1\t200\trs2\trs2\t\t\tA\tG\t0.1\t0.2\n",
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "smaller genetic position" in output
+
+
+def test_check_array_annot_missing_map_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(tmp_path, "1\t100\trs1\trs1\t\t\tA\tG\tNA\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "no genetic position" in output
+
+
+def test_check_array_annot_only_chromosome_y_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(tmp_path, "Y\t100\trs1\trs1\t\t\tA\tG\t0.1\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "no annotation markers left" in output
+
+
+def test_check_array_annot_frequency_out_of_range_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(tmp_path, "1\t100\trs1\trs1\t\t\tA\tG\t0.1\t1.5\n")
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "out of 0 to 1 range" in output
+
+
+def test_check_vcf_annot_without_populations_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\n",
+            populations="",
+            columns="#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\n",
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "no population frequencies" in output
+
+
+def test_check_vcf_annot_notes_the_population_that_fails(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\t0.2\tNA\n",
+            populations="CEU,YRI",
+            columns=TWO_POPS,
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 0, output
+    assert "Note: population YRI: no annotation markers left" in output
+    assert "population CEU" not in output
+
+
+def test_check_vcf_annot_names_every_population_when_all_fail(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\tNA\tNA\n",
+            populations="CEU,YRI",
+            columns=TWO_POPS,
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "population CEU" in output
+    assert "population YRI" in output
+
+
+def test_check_vcf_annot_map_fault_in_one_population_is_a_note(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.5\t0.2\t0.2\n"
+            "1\t200\trs2\trs2\tC\tT\tC\tT\t0.1\tNA\t0.2\n",
+            populations="CEU,YRI",
+            columns=TWO_POPS,
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 0, output
+    assert "Note: population YRI: " in output
+    assert "smaller genetic position" in output

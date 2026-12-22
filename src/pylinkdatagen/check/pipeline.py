@@ -12,7 +12,7 @@ from pylinkdatagen.chromosomes import AUTOSOMES_AND_X
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation as annotation_io
 from pylinkdatagen.io import pedigree as ped_io
-from pylinkdatagen.io.annotation import on_chromosomes
+from pylinkdatagen.io.annotation import check_frequency_range, on_chromosomes
 from pylinkdatagen.io.annotation_v2 import AnnotationHeader, read_annotation_v2
 from pylinkdatagen.io.genotypes import illumina
 from pylinkdatagen.io.genotypes import vcf as vcf_io
@@ -51,6 +51,7 @@ class AnnotationSummary:
     meta: dict[str, str]
     array: bool
     no_alt: int = 0
+    notes: tuple[str, ...] = ()
     """Whether no marker has REF and ALT (version 2 only)."""
 
 
@@ -104,46 +105,105 @@ def check_annotation(path: Path) -> AnnotationSummary:
         raise InputError(f"{path}: cannot read as an annotation: {error}") from error
 
 
+def range_fault(frame: pl.DataFrame, pop: str) -> str:
+    """Why the frequencies of `pop` on chromosomes 1 to 22 and X are not usable."""
+    try:
+        used = frame.select("chrom", pop).filter(pl.col("chrom").is_in(AUTOSOMES_AND_X))
+        check_frequency_range(used, pop)
+    except InputError as error:
+        return str(error)
+    return ""
+
+
+def population_faults(
+    markers: Markers,
+    header: AnnotationHeader,
+    path: Path,
+    check_range: bool = False,
+) -> dict[str, str]:
+    """The reason each population cannot be used by a run, if any.
+
+    The rows on chromosomes 1 to 22 and X outside the X PARs are cut out once, in
+    the order of the output. Populations with the same pattern of missing frequencies
+    share one test, so each test holds one small frame at a time.
+    """
+    frame = markers.frame
+    keep = pl.col("chrom").is_in(AUTOSOMES_AND_X)
+    if (frame["chrom"] == "X").any():
+        keep = keep & ~run_pipeline.pseudoautosomal_mask(header.meta.get("build", ""))
+    selected = frame.select(keep.alias("keep"))["keep"].fill_null(False)
+    keys = frame.filter(selected).select("id", "chrom", "pos", "cm")
+    faults: dict[str, str] = {}
+    groups: list[tuple[pl.Series, list[str]]] = []
+    for pop in header.populations:
+        present = frame[pop].is_not_null().filter(selected)
+        for mask, members in groups:
+            if mask.equals(present):
+                members.append(pop)
+                break
+        else:
+            groups.append((present, [pop]))
+    for present, members in groups:
+        reason = group_fault(keys, present, path)
+        faults |= dict.fromkeys(members, reason)
+    if check_range:
+        for pop in header.populations:
+            faults[pop] = range_fault(frame, pop) or faults[pop]
+    return {pop: reason for pop, reason in faults.items() if reason}
+
+
+def group_fault(keys: pl.DataFrame, present: pl.Series, path: Path) -> str:
+    """Why rows with a frequency cannot be used by a run, or an empty string."""
+    rows = keys.filter(present)
+    try:
+        run_pipeline.require_markers(rows)
+        require_map_order(rows, str(path))
+    except InputError as error:
+        return str(error)
+    return ""
+
+
 def check_vcf_annotation(
     markers: Markers, header: AnnotationHeader, path: Path
-) -> None:
-    """The stops of a `--vcf` run that need no pedigree or population choice."""
+) -> tuple[str, ...]:
+    """The stops of a `--vcf` run that need no pedigree or population choice.
+
+    Returns a note for each population that a run could not use. Stops when none can.
+    """
+    if not header.populations:
+        raise InputError("the annotation has no population frequencies")
     vcf_io.require_reference_alleles(markers)
     if (duplicate := markers.duplicate_id()) is not None:
         raise InputError(f"annotation IDs must be unique to read a VCF: {duplicate}")
-    build = header.meta.get("build", "")
-    for pop in header.populations:
-        usable = run_pipeline.filter_chromosomes(markers, pop, None)
-        run_pipeline.require_markers(usable.frame)
-        kept, _ = run_pipeline.drop_pseudoautosomal(usable, build)
-        require_map_order(kept.frame, str(path))
-    if not header.populations:
-        on_run = markers.frame.filter(pl.col("chrom").is_in(AUTOSOMES_AND_X))
-        run_pipeline.require_markers(on_run)
-        require_map_order(on_run, str(path))
+    return unusable_populations(markers, header, path)
 
 
 def check_array_annotation(
     markers: Markers, header: AnnotationHeader, path: Path
-) -> None:
-    """The stops of a `--finalreport` run that need no population choice."""
+) -> tuple[str, ...]:
+    """The stops of a `--finalreport` run that need no population choice.
+
+    Returns a note for each population that a run could not use. Stops when none can.
+    """
     if not header.populations:
         raise InputError("the annotation has no population frequencies")
     alias_map(markers.frame, path)
     used = on_chromosomes(markers.frame, AUTOSOMES_AND_X)
     reject_bottom_strand(path, used)
+    return unusable_populations(markers, header, path, check_range=True)
 
 
 def summarise_annotation(path: Path) -> AnnotationSummary:
     no_alt = 0
+    notes: tuple[str, ...] = ()
     if annotation_io.sniff_format(path) is AnnotationFormat.LINKDATAGEN:
         markers, header = read_annotation_v2(path, text_populations=())
         meta, populations = header.meta, header.populations
         array = is_array_annotation(markers)
         if array:
-            check_array_annotation(markers, header, path)
+            notes = check_array_annotation(markers, header, path)
         else:
-            check_vcf_annotation(markers, header, path)
+            notes = check_vcf_annotation(markers, header, path)
             no_alt = markers.frame["alt"].null_count()
     else:
         markers, _ = annotation_io.read_annotation(path)
@@ -161,6 +221,7 @@ def summarise_annotation(path: Path) -> AnnotationSummary:
         meta=meta,
         array=array,
         no_alt=no_alt,
+        notes=notes,
     )
 
 
@@ -234,3 +295,17 @@ class FirstSample:
 
     def __len__(self) -> int:
         return int(self.name is not None)
+
+
+def unusable_populations(
+    markers: Markers,
+    header: AnnotationHeader,
+    path: Path,
+    check_range: bool = False,
+) -> tuple[str, ...]:
+    """A note for each population that a run cannot use; stop if none can be used."""
+    faults = population_faults(markers, header, path, check_range)
+    if len(faults) == len(header.populations):
+        detail = "; ".join(f"population {p}: {r}" for p, r in faults.items())
+        raise InputError(f"no population can be used: {detail}")
+    return tuple(f"population {p}: {r}" for p, r in faults.items())

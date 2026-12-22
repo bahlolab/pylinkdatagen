@@ -18,6 +18,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#225).
 - The `vcf` suite of `scripts/benchmark.py` times the two VCF readers on chromosomes 22 and X of the 1000 Genomes CEU trio on hg19. `scripts/benchmark.py prepare --suite vcf` makes its inputs from the public reads (#245).
 
+### Changed
+
+- `linkdatagen run --vcf` reads the records with no ALT allele in batches, as it reads the SNP records. A VCF that holds a record for every marker is read about three times as fast: the `vcf` benchmark suite fell from 39 s to 13 s, with the same outputs (#247).
+
 ### Fixed
 
 - `linkdatagen run --finalreport` stops with the message that the annotation contains no usable SNPs when the annotation file has a header line and no rows, where it ended in a traceback before (#228).

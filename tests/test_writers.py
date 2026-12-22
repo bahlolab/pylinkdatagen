@@ -10,7 +10,9 @@ from builders import markers_from
 
 from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
 from pylinkdatagen.writers.common import (
+    allele_one_frequency,
     linkage_data,
+    marker_fields,
     output_chromosomes,
     output_directory,
     wanted_chromosomes,
@@ -700,3 +702,100 @@ def test_merlin_keeps_the_files_of_a_chromosome_the_run_was_not_asked_for(
     # Assert
     assert (tmp_path / "merlin_23_fam.in").exists()
     assert (tmp_path / "merlin_23_fam.ped").exists()
+
+
+# Tests added to kill mutants found with mutmut (see docs/testing.md).
+
+
+def test_written_rows_of_no_chromosomes_is_an_empty_integer_array() -> None:
+    # Arrange
+    data = make_data(chromosomes=())
+
+    # Act
+    rows = data.written_rows()
+
+    # Assert
+    assert rows.size == 0
+    assert rows.dtype.kind == "i"
+
+
+def test_allele_one_frequency_rejects_other_alleles() -> None:
+    # Act and assert
+    with pytest.raises(ValueError, match=r"^frequency allele must be A or B, not 'C'$"):
+        allele_one_frequency(np.array([0.5]), "C")
+
+
+def test_allele_one_frequency_of_b_is_the_complement() -> None:
+    # Act
+    freq = allele_one_frequency(np.array([0.25]), "B")
+
+    # Assert
+    assert freq.tolist() == [0.75]
+
+
+def test_marker_fields_have_no_sex_columns_by_default() -> None:
+    # Act
+    fields = marker_fields(make_markers(), "CEU")
+
+    # Assert
+    assert "cm_male" not in fields.columns
+    assert "cm_female" not in fields.columns
+
+
+def test_marker_fields_use_the_id_when_the_rsid_is_missing() -> None:
+    # Arrange
+    markers = make_markers()
+    frame = markers.frame.with_columns(
+        pl.Series("rsid", ["rs1", None, "rs3", None, "rs5"])
+    )
+
+    # Act
+    fields = marker_fields(markers.with_frame(frame), "CEU")
+
+    # Assert
+    assert fields["rsid"].to_list() == ["rs1", "m2", "rs3", "m4", "rs5"]
+
+
+def test_linkage_data_needs_one_genotype_column_per_genotyped_row() -> None:
+    # Arrange
+    one_column = Genotypes(
+        marker_ids=GENOTYPES.marker_ids,
+        sample_ids=GENOTYPES.sample_ids[:1],
+        calls=GENOTYPES.calls[:, :1],
+    )
+
+    # Act and assert
+    with pytest.raises(
+        ValueError,
+        match=r"^genotypes need one column per genotyped pedigree row\.$",
+    ):
+        linkage_data(
+            make_markers(),
+            one_column,
+            np.array([0]),
+            PEDIGREE,
+            SAMPLES,
+            "CEU",
+            (1,),
+            "fam",
+        )
+
+
+def test_linkage_data_keeps_wanted_and_asked_chromosomes() -> None:
+    # Act
+    data = linkage_data(
+        make_markers(),
+        GENOTYPES,
+        np.array([0, 1]),
+        PEDIGREE,
+        SAMPLES,
+        "CEU",
+        (1,),
+        "fam",
+        wanted=(1, 2),
+        asked=(2,),
+    )
+
+    # Assert
+    assert data.wanted == (1, 2)
+    assert data.asked == (2,)

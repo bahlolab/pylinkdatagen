@@ -70,7 +70,7 @@ def test_check_annot_version_2(tmp_path: Path) -> None:
     assert "Chromosomes: 1, 2" in result.output
     assert "Build: GRCh38" in result.output
     assert "Populations: CEU" in result.output
-    assert "sequencing data" in result.output
+    assert "for --vcf" in result.output
 
 
 def test_check_annot_legacy_format() -> None:
@@ -141,3 +141,199 @@ def test_check_geno_needs_one_input() -> None:
     # Assert
     assert result.exit_code == 2
     assert "--vcf" in result.output
+
+
+def run_check(*args: str) -> tuple[int, str]:
+    result = runner.invoke(app, ["check", *args])
+    return result.exit_code, result.output
+
+
+def test_check_annot_legacy_with_missing_chromosome() -> None:
+    # Act
+    code, output = run_check("annot", str(DATA / "annot_affy.txt"))
+
+    # Assert
+    assert code == 0, output
+    assert "Markers without a chromosome: 1" in output
+    assert "run cannot read this legacy layout" in output
+    assert "annotation is valid" not in output
+
+
+def test_check_annot_legacy_illumina_points_to_convert_legacy() -> None:
+    # Act
+    code, output = run_check("annot", str(DATA / "annot_illumina_legacy.txt"))
+
+    # Assert
+    assert code == 0, output
+    assert "annot convert-legacy" in output
+
+
+def test_check_annot_truncated_gzip_is_reported(tmp_path: Path) -> None:
+    # Arrange
+    import gzip
+
+    packed = gzip.compress((ANNOT_V2 * 200).encode())
+    path = tmp_path / "a.tsv.gz"
+    path.write_bytes(packed[: len(packed) // 2])
+
+    # Act
+    code, output = run_check("annot", str(path))
+
+    # Assert
+    assert code == 2
+    assert "Aborted" not in output
+
+
+def test_check_annot_binary_file_is_reported(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "a.txt"
+    path.write_bytes(b"\xff\xfe\x00bad\n")
+
+    # Act
+    code, output = run_check("annot", str(path))
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output
+
+
+def test_check_annot_mixed_ref_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2.replace("rs2\trs2\tC\tT", "rs2\trs2\t\t"))
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "have no REF allele" in output
+
+
+def test_check_annot_array_annotation(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        ANNOT_V2.replace("\tA\tG\tA\tG", "\t\t\tA\tG")
+        .replace("\tC\tT\tC\tT", "\t\t\tC\tT")
+        .replace("\tA\tC\tA\tC", "\t\t\tA\tC")
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 0, output
+    assert "for --finalreport" in output
+
+
+def test_check_annot_duplicate_id_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2.replace("rs3\trs3", "rs1\trs3"))
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "annotation IDs must be unique" in output
+
+
+def test_check_annot_empty_legacy_stops(tmp_path: Path) -> None:
+    # Arrange
+    lines = (DATA / "annot_universal.txt").read_text().splitlines()
+    header = [line for line in lines if line.startswith(("#", "Chrom"))]
+    annot = tmp_path / "e.txt"
+    annot.write_text("\n".join(header) + "\n")
+
+    # Act
+    code, _output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+
+
+def test_check_ped_bad_affection_stops(tmp_path: Path) -> None:
+    # Arrange
+    ped = tmp_path / "a.ped"
+    ped.write_text("f1 1 0 0 1 -9\n")
+
+    # Act
+    code, output = run_check("ped", str(ped))
+
+    # Assert
+    assert code == 2
+    assert "affection code -9" in output
+
+
+def test_check_ped_notes_unsafe_stem(tmp_path: Path) -> None:
+    # Arrange
+    ped = tmp_path / "a b.ped"
+    ped.write_text(PED)
+
+    # Act
+    code, output = run_check("ped", str(ped))
+
+    # Assert
+    assert code == 0, output
+    assert "Note:" in output
+
+
+def test_check_finalreport_without_rows_stops(tmp_path: Path) -> None:
+    # Arrange
+    report = tmp_path / "x_FinalReport.txt"
+    report.write_text(
+        "[Header]\nNum SNPs\t0\n[Data]\nSNP Name\tSample ID\tAllele1 - Top\tAllele2 - Top\n"
+    )
+
+    # Act
+    code, output = run_check("geno", "--finalreport", str(report))
+
+    # Assert
+    assert code == 2
+    assert "no data rows after the [Data] header" in output
+
+
+def test_check_finalreport_two_samples_without_sample_column_stops(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    report = tmp_path / "x_FinalReport.txt"
+    report.write_text(
+        "[Header]\nNum SNPs\t2\n[Data]\nSNP Name\tAllele1 - Top\tAllele2 - Top\n"
+        "rs1\tA\tA\nrs1\tA\tG\n"
+    )
+
+    # Act
+    code, _output = run_check("geno", "--finalreport", str(report))
+
+    # Assert
+    assert code == 2
+
+
+def test_check_vcf_unparseable_first_record_stops(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "a.vcf"
+    vcf.write_text(VCF.split("1\t100")[0] + "1\tnotapos\t.\tA\n")
+
+    # Act
+    code, output = run_check("geno", "--vcf", str(vcf))
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output
+
+
+def test_check_vcf_junk_index_is_reported(tmp_path: Path) -> None:
+    # Arrange
+    vcf = tmp_path / "a.vcf"
+    vcf.write_text(VCF)
+    Path(f"{vcf}.tbi").write_text("junk")
+
+    # Act
+    code, output = run_check("geno", "--vcf", str(vcf))
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output

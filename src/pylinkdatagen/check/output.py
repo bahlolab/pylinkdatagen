@@ -9,6 +9,7 @@ from pylinkdatagen.check.pipeline import (
     PedigreeSummary,
     VcfFileSummary,
 )
+from pylinkdatagen.model import AnnotationFormat
 
 SHOWN = 5
 
@@ -20,7 +21,7 @@ def names(items: Sequence[str]) -> str:
 
 
 def pedigree_lines(path: Path, summary: PedigreeSummary) -> list[str]:
-    return [
+    lines = [
         f"{path}: pedigree is valid",
         (
             f"Individuals: {summary.individuals} in {summary.families} families, "
@@ -35,21 +36,47 @@ def pedigree_lines(path: Path, summary: PedigreeSummary) -> list[str]:
             f"{summary.unknown_affection} unknown"
         ),
     ]
+    if summary.stem_problem:
+        lines.append(
+            f"Note: {summary.stem_problem} (this matters only for MERLIN output)"
+        )
+    return lines
+
+
+def annotation_use(summary: AnnotationSummary) -> str:
+    """Which `run` input the annotation fits, from its format and alleles."""
+    match summary.format:
+        case AnnotationFormat.LINKDATAGEN if summary.array:
+            return "array annotation, for --finalreport"
+        case AnnotationFormat.LINKDATAGEN:
+            return "REF and ALT on every marker, for --vcf"
+        case AnnotationFormat.ILLUMINA_LEGACY:
+            return (
+                "run cannot read this legacy layout; convert it with "
+                "`linkdatagen annot convert-legacy`"
+            )
+        case _:
+            return (
+                "run cannot read this legacy layout, and `annot convert-legacy` "
+                "converts only legacy Illumina annotations"
+            )
 
 
 def annotation_lines(path: Path, summary: AnnotationSummary) -> list[str]:
+    readable = summary.format is AnnotationFormat.LINKDATAGEN
     lines = [
-        f"{path}: annotation is valid",
-        f"Format: {summary.format}",
+        f"{path}: annotation is {'valid' if readable else 'readable'}",
+        f"Format: {summary.format.value}",
         f"Markers: {summary.markers}",
         f"Chromosomes: {names(summary.chromosomes)}",
     ]
+    if summary.no_chromosome:
+        lines.append(f"Markers without a chromosome: {summary.no_chromosome}")
     if summary.populations:
         lines.append(f"Populations: {', '.join(summary.populations)}")
     if "build" in summary.meta:
         lines.append(f"Build: {summary.meta['build']}")
-    kind = "REF and ALT alleles (sequencing data)" if summary.has_alleles else "array"
-    lines.append(f"Use: {kind}")
+    lines.append(f"Use: {annotation_use(summary)}")
     return lines
 
 
@@ -59,6 +86,7 @@ def vcf_lines(summaries: Sequence[VcfFileSummary]) -> list[str]:
         lines.append(f"{item.path}: readable, {len(item.samples)} samples")
         lines.append(f"  Samples: {names(item.samples)}")
         lines.append(f"  Index: {'found' if item.indexed else 'none'}")
+        lines.extend(f"  Warning: {text}" for text in item.warnings)
         if item.first_record is not None:
             chrom, pos, ref = item.first_record
             lines.append(f"  First record: {chrom}:{pos} REF {ref}")

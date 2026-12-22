@@ -2,6 +2,7 @@
 
 import math
 import warnings
+import zlib
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -461,7 +462,7 @@ def check_ped(
 
     try:
         summary = check_pedigree(path)
-    except (InputError, OSError) as error:
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
         raise typer.BadParameter(str(error), param_hint="PED") from error
     typer.echo("\n".join(pedigree_lines(path, summary)))
 
@@ -479,7 +480,7 @@ def check_annot(
 
     try:
         summary = check_annotation(path)
-    except (InputError, OSError) as error:
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
         raise typer.BadParameter(str(error), param_hint="ANNOT") from error
     typer.echo("\n".join(annotation_lines(path, summary)))
 
@@ -510,7 +511,7 @@ def check_geno(
         else:
             assert finalreport is not None
             lines = final_report_lines(check_final_reports(finalreport))
-    except (InputError, OSError) as error:
+    except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
         raise typer.BadParameter(
             str(error), param_hint="--vcf" if vcf else "--finalreport"
         ) from error

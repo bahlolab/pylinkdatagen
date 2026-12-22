@@ -1,16 +1,20 @@
 """Read an input file with the reader that `linkdatagen run` uses, and count it."""
 
+import warnings
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.io import annotation as annotation_io
 from pylinkdatagen.io import pedigree as ped_io
 from pylinkdatagen.io.annotation_v2 import read_annotation_v2
 from pylinkdatagen.io.genotypes import illumina
 from pylinkdatagen.io.genotypes import vcf as vcf_io
 from pylinkdatagen.model import AnnotationFormat
+from pylinkdatagen.run.finalreport import is_array_annotation
+from pylinkdatagen.run.samples import check_affection
 
 
 @dataclass(frozen=True)
@@ -24,16 +28,19 @@ class PedigreeSummary:
     affected: int
     unaffected: int
     unknown_affection: int
+    stem_problem: str | None
 
 
 @dataclass(frozen=True)
 class AnnotationSummary:
-    format: str
+    format: AnnotationFormat
     markers: int
     chromosomes: tuple[str, ...]
+    no_chromosome: int
     populations: tuple[str, ...]
     meta: dict[str, str]
-    has_alleles: bool
+    array: bool
+    """Whether no marker has REF and ALT (version 2 only)."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,7 @@ class VcfFileSummary:
     samples: tuple[str, ...]
     indexed: bool
     first_record: tuple[str, int, str] | None
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,11 +59,18 @@ class FinalReportSummary:
 
 
 def check_pedigree(path: Path, header: ped_io.HeaderRule = "auto") -> PedigreeSummary:
-    """Read and validate a pedigree, then count its individuals."""
-    pedigree = ped_io.build_pedigree(ped_io.read_pedigree(path, header))
+    """Read and validate a pedigree as `run` does, then count its individuals."""
+    frame = ped_io.read_pedigree(path, header)
+    check_affection(frame)
+    pedigree = ped_io.build_pedigree(frame)
     frame = pedigree.frame
     sex = frame["sex"].to_list()
     affection = frame["affection"].to_list()
+    try:
+        ped_io.check_output_stem(path)
+        stem_problem = None
+    except InputError as error:
+        stem_problem = str(error)
     return PedigreeSummary(
         individuals=frame.height,
         families=frame["fid"].n_unique(),
@@ -66,6 +81,7 @@ def check_pedigree(path: Path, header: ped_io.HeaderRule = "auto") -> PedigreeSu
         affected=affection.count("2"),
         unaffected=affection.count("1"),
         unknown_affection=frame.height - affection.count("1") - affection.count("2"),
+        stem_problem=stem_problem,
     )
 
 
@@ -74,40 +90,65 @@ def check_annotation(path: Path) -> AnnotationSummary:
     if annotation_io.sniff_format(path) is AnnotationFormat.LINKDATAGEN:
         markers, header = read_annotation_v2(path, text_populations=())
         meta, populations = header.meta, header.populations
+        array = is_array_annotation(markers)
+        if not array:
+            vcf_io.require_reference_alleles(markers)
+            if (duplicate := markers.duplicate_id()) is not None:
+                raise InputError(
+                    f"annotation IDs must be unique to read a VCF: {duplicate}"
+                )
     else:
         markers, _ = annotation_io.read_annotation(path)
-        meta, populations = {}, ()
+        meta, populations, array = {}, (), True
+        if markers.frame.is_empty():
+            raise InputError(f"{path}: no markers")
     frame = markers.frame
-    chromosomes = tuple(frame["chrom"].unique(maintain_order=True).to_list())
-    has_alleles = (
-        "ref" in frame.columns
-        and "alt" in frame.columns
-        and frame["ref"].null_count() < frame.height
-    )
+    chroms = frame["chrom"]
     return AnnotationSummary(
-        format=markers.format.value,
+        format=markers.format,
         markers=frame.height,
-        chromosomes=chromosomes,
+        chromosomes=tuple(chroms.drop_nulls().unique(maintain_order=True).to_list()),
+        no_chromosome=chroms.null_count(),
         populations=tuple(populations),
         meta=meta,
-        has_alleles=has_alleles,
+        array=array,
     )
+
+
+def index_warnings(path: Path) -> tuple[str, ...]:
+    """Check an index the way `run` does: its first record, and its age."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with closing(vcf_io.open_vcf(path)) as vcf:
+            vcf_io.check_index_gives_first_record(vcf, path)
+        vcf_io.warn_if_index_older(path)
+    return tuple(str(w.message) for w in caught)
+
+
+def read_first_record(path: Path) -> tuple[str, int, str] | None:
+    try:
+        return vcf_io.first_record(path)
+    except Exception as error:
+        raise InputError(
+            f"{path}: the first record cannot be read ({error})"
+        ) from error
 
 
 def check_vcfs(paths: Sequence[Path]) -> list[VcfFileSummary]:
-    """Open each VCF or BCF and read its header and first record."""
+    """Open each VCF or BCF; read its header, index and first record."""
     summaries: list[VcfFileSummary] = []
     for path in paths:
         with closing(vcf_io.open_vcf(path)) as vcf:
             samples = tuple(vcf.samples)
+        stream = vcf_io.is_stream(path)
+        indexed = vcf_io.is_indexed(path)
         summaries.append(
             VcfFileSummary(
                 path=path,
                 samples=samples,
-                indexed=vcf_io.is_indexed(path),
-                first_record=None
-                if vcf_io.is_stream(path)
-                else vcf_io.first_record(path),
+                indexed=indexed,
+                first_record=None if stream else read_first_record(path),
+                warnings=index_warnings(path) if indexed and not stream else (),
             )
         )
     return summaries
@@ -117,6 +158,8 @@ def check_final_reports(spec: str) -> list[FinalReportSummary]:
     """Find the FinalReports named by `spec` and read the samples in each."""
     summaries: list[FinalReportSummary] = []
     for path in illumina.find_final_reports(spec):
-        parsed = illumina.parse_final_report(path, wanted=())
+        parsed = illumina.parse_final_report(path, wanted=None)
+        if not parsed.names:
+            raise InputError(f"{path}: no data rows after the [Data] header")
         summaries.append(FinalReportSummary(path=path, samples=parsed.names))
     return summaries

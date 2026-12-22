@@ -51,6 +51,11 @@ from pylinkdatagen.writers.common import (
     output_directory,
 )
 from pylinkdatagen.writers.merlin import write_merlin
+from pylinkdatagen.writers.morgan import (
+    MorganParameters,
+    check_morgan_names,
+    write_morgan,
+)
 from pylinkdatagen.writers.plink import write_plink, write_plink_frequencies
 
 
@@ -62,7 +67,8 @@ def write_plink_files(directory: Path, data: LinkageData) -> None:
 WRITERS: dict[Program, Callable[[Path, LinkageData], None]] = {
     Program.MERLIN: write_merlin,
     Program.PLINK: write_plink_files,
-}  # in the order r997 writes them
+    Program.MORGAN: write_morgan,
+}  # in the order r997 writes them (MORGAN before PLINK in r997; the order is not visible)
 
 
 def write_qc_tables(out: Path, result: RunResult, config: RunConfig) -> None:
@@ -154,11 +160,21 @@ def write_population_tests(out: Path, result: RunResult, config: RunConfig) -> N
         write_best_pop_table(out, result.best_pop)
 
 
-def write_programs(out: Path, data: LinkageData, programs: Collection[Program]) -> None:
+def write_programs(
+    out: Path,
+    data: LinkageData,
+    programs: Collection[Program],
+    morgan: MorganParameters | None = None,
+) -> None:
     """Linkage program inputs, each in its own directory, in `WRITERS` order."""
     for program, write in WRITERS.items():
-        if program in programs:
-            write(out / output_directory(None, program), data)
+        if program not in programs:
+            continue
+        directory = out / output_directory(None, program)
+        if program is Program.MORGAN:
+            write_morgan(directory, data, morgan)
+        else:
+            write(directory, data)
 
 
 def write_relatedness_table(out: Path, check: RelatednessCheck) -> None:
@@ -173,8 +189,10 @@ def write_run(
     summary: RunSummary,
     programs: Collection[Program],
 ) -> None:
-    if Program.MERLIN in programs:
+    if Program.MERLIN in programs or Program.MORGAN in programs:
         check_output_stem(config.ped)
+    if Program.MORGAN in programs:
+        check_morgan_names(result.linkage.pedigree)
     out.mkdir(parents=True, exist_ok=True)
     write_qc_tables(out, result, config)
     if result.relatedness is not None:
@@ -184,7 +202,7 @@ def write_run(
         write_founder_frequencies(out, result, config.pop)
     write_population_fit(out / POPULATION_FIT_TABLE, result.population_fit)
     write_population_tests(out, result, config)
-    write_programs(out, result.linkage, programs)
+    write_programs(out, result.linkage, programs, config.morgan)
     record = asdict(summary)
     if record["absent_window"] is None:
         del record["absent_window"]

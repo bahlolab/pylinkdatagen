@@ -38,13 +38,17 @@ All files go into the directory given with `--out`. `<stem>` is the pedigree fil
       merlin_genome_<stem>.{ped,map,freq,in}
       merlin_autosome_<stem>.dat
       merlin_X_<stem>.dat
+  morgan/                                          (when --prog includes morgan)
+    input.seeds
+    runmorgan.sh
+    morgan_<chr>_<stem>.{par,ped,mar}
   plink/                                           (when --prog includes plink)
     plink.map
     plink.ped
     plink.frq
 ```
 
-`--prog` takes a comma-separated list. The default is `merlin,plink`, which writes both directories. `--prog plink` writes only `plink/`, and `--prog merlin` writes only `merlin/`.
+`--prog` takes a comma-separated list. The default is `merlin,plink`, which writes both directories. `--prog plink` writes only `plink/`, `--prog merlin` writes only `merlin/`, and `--prog morgan` (alone or in the list) also writes `morgan/`.
 
 If `--relatedness-check fail` stops the run, `relatedness.txt` is the only file written.
 
@@ -167,6 +171,8 @@ The [troubleshooting page](troubleshooting.md) explains what to do when one of t
 | `seed` | integer | The `--seed` of the random choice, 12345 by default. `null` without `--random-snp`. |
 | `sex` | list of objects | The absolute sex check, one object for each genotyped individual in pedigree order. The keys are `fid`, `iid`, `recorded`, `x_calls`, `autosome_calls`, `x_het_rate`, `autosome_het_rate`, `x_het_ratio`, `inferred` and `flag`. They hold the values of [`chrX_HetRatioPerSample.txt`](#chrx_hetratiopersampletxt). `flag` is `null` for an individual who passes. |
 | `x_masked` | list of objects | Genotyped individuals of unknown sex whose X calls the run set to missing, in pedigree order, each with `fid` and `iid`. Empty unless the run has X markers, an individual has sex 0 and `--sex-check` is `warn`. See [Absolute sex check](wgs.md#absolute-sex-check). |
+| `sex_from_x` | boolean | Whether `--sex-from-x` was used. |
+| `sex_inferred` | list of objects | Individuals of unknown sex whose sex `--sex-from-x` set from X, in pedigree order, each with `fid`, `iid`, `sex` (`male` or `female`) and `x_het_ratio`. Empty unless the option is used and some individual has a clear ratio. |
 | `merlin_bits` | object | The size of each family as MERLIN counts it, 2*n* − *f*, keyed by family ID. *n* is the number of non-founders, and *f* is the number of founders with a child in the family. If MERLIN output for an autosome is requested, the run warns about families above 24 bits, the default limit of MERLIN. See [Troubleshooting](troubleshooting.md#merlin-runs-out-of-memory-or-is-too-slow-on-a-large-pedigree). |
 | `sample_matching` | object | How pedigree individuals matched VCF samples. |
 | `sample_matching.unmatched_individuals` | list of objects | Pedigree individuals without a VCF sample, in pedigree order. Each object has `fid`, `iid` and `sample`, the VCF sample name that the run looked for. |
@@ -255,6 +261,8 @@ The absolute sex check, one row per pedigree individual. The Perl does not write
 | `HetRatioX` | `ProHetX` divided by `ProHetAuto`. |
 | `InferredSex` | `male` below a ratio of 0.2, `female` above 0.4, `ambiguous` between the two. `na` when the individual has fewer than 500 X calls or fewer than 1,000 autosomal calls. |
 | `Flag` | `ok`, the reason that the individual fails the check, or `not checked:` and the reason. `na` for an individual without genotypes. |
+
+With `--sex-from-x`, an individual recorded as unknown whose ratio is clearly male or female (and who has enough calls) is given that sex before the check, so the `Sex` column and every later output show it, and the individual is not flagged or masked as unknown. The run prints one line to standard error for each change, such as `Note: --sex-from-x set the sex of F C1 to male (X heterozygosity 0.000 times autosomal)`, and run.json records it. An ambiguous ratio or too few calls leave the sex unknown, with the flag below. A recorded sex is never changed.
 
 A genotyped individual fails when the inferred sex differs from the recorded sex, when the ratio is ambiguous, or when the recorded sex is unknown and the run has X markers. `--sex-check` applies to this check as it does to the z-score. Individuals without genotypes show `na` in every column after `Sex`. If such an individual has an unknown sex and the run has X markers, the `Flag` column says so and the run prints a warning.
 
@@ -530,3 +538,21 @@ plink2 --pfile plink/alleles --read-freq plink/plink.frq
 ```
 
 The first command warns twice about a missing variant ID, because it reads the header of `plink.frq` as a marker. You can ignore these warnings. Add your analysis options to the second command.
+
+## MORGAN files
+
+When `--prog` includes `morgan`, the run writes the input of MORGAN's `lm_markers` program to `morgan/`, in the format of r997. The files use the `lm_markers` program and the parameter statements of MORGAN 2.9, as r997 wrote them. MORGAN 3 replaced `lm_markers` by `lm_linkage` with other statements, so these files do not run in it unchanged. MORGAN is useful for pedigrees that are too large for MERLIN. The files hold one affected-status trait that the program scans over every interval between adjacent markers. The files are:
+
+| File | Content |
+| --- | --- |
+| `input.seeds` | Three lines with the seeds of MORGAN's sampler, the same in every run. |
+| `runmorgan.sh` | One `lm_markers morgan_<chr>_<stem>.par` line for each chromosome. |
+| `morgan_<chr>_<stem>.par` | The settings of one chromosome: the file names, the pedigree size, the trait penetrances and allele frequencies, and the Monte Carlo and burn-in iterations. |
+| `morgan_<chr>_<stem>.ped` | Every pedigree individual, genotyped or not, as individual, father, mother, sex and affection, without genotypes. |
+| `morgan_<chr>_<stem>.mar` | The marker positions in cM, the allele frequencies of the selected markers, and one line of calls (`1 1`, `1 2`, `2 2`, or `0 0` for missing) for each genotyped individual. |
+
+Chromosome X is 23. A chromosome with no selected marker gets no files. The X files have the same form as an autosome's, so MORGAN reads a male as a homozygote. The tool gives no valid X-linked analysis with MORGAN. Use MERLIN (MINX) for X. The frequencies are those of the `--pop` population, with allele 1 (A) first. They print with four decimals, kept between 0.0001 and 0.9999. r997 prints two decimals, so a rare allele reads 0.00 (entry 6 in [Differences from the Perl](divergences.md)).
+
+The settings of the `.par` files have the values of r997 unless you change them: `--morgan-penetrances` (default 0.05, 0.9 and 0.9 for the three genotypes), `--morgan-disease-freqs` (0.9999 and 0.0001), `--morgan-iterations` (30000) and `--morgan-burn-in` (1000). Give lists with commas, for example `--morgan-penetrances 0.01,0.8,0.8`. Run the analysis from inside `morgan/` with `bash runmorgan.sh`, once MORGAN 2.9 is installed.
+
+MORGAN keeps only the first 15 characters of a name, and it cannot read a name with a single or double quote, a hash mark or a comma. A MORGAN run stops, before it reads the annotation or the genotypes, if an individual ID has one of these characters, if two IDs share their first 15 characters, or if one ID is in two families (the files name individuals without a family). A longer ID is accepted when it stays unique after the cut. Rename the individuals in the pedigree file.

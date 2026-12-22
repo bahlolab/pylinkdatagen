@@ -15,6 +15,7 @@ import pytest
 from builders import vcf_header
 from typer.testing import CliRunner
 
+from pylinkdatagen import qc
 from pylinkdatagen.cli import app, clean_warnings
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.annotation import filter_minor_allele, parse_regions
@@ -593,6 +594,8 @@ def test_minor_allele_filter_drops_a_marker_just_below_the_threshold() -> None:
         ("--sex-check", "maybe"),
         ("--binsize", "-0.3"),
         ("--prog", "merlin,lod"),
+        ("--prog", "morgan", "--morgan-penetrances", "0.1,0.9"),
+        ("--prog", "morgan", "--morgan-disease-freqs", "0.5,2"),
         ("--regions", "chr1:a-b"),
         ("--min-maf", "0.6"),
         ("--max-maf", "-0.1"),
@@ -1698,3 +1701,144 @@ def test_seed_without_random_snp_is_a_usage_error(inputs: dict[str, Path]) -> No
     # Assert
     assert result.exit_code == 2, result.output
     assert not (inputs["out"] / "run.json").exists()
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_x_option_is_recorded_and_leaves_thin_individuals_unknown(
+    tmp_path: Path,
+) -> None:
+    # Arrange: C1 has unknown sex, and the run has far fewer than 500 X calls
+    inputs = make_inputs(tmp_path, pedigree=UNKNOWN_SEX_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--sex-from-x"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    record = json.loads((inputs["out"] / "run.json").read_text())
+    assert record["sex_from_x"] is True
+    assert record["sex_inferred"] == []
+    assert record["x_masked"] == [{"fid": "F", "iid": "C1"}]
+
+
+def test_sex_from_x_is_off_by_default(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=UNKNOWN_SEX_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    record = json.loads((inputs["out"] / "run.json").read_text())
+    assert record["sex_from_x"] is False
+    assert record["sex_inferred"] == []
+
+
+SEX_FROM_X_PEDIGREE = "F P1 0 0 1 1\nF P2 0 0 2 1\nF C1 P1 P2 0 2\nF C2 P1 P2 0 2\n"
+"""C1 is a son (one X, no heterozygous X call) and C2 a daughter, both sex 0."""
+
+
+@pytest.mark.divergence(70)
+def test_sex_from_x_sets_unknown_sexes_through_the_whole_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange: the 50 X sites are fewer than 500 calls, so lower the limit for the test
+    monkeypatch.setattr(qc, "MIN_X_CALLS", 40)
+    (tmp_path / "on").mkdir()
+    (tmp_path / "off").mkdir()
+    on = make_inputs(tmp_path / "on", pedigree=SEX_FROM_X_PEDIGREE)
+    off = make_inputs(tmp_path / "off", pedigree=SEX_FROM_X_PEDIGREE)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(on, "--sex-from-x", "--binsize", "0"))
+    plain = CliRunner().invoke(app, run_args(off, "--binsize", "0"))
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    assert plain.exit_code == 0, plain.output
+    record = json.loads((on["out"] / "run.json").read_text())
+    sexes = {i["iid"]: i["sex"] for i in record["sex_inferred"]}
+    assert sexes == {"C1": "male", "C2": "female"}
+    assert record["x_masked"] == []
+    assert "Note: --sex-from-x set the sex of F C1 to male (X heterozygosity" in (
+        result.output
+    )
+    assert "Note: --sex-from-x set the sex of F C2 to female" in result.output
+    merlin = next(on["out"].glob("merlin/merlin_1_*.ped")).read_text().splitlines()
+    written = {line.split()[1]: line.split()[4] for line in merlin}
+    assert (written["C1"], written["C2"]) == ("1", "2")
+    unchanged = json.loads((off["out"] / "run.json").read_text())
+    assert unchanged["sex_inferred"] == []
+    assert {m["iid"] for m in unchanged["x_masked"]} == {"C1", "C2"}
+
+
+def test_a_morgan_run_writes_the_morgan_folder_with_option_values(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    args = run_args(
+        inputs,
+        "--prog",
+        "morgan",
+        "--morgan-iterations",
+        "500",
+        "--morgan-burn-in",
+        "5",
+    )
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    folder = inputs["out"] / "morgan"
+    parameter_files = sorted(folder.glob("morgan_*.par"))
+    assert parameter_files
+    assert "set MC iterations 500\nset burn-in iterations 5\n" in (
+        parameter_files[0].read_text()
+    )
+    assert (folder / "runmorgan.sh").exists()
+    assert not (inputs["out"] / "merlin").exists()
+
+
+def test_morgan_options_need_morgan_in_prog(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--prog", "plink", "--morgan-iterations", "10")
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--prog includes morgan" in result.output
+
+
+@pytest.mark.divergence(71)
+@pytest.mark.parametrize(
+    ("pedigree", "message"),
+    [
+        (PEDIGREE + "G P1 0 0 1 1\n", "individual P1 is in families F and G"),
+        (PEDIGREE.replace("C2", "C#2"), "character # in its name"),
+        (
+            PEDIGREE + "F LONGNAME_NUMBER_ONE 0 0 1 1\nF LONGNAME_NUMBER_TWO 0 0 1 1\n",
+            "same first 15 characters",
+        ),
+    ],
+)
+def test_a_morgan_run_stops_on_bad_names_before_writing_anything(
+    tmp_path: Path, pedigree: str, message: str
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path, pedigree=pedigree)
+
+    # Act
+    result = CliRunner().invoke(app, run_args(inputs, "--prog", "morgan"))
+
+    # Assert
+    assert result.exit_code != 0
+    assert message in " ".join(result.output.split())
+    assert not inputs["out"].exists() or not list(inputs["out"].iterdir())

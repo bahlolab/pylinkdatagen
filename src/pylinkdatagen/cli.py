@@ -890,7 +890,9 @@ def run(
             "this option to check --pop.",
         ),
     ] = None,
-    prog: Annotated[str, typer.Option(help="Outputs: merlin, plink.")] = "merlin,plink",
+    prog: Annotated[
+        str, typer.Option(help="Outputs: merlin, plink, morgan.")
+    ] = "merlin,plink",
     pop_het_test: Annotated[
         PopHetMode | None,
         typer.Option(
@@ -928,6 +930,41 @@ def run(
             "has no such option."
         ),
     ] = False,
+    sex_from_x: Annotated[
+        bool,
+        typer.Option(
+            help="Set the sex of each genotyped individual recorded as unknown (0) from the "
+            "X-to-autosome heterozygosity ratio of the absolute sex check, when the ratio "
+            "is clearly male or female and there are enough calls. An ambiguous ratio "
+            "or too few calls leave the sex unknown. The inferred sex goes to every "
+            "output. r997 has no such option."
+        ),
+    ] = False,
+    morgan_penetrances: Annotated[
+        str | None,
+        typer.Option(
+            help="MORGAN: the three genotype penetrances of the trait, for example "
+            "'0.05,0.9,0.9' [default: r997's 0.05 0.9 0.9]."
+        ),
+    ] = None,
+    morgan_disease_freqs: Annotated[
+        str | None,
+        typer.Option(
+            help="MORGAN: the frequencies of the two trait alleles, for example "
+            "'0.9999,0.0001' [default: r997's 0.9999 0.0001]."
+        ),
+    ] = None,
+    morgan_iterations: Annotated[
+        int | None,
+        typer.Option(
+            help="MORGAN: Monte Carlo iterations at each position [default: 30000].",
+            min=1,
+        ),
+    ] = None,
+    morgan_burn_in: Annotated[
+        int | None,
+        typer.Option(help="MORGAN: burn-in iterations [default: 1000].", min=0),
+    ] = None,
 ) -> None:
     """Prepare linkage inputs from VCF or Illumina FinalReport genotypes."""
     from pylinkdatagen.chromosomes import X_CHROMOSOME
@@ -938,20 +975,43 @@ def run(
         VcfFilters,
         unique_files,
     )
-    from pylinkdatagen.io.pedigree import check_output_stem, read_sample_names
+    from pylinkdatagen.io.pedigree import (
+        check_output_stem,
+        read_pedigree,
+        read_sample_names,
+    )
     from pylinkdatagen.population_fit import fit_warning
     from pylinkdatagen.run.complexity import bit_warnings
     from pylinkdatagen.run.output import write_relatedness_table, write_run
     from pylinkdatagen.run.pipeline import RunConfig, run_pipeline, summarise
     from pylinkdatagen.run.samples import SampleMatching, matching_warnings
     from pylinkdatagen.writers.merlin import empty_chromosome_warning
+    from pylinkdatagen.writers.morgan import check_morgan_names, morgan_parameters
 
     require_one_genotype_input(vcf, finalreport)
     try:
-        if Program.MERLIN in parse_programs(prog):
+        asked_programs = parse_programs(prog)
+        if Program.MERLIN in asked_programs or Program.MORGAN in asked_programs:
             check_output_stem(ped)
+        if Program.MORGAN in asked_programs:
+            check_morgan_names(read_pedigree(ped))
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--ped") from error
+    morgan_options_unset = all(
+        value is None
+        for value in (
+            morgan_penetrances,
+            morgan_disease_freqs,
+            morgan_iterations,
+            morgan_burn_in,
+        )
+    )
+    try:
+        morgan = morgan_parameters(
+            morgan_penetrances, morgan_disease_freqs, morgan_iterations, morgan_burn_in
+        )
+    except InputError as error:
+        raise typer.BadParameter(str(error)) from error
     for name, value in (("--min-maf", min_maf), ("--max-maf", max_maf)):
         if value is not None and not math.isfinite(value):
             raise typer.BadParameter(f"must be a number; got {value}", param_hint=name)
@@ -965,6 +1025,10 @@ def run(
     if sex_specific_map and Program.MERLIN not in parse_programs(prog):
         raise typer.BadParameter(
             "only applies when --prog includes merlin", param_hint="--sex-specific-map"
+        )
+    if not morgan_options_unset and Program.MORGAN not in parse_programs(prog):
+        raise typer.BadParameter(
+            "only applies when --prog includes morgan", param_hint="--morgan-*"
         )
     if common_snps and not finalreport:
         raise typer.BadParameter(
@@ -1020,6 +1084,8 @@ def run(
         best_pop_test=best_pop_test,
         founder_frequencies=freq,
         sex_specific_map=sex_specific_map,
+        sex_from_x=sex_from_x,
+        morgan=morgan,
     )
     programs = parse_programs(prog)
 
@@ -1032,6 +1098,13 @@ def run(
             config,
             echo_matching,
             relatedness_report=lambda check: write_relatedness_table(out, check),
+        )
+    for inferred in result.sex_inferred:
+        typer.echo(
+            f"Note: --sex-from-x set the sex of {inferred.fid} {inferred.iid} to "
+            f"{inferred.sex} (X heterozygosity {inferred.x_het_ratio:.3f} times "
+            "autosomal)",
+            err=True,
         )
     vcf_report = result.vcf_report
     if vcf_report and (uncovered := vcf_report.uncovered_chromosomes):
@@ -1064,8 +1137,13 @@ def run(
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):
             typer.echo(f"Warning: {warning}", err=True)
-    if Program.MERLIN in programs:
-        empty = empty_chromosome_warning(result.linkage)
+    asked = [
+        name
+        for program, name in ((Program.MERLIN, "MERLIN"), (Program.MORGAN, "MORGAN"))
+        if program in programs
+    ]
+    if asked:
+        empty = empty_chromosome_warning(result.linkage, " and ".join(asked))
         if empty:
             typer.echo(f"Warning: {empty}", err=True)
     write_run(out, result, config, summary, programs)

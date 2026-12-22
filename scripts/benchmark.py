@@ -46,7 +46,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
@@ -204,13 +204,19 @@ def parse_gnu_time(text: str) -> Measure:
         return found[1]
 
     exit_status = re.search(r"^\s*Exit status:\s*(\d+)", text, re.MULTILINE)
+    signal = re.search(r"^\s*Command terminated by signal (\d+)", text, re.MULTILINE)
+    if signal:
+        # GNU time writes no exit status for a command that a signal ended.
+        code = 128 + int(signal[1])
+    else:
+        code = int(exit_status[1]) if exit_status else 0
     return Measure(
         wall_s=parse_elapsed(field_of("Elapsed (wall clock) time (h:mm:ss or m:ss)")),
         cpu_s=float(field_of("User time (seconds)"))
         + float(field_of("System time (seconds)")),
         max_rss_bytes=int(field_of("Maximum resident set size (kbytes)")) * 1024,
-        ok=exit_status is None or exit_status[1] == "0",
-        exit_code=int(exit_status[1]) if exit_status else 0,
+        ok=code == 0,
+        exit_code=code,
     )
 
 
@@ -592,9 +598,19 @@ def container_argv(
 def limited(command: str, limit: float | None) -> str:
     """A command under GNU `timeout` when there is a limit, else as it is.
 
-    `timeout` sends TERM at the limit and KILL 10 s later, and exits with 124.
+    `timeout` sends TERM at the limit and exits with 124. If the command is still
+    running 10 s later, it sends KILL and exits with 137.
     """
     return f"timeout -k 10 {limit:.0f} {command}" if limit else command
+
+
+KILLED_EXITS = (137, 9, -9)
+"""Exit codes of a run that KILL ended: from `timeout`, from GNU time, from `wait4`."""
+
+
+def limit_exit(code: int, limit: float | None) -> int:
+    """The exit code of a limited run, with an end by KILL counted as a stop (124)."""
+    return TIMEOUT_EXIT if limit and code in KILLED_EXITS else code
 
 
 def run_in_container(
@@ -612,17 +628,18 @@ def run_in_container(
     virtual machine, so it is measured from outside as `linkdatagen` is.
     """
     if engine == "apptainer":
-        return measure_command(
+        measure = measure_command(
             container_argv(engine, memory, run, limited(command, limit)),
             run,
             run / f"container_{name}.log",
         )
+        return replace(measure, exit_code=limit_exit(measure.exit_code, limit))
     timed = f"/usr/bin/time -v -o /work/time_{name}.txt {limited(command, limit)}"
     done = subprocess.run(
         container_argv(engine, memory, run, timed), check=False, capture_output=True
     )
     measure = read_time(run / f"time_{name}.txt")
-    code = measure.exit_code or done.returncode
+    code = limit_exit(measure.exit_code or done.returncode, limit)
     return Measure(
         measure.wall_s,
         measure.cpu_s,

@@ -1475,3 +1475,56 @@ def test_render_report_does_not_call_a_case_good_when_only_the_tiebreak_run_stop
         "| famA | r997, not compared: the untimed r997-tiebreak run was stopped" in text
     )
     assert code == 1
+
+
+def test_parse_gnu_time_gives_128_plus_the_signal_of_a_killed_command() -> None:
+    # Arrange
+    text = GNU_TIME.replace("Exit status: 0", "Command terminated by signal 9")
+
+    # Act
+    measure = bench.parse_gnu_time(text)
+
+    # Assert
+    assert measure.exit_code == 137 and not measure.ok
+
+
+@pytest.mark.parametrize("returncode", [137, 9])
+def test_run_in_container_with_podman_counts_a_kill_after_the_limit_as_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+) -> None:
+    # Arrange
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        (tmp_path / "time_r997.txt").write_text(
+            GNU_TIME.replace("Exit status: 0\n", "")
+        )
+        return subprocess.CompletedProcess(argv, returncode)
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    limited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997", 5)
+    unlimited = bench.run_in_container("podman", None, tmp_path, "perl x", "r997")
+
+    # Assert
+    assert limited.stopped
+    assert not unlimited.stopped and unlimited.exit_code == returncode
+
+
+@pytest.mark.parametrize("code", [137, -9])
+def test_run_in_container_with_apptainer_counts_a_kill_after_the_limit_as_a_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    # Arrange
+    def fake_measure(argv: list[str], cwd: Path, log: Path) -> object:
+        return bench.Measure(3.0, 2.0, 100, ok=False, exit_code=code)
+
+    monkeypatch.setattr(bench, "measure_command", fake_measure)
+    monkeypatch.setattr(bench, "oracle_sif", lambda: tmp_path / "oracle.sif")
+
+    # Act
+    limited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997", 5)
+    unlimited = bench.run_in_container("apptainer", None, tmp_path, "perl x", "r997")
+
+    # Assert
+    assert limited.stopped
+    assert not unlimited.stopped

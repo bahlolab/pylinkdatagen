@@ -16,6 +16,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`. The choice can differ from r997 in the last bin of a chromosome and in the bins after it, because the port bins the last marker of a chromosome with the others (#223).
 - `scripts/annotation/morgan_check.sbatch` runs `lm_markers` of MORGAN 2.9 on the files of `--prog morgan` for the Platinum Pedigree and checks that the planted traits give a LOD peak at their locus. `scripts/build_morgan.sh` downloads and builds MORGAN 2.9 (#244).
 - `scripts/benchmark.py` times `linkdatagen` against r997 on the same inputs and the same machine, and compares their outputs. Its `small` suite runs the Smith et al. families A and T, and `docs/benchmarks.md` says how to run it (#225).
+- The `vcf` suite of `scripts/benchmark.py` times the two VCF readers on chromosomes 22 and X of the 1000 Genomes CEU trio on hg19. `scripts/benchmark.py prepare --suite vcf` makes its inputs from the public reads (#245).
 
 ### Fixed
 

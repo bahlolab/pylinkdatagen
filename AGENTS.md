@@ -49,7 +49,7 @@ Branch from `origin/main`. Push one branch at a time, from its own checkout, bec
 
 A release has four steps. The comments in `.github/workflows/` give the details.
 
-1. The release preparation PR renames `## Unreleased` to the version and date. It sets the version in `pyproject.toml` and `CITATION.cff`, and the release tags in the README and the tutorial. `uv run cz bump --files-only <version>` sets the lines that `version_files` in `pyproject.toml` names.
+1. The release preparation PR renames `## Unreleased` to the version and date. It sets the version in `pyproject.toml`, the version and release date in `CITATION.cff`, and the release tags in the README and the tutorial. `uv run cz bump --files-only <version>` sets the lines that `version_files` in `pyproject.toml` names.
 2. A person makes the tag. The `Release` workflow drafts the release page with the changelog section as its notes. It copies the annotation files of the release before it to the draft.
 3. A person uploads the new build of any annotation that changed over its copy, checks the draft and publishes it.
 4. The `Docs` workflow then deploys the docs at the tag as the docs site.

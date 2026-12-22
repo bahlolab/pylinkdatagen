@@ -792,6 +792,26 @@ def test_morgan_parameter_file_has_r997_settings_by_default(tmp_path: Path) -> N
     )
 
 
+@pytest.mark.divergence(73)
+def test_morgan_parameter_file_names_an_output_pedigree_file(tmp_path: Path) -> None:
+    # r997 names no output pedigree file, so MORGAN stops on a child before a parent.
+    # Arrange
+    data = make_data(chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path / "port", data)
+    write_morgan(tmp_path / "r997", data, r997=True)
+
+    # Assert
+    port = (tmp_path / "port" / "morgan_1_fam.par").read_text().splitlines()
+    r997 = (tmp_path / "r997" / "morgan_1_fam.par").read_text().splitlines()
+    assert port[:2] == [
+        "input pedigree file 'morgan_1_fam.ped'",
+        "output pedigree file 'morgan_1_fam.oped'",
+    ]
+    assert r997 == [port[0], *port[2:]]
+
+
 def test_morgan_parameters_come_from_options(tmp_path: Path) -> None:
     # Arrange
     data = make_data(chromosomes=(1,))

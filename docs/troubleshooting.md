@@ -265,4 +265,3 @@ Before you run a per-chromosome script again, make a fresh copy of the output fo
 | --- | --- |
 | `give --vcf or --finalreport, not both` | Check one kind of genotype file at a time. |
 | `give the genotypes: --vcf for VCFs or --finalreport for Illumina FinalReports` | `linkdatagen check geno` needs one of the two options. |
-| `no population can be used:` | `linkdatagen check annot` lists each population with the reason that `run` would stop on it, such as no marker with a frequency or a decreasing genetic map. Correct the annotation, or build it again. |

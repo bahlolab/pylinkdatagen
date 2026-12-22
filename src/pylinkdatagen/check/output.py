@@ -63,9 +63,12 @@ def annotation_use(summary: AnnotationSummary) -> str:
 
 
 def annotation_lines(path: Path, summary: AnnotationSummary) -> list[str]:
-    readable = summary.format is AnnotationFormat.LINKDATAGEN
+    if summary.pop is None:
+        head = f"{path}: annotation is readable"
+    else:
+        head = f"{path}: annotation is valid for run with --pop {summary.pop}"
     lines = [
-        f"{path}: annotation is {'valid' if readable else 'readable'}",
+        head,
         f"Format: {summary.format.value}",
         f"Markers: {summary.markers}",
         f"Chromosomes: {names(summary.chromosomes)}",
@@ -77,9 +80,17 @@ def annotation_lines(path: Path, summary: AnnotationSummary) -> list[str]:
     if "build" in summary.meta:
         lines.append(f"Build: {summary.meta['build']}")
     lines.append(f"Use: {annotation_use(summary)}")
-    lines.extend(f"Note: {text}" for text in summary.notes)
     if summary.no_alt:
         lines.append(f"Note: {summary.no_alt} markers have no ALT allele")
+    if summary.pop is None:
+        lines.append("Give --pop POP for the checks that a run makes.")
+        return lines
+    lines.append(f"Markers a run can use: {summary.usable}")
+    if summary.first_not_a:
+        lines.append(
+            f"Note: {summary.first_not_a} markers have a first allele that is not A; "
+            "a run stops on such a marker only if a FinalReport holds it"
+        )
     return lines
 
 

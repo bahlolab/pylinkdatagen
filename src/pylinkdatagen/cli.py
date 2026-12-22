@@ -472,14 +472,21 @@ def check_annot(
     path: Annotated[
         Path, typer.Argument(metavar="ANNOT", help="Annotation file of any format.")
     ],
+    pop: Annotated[
+        str | None,
+        typer.Option(
+            help="Population to prepare the annotation for, as `run --pop` does. "
+            "Without it the file is only read and described."
+        ),
+    ] = None,
 ) -> None:
-    """Check an annotation and print its counts, build and populations."""
+    """Describe an annotation, and with --pop apply the checks of a run."""
     from pylinkdatagen.check.output import annotation_lines
     from pylinkdatagen.check.pipeline import check_annotation
     from pylinkdatagen.errors import InputError
 
     try:
-        summary = check_annotation(path)
+        summary = check_annotation(path, pop)
     except (InputError, OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
         raise typer.BadParameter(str(error), param_hint="ANNOT") from error
     typer.echo("\n".join(annotation_lines(path, summary)))

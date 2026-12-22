@@ -450,6 +450,19 @@ def filter_maf_on_vcf_route(markers: Markers, pop: str, config: RunConfig) -> Ma
     return markers.with_frame(frame)
 
 
+def prepare_vcf_annotation(
+    markers: Markers,
+    header: AnnotationHeader,
+    pop: str,
+    regions: Regions | None,
+) -> tuple[Markers, int]:
+    """The markers a VCF run can use for `pop`, and how many PAR markers were dropped."""
+    check_population(header, pop)
+    usable = filter_chromosomes(markers, pop, regions)
+    require_markers(usable.frame)
+    return drop_pseudoautosomal(usable, header.meta.get("build", ""))
+
+
 def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
     """The VCF route's MAF options (the FinalReport reader applies its own).
 
@@ -465,17 +478,12 @@ def apply_maf_options(markers: Markers, pop: str, config: RunConfig) -> Markers:
     return kept
 
 
-def pseudoautosomal_mask(build: str) -> pl.Expr:
-    """Rows inside the X pseudoautosomal regions of `build`."""
-    return region_mask({"X": list(pseudoautosomal_regions(build))})
-
-
 def drop_pseudoautosomal(markers: Markers, build: str) -> tuple[Markers, int]:
     """Markers outside the build's X PARs, and how many were dropped (divergence 17)."""
     frame = markers.frame
     if not (frame["chrom"] == "X").any():
         return markers, 0
-    par = pseudoautosomal_mask(build)
+    par = region_mask({"X": list(pseudoautosomal_regions(build))})
     kept = frame.filter(~par)
     require_markers(kept)
     return markers.with_frame(kept), frame.height - kept.height
@@ -710,16 +718,12 @@ def run_pipeline(
         if on_matching:
             on_matching(inputs.matching)
         check_left_out_files(source.found, inputs.vcf_names)
-        check_population(raw.header, config.pop)
-        usable = filter_chromosomes(raw.markers, config.pop, config.regions)
         # The annotation is the largest object of a run; let each copy go as soon as
         # the next one exists.
-        raw = dataclasses.replace(raw, markers=release(raw.markers))
-        require_markers(usable.frame)
-        kept, dropped_par = drop_pseudoautosomal(
-            usable, raw.header.meta.get("build", "")
+        kept, dropped_par = prepare_vcf_annotation(
+            raw.markers, raw.header, config.pop, config.regions
         )
-        usable = release(usable)
+        raw = dataclasses.replace(raw, markers=release(raw.markers))
         markers = apply_maf_options(kept, config.pop, config)
         kept = release(kept)
         require_map_order(markers.frame, str(config.annotation))

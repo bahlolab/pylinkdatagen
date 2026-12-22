@@ -233,7 +233,7 @@ def test_check_annot_duplicate_id_stops(tmp_path: Path) -> None:
     annot.write_text(ANNOT_V2.replace("rs3\trs3", "rs1\trs3"))
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -406,7 +406,7 @@ def test_check_annot_array_without_populations_stops(tmp_path: Path) -> None:
     )
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -424,7 +424,7 @@ def test_check_annot_array_bottom_strand_stops(tmp_path: Path) -> None:
     )
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -439,7 +439,7 @@ def test_check_annot_vcf_annotation_without_usable_chromosome_stops(
     annot.write_text(v2_text("Y\t100\trs1\trs1\tA\tG\tA\tG\t0.1\t0.2\n"))
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -456,7 +456,7 @@ def test_check_annot_vcf_annotation_with_decreasing_map_stops(tmp_path: Path) ->
     )
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -494,7 +494,6 @@ def test_check_finalreport_keeps_calls_of_one_sample(tmp_path: Path) -> None:
     assert "2 samples" in output
 
 
-TWO_POPS = "#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\tYRI\n"
 ARRAY_COLUMNS = "#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\n"
 
 
@@ -512,7 +511,7 @@ def test_check_array_annot_decreasing_map_stops(tmp_path: Path) -> None:
     )
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -524,7 +523,7 @@ def test_check_array_annot_missing_map_stops(tmp_path: Path) -> None:
     annot = array_annot(tmp_path, "1\t100\trs1\trs1\t\t\tA\tG\tNA\t0.2\n")
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -536,7 +535,7 @@ def test_check_array_annot_only_chromosome_y_stops(tmp_path: Path) -> None:
     annot = array_annot(tmp_path, "Y\t100\trs1\trs1\t\t\tA\tG\t0.1\t0.2\n")
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -548,7 +547,7 @@ def test_check_array_annot_frequency_out_of_range_stops(tmp_path: Path) -> None:
     annot = array_annot(tmp_path, "1\t100\trs1\trs1\t\t\tA\tG\t0.1\t1.5\n")
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
@@ -567,69 +566,107 @@ def test_check_vcf_annot_without_populations_stops(tmp_path: Path) -> None:
     )
 
     # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 2
-    assert "no population frequencies" in output
+    assert "not in the annotation" in output
 
 
-def test_check_vcf_annot_notes_the_population_that_fails(tmp_path: Path) -> None:
+def test_check_annot_without_pop_describes_and_asks_for_pop(tmp_path: Path) -> None:
     # Arrange
     annot = tmp_path / "a.tsv"
-    annot.write_text(
-        v2_text(
-            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\t0.2\tNA\n",
-            populations="CEU,YRI",
-            columns=TWO_POPS,
-        )
-    )
+    annot.write_text(ANNOT_V2)
 
     # Act
     code, output = run_check("annot", str(annot))
 
     # Assert
     assert code == 0, output
-    assert "Note: population YRI: no annotation markers left" in output
-    assert "population CEU" not in output
+    assert "annotation is readable" in output
+    assert "Give --pop POP" in output
+    assert "valid" not in output
 
 
-def test_check_vcf_annot_names_every_population_when_all_fail(tmp_path: Path) -> None:
+def test_check_annot_with_pop_reports_usable_markers(tmp_path: Path) -> None:
     # Arrange
     annot = tmp_path / "a.tsv"
-    annot.write_text(
-        v2_text(
-            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\tNA\tNA\n",
-            populations="CEU,YRI",
-            columns=TWO_POPS,
-        )
-    )
+    annot.write_text(ANNOT_V2)
 
     # Act
-    code, output = run_check("annot", str(annot))
-
-    # Assert
-    assert code == 2
-    assert "population CEU" in output
-    assert "population YRI" in output
-
-
-def test_check_vcf_annot_map_fault_in_one_population_is_a_note(tmp_path: Path) -> None:
-    # Arrange
-    annot = tmp_path / "a.tsv"
-    annot.write_text(
-        v2_text(
-            "1\t100\trs1\trs1\tA\tG\tA\tG\t0.5\t0.2\t0.2\n"
-            "1\t200\trs2\trs2\tC\tT\tC\tT\t0.1\tNA\t0.2\n",
-            populations="CEU,YRI",
-            columns=TWO_POPS,
-        )
-    )
-
-    # Act
-    code, output = run_check("annot", str(annot))
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
 
     # Assert
     assert code == 0, output
-    assert "Note: population YRI: " in output
-    assert "smaller genetic position" in output
+    assert "annotation is valid for run with --pop CEU" in output
+    assert "Markers a run can use: 3" in output
+
+
+def test_check_annot_unknown_pop_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2)
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "YRI")
+
+    # Assert
+    assert code == 2
+    assert "population YRI is not in the annotation" in output
+
+
+def test_check_annot_vcf_chromosome_y_row_without_ref_passes(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2 + "Y\t100\trs9\trs9\tA\tG\tA\tG\t0.1\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 0, output
+    assert "Markers a run can use: 3" in output
+
+
+def test_check_array_annot_without_rs_ids_stops_like_run(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(tmp_path, "1\t100\tprobe1\t\t\t\tA\tG\t0.1\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 2
+    assert "no usable SNPs" in output
+
+
+def test_check_array_annot_ambiguous_row_with_bottom_strand_is_dropped(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\t\t\tA\tG\t0.1\t0.2\t\n1\t200\trs2\trs2\t\t\tA\tT\t0.2\t0.2\tB\n",
+            columns=ARRAY_COLUMNS.rstrip("\n") + "\ttopbot\n",
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 0, output
+    assert "Markers a run can use: 1" in output
+
+
+def test_check_array_annot_first_allele_not_a_is_a_note(tmp_path: Path) -> None:
+    # Arrange
+    annot = array_annot(tmp_path, "1\t100\trs1\trs1\t\t\tG\tA\t0.1\t0.2\n")
+
+    # Act
+    code, output = run_check("annot", str(annot), "--pop", "CEU")
+
+    # Assert
+    assert code == 0, output
+    assert "Note: 1 markers have a first allele that is not A" in output

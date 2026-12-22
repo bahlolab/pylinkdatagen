@@ -134,7 +134,7 @@ These are the results of one machine, as an example of a report. Run the suites 
 
 - Host: Apple M4, 10 cores, 24 GiB memory, macOS (Darwin 25.6.0, arm64), APFS.
 - Container: podman 5.6.2, the oracle image built for arm64, no memory limit. An empty container started in 0.2 to 0.5 s.
-- Software: Python 3.12.11, polars 2.2.0, numpy 2.5.5, cyvcf2 0.35.1, `linkdatagen` 0.3.0 at commits `5d11c62` (`vcf`) and `eff595c` (`small`), 22 December 2026.
+- Software: Python 3.12.11, polars 2.2.0, numpy 2.5.5, cyvcf2 0.35.1, `linkdatagen` 0.3.0 at commits `e79f2dc` (`vcf`) and `eff595c` (`small`), 22 and 23 December 2026.
 
 Each cell is the median of three repeats, with the range in brackets. The ratio is r997 over `linkdatagen`, so a ratio above 1 means that `linkdatagen` needed less.
 
@@ -144,16 +144,16 @@ Each cell is the median of three repeats, with the range in brackets. The ratio 
 | `small` | famA | `linkdatagen` | 3.4 (3.3 to 3.4) | 4.3 (4.3 to 4.4) | 1283 (1262 to 1301) |
 | `small` | famT | r997 | 13.3 (13.2 to 13.6) | 12.8 (12.6 to 13.0) | 1232 (1232 to 1232) |
 | `small` | famT | `linkdatagen` | 3.4 (3.3 to 3.4) | 4.3 (4.3 to 4.3) | 1325 (1325 to 1367) |
-| `vcf` | ceu_trio_22_X | r997 | 27.7 (24.7 to 39.9) | 26.8 (23.8 to 39.0) | 1165 (1165 to 1165) |
-| `vcf` | ceu_trio_22_X | `linkdatagen` | 39.3 (39.3 to 39.6) | 40.5 (40.4 to 40.8) | 1808 (1807 to 1811) |
+| `vcf` | ceu_trio_22_X | r997 | 25.3 (25.3 to 39.7) | 24.5 (24.4 to 38.7) | 1165 (1165 to 1165) |
+| `vcf` | ceu_trio_22_X | `linkdatagen` | 12.6 (12.5 to 12.9) | 13.6 (13.6 to 13.7) | 1817 (1814 to 1824) |
 
 | Suite | Case | Wall ratio | CPU ratio | Memory ratio | Output comparison |
 | --- | --- | --- | --- | --- | --- |
 | `small` | famA | 4.0 | 3.0 | 1.0 | 110 of 138 files identical, 28 exempt |
 | `small` | famT | 4.0 | 3.0 | 0.9 | 108 of 138 files identical, 30 exempt |
-| `vcf` | ceu_trio_22_X | 0.7 | 0.7 | 0.6 | readers agree; 4 same, 2 same after normalising, 6 known divergence, 21 DIFF |
+| `vcf` | ceu_trio_22_X | 2.0 | 1.8 | 0.6 | readers agree; 4 same, 2 same after normalising, 6 known divergence, 21 DIFF |
 
-On the array data of the `small` suite, `linkdatagen` is four times as fast as r997 with the same memory. On the `vcf` suite, `linkdatagen` is slower than r997 and needs more memory. The three VCFs hold a record for every one of the 509,635 markers, and a profile of one run shows that `linkdatagen` spends almost all of its time in the read of these records, one record at a time.
+On the array data of the `small` suite, `linkdatagen` is four times as fast as r997 with the same memory. On the `vcf` suite, where the three VCFs hold a record for every one of the 509,635 markers, `linkdatagen` is twice as fast as r997 and needs 1.6 times the memory.
 
 In the `vcf` suite both readers gave the same genotype at 504,731 (NA12891), 507,786 (NA12892) and 507,716 (NA12878) markers, and a different genotype at none. `linkdatagen` called 509,124 markers, kept 506,925 after the Mendel checks and selected 808. The record checksums of the three VCFs were `3ed17f91...` (NA12891), `82f2ae66...` (NA12892) and `dbe6c466...` (NA12878) in both preparations, and the digest of the `linkdatagen` outputs was `e2630a8f...`.
 

@@ -133,6 +133,7 @@ from pylinkdatagen.writers.common import (
     output_chromosomes,
     wanted_chromosomes,
 )
+from pylinkdatagen.writers.morgan import MorganParameters
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,7 @@ class RunConfig:
     best_pop_test: bool = False
     founder_frequencies: bool = False
     sex_specific_map: bool = False
+    morgan: MorganParameters = field(default_factory=MorganParameters)
 
     @property
     def genotype_kind(self) -> str:

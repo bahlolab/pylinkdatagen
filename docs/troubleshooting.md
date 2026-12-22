@@ -31,6 +31,7 @@ The run stops if no name matches. If some names do not match, it warns and treat
 | `has a smaller female genetic position` or `has a smaller male genetic position` | The `cm_male` or `cm_female` value of a selected marker is below that of the marker before it on its chromosome, and MERLIN stops on a decreasing map. Correct the column, or run without `--sex-specific-map`. |
 | `removed every annotation marker for the selected population` | Use a wider range for `--min-maf` and `--max-maf`. |
 | `min_maf must be a number from 0 to 0.5`, `max_maf must be a number from 0 to 0.5` or `min_maf must be at most max_maf` | Give `--min-maf` and `--max-maf` values from 0 to 0.5, with the minimum not above the maximum. The message comes from a caller that builds the run settings in code. The command line reports the same mistakes as an option error. |
+| `--morgan-penetrances needs 3 numbers from 0 to 1` or `--morgan-disease-freqs needs 2 numbers from 0 to 1` | Give the penetrances as three numbers and the trait allele frequencies as two, each from 0 to 1, separated by commas, for example `--morgan-penetrances 0.05,0.9,0.9`. |
 | `Allele frequency out of 0 to 1 range` | Correct the frequency in the annotation. |
 | `<file> line <n> has <k> entries instead of 6` | Line `<n>` of the pedigree file does not have the six columns FID, IID, PID, MID, sex and affection. Separate the columns with white space. Blank lines are skipped, and the line number counts newlines only. |
 | `<file> line <n>: the 5th column of your pedfile` | Line `<n>` has a sex code other than 0 (unknown), 1 (male) or 2 (female). |
@@ -225,7 +226,7 @@ Try these steps in order:
 4. Use fewer markers, with a `--binsize` of 0.5 or 1.
 5. Run the chromosomes in parallel. The per-chromosome scripts can run at the same time in one folder.
 6. Split the family into parts, and add the LOD scores. Do not put a genotyped individual in two parts, because their data then count twice.
-7. Use a program that samples inheritance patterns, such as MORGAN. You must prepare its input files yourself.
+7. Use a program that samples inheritance patterns, such as MORGAN. `--prog morgan` writes its input files (see [MORGAN files](outputs.md#morgan-files)).
 
 ## The error check of a MERLIN script stops with "command not found"
 

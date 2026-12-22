@@ -6,6 +6,7 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 
 ### Added
 
+- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two (#NNN).
 - The documentation is a website at https://bahlolab.github.io/pylinkdatagen/ with one copy for each release and a version switcher. Each published release adds its copy, and the newest release is the default (#230).
 - `linkdatagen annot fetch NAME` downloads a release annotation from the GitHub release of the installed version, checks its SHA-256 against the `.sha256` file and keeps it in the cache. `--release` picks another release, and `--list` prints the names (#227).
 - `linkdatagen run --sex-specific-map` writes the MERLIN `.map` files with female and male positions from the `cm_female` and `cm_male` columns of a version-2 annotation, beside the sex-averaged `cm`. Without the option the maps are as before (#221).
@@ -22,6 +23,7 @@ This release reads the probe names of several Global Screening Array versions as
 
 ### Added
 
+- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two (#NNN).
 - `annot from-manifest` keeps the probe names that it drops as copies of another marker at the same position and alleles in a new `aliases` column of the annotation, and counts them in its report (`union.alias_names`). `linkdatagen run --finalreport` reads a row under an alias name as a row of its marker, so a family typed on several chip versions keeps one marker per site, and `run.json` counts these rows in `finalreport.rows_read_through_alias`, `finalreport.alias_rows_with_kept_name` and `finalreport.alias_conflicts` (#211).
 - A new page, "The annotation file format", describes the columns, header lines, missing values, and allele and position conventions of the annotation file that `linkdatagen run` reads (#197).
 - The testing page reports the linkage disequilibrium between adjacent selected markers in 13 populations of the 1000 Genomes panel. The outputs page recommends `--min-dist 0.3` for a family from an admixed or founder population (#193).
@@ -57,6 +59,7 @@ This release adds GRCh37 and SNP array data. Array data come as a VCF exported f
 
 ### Added
 
+- `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two (#NNN).
 - GRCh37 annotation. The release holds `grch37_1kg_p3_decode2019.tsv.gz`, built from the 1000 Genomes phase 3 panel with the deCODE 2019 map lifted to hg19. `docs/annotations.md` describes the build, and `linkdatagen annot build` has a new option, `--phase3-deletions`, for that panel (#158, #167).
 - PLINK data. `docs/plink.md` gives the plink2 export that sets the REF allele from a FASTA. When a VCF from PLINK fails the REF check, the error message now names this route (#161).
 - `linkdatagen annot from-manifest` builds an array annotation from Illumina manifest CSV files, such as the public Global Screening Array (GSA) files. One annotation can hold several chip versions (#152, #163).

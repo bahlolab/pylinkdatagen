@@ -593,6 +593,8 @@ def test_minor_allele_filter_drops_a_marker_just_below_the_threshold() -> None:
         ("--sex-check", "maybe"),
         ("--binsize", "-0.3"),
         ("--prog", "merlin,lod"),
+        ("--prog", "morgan", "--morgan-penetrances", "0.1,0.9"),
+        ("--prog", "morgan", "--morgan-disease-freqs", "0.5,2"),
         ("--regions", "chr1:a-b"),
         ("--min-maf", "0.6"),
         ("--max-maf", "-0.1"),
@@ -1698,3 +1700,33 @@ def test_seed_without_random_snp_is_a_usage_error(inputs: dict[str, Path]) -> No
     # Assert
     assert result.exit_code == 2, result.output
     assert not (inputs["out"] / "run.json").exists()
+
+
+def test_a_morgan_run_writes_the_morgan_folder_with_option_values(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+    args = run_args(
+        inputs,
+        "--prog",
+        "morgan",
+        "--morgan-iterations",
+        "500",
+        "--morgan-burn-in",
+        "5",
+    )
+
+    # Act
+    result = CliRunner().invoke(app, args)
+
+    # Assert
+    assert result.exit_code == 0, result.output
+    folder = inputs["out"] / "morgan"
+    parameter_files = sorted(folder.glob("morgan_*.par"))
+    assert parameter_files
+    assert "set MC iterations 500\nset burn-in iterations 5\n" in (
+        parameter_files[0].read_text()
+    )
+    assert (folder / "runmorgan.sh").exists()
+    assert not (inputs["out"] / "merlin").exists()

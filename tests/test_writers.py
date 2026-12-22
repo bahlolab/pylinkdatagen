@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 from builders import markers_from
 
+from pylinkdatagen.errors import InputError
 from pylinkdatagen.model import AnnotationFormat, Genotypes, SampleMap
 from pylinkdatagen.writers.common import (
     linkage_data,
@@ -29,6 +30,11 @@ from pylinkdatagen.writers.merlin import (
     r997_readme,
     script_stem,
     write_merlin,
+)
+from pylinkdatagen.writers.morgan import (
+    MorganParameters,
+    morgan_parameters,
+    write_morgan,
 )
 from pylinkdatagen.writers.plink import PlinkSamples, write_plink
 
@@ -700,3 +706,99 @@ def test_merlin_keeps_the_files_of_a_chromosome_the_run_was_not_asked_for(
     # Assert
     assert (tmp_path / "merlin_23_fam.in").exists()
     assert (tmp_path / "merlin_23_fam.ped").exists()
+
+
+@pytest.mark.divergence(6)
+def test_morgan_files_print_four_decimal_frequencies(tmp_path: Path) -> None:
+    # r997 prints 0.25 0.75 and, for a frequency of 0, 0.01 0.99.
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "morgan_1_fam.mar").read_text() == (
+        "map marker positions 0.50 0.50 \n\n"
+        "set markers 1 freq 0.2500 0.7500\n"
+        "set markers 2 freq 0.0001 0.9999\n\n\n"
+        "set markers 2 data \n"
+        "1 1 1\t2 2\t\n"
+        "3 1 2\t0 0\t\n"
+    )
+
+
+def test_morgan_r997_mode_prints_two_decimal_frequencies(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(rows=(0, 1), chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data, r997=True)
+
+    # Assert
+    freqs = [
+        line
+        for line in (tmp_path / "morgan_1_fam.mar").read_text().splitlines()
+        if "freq" in line
+    ]
+    assert freqs == ["set markers 1 freq 0.25 0.75", "set markers 2 freq 0.01 0.99"]
+
+
+def test_morgan_pedigree_and_run_files(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1, 2))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert (tmp_path / "morgan_2_fam.ped").read_text() == (
+        "****************\n1 0 0 1 1 \n2 0 0 2 1 \n3 1 2 1 2 \n"
+    )
+    assert (tmp_path / "runmorgan.sh").read_text() == (
+        "lm_markers morgan_1_fam.par\nlm_markers morgan_2_fam.par\n"
+    )
+    assert (tmp_path / "input.seeds").read_text().count("set sampler seeds") == 3
+
+
+def test_morgan_parameter_file_has_r997_settings_by_default(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1,))
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    text = (tmp_path / "morgan_1_fam.par").read_text()
+    assert "input pedigree size 3\n" in text
+    assert "set incomplete penetrances 0.05 0.9 0.9\n" in text
+    assert "set trait 1 freqs 0.9999  0.0001\n" in text
+    assert text.endswith(
+        "set L-sampler probability 0.2\n"
+        "set MC iterations 30000\nset burn-in iterations 1000\n"
+    )
+
+
+def test_morgan_parameters_come_from_options(tmp_path: Path) -> None:
+    # Arrange
+    data = make_data(chromosomes=(1,))
+    parameters = morgan_parameters("0.01,0.8,0.8", "0.99,0.01", 500, 50)
+
+    # Act
+    write_morgan(tmp_path, data, parameters)
+
+    # Assert
+    text = (tmp_path / "morgan_1_fam.par").read_text()
+    assert "set incomplete penetrances 0.01 0.8 0.8\n" in text
+    assert "set trait 1 freqs 0.99 0.01\n" in text
+    assert "set MC iterations 500\nset burn-in iterations 50\n" in text
+    assert morgan_parameters() == MorganParameters()
+
+
+@pytest.mark.parametrize(
+    ("penetrances", "freqs"), [("0.1,0.9", None), ("0.1,0.9,2", None), (None, "x,0.1")]
+)
+def test_morgan_parameters_reject_bad_lists(penetrances, freqs) -> None:
+    # Act and assert
+    with pytest.raises(InputError, match="needs"):
+        morgan_parameters(penetrances, freqs)

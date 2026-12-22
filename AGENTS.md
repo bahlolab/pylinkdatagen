@@ -43,7 +43,7 @@ Pre-commit is the quality gate. It runs lint, type and lock checks on each commi
 - Open a PR and close its issues with `Closes #n`. A person merges.
 - A PR that changes what a user sees adds a line with its PR number under `## Unreleased` in `CHANGELOG.md`.
 - A person makes each tag and publishes each release. The header comments in `.github/workflows/` say what the workflows do.
-- The release preparation PR renames `## Unreleased` to the version and date, and runs `uv run cz bump --files-only <version>`. It also sets the date in `CITATION.cff` and the release tags in the README and the tutorial.
+- The release preparation PR renames `## Unreleased` to the version and date, and runs `uv run cz bump --files-only <version>`. It also sets the date in `CITATION.cff` and the release tags in the README and the tutorial. For the first release on PyPI, it changes the install command in the README and the docs to `uv tool install pylinkdatagen`.
 
 ## Issues and parallel work
 

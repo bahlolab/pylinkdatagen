@@ -49,11 +49,11 @@ def annotation_use(summary: AnnotationSummary) -> str:
         case AnnotationFormat.LINKDATAGEN if summary.array:
             return "array annotation, for --finalreport"
         case AnnotationFormat.LINKDATAGEN:
-            return "REF and ALT on every marker, for --vcf"
+            return "REF on every marker, for --vcf"
         case AnnotationFormat.ILLUMINA_LEGACY:
             return (
-                "run cannot read this legacy layout; convert it with "
-                "`linkdatagen annot convert-legacy`"
+                "legacy Illumina layout, read by `run --finalreport`; "
+                "`linkdatagen annot convert-legacy` converts it to version 2"
             )
         case _:
             return (
@@ -77,6 +77,8 @@ def annotation_lines(path: Path, summary: AnnotationSummary) -> list[str]:
     if "build" in summary.meta:
         lines.append(f"Build: {summary.meta['build']}")
     lines.append(f"Use: {annotation_use(summary)}")
+    if summary.no_alt:
+        lines.append(f"Note: {summary.no_alt} markers have no ALT allele")
     return lines
 
 

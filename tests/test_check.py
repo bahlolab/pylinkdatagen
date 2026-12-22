@@ -337,3 +337,158 @@ def test_check_vcf_junk_index_is_reported(tmp_path: Path) -> None:
     # Assert
     assert code == 2
     assert "Traceback" not in output
+
+
+def v2_text(rows: str, populations: str = "CEU", columns: str | None = None) -> str:
+    head = columns or "#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\n"
+    return f"##linkdatagen_annotation=2\n##populations={populations}\n{head}{rows}"
+
+
+def test_check_annot_legacy_illumina_works_with_finalreport() -> None:
+    # Act
+    code, output = run_check("annot", str(DATA / "annot_illumina_legacy.txt"))
+
+    # Assert
+    assert code == 0, output
+    assert "run --finalreport" in output
+    assert "run cannot read" not in output
+
+
+def test_check_annot_row_with_extra_field_is_an_error(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(v2_text("1\t100\trs1\trs1\tA\tG\tA\tG\t0.1\t0.2\textra\n"))
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output
+
+
+def test_check_annot_comment_only_file_is_an_error(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.txt"
+    annot.write_text("# Minimum LINKDATAGEN revision: 788\n# nothing else\n")
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "Traceback" not in output
+
+
+def test_check_annot_notes_markers_without_alt(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(ANNOT_V2.replace("A\tG\tA\tG\t0.1", "A\t\tA\tG\t0.1"))
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 0, output
+    assert "REF on every marker, for --vcf" in output
+    assert "Note: 1 markers have no ALT allele" in output
+
+
+def test_check_annot_array_without_populations_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\t\t\tA\tG\t0.1\n",
+            populations="",
+            columns="#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\n",
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "no population frequencies" in output
+
+
+def test_check_annot_array_bottom_strand_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        v2_text(
+            "1\t100\trs1\trs1\t\t\tA\tG\t0.1\t0.2\tB\n",
+            columns="#chrom\tpos\tid\trsid\tref\talt\tallele_a\tallele_b\tcm\tCEU\ttopbot\n",
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "topbot" in output
+
+
+def test_check_annot_vcf_annotation_without_usable_chromosome_stops(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(v2_text("Y\t100\trs1\trs1\tA\tG\tA\tG\t0.1\t0.2\n"))
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "no annotation markers left" in output
+
+
+def test_check_annot_vcf_annotation_with_decreasing_map_stops(tmp_path: Path) -> None:
+    # Arrange
+    annot = tmp_path / "a.tsv"
+    annot.write_text(
+        ANNOT_V2.replace("A\tC\tA\tC\t0.3", "A\tC\tA\tC\t0.3").replace(
+            "1\t200\trs2\trs2\tC\tT\tC\tT\t0.2", "1\t200\trs2\trs2\tC\tT\tC\tT\t0.05"
+        )
+    )
+
+    # Act
+    code, output = run_check("annot", str(annot))
+
+    # Assert
+    assert code == 2
+    assert "smaller genetic position" in output
+
+
+def test_first_sample_keeps_only_the_first_name() -> None:
+    # Arrange
+    from pylinkdatagen.check.pipeline import FirstSample
+
+    wanted = FirstSample()
+
+    # Act
+    results = ["a" in wanted, "b" in wanted, "a" in wanted]
+
+    # Assert
+    assert results == [True, False, True]
+    assert list(wanted) == ["a"]
+
+
+def test_check_finalreport_keeps_calls_of_one_sample(tmp_path: Path) -> None:
+    # Arrange
+    report = tmp_path / "x_FinalReport.txt"
+    report.write_text(
+        "[Header]\nNum SNPs\t2\n[Data]\n"
+        "SNP Name\tSample ID\tAllele1 - Top\tAllele2 - Top\n"
+        "rs1\ts1\tA\tA\nrs1\ts2\tA\tG\n"
+    )
+
+    # Act
+    code, output = run_check("geno", "--finalreport", str(report))
+
+    # Assert
+    assert code == 0, output
+    assert "2 samples" in output

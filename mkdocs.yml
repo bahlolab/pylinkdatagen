@@ -17,10 +17,6 @@ markdown_extensions:
   - pymdownx.superfences
 hooks:
   - hooks/cli_docs.py
-# The version switcher; the release workflow publishes each version with mike.
-extra:
-  version:
-    provider: mike
 nav:
   - pylinkdatagen: index.md
   - Tutorial: tutorial.md

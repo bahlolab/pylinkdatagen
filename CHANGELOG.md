@@ -7,7 +7,8 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 ### Added
 
 - `linkdatagen run --prog morgan` writes the input files of MORGAN's `lm_markers` program to `morgan/`: a parameter, pedigree and marker file for each chromosome, `input.seeds` and `runmorgan.sh`, in the format of r997. `--morgan-penetrances`, `--morgan-disease-freqs`, `--morgan-iterations` and `--morgan-burn-in` set the analysis values, which default to r997's. Allele frequencies print with four decimals instead of two (#237).
-- The documentation is a website at https://bahlolab.github.io/pylinkdatagen/ with one copy for each release and a version switcher. Each published release adds its copy, and the newest release is the default (#230).
+- The documentation is a website at https://bahlolab.github.io/pylinkdatagen/. It shows the docs of the release that was published last (#230, #233).
+- Each release is uploaded to PyPI after a person publishes it, so `uv tool install pylinkdatagen` installs the released version (#234).
 - `linkdatagen annot fetch NAME` downloads a release annotation from the GitHub release of the installed version, checks its SHA-256 against the `.sha256` file and keeps it in the cache. `--release` picks another release, and `--list` prints the names (#227).
 - `linkdatagen run --sex-specific-map` writes the MERLIN `.map` files with female and male positions from the `cm_female` and `cm_male` columns of a version-2 annotation, beside the sex-averaged `cm`. Without the option the maps are as before (#221).
 - `linkdatagen run` has `--random-snp`, which chooses a random marker in each bin instead of the most heterozygous one, and `--seed`, which sets the seed of that choice (default 12345, as in r997). The random numbers are those of Perl's `rand`. The choice can differ from r997 in the last bin of a chromosome and in the bins after it, because the port bins the last marker of a chromosome with the others (#223).

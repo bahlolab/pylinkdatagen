@@ -45,7 +45,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # No shared cache, so every run installs only what the lock names.
+      # No shared cache, so no run reads packages that another run saved.
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false

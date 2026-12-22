@@ -146,6 +146,47 @@ The linkage disequilibrium that remains is small in every population. The median
 
 The admixed American samples (AMR and MXL) and the Finnish samples have the most linkage disequilibrium. For a family from an admixed or founder population, use `--min-dist 0.3`. It lowers the share to 2.4% in AMR and 2.5% in FIN, and keeps about 9,600 of the 11,850 markers. The markers selected for MXL keep more: 7.0% in the 64 MXL samples and 2.9% in the AMR samples. In the European populations the longest runs of pairs above 0.1 are in two places. One is 8p23.1 (chromosome 8, 8.3 to 12.0 Mb), where a common inversion lies. The other is near the lactase gene (chromosome 2, 134.4 to 136.7 Mb).
 
+## Mutation testing
+
+Mutation testing checks that the tests notice a change in the code. `mutmut` makes many copies of one module, each with a small change such as `<` for `<=` or a different constant, and runs the tests against each copy. A mutant that makes a test fail is killed. A mutant that no test notices survives. It either points at a missing test or is equivalent, which means that the change cannot alter any result. Mutation testing does not run in CI.
+
+Run it one module at a time, with the tests that cover that module, in one process. Set two keys under `[tool.mutmut]` in `pyproject.toml` to the module and its test files, and delete the cache of the previous module:
+
+```sh
+# in pyproject.toml, for example:
+#   only_mutate = ["src/pylinkdatagen/selection.py"]
+#   pytest_add_cli_args_test_selection = ["tests/test_selection.py"]
+rm -rf .mutmut
+uv run mutmut run --max-children 1
+uv run mutmut results                                              # the survivors
+uv run mutmut show pylinkdatagen.selection.x_bin_walk__mutmut_14   # the change of one mutant
+```
+
+The configuration runs the tests without the `oracle` and `docs` marks and starts a fresh process for each mutant (`process_isolation = "spawn"`), because polars is not safe after a fork. The working folder `.mutmut/` is ignored by git. The files `tests/test_*_mutants.py`, and the blocks marked as added for mutmut in `tests/test_selection.py` and `tests/test_writers.py`, hold the tests that kill survivors. A test that checks the `stacklevel` of a warning cannot work under mutmut, because mutmut wraps each function in a call of its own.
+
+The score is the share of mutants that were killed or timed out. A function that no selected test reaches counts as survived. The scores of 22 December 2026 are below. Each module took 1 to 6 minutes, except `vcf.py` with about 38 minutes.
+
+| Module | Mutants | Killed | Survived | Score |
+| --- | --- | --- | --- | --- |
+| `selection.py` | 300 | 297 | 3 | 99.0% |
+| `qc.py` | 1,041 | 1,002 | 39 | 96.3% |
+| `writers/common.py` | 204 | 204 | 0 | 100% |
+| `relatedness.py` | 695 | 635 | 60 | 91.4% |
+| `population_fit.py` | 472 | 448 | 24 | 94.9% |
+| `writers/merlin.py` | 849 | 821 | 28 | 96.7% |
+| `io/genotypes/vcf.py` | 1,759 | 1,498 | 261 | 85.2% |
+
+The survivors are equivalent, or judged equivalent, for these reasons.
+
+- A change to `np.errstate`, which only decides whether numpy prints a warning, or to the `stacklevel` of a warning, which only decides the file named in it.
+- A change of a `dtype` argument to its default, where numpy picks the same type, and a change of `strict=True` in `zip` to its default, where both sides always have the same length.
+- `selection.py`: `maintain_order` in `marker_order` and the `dtype` of `int_range` in `sort_markers`, because the sort keys are unique and the default type is `Int64`.
+- `qc.py`: `<=` for `<` at the male limit and `>=` for `>` at the female limit in `infer_sex`, because a later line sets a ratio on a limit to ambiguous. Also `> 1` for `> 0` in `trio_errors` where the other factors decide first, and a division for a product where the factor is never 0.
+- `writers/merlin.py`: capital letters in the file extensions of `remove_stale_files`, because a case-insensitive file system, such as the default one of macOS, removes the same file.
+- `relatedness.py`: changes of the constants in `generation_order` that give the same order, and the `kind` of stable sorts.
+
+In `io/genotypes/vcf.py` the 261 survivors have not been reviewed one by one. Most are in the texts of error messages (`ref_mismatch_message`, `require_reference_alleles`, `check_ref_mismatch`) and in `warn_if_index_older`. 25 are in functions that the unit tests do not reach (`peek_vcfs` and `is_stream`), which only the tests of the command line run.
+
 ## Running the tests
 
 ```sh

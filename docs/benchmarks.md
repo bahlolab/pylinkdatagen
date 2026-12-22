@@ -72,7 +72,7 @@ uv run scripts/benchmark.py prepare --suite vcf \
 uv run scripts/benchmark.py run --suite vcf --repeat 1 --out bench-vcf-test
 ```
 
-With these two regions the VCFs hold 280 markers for each person. This test mode still downloads the hs37d5 reference (0.9 GB) and the release annotation (0.7 GB). On one M4 Mac with a slow connection (about 0.5 MB/s) the preparation took 26 minutes, most of it the downloads, and the folder `benchmark` of the cache held 0.97 GB afterwards. The suite then took 1.5 minutes in total, with `--repeat 1`: 34 s for r997 (peak 577 MiB) and 10 s for `linkdatagen` (peak 5.9 GiB). These are numbers of the test mode; they say nothing of the full suite.
+With these two regions the VCFs hold 280 markers for each person. This test mode still downloads the hs37d5 reference (0.9 GB) and the release annotation (0.7 GB). The report names the case `ceu_trio_test_regions`, and its times say nothing of the full suite.
 
 Each person's slice of the two chromosomes is about 15 GB, so the preparation needs about 20 GB of free disk space at its peak, a stable network connection, and a long time (hours; the time depends on the network). The BAM files have no checksum in the script. The SHA-256 of each VCF is written to `prepared.json` and printed in the report as an input checksum, so two people can check that they made the same calls.
 

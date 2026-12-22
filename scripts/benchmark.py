@@ -875,10 +875,13 @@ def vcf_suite() -> list[Case]:
         sys.exit(
             f"missing {manifest}; run `uv run scripts/benchmark.py prepare --suite vcf`"
         )
-    annotation = Path(json.loads(manifest.read_text())["annotation"])
+    prepared = json.loads(manifest.read_text())
+    annotation = Path(prepared["annotation"])
+    # A test-mode input gets its own name, so its report cannot pass for the full suite.
+    name = "ceu_trio_test_regions" if prepared.get("test_regions") else "ceu_trio_22_X"
     return [
         Case(
-            "ceu_trio_22_X",
+            name,
             ORACLE / "pedigrees" / "ceu_trio.ped",
             prep / "ceu_trio.ws",
             "",

@@ -500,6 +500,22 @@ def test_vcf_suite_returns_one_case_from_the_prepared_folder(
     assert cases[0].source_annot == tmp_path / "annotation.tsv.gz"
 
 
+def test_vcf_suite_names_a_test_mode_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    manifest = fake_prepared(tmp_path) / bench.VCF_MANIFEST
+    prepared = json.loads(manifest.read_text())
+    manifest.write_text(json.dumps({**prepared, "test_regions": [["22", 1, 2]]}))
+
+    # Act
+    cases = bench.vcf_suite()
+
+    # Assert
+    assert [c.name for c in cases] == ["ceu_trio_test_regions"]
+
+
 def test_port_vcf_argv_gives_one_vcf_option_for_each_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

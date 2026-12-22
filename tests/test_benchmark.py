@@ -1617,47 +1617,6 @@ def test_run_in_container_with_apptainer_counts_a_kill_after_the_limit_as_a_stop
     assert not unlimited.stopped
 
 
-def test_run_command_writes_results_json_after_each_case(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    template = results_fixture()["cases"][0]
-    cases = [bench.Case(n, tmp_path, tmp_path, "", tmp_path, tmp_path) for n in "ab"]
-    seen_before: list[list[str]] = []
-    seen_inputs: list[object] = []
-
-    def fake_case(case: bench.Case, *args: object) -> dict:
-        written = tmp_path / "out" / "results.json"
-        before = json.loads(written.read_text()) if written.exists() else {"cases": []}
-        seen_before.append([c["name"] for c in before["cases"]])
-        seen_inputs.append(before.get("inputs"))
-        return {**template, "name": case.name}
-
-    monkeypatch.setattr(bench, "find_engine", lambda: "podman")
-    monkeypatch.setattr(bench, "container_record", lambda *a: {})
-    monkeypatch.setattr(bench, "host_record", lambda out: {})
-    monkeypatch.setattr(bench, "time_container_start", lambda *a: [0.1])
-    monkeypatch.setitem(bench.SUITES, "small", lambda: cases)
-    monkeypatch.setattr(bench, "run_case", fake_case)
-    monkeypatch.setattr(bench, "input_checksums", lambda c, w: {})
-    monkeypatch.setattr(bench, "render_report", lambda r: "report\n")
-    args = argparse.Namespace(
-        out=str(tmp_path / "out"), suite="small", repeat=1, memory=None, r997_limit=None
-    )
-
-    # Act
-    code = bench.run_command(args)
-
-    # Assert
-    assert seen_before == [[], ["a"]]
-    assert seen_inputs == [None, {}]
-    assert code == 0
-    assert [
-        c["name"]
-        for c in json.loads((tmp_path / "out" / "results.json").read_text())["cases"]
-    ] == ["a", "b"]
-
-
 def test_finished_cut_keeps_the_cut_of_an_older_finished_annot_folder(
     tmp_path: Path,
 ) -> None:

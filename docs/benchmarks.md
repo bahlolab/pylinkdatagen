@@ -18,7 +18,7 @@ uv run scripts/benchmark.py run --suite small --out bench-small
 uv run scripts/benchmark.py report bench-small
 ```
 
-`run` writes `results.json` and `report.md` to the output folder, together with the folders of every run. `run` writes `results.json` again after each case, so a job that ends early keeps the cases that finished. `report` writes `report.md` again from `results.json`. The command exits with status 1 if a run failed or an output differs in a way that is not a known difference.
+`run` writes `results.json` and `report.md` to the output folder, together with the folders of every run. `report` writes `report.md` again from `results.json`. The command exits with status 1 if a run failed or an output differs in a way that is not a known difference.
 
 | Option | Meaning |
 | --- | --- |

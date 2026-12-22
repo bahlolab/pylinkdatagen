@@ -5,7 +5,7 @@
 ## What you need
 
 - A checkout of the repository and [uv](https://docs.astral.sh/uv/).
-- podman or apptainer. r997 runs inside the oracle container. `scripts/oracle.py` builds the image with podman, and the benchmark runs it with podman when podman is on the `PATH`, else with apptainer (see [Apptainer](#apptainer)).
+- podman or apptainer. r997 runs inside the oracle container. `scripts/oracle.py` builds the image with podman, and the benchmark runs it with apptainer when `PYLINKDATAGEN_ORACLE_SIF` is set, else with podman (see [Apptainer](#apptainer)).
 - The oracle image. Build it once with `uv run scripts/oracle.py build`. The image must be built for the CPU of your machine. If it is built for another CPU, the run stops, because r997 then runs under emulation and its times are too long.
 - The public test data. Fetch them once with `uv run scripts/fetch_data.py`. They go to `$PYLINKDATAGEN_CACHE` (default `~/.cache/pylinkdatagen`).
 
@@ -110,7 +110,7 @@ The preparation reads all of the three BAM files, window by window, so it needs 
 
 ## Apptainer
 
-When podman is not on the `PATH`, the benchmark runs r997 with apptainer, from the file that `PYLINKDATAGEN_ORACLE_SIF` names. To make the file, build the oracle image with podman on a machine of the same CPU type, write it to an archive with `podman save -o oracle.tar pylinkdatagen-oracle`, and convert the archive with `apptainer build oracle.sif docker-archive://oracle.tar`.
+When `PYLINKDATAGEN_ORACLE_SIF` is set, the benchmark runs r997 with apptainer, from the file that the variable names, even if podman is on the `PATH`. To make the file, build the oracle image with podman on a machine of the same CPU type, write it to an archive with `podman save -o oracle.tar pylinkdatagen-oracle`, and convert the archive with `apptainer build oracle.sif docker-archive://oracle.tar`.
 
 Apptainer runs the container as a normal child process, without a virtual machine. So the benchmark measures each r997 step from outside the container, as it measures `linkdatagen`, and the r997 numbers include the start of the container. The report says so. The container record gives the version of apptainer, the path and SHA-256 of the sif file and the CPU architecture that `uname -m` gives inside the container. The run stops if that architecture is not the one of the host. `--memory` needs podman.
 

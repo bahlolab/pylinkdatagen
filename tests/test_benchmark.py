@@ -1193,7 +1193,7 @@ def test_genome_suite_without_test_regions_covers_1_to_22_and_x(
     assert case.regions == bench.GENOME_SUITE.contigs
 
 
-def test_find_engine_takes_podman_then_apptainer_with_a_sif(
+def test_find_engine_takes_apptainer_when_a_sif_is_named_else_podman(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
@@ -1202,14 +1202,18 @@ def test_find_engine_takes_podman_then_apptainer_with_a_sif(
     monkeypatch.setenv(bench.SIF_ENV, "/images/oracle.sif")
 
     # Act
-    first = bench.find_engine()
-    on_path.discard("podman")
-    second = bench.find_engine()
+    with_sif = bench.find_engine()
     monkeypatch.delenv(bench.SIF_ENV)
+    without_sif = bench.find_engine()
+    on_path.discard("podman")
 
     # Assert
-    assert (first, second) == ("podman", "apptainer")
+    assert (with_sif, without_sif) == ("apptainer", "podman")
     with pytest.raises(SystemExit, match="PYLINKDATAGEN_ORACLE_SIF"):
+        bench.find_engine()
+    monkeypatch.setenv(bench.SIF_ENV, "/images/oracle.sif")
+    on_path.discard("apptainer")
+    with pytest.raises(SystemExit, match="apptainer is not on the PATH"):
         bench.find_engine()
 
 

@@ -11,8 +11,9 @@
 #   OUT                       work and results folder (required)
 #   SRC                       the pylinkdatagen checkout (required)
 #   PYLINKDATAGEN_CACHE       cache of the prepared inputs (default $OUT/cache)
-#   PYLINKDATAGEN_ORACLE_SIF  apptainer image of the oracle, needed when podman is not
-#                             on the PATH (docs/benchmarks.md says how to make it)
+#   PYLINKDATAGEN_ORACLE_SIF  apptainer image of the oracle; when it is set, r997 runs
+#                             with apptainer, else with podman (docs/benchmarks.md says
+#                             how to make the image)
 #   SUITE                     suite to prepare and run (default genome)
 #   MODE                      prepare, run or all (default all)
 #   JOBS                      BAM windows read at a time (default the CPUs of the job)

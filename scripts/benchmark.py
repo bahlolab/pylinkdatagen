@@ -469,14 +469,16 @@ SIF_ENV = "PYLINKDATAGEN_ORACLE_SIF"
 
 
 def find_engine() -> str:
-    """The container engine: podman if it is on the PATH, else apptainer with a sif file."""
+    """The container engine: apptainer when a sif file is named, else podman."""
+    if os.environ.get(SIF_ENV):
+        if shutil.which("apptainer"):
+            return "apptainer"
+        sys.exit(f"{SIF_ENV} is set, but apptainer is not on the PATH")
     if shutil.which("podman"):
         return "podman"
-    if shutil.which("apptainer") and os.environ.get(SIF_ENV):
-        return "apptainer"
     sys.exit(
-        f"neither podman nor apptainer is on the PATH, or apptainer is and {SIF_ENV} is "
-        "not set; r997 runs in the oracle container (see docs/benchmarks.md)"
+        f"podman is not on the PATH and {SIF_ENV} is not set; r997 runs in the "
+        "oracle container (see docs/benchmarks.md)"
     )
 
 

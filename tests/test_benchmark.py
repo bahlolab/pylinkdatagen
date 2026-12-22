@@ -1,6 +1,7 @@
 """Tests of the measurement, comparison and report helpers of scripts/benchmark.py."""
 
 import argparse
+import gzip
 import importlib.util
 import json
 import shutil
@@ -278,6 +279,7 @@ def results_fixture() -> dict:
             "engine_version": "podman version 5",
             "image": "img",
             "image_id": "id",
+            "image_arch": "arm64",
             "image_digest": "sha256:dd",
             "memory_limit": "none",
         },
@@ -390,3 +392,701 @@ def test_repeat_below_one_is_refused(text: str) -> None:
     # Act and Assert
     with pytest.raises(argparse.ArgumentTypeError, match="at least 1"):
         call()
+
+
+# --- vcf suite --------------------------------------------------------------------
+
+
+def fake_prepared(root: Path) -> Path:
+    """A prepared folder of the vcf suite with tiny files."""
+    prep = root / "benchmark" / "vcf"
+    for sub in ("annot/reader", "vcf", "fields"):
+        (prep / sub).mkdir(parents=True)
+    (prep / "annot" / "annotHapMap2U.txt").write_text("u\n")
+    (prep / "annot" / "reader" / "annotHapMap2U.txt").write_text("r\n")
+    (prep / "ceu_trio.ws").write_text("1 2 3\n")
+    for sample in bench.HG19_SAMPLES:
+        with gzip.open(prep / "vcf" / f"{sample}.vcf.gz", "wt") as handle:
+            handle.write(f"##fileformat=VCFv4.2\n#CHROM\t{sample}\n")
+    annotation = prep / "annot" / bench.CUT_ANNOT
+    annotation.write_text("a\n")
+    manifest = {
+        "annotation": str(annotation),
+        "annotation_sha256": "cut",
+        "release_annotation": "release.tsv.gz",
+        "release_annotation_sha256": "release",
+        "vcf_sha256": {s: f"records-{s}" for s in bench.HG19_SAMPLES},
+    }
+    (prep / bench.VCF_MANIFEST).write_text(json.dumps(manifest))
+    return prep
+
+
+def test_windows_cover_a_contig_once_with_a_short_last_window() -> None:
+    # Arrange
+    length = 12
+
+    # Act
+    found = bench.windows(length, step=5)
+
+    # Assert
+    assert found == [(1, 5), (6, 10), (11, 12)]
+
+
+def test_combine_measures_adds_times_and_takes_the_largest_memory() -> None:
+    # Arrange
+    steps = [bench.Measure(1.0, 0.5, 100), bench.Measure(2.0, 1.5, 300, ok=False)]
+
+    # Act
+    combined = bench.combine_measures(steps)
+
+    # Assert
+    assert combined == bench.Measure(3.0, 2.0, 300, ok=False)
+
+
+def test_check_mq_dp_stops_when_no_record_has_mq_or_dp() -> None:
+    # Arrange
+    good, bad = ["60\t12", "40\t8"], [".\t12", ".\t8"]
+
+    # Act
+    bench.check_mq_dp(good)
+
+    # Assert
+    with pytest.raises(SystemExit, match="INFO/MQ"):
+        bench.check_mq_dp(bad)
+    with pytest.raises(SystemExit, match="INFO/MQ"):
+        bench.check_mq_dp([])
+
+
+def test_check_bam_header_accepts_hs37d5_and_refuses_other_references() -> None:
+    # Arrange
+    lengths = {"22": 100, "X": 200}
+    header = "@SQ\tSN:22\tLN:100\n@SQ\tSN:X\tLN:200\n@SQ\tSN:hs37d5\tLN:5\n"
+
+    # Act
+    bench.check_bam_header(header, lengths)
+
+    # Assert
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("hs37d5", "other"), lengths)
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("LN:200", "LN:201"), lengths)
+    with pytest.raises(SystemExit):
+        bench.check_bam_header(header.replace("SN:22", "SN:chr22"), lengths)
+
+
+def test_require_tools_names_the_missing_program() -> None:
+    # Arrange, Act, Assert
+    with pytest.raises(SystemExit, match="no-such-program-xyz"):
+        bench.require_tools(["no-such-program-xyz"])
+
+
+def test_vcf_suite_asks_for_the_preparation_when_it_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="prepare --suite vcf"):
+        bench.vcf_suite()
+
+
+def test_vcf_suite_returns_one_case_from_the_prepared_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = fake_prepared(tmp_path)
+
+    # Act
+    cases = bench.vcf_suite()
+
+    # Assert
+    assert [c.name for c in cases] == ["ceu_trio_22_X"]
+    assert cases[0].prep == prep
+    assert cases[0].calls == prep / "vcf"
+    assert cases[0].source_annot == prep / "annot" / bench.CUT_ANNOT
+
+
+def test_vcf_suite_names_a_test_mode_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    manifest = fake_prepared(tmp_path) / bench.VCF_MANIFEST
+    prepared = json.loads(manifest.read_text())
+    manifest.write_text(json.dumps({**prepared, "test_regions": [["22", 1, 2]]}))
+
+    # Act
+    cases = bench.vcf_suite()
+
+    # Assert
+    assert [c.name for c in cases] == ["ceu_trio_test_regions"]
+
+
+def test_port_vcf_argv_gives_one_vcf_option_for_each_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    fake_prepared(tmp_path)
+    case = bench.vcf_suite()[0]
+
+    # Act
+    argv = bench.port_vcf_argv(case, tmp_path / "out")
+
+    # Assert
+    assert argv.count("--vcf") == 3
+    assert argv[argv.index("--regions") + 1] == "22,X"
+    assert [a for a in argv if a.endswith("NA12878.vcf.gz")]
+
+
+def test_r997_vcf_scripts_run_the_reader_then_the_linkage_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    fake_prepared(tmp_path)
+    case = bench.vcf_suite()[0]
+
+    # Act
+    reader = bench.r997_vcf_reader_script(case, "r997")
+    linkage = bench.r997_vcf_linkage_script(case, "r997")
+
+    # Assert
+    assert "/opt/ldg/r997/vcf2linkdatagen.pl" in reader
+    assert "-vc ug" in reader
+    assert "/opt/ldg/r997/linkdatagen.pl" in linkage
+    assert "-data m" in linkage
+    assert "-callFile calls.brlmm" in linkage
+
+
+def test_prepare_vcf_case_writes_plain_text_vcfs_and_the_id_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    fake_prepared(tmp_path / "cache")
+    case = bench.vcf_suite()[0]
+
+    # Act
+    bench.prepare_vcf_case(case, tmp_path / "work")
+
+    # Assert
+    setup = tmp_path / "work" / "setup" / "ceu_trio_22_X"
+    assert (setup / "vcf" / "NA12891.vcf").read_text().startswith("##fileformat")
+    assert (setup / "ids.txt").read_text().splitlines() == [
+        f"/work/vcf/{s}.vcf" for s in bench.HG19_SAMPLES
+    ]
+    assert (setup / "annot" / "reader" / "annotHapMap2U.txt").is_file()
+
+
+def test_input_checksums_read_the_vcf_digests_from_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PATH", "")
+    fake_prepared(tmp_path / "cache")
+    case = bench.vcf_suite()[0]
+
+    # Act
+    sums = bench.input_checksums([case], tmp_path / "work")
+
+    # Assert
+    assert sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891"
+    assert sums["release.tsv.gz (release file, before the cut)"] == "release"
+    assert bench.CUT_ANNOT in sums
+
+
+def test_count_output_lines_counts_each_kind_of_line() -> None:
+    # Arrange
+    report = (
+        "same: a\nsame after normalising: b (x)\nknown divergence: c (d)\n"
+        "    < indented line\nDIFF: e (3 lines)\nDIFF: f (1 lines)\nr997 only: g\n"
+    )
+
+    # Act
+    counts = bench.count_output_lines(report)
+
+    # Assert
+    assert counts == {
+        "same after normalising": 1,
+        "same": 1,
+        "known divergence": 1,
+        "DIFF": 2,
+        "r997 only": 1,
+    }
+
+
+def test_render_report_describes_the_output_comparison_of_a_vcf_case() -> None:
+    # Arrange
+    results = results_fixture()
+    results["suite"] = "vcf"
+    results["cases"][0]["comparison"] = {
+        "kind": "vcf",
+        "status": "exempt",
+        "unexpected": [],
+        "readers_ok": True,
+        "output_lines": {
+            "same": 20,
+            "same after normalising": 30,
+            "known divergence": 2,
+            "DIFF": 21,
+            "r997 only": 1,
+        },
+        "report_folder": "reports/famA",
+    }
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert "readers agree; outputs: 20 same, 30 same after normalising" in text
+    assert "21 DIFF" in text
+    assert "`reports/famA`" in text
+    assert "Entry 50" not in text
+
+
+def test_parse_test_region_reads_a_region_and_refuses_other_text() -> None:
+    # Arrange, Act
+    region = bench.parse_test_region("X:20000000-20050000")
+
+    # Assert
+    assert region == ("X", 20000000, 20050000)
+    for bad in ("1:5-10", "22:10-5", "22"):
+        with pytest.raises(bench.argparse.ArgumentTypeError):
+            bench.parse_test_region(bad)
+
+
+def test_read_windows_limits_the_read_to_the_test_regions() -> None:
+    # Arrange
+    limit = [("22", 1000, 1011), ("X", 50, 60)]
+
+    # Act
+    on_22 = bench.read_windows("22", 10**8, limit)
+    whole = bench.read_windows("22", 12, None)
+
+    # Assert
+    assert on_22 == [(1000, 1011)]
+    assert bench.read_windows("X", 10**8, limit) == [(50, 60)]
+    assert whole == [(1, 12)]
+
+
+def test_keep_targets_in_keeps_only_sites_inside_the_regions(tmp_path: Path) -> None:
+    # Arrange
+    path = tmp_path / "targets.tsv"
+    path.write_text("22\t5\n22\t15\nX\t7\nX\t30\n")
+
+    # Act
+    kept = bench.keep_targets_in(path, [("22", 10, 20), ("X", 1, 10)])
+
+    # Assert
+    assert kept == 2
+    assert path.read_text() == "22\t15\nX\t7\n"
+
+
+def test_container_argv_leaves_out_the_data_mount_when_there_is_no_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+
+    # Act
+    without = bench.container_argv("podman", None, tmp_path, "true")
+    (tmp_path / "data").mkdir()
+    with_data = bench.container_argv("podman", None, tmp_path, "true")
+
+    # Assert
+    assert not any(a.endswith(":/data:ro") for a in without)
+    assert any(a.endswith(":/data:ro") for a in with_data)
+
+
+def window_fakes(monkeypatch: pytest.MonkeyPatch, sites: int) -> list[str]:
+    """Replace the programs that call_window runs; return the order of the steps."""
+    steps: list[str] = []
+
+    def fake_targets(
+        targets: Path, region: str, bounds: tuple[int, int], dest: Path
+    ) -> int:
+        dest.write_text("22\t5\n" * sites)
+        steps.append("targets")
+        return sites
+
+    def fake_fetch(
+        bam: str, index: Path, region: str, bounds: tuple[int, int], dest: Path
+    ) -> None:
+        dest.write_text("bam")
+        steps.append("fetch")
+
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        Path(f"{argv[-1]}.bai").write_text("bai")
+        steps.append("index")
+
+    def fake_call(ref: Path, targets: Path, bam: Path, dest: Path) -> None:
+        assert bam.is_file()
+        dest.write_text("vcf")
+        steps.append("call")
+
+    monkeypatch.setattr(bench, "window_targets", fake_targets)
+    monkeypatch.setattr(bench, "fetch_window", fake_fetch)
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "call_bam", fake_call)
+    return steps
+
+
+def test_call_window_calls_a_window_and_deletes_its_bam(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=2)
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert steps == ["targets", "fetch", "index", "call"]
+    assert done == tmp_path / "22_000000001.vcf"
+    assert done.read_text() == "vcf"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["22_000000001.vcf"]
+
+
+def test_call_window_makes_no_read_for_a_window_without_target_sites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=0)
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert done is None
+    assert steps == ["targets"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_call_window_keeps_a_finished_window_vcf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=2)
+    (tmp_path / "22_000000001.vcf").write_text("finished")
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert steps == []
+    assert done is not None and done.read_text() == "finished"
+
+
+def test_read_windows_uses_the_window_size_it_is_given() -> None:
+    # Arrange
+    limit = [("22", 100, 139)]
+
+    # Act
+    found = bench.read_windows("22", 10**8, limit, step=20)
+
+    # Assert
+    assert found == [(100, 119), (120, 139)]
+
+
+@pytest.mark.skipif(not shutil.which("bcftools"), reason="bcftools is not installed")
+def test_vcf_records_sha256_ignores_the_header(tmp_path: Path) -> None:
+    # Arrange
+    body = "22\t5\t.\tA\tG\t.\t.\t.\tGT\t0/1\n"
+    head = "##fileformat=VCFv4.2\n##contig=<ID=22>\n"
+    cols = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+    one, two = tmp_path / "one.vcf", tmp_path / "two.vcf"
+    one.write_text(head + "##path=/a\n" + cols + body)
+    two.write_text(head + "##path=/b\n" + cols + body)
+
+    # Act
+    first, second = bench.vcf_records_sha256(one), bench.vcf_records_sha256(two)
+
+    # Assert
+    assert first == second
+
+
+def write_annotation(path: Path, rows: list[str]) -> None:
+    columns = "#chrom\tpos\tid\tref\talt\tallele_a\tallele_b\tcm\n"
+    header = "##linkdatagen_annotation=2\n##build=GRCh37\n"
+    with gzip.open(path, "wt") as handle:
+        handle.write(header + columns + "".join(rows))
+
+
+def test_cut_annotation_keeps_the_header_and_the_rows_of_the_contigs(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    rows = [
+        "1\t5\ta\tA\tG\tA\tG\t0.5\n",
+        "22\t6\tb\tA\tG\tA\tG\t0.60\n",
+        "X\t7\tc\tA\tG\tA\tG\t0.7\n",
+        "10\t8\td\tA\tG\tA\tG\t0.8\n",
+    ]
+    source, dest = tmp_path / "all.tsv.gz", tmp_path / "cut.tsv.gz"
+    write_annotation(source, rows)
+
+    # Act
+    kept = bench.cut_annotation(source, dest, ("22", "X"))
+
+    # Assert
+    with gzip.open(dest, "rt") as handle:
+        lines = handle.readlines()
+    assert kept == 2
+    assert (
+        lines[:3]
+        == ["##linkdatagen_annotation=2\n", "##build=GRCh37\n"]
+        + ["#chrom\tpos\tid\tref\talt\tallele_a\tallele_b\tcm\n"][:1]
+    )
+    assert lines[3:] == [rows[1], rows[2]]
+    assert not (tmp_path / "cut.tsv.gz.part").exists()
+
+
+def test_check_request_accepts_the_same_request_and_an_empty_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    request = {"test_regions": [("22", 1, 5)], "annotation_sha256": "a"}
+    bench.check_request(tmp_path, request)
+    (tmp_path / "vcf").mkdir()
+    (tmp_path / "vcf" / "NA12891.vcf.gz.tbi").write_text("x")
+    (tmp_path / bench.REQUEST).write_text(json.dumps(request))
+
+    # Act, Assert
+    bench.check_request(tmp_path, request)
+
+
+def test_check_request_stops_for_another_request_and_for_an_unmarked_folder(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    request = {"test_regions": None, "annotation_sha256": "a"}
+    (tmp_path / "vcf").mkdir()
+    (tmp_path / "vcf" / "NA12891.vcf.gz.tbi").write_text("x")
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="another preparation"):
+        bench.check_request(tmp_path, request)
+    (tmp_path / bench.REQUEST).write_text(
+        json.dumps({"test_regions": [["22", 1, 5]], "annotation_sha256": "a"})
+    )
+    with pytest.raises(SystemExit, match="PYLINKDATAGEN_CACHE"):
+        bench.check_request(tmp_path, request)
+
+
+def test_finish_sample_writes_the_index_after_the_fields_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    for sub in ("vcf", "fields", "annot"):
+        (tmp_path / sub).mkdir()
+    raw = tmp_path / "vcf" / "S.raw.vcf"
+    raw.write_text("raw")
+    steps: list[str] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        if argv[0] == "tabix":
+            steps.append("tabix")
+            assert (tmp_path / "fields" / "S.tsv.gz").is_file()
+            assert (tmp_path / "vcf" / "S.vcf.gz").is_file()
+        elif argv[:2] == ["bcftools", "annotate"]:
+            Path(argv[argv.index("-o") + 1]).write_text("vcf")
+        text = kwargs.get("text", False)
+        out = "60\t5\n" if text else b"60\t5\n"
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+
+    # Act
+    bench.finish_sample("S", tmp_path, raw)
+
+    # Assert
+    assert steps == ["tabix"]
+    assert not any(p.name.endswith(".part") for p in tmp_path.rglob("*"))
+
+
+def test_prepare_targets_skips_a_finished_annot_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    (tmp_path / "annot").mkdir()
+    monkeypatch.setattr(
+        bench.subprocess, "run", lambda *a, **k: pytest.fail("ran a program")
+    )
+
+    # Act
+    bench.prepare_targets(tmp_path, tmp_path / "release.tsv.gz")
+
+    # Assert
+    assert (tmp_path / "annot").is_dir()
+
+
+def test_prepare_vcf_removes_the_old_manifest_and_writes_the_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path))
+    prep = bench.vcf_prep_dir()
+    prep.mkdir(parents=True)
+    (prep / bench.VCF_MANIFEST).write_text("{}")
+    release = tmp_path / "release.tsv.gz"
+    release.write_text("r")
+    request = {"test_regions": None, "annotation_sha256": bench.sha256_file(release)}
+    (prep / bench.REQUEST).write_text(json.dumps(request))
+    seen: list[bool] = []
+
+    def fake_targets(prep: Path, annotation: Path, limit: object = None) -> None:
+        seen.append((prep / bench.VCF_MANIFEST).exists())
+        (prep / "annot").mkdir()
+        (prep / "annot" / bench.CUT_ANNOT).write_text("cut")
+
+    def fake_finish(sample: str, prep: Path, raw: Path) -> None:
+        (prep / "vcf" / f"{sample}.done").write_text("")
+
+    monkeypatch.setattr(bench, "require_tools", lambda names: None)
+    monkeypatch.setattr(bench, "fetch_annotation", lambda release_tag: release)
+    monkeypatch.setattr(bench, "fetch_reference", lambda ref: None)
+    monkeypatch.setattr(bench, "prepare_targets", fake_targets)
+    monkeypatch.setattr(bench, "contig_lengths", lambda fai: {})
+    monkeypatch.setattr(bench, "call_windows", lambda *a, **k: prep / "raw")
+    monkeypatch.setattr(bench, "finish_sample", fake_finish)
+    monkeypatch.setattr(bench, "vcf_records_sha256", lambda vcf: "digest")
+    args = bench.argparse.Namespace(annot_release=None, test_region=None)
+
+    # Act
+    bench.prepare_vcf(args)
+
+    # Assert
+    assert seen == [False]
+    assert json.loads((prep / bench.REQUEST).read_text())["test_regions"] is None
+    manifest = json.loads((prep / bench.VCF_MANIFEST).read_text())
+    assert manifest["annotation"].endswith(bench.CUT_ANNOT)
+    assert manifest["release_annotation"] == "release.tsv.gz"
+
+
+def test_cut_annotation_gives_the_same_bytes_for_the_same_source(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    source = tmp_path / "all.tsv.gz"
+    write_annotation(source, ["22\t6\tb\tA\tG\tA\tG\t0.60\n"])
+
+    # Act
+    bench.cut_annotation(source, tmp_path / "one.tsv.gz", ("22",))
+    bench.time.sleep(1.1)
+    bench.cut_annotation(source, tmp_path / "two.tsv.gz", ("22",))
+
+    # Assert
+    assert (tmp_path / "one.tsv.gz").read_bytes() == (
+        tmp_path / "two.tsv.gz"
+    ).read_bytes()
+
+
+def test_sort_test_regions_orders_by_contig_then_start() -> None:
+    # Arrange
+    regions = [("X", 5, 9), ("22", 50, 60), ("22", 10, 20)]
+
+    # Act
+    ordered = bench.sort_test_regions(regions)
+
+    # Assert
+    assert ordered == [("22", 10, 20), ("22", 50, 60), ("X", 5, 9)]
+
+
+def test_sort_test_regions_stops_when_two_regions_on_one_contig_overlap() -> None:
+    # Arrange
+    regions = [("22", 10, 20), ("22", 20, 30)]
+
+    # Act, Assert
+    with pytest.raises(SystemExit, match="overlap"):
+        bench.sort_test_regions(regions)
+
+
+def test_render_report_says_when_the_comparison_steps_failed() -> None:
+    # Arrange
+    results = results_fixture()
+    results["cases"][0]["comparison"] = {
+        "kind": "vcf",
+        "status": "unexpected",
+        "unexpected": ["x"],
+        "readers_ok": False,
+        "outputs_ok": False,
+        "output_lines": dict.fromkeys(
+            ("same", "same after normalising", "known divergence", "DIFF", "r997 only"),
+            0,
+        ),
+        "report_folder": "reports/famA",
+    }
+
+    # Act
+    text = bench.render_report(results)
+
+    # Assert
+    assert "READER COMPARISON FAILED" in text
+    assert "OUTPUT COMPARISON FAILED" in text
+    assert "0 DIFF" not in text
+
+
+def test_an_image_for_another_cpu_stops_the_run() -> None:
+    # Act, Assert
+    with pytest.raises(
+        SystemExit, match="built for amd64 and the container engine runs on arm64"
+    ):
+        bench.check_image_arch("amd64", "arm64")
+
+
+def test_an_image_for_this_cpu_passes() -> None:
+    # Act
+    result = bench.check_image_arch("arm64", "arm64")
+
+    # Assert
+    assert result is None
+
+
+def test_differing_genotypes_counts_the_rows_of_that_class(tmp_path: Path) -> None:
+    # Arrange
+    readers = tmp_path / "readers.md"
+    readers.write_text(
+        "| sample | class | r997 | port | len |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        "| NA12878 | both, same genotype |  |  | 500 |\n"
+        "| NA12878 | both, different genotype |  |  | 3 |\n"
+        "| NA12891 | both, different genotype |  |  | 4 |\n"
+    )
+
+    # Act
+    count = bench.differing_genotypes(readers)
+
+    # Assert
+    assert count == 7
+
+
+def test_the_report_names_readers_that_differ() -> None:
+    # Arrange
+    comparison = {
+        "kind": "vcf",
+        "readers_ok": False,
+        "genotypes_differ": 7,
+        "outputs_ok": True,
+        "output_lines": {
+            "same": 1,
+            "same after normalising": 0,
+            "known divergence": 0,
+            "DIFF": 0,
+        },
+    }
+
+    # Act
+    text = bench.comparison_text(comparison)
+
+    # Assert
+    assert text.startswith("READERS DIFFER at 7 genotypes")

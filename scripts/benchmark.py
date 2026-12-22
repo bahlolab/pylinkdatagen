@@ -636,16 +636,19 @@ def parse_test_region(text: str) -> tuple[str, int, int]:
 
 
 def read_windows(
-    contig: str, length: int, limit: list[tuple[str, int, int]] | None
+    contig: str,
+    length: int,
+    limit: list[tuple[str, int, int]] | None,
+    step: int = WINDOW,
 ) -> list[tuple[int, int]]:
     """The windows to read on a contig: all of it, or only those of the test regions."""
     if limit is None:
-        return windows(length)
+        return windows(length, step)
     return [
         (a + start - 1, b + start - 1)
         for c, start, end in limit
         if c == contig
-        for a, b in windows(min(end, length) - start + 1)
+        for a, b in windows(min(end, length) - start + 1, step)
     ]
 
 
@@ -693,13 +696,13 @@ def fetch_window(
     dest: Path,
     tries: int = 5,
 ) -> None:
-    """Write the reads that start inside a window, trying again when the read fails."""
+    """Write every read that overlaps a window, trying again when the read fails."""
     start, end = bounds
     part = dest.with_name(dest.name + ".part")
     for attempt in range(1, tries + 1):
         read = subprocess.run(
-            ["samtools", "view", "-b", "-e", f"pos >= {start} && pos <= {end}",
-             "-o", str(part), "-X", bam, str(index), f"{region}:{start}-{end}"],
+            ["samtools", "view", "-b", "-o", str(part), "-X", bam, str(index),
+             f"{region}:{start}-{end}"],
             check=False,
         )  # fmt: skip
         check = subprocess.run(["samtools", "quickcheck", str(part)], check=False)
@@ -711,20 +714,92 @@ def fetch_window(
     sys.exit(f"window {region}:{start}-{end} failed {tries} times")
 
 
-def fetch_bam(
+def window_targets(
+    targets: Path, region: str, bounds: tuple[int, int], dest: Path
+) -> int:
+    """Write the target sites with start <= POS <= end to `dest`; return how many."""
+    start, end = bounds
+    found = subprocess.run(
+        ["tabix", str(targets), f"{region}:{start}-{end}"],
+        check=True, capture_output=True, text=True,
+    )  # fmt: skip
+    dest.write_text(found.stdout)
+    return len(found.stdout.splitlines())
+
+
+def call_bam(ref: Path, targets: Path, bam: Path, dest: Path) -> None:
+    """Call every target site of a BAM, as `hg19_trio_calls.sbatch` does.
+
+    `mpileup -I` skips indel calling, so no record carries INFO/INDEL. `call` has no `-v`,
+    so homozygous reference sites stay, and ploidy stays diploid on X, because r997 stops
+    on a one-allele GT.
+    """
+    mpileup = subprocess.Popen(
+        ["bcftools", "mpileup", "-f", str(ref), "-T", str(targets),
+         "-I", "-a", "FORMAT/DP", "-Ou", str(bam)],
+        stdout=subprocess.PIPE,
+    )  # fmt: skip
+    call = subprocess.run(
+        ["bcftools", "call", "-m", "-a", "GQ", "-Ov", "-o", str(dest)],
+        stdin=mpileup.stdout,
+        check=False,
+    )
+    if mpileup.wait() != 0 or call.returncode != 0:
+        sys.exit(f"bcftools mpileup or call failed for {bam.name}")
+
+
+def call_window(
+    bam_url: str,
+    index: Path,
+    prep: Path,
+    work: Path,
+    region: str,
+    bounds: tuple[int, int],
+) -> Path | None:
+    """Read one window, call its target sites, and delete the window BAM.
+
+    A window VCF that is finished stays on disk, so a run that stopped goes on where it
+    was. It is written under a temporary name and renamed when complete. A window with
+    no target site makes no read and no call, and the result is None.
+    """
+    name = f"{region}_{bounds[0]:09d}"
+    done = work / f"{name}.vcf"
+    if done.is_file():
+        return done
+    targets = work / f"{name}.targets.tsv"
+    count = window_targets(prep / "annot" / "targets.tsv.gz", region, bounds, targets)
+    if count == 0:
+        targets.unlink()
+        return None
+    window_bam = work / f"{name}.bam"
+    fetch_window(bam_url, index, region, bounds, window_bam)
+    subprocess.run(["samtools", "index", str(window_bam)], check=True)
+    part = work / f"{name}.vcf.part"
+    call_bam(prep / "ref" / "hs37d5.fa.gz", targets, window_bam, part)
+    part.rename(done)
+    for path in (window_bam, Path(f"{window_bam}.bai"), targets):
+        path.unlink()
+    return done
+
+
+def call_windows(
     sample: str,
     prep: Path,
     lengths: dict[str, int],
     jobs: int = 4,
     limit: list[tuple[str, int, int]] | None = None,
+    step: int = WINDOW,
 ) -> Path:
-    """Read chromosomes 22 and X of a public BAM in windows, and join them.
+    """Call chromosomes 22 and X of a public BAM window by window; return one raw VCF.
 
-    Windows already on disk are kept, so a run that stopped goes on where it was.
+    Each window of `step` bases is read, called and deleted on its own, so the disk
+    holds at most `jobs` window BAMs. Each target site is called in the one window that
+    holds it, from every read that overlaps it. The window VCFs are joined in contig
+    and position order and then deleted.
     """
     bam = f"{HG19_BAM_URL}/{sample}/high_coverage_alignment/{HG19_BAM_NAME.format(sample=sample)}"
-    parts = prep / "bam" / f"{sample}.parts"
-    parts.mkdir(parents=True, exist_ok=True)
+    work = prep / "bam" / f"{sample}.windows"
+    work.mkdir(parents=True, exist_ok=True)
     header = subprocess.run(
         ["samtools", "view", "-H", bam], check=True, capture_output=True, text=True
     ).stdout
@@ -732,49 +807,27 @@ def fetch_bam(
     index = prep / "bam" / f"{sample}.source.bai"
     download(f"{bam}.bai", index)
     todo = [
-        (c, w, parts / f"{c}_{w[0]:09d}.bam")
-        for c in HG19_REGIONS
-        for w in read_windows(c, lengths[c], limit)
+        (c, w) for c in HG19_REGIONS for w in read_windows(c, lengths[c], limit, step)
     ]
     with ThreadPoolExecutor(jobs) as pool:
-        list(
-            pool.map(
-                lambda t: t[2].is_file() or fetch_window(bam, index, t[0], t[1], t[2]),
-                todo,
-            )
+        found = list(
+            pool.map(lambda t: call_window(bam, index, prep, work, t[0], t[1]), todo)
         )
-    joined = prep / "bam" / f"{sample}.bam"
-    subprocess.run(
-        ["samtools", "cat", "-o", str(joined), *[str(t[2]) for t in todo]], check=True
-    )
-    subprocess.run(["samtools", "index", str(joined)], check=True)
-    subprocess.run(["samtools", "quickcheck", str(joined)], check=True)
-    return joined
-
-
-def call_sample(sample: str, prep: Path, bam: Path) -> None:
-    """Call every target site of a sample, as `hg19_trio_calls.sbatch` does.
-
-    `mpileup -I` skips indel calling, so no record carries INFO/INDEL. `call` has no `-v`,
-    so homozygous reference sites stay, and ploidy stays diploid on X, because r997 stops
-    on a one-allele GT. The result is one VCF with `chr` contigs, and a table of the
-    fields that `scripts/hg19_reader_compare.py` explains calls with.
-    """
+    parts = [str(f) for f in found if f is not None]
     raw = prep / "vcf" / f"{sample}.raw.vcf"
+    subprocess.run(["bcftools", "concat", "-Ov", "-o", str(raw), *parts], check=True)
+    shutil.rmtree(work)
+    index.unlink()
+    return raw
+
+
+def finish_sample(sample: str, prep: Path, raw: Path) -> None:
+    """Check, rename and index the joined calls, and write the table of fields.
+
+    The result is one VCF with `chr` contigs, and a table of the fields that
+    `scripts/hg19_reader_compare.py` explains calls with.
+    """
     final = prep / "vcf" / f"{sample}.vcf.gz"
-    ref = prep / "ref" / "hs37d5.fa.gz"
-    mpileup = subprocess.Popen(
-        ["bcftools", "mpileup", "-f", str(ref), "-T", str(prep / "annot" / "targets.tsv.gz"),
-         "-I", "-a", "FORMAT/DP", "-Ou", str(bam)],
-        stdout=subprocess.PIPE,
-    )  # fmt: skip
-    call = subprocess.run(
-        ["bcftools", "call", "-m", "-a", "GQ", "-Ov", "-o", str(raw)],
-        stdin=mpileup.stdout,
-        check=False,
-    )
-    if mpileup.wait() != 0 or call.returncode != 0:
-        sys.exit(f"bcftools mpileup or call failed for {sample}")
     query = subprocess.run(
         ["bcftools", "query", "-f", "%INFO/MQ\t[%DP]\n", str(raw)],
         check=True, capture_output=True, text=True,
@@ -835,6 +888,14 @@ def prepare_targets(
     (prep / "ceu_trio.ws").write_text("1 2 3\n")
 
 
+def vcf_records_sha256(vcf: Path) -> str:
+    """SHA-256 of the records of a VCF. The header holds paths and a date, so it is left out."""
+    records = subprocess.run(
+        ["bcftools", "view", "-H", str(vcf)], check=True, capture_output=True
+    ).stdout
+    return hashlib.sha256(records).hexdigest()
+
+
 def prepare_vcf(args: argparse.Namespace) -> None:
     """Make the inputs of the `vcf` suite in the cache. A finished sample is not redone."""
     require_tools(VCF_TOOLS)
@@ -849,18 +910,14 @@ def prepare_vcf(args: argparse.Namespace) -> None:
     for sample in HG19_SAMPLES:
         if (prep / "vcf" / f"{sample}.vcf.gz.tbi").is_file():
             continue
-        bam = fetch_bam(sample, prep, lengths, limit=limit)
-        call_sample(sample, prep, bam)
-        if not args.keep_bams:
-            shutil.rmtree(prep / "bam" / f"{sample}.parts", ignore_errors=True)
-            for path in (prep / "bam").glob(f"{sample}.*"):
-                path.unlink(missing_ok=True)
+        raw = call_windows(sample, prep, lengths, limit=limit)
+        finish_sample(sample, prep, raw)
     manifest = {
         "test_regions": args.test_region or None,
         "annotation": str(annotation),
         "annotation_sha256": sha256_file(annotation),
         "vcf_sha256": {
-            s: sha256_file(prep / "vcf" / f"{s}.vcf.gz") for s in HG19_SAMPLES
+            s: vcf_records_sha256(prep / "vcf" / f"{s}.vcf.gz") for s in HG19_SAMPLES
         },
     }
     (prep / VCF_MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n")
@@ -1254,16 +1311,23 @@ def input_checksums(cases: Iterable[Case], work: Path) -> dict[str, str]:
         }
         if case.prep is not None:
             paths |= {case.source_annot, case.prep / "annot" / "annotHapMap2U.txt"}
-            paths |= {case.calls / f"{s}.vcf.gz" for s in HG19_SAMPLES}
         else:
             paths |= {case.calls / f"{case.typed}.FinalReport.txt"}
-    return {
+    sums = {
         (p.relative_to(work).as_posix() if work in p.parents else p.name): sha256_file(
             p
         )
         for p in sorted(paths)
         if p.is_file()
     }
+    for case in cases:
+        if case.prep is not None:
+            for sample in HG19_SAMPLES:
+                vcf = case.calls / f"{sample}.vcf.gz"
+                sums[f"{vcf.name} (records, without the header)"] = vcf_records_sha256(
+                    vcf
+                )
+    return sums
 
 
 # --- Report -----------------------------------------------------------------------
@@ -1490,11 +1554,6 @@ def main() -> None:
         metavar="CONTIG:START-END",
         help="Read and call only this region (repeatable, chromosome 22 or X), to test "
         "the preparation on a few megabytes. Use a cache folder of its own.",
-    )
-    p_prep.add_argument(
-        "--keep-bams",
-        action="store_true",
-        help="Keep the BAM slices (about 15 GB for each person) after the calls.",
     )
     p_rep = sub.add_parser("report", help="Write report.md from a results folder.")
     p_rep.add_argument("folder")

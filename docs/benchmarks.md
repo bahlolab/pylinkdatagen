@@ -60,8 +60,10 @@ You need samtools, bcftools (which brings bgzip and tabix with htslib), curl and
 1. It downloads the GRCh37 release annotation with `linkdatagen annot fetch`, which checks its SHA-256. Use `--annot-release TAG` to name the release.
 2. It downloads the hs37d5 reference (about 0.9 GB) from the 1000 Genomes server, and checks the size and the SHA-256 of the FASTA, its index and its gzip index. The values are in `scripts/benchmark.py`; the server does not publish them.
 3. It writes the annotations of r997 and the call targets (the markers of the annotation on chromosomes 22 and X).
-4. For each of the three people it reads chromosomes 22 and X of the public high-coverage BAM file in windows of 5 Mb (four at a time, five tries each) from the 1000 Genomes copy on Amazon S3, and checks the contig names and lengths against the reference. It then calls every target site with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and writes one VCF with `chr` contigs.
-5. It deletes the BAM slices to save disk space. `--keep-bams` keeps them.
+4. For each of the three people it takes chromosomes 22 and X of the public high-coverage BAM file from the 1000 Genomes copy on Amazon S3, one window of 5 Mb at a time, four windows at a time. It checks the contig names and lengths against the reference. For each window that holds a target site, it reads every read that overlaps the window (five tries), calls the window's target sites with `bcftools mpileup -I` and `bcftools call -m -a GQ`, as `scripts/annotation/hg19_trio_calls.sbatch` does, and deletes the window's BAM. A window without a target site is not read. Each site is called in the one window that holds it, from all the reads that overlap it.
+5. It joins the window calls with `bcftools concat` and writes one VCF with `chr` contigs for each person. A window whose call is finished stays on disk, so a run that stopped goes on where it was.
+
+The BAM files of a person are never on the disk as a whole: the disk holds at most four window BAMs. One window (chromosome 22, 20,000,000 to 24,999,999, NA12891) was 371 MB (370,641,063 bytes, 1,075,558 reads) and took 41 seconds to read on one connection, so four windows hold about 1.5 GB. The download size is the same as for whole BAM files. Windows of another place have another size.
 
 To test the preparation and the suite on a few megabytes of reads, add `--test-region CONTIG:START-END` (repeatable, chromosome 22 or X) and use a cache folder of its own, so that the small input never sits where the full suite looks for it:
 
@@ -74,7 +76,7 @@ uv run scripts/benchmark.py run --suite vcf --repeat 1 --out bench-vcf-test
 
 With these two regions the VCFs hold 280 markers for each person. This test mode still downloads the hs37d5 reference (0.9 GB) and the release annotation (0.7 GB). The report names the case `ceu_trio_test_regions`, and its times say nothing of the full suite.
 
-Each person's slice of the two chromosomes is about 15 GB, so the preparation needs about 20 GB of free disk space at its peak, a stable network connection, and a long time (hours; the time depends on the network). The BAM files have no checksum in the script. The SHA-256 of each VCF is written to `prepared.json` and printed in the report as an input checksum, so two people can check that they made the same calls.
+The preparation needs a stable network connection and a long time (hours; the time depends on the network). The BAM files have no checksum in the script. The report prints, for each VCF, the SHA-256 of its records without the header, because the header holds paths and a date. Two preparations on one machine gave the same values.
 
 ### Running the suite
 

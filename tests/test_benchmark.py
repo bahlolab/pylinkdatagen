@@ -580,12 +580,16 @@ def test_input_checksums_cover_the_vcfs_and_annotations_of_a_vcf_case(
     monkeypatch.setenv("PYLINKDATAGEN_CACHE", str(tmp_path / "cache"))
     fake_prepared(tmp_path / "cache")
     case = bench.vcf_suite()[0]
+    monkeypatch.setattr(bench, "vcf_records_sha256", lambda vcf: "records-" + vcf.name)
 
     # Act
     sums = bench.input_checksums([case], tmp_path / "work")
 
     # Assert
-    assert {"NA12891.vcf.gz", "NA12878.vcf.gz", "annotation.tsv.gz"} <= set(sums)
+    assert "annotation.tsv.gz" in sums
+    assert (
+        sums["NA12891.vcf.gz (records, without the header)"] == "records-NA12891.vcf.gz"
+    )
 
 
 def test_count_output_lines_counts_each_kind_of_line() -> None:
@@ -689,3 +693,116 @@ def test_container_argv_leaves_out_the_data_mount_when_there_is_no_data_folder(
     # Assert
     assert not any(a.endswith(":/data:ro") for a in without)
     assert any(a.endswith(":/data:ro") for a in with_data)
+
+
+def window_fakes(monkeypatch: pytest.MonkeyPatch, sites: int) -> list[str]:
+    """Replace the programs that call_window runs; return the order of the steps."""
+    steps: list[str] = []
+
+    def fake_targets(
+        targets: Path, region: str, bounds: tuple[int, int], dest: Path
+    ) -> int:
+        dest.write_text("22\t5\n" * sites)
+        steps.append("targets")
+        return sites
+
+    def fake_fetch(
+        bam: str, index: Path, region: str, bounds: tuple[int, int], dest: Path
+    ) -> None:
+        dest.write_text("bam")
+        steps.append("fetch")
+
+    def fake_run(argv: list[str], **kwargs: object) -> None:
+        Path(f"{argv[-1]}.bai").write_text("bai")
+        steps.append("index")
+
+    def fake_call(ref: Path, targets: Path, bam: Path, dest: Path) -> None:
+        assert bam.is_file()
+        dest.write_text("vcf")
+        steps.append("call")
+
+    monkeypatch.setattr(bench, "window_targets", fake_targets)
+    monkeypatch.setattr(bench, "fetch_window", fake_fetch)
+    monkeypatch.setattr(bench.subprocess, "run", fake_run)
+    monkeypatch.setattr(bench, "call_bam", fake_call)
+    return steps
+
+
+def test_call_window_calls_a_window_and_deletes_its_bam(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=2)
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert steps == ["targets", "fetch", "index", "call"]
+    assert done == tmp_path / "22_000000001.vcf"
+    assert done.read_text() == "vcf"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["22_000000001.vcf"]
+
+
+def test_call_window_makes_no_read_for_a_window_without_target_sites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=0)
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert done is None
+    assert steps == ["targets"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_call_window_keeps_a_finished_window_vcf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    steps = window_fakes(monkeypatch, sites=2)
+    (tmp_path / "22_000000001.vcf").write_text("finished")
+
+    # Act
+    done = bench.call_window(
+        "url", tmp_path / "x.bai", tmp_path, tmp_path, "22", (1, 5)
+    )
+
+    # Assert
+    assert steps == []
+    assert done is not None and done.read_text() == "finished"
+
+
+def test_read_windows_uses_the_window_size_it_is_given() -> None:
+    # Arrange
+    limit = [("22", 100, 139)]
+
+    # Act
+    found = bench.read_windows("22", 10**8, limit, step=20)
+
+    # Assert
+    assert found == [(100, 119), (120, 139)]
+
+
+@pytest.mark.skipif(not shutil.which("bcftools"), reason="bcftools is not installed")
+def test_vcf_records_sha256_ignores_the_header(tmp_path: Path) -> None:
+    # Arrange
+    body = "22\t5\t.\tA\tG\t.\t.\t.\tGT\t0/1\n"
+    head = "##fileformat=VCFv4.2\n##contig=<ID=22>\n"
+    cols = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+    one, two = tmp_path / "one.vcf", tmp_path / "two.vcf"
+    one.write_text(head + "##path=/a\n" + cols + body)
+    two.write_text(head + "##path=/b\n" + cols + body)
+
+    # Act
+    first, second = bench.vcf_records_sha256(one), bench.vcf_records_sha256(two)
+
+    # Assert
+    assert first == second

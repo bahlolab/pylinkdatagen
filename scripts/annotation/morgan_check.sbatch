@@ -29,6 +29,10 @@
 # state of probability 0. The disease allele frequency is 0.0001. ITERATIONS and
 # BURN_IN set the Monte Carlo iterations (default: r997's 30000 and 1000). FAMILIES,
 # VCF, POP, ABSENT and MODELS name other inputs, for a trial on a small family.
+#
+# MORGAN 2.9 reads at most 500 markers on a chromosome. The default bin of 0.3 cM
+# selects more than that on chromosomes 5 and 9, so the job selects one marker in
+# each BINSIZE cM (default 0.6) and runs the MORGAN build as it is downloaded.
 #SBATCH --job-name=morgan-check
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
@@ -42,6 +46,7 @@ VCF="${VCF:-$FAMILIES/data/CEPH1463.GRCh38.deepvariant.glnexus.oa.vcf.gz}"
 POP="${POP:-CEU}"
 ABSENT="${ABSENT-"--absent-as-ref"}"
 MODELS="${MODELS:-dominant recessive}"
+BINSIZE="${BINSIZE:-0.6}"
 if command -v module >/dev/null; then module load uv; fi
 export UV_CACHE_DIR="$OUT/uv-cache" UV_PROJECT_ENVIRONMENT="$OUT/venv"
 cd "$OUT"
@@ -79,6 +84,7 @@ run_case() {
     # shellcheck disable=SC2086
     uv run --project "$SRC" linkdatagen run --ped "$dir/$stem.ped" --vcf "$VCF" \
         --annot "$ANNOT" --pop "$POP" $ABSENT --regions "$chrom" --prog merlin,morgan \
+        --binsize "$BINSIZE" \
         --morgan-penetrances "$(penetrances "$model")" \
         --morgan-disease-freqs 0.9999,0.0001 \
         ${ITERATIONS:+--morgan-iterations "$ITERATIONS"} \

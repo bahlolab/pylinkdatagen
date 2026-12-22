@@ -2009,7 +2009,32 @@ def mixed_records() -> list[str]:
     records.append(
         "chr1\t1500\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
     )
+    records.extend(ref_only_records())
     return sorted(records, key=lambda line: int(line.split("\t")[1]))
+
+
+def ref_only_records() -> list[str]:
+    """One-base records with no ALT: every genotype, REF mismatches, a repeated site."""
+    records = []
+    alts = (".", "<*>", "*", "<NON_REF>")
+    for i in range(20):
+        pos = 1_600 + 10 * i
+        calls = [MIXED_GENOTYPES[(i + j) % 10] for j in range(3)]
+        depth = 5 if i % 6 == 0 else 30
+        row = "\t".join(f"{g}:{depth}:99" for g in calls)
+        ref = "C" if i % 9 == 4 else "g" if i % 4 == 1 else "G"
+        status = "LowQual" if i == 7 else "PASS"
+        alt = alts[i % 4]
+        records.append(
+            f"chr1\t{pos}\t.\t{ref}\t{alt}\t50\t{status}\t.\tGT:DP:GQ\t{row}"
+        )
+    records.append(
+        "chr1\t1500\t.\tG\t.\t.\t.\t.\tGT:DP:GQ\t0/0:30:99\t0/1:30:99\t./.:30:99"
+    )
+    records.append(
+        "chr1\t1600\t.\tG\tA\t50\tPASS\t.\tGT:DP:GQ\t0/1:30:99\t1/1:30:99\t0/0:30:99"
+    )
+    return records
 
 
 @pytest.mark.parametrize("limit", [1, 3, 4_096])
@@ -2019,7 +2044,11 @@ def test_batched_reading_gives_the_same_calls_as_reading_record_by_record(
     # Arrange
     path = tmp_path / "mixed.vcf"
     path.write_text(HEADER + "\n".join(mixed_records()) + "\n")
-    positions = sorted({1_000 + 10 * i for i in range(40)} | {1105, 1210, 1220, 1500})
+    positions = sorted(
+        {1_000 + 10 * i for i in range(40)}
+        | {1105, 1210, 1220, 1500}
+        | {1_600 + 10 * i for i in range(20)}
+    )
     sites = make_markers(
         {
             "id": [f"1:{p}:G:A" for p in positions],

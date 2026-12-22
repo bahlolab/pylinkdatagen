@@ -19,6 +19,10 @@ This file lists the changes that a user of `linkdatagen` can see, release by rel
 - The `vcf` suite of `scripts/benchmark.py` times the two VCF readers on chromosomes 22 and X of the 1000 Genomes CEU trio on hg19. `scripts/benchmark.py prepare --suite vcf` makes its inputs from the public reads (#245).
 - The `genome` suite of `scripts/benchmark.py` runs the same trio on chromosomes 1 to 22 and X. `run --r997-limit SECONDS` stops an r997 run at a time limit and keeps its row in the report, `prepare --jobs` sets the BAM windows read at a time, r997 can run in an apptainer image named by `PYLINKDATAGEN_ORACLE_SIF`, and `scripts/annotation/benchmark_genome.sbatch` runs a suite as a Slurm job (#248).
 
+### Changed
+
+- `linkdatagen run --vcf` reads the records with no ALT allele in batches, as it reads the SNP records. A VCF that holds a record for every marker is read about three times as fast: the `vcf` benchmark suite fell from 39 s to 13 s, with the same outputs (#247).
+
 ### Fixed
 
 - `linkdatagen run --finalreport` stops with the message that the annotation contains no usable SNPs when the annotation file has a header line and no rows, where it ended in a traceback before (#228).

@@ -1,0 +1,91 @@
+name: PyPI
+
+# Uploads the package to TestPyPI and then to PyPI after a person publishes a stable
+# release. The `build` job builds the sdist and the wheel once, at the tag of the
+# release, and both upload jobs send that same build. A release marked as a
+# pre-release is skipped. The `released` event also fires when a pre-release is
+# promoted to a stable release.
+#
+# The upload jobs use trusted publishing (OpenID Connect), so no token is stored. They
+# run no code from the package: they only download the build and upload it.
+#
+# Set up by a person, once: a trusted publisher for the project `pylinkdatagen` on
+# TestPyPI and on PyPI (owner bahlolab, repository pylinkdatagen, workflow `pypi.yml`,
+# environment `testpypi` on TestPyPI and `pypi` on PyPI), and the two environments in
+# the repository settings, with required reviewers on `pypi`.
+on:
+  release:
+    types: [released]
+
+permissions: {}
+
+jobs:
+  build:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      # For a release, the checkout is the commit of its tag.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build
+      - run: uvx twine@7.0.0 check --strict dist/*
+      - name: Install the wheel in a clean environment and check its version
+        run: |
+          printed=$(uvx --isolated --from ./dist/*.whl linkdatagen --version)
+          if [ "$printed" != "linkdatagen ${TAG#v}" ]; then
+              echo "tag $TAG but the wheel prints: $printed" >&2
+              exit 1
+          fi
+          echo "$printed"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # A trial for the `pypi` job. A file that TestPyPI holds already is skipped, so a
+  # rerun passes.
+  testpypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/pylinkdatagen/
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+
+  # The `pypi` environment has required reviewers, so a person approves each upload
+  # after the TestPyPI trial. A file on PyPI cannot be replaced. If PyPI holds a file
+  # of this version already, the upload stops with an error.
+  pypi:
+    needs: testpypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pylinkdatagen/
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@v1.14.3

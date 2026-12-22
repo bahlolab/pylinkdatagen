@@ -1,0 +1,91 @@
+"""The PyPI workflow builds once without a token and uploads with trusted publishing."""
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+PYPI = ROOT / ".github" / "workflows" / "pypi.yml"
+UPLOAD_JOBS = ["testpypi", "pypi"]
+PUBLISH_ACTION = "pypa/gh-action-pypi-publish"
+
+
+def load_workflow() -> dict[str, Any]:
+    workflow = yaml.safe_load(PYPI.read_text())
+    # YAML 1.1 reads the key `on` as the boolean True.
+    workflow["on"] = workflow.pop(True)
+    return workflow
+
+
+def actions(job: dict[str, Any]) -> list[str]:
+    return [step.get("uses", "run").split("@")[0] for step in job["steps"]]
+
+
+def test_workflow_runs_only_for_a_published_stable_release() -> None:
+    # Arrange
+    workflow = load_workflow()
+
+    # Act
+    jobs = workflow["jobs"]
+
+    # Assert
+    assert workflow["on"] == {"release": {"types": ["released"]}}
+    assert jobs["build"]["if"] == "${{ !github.event.release.prerelease }}"
+    # A skipped build skips the jobs that need it.
+    assert jobs["testpypi"]["needs"] == "build"
+    assert jobs["pypi"]["needs"] == "testpypi"
+
+
+def test_build_job_holds_no_upload_token_and_checks_the_version() -> None:
+    # Arrange
+    workflow = load_workflow()
+
+    # Act
+    build = workflow["jobs"]["build"]
+    runs = "\n".join(step.get("run", "") for step in build["steps"])
+
+    # Assert
+    assert workflow["permissions"] == {}
+    assert build["permissions"] == {"contents": "read"}
+    assert "environment" not in build
+    assert "uv build" in runs
+    assert "twine@7.0.0 check --strict" in runs
+    assert 'if [ "$printed" != "linkdatagen ${TAG#v}" ]' in runs
+    assert actions(build)[-1] == "actions/upload-artifact"
+
+
+def test_upload_jobs_use_trusted_publishing_and_run_no_package_code() -> None:
+    # Arrange
+    jobs = load_workflow()["jobs"]
+
+    # Act
+    permissions = {name: jobs[name]["permissions"] for name in UPLOAD_JOBS}
+    environments = {name: jobs[name]["environment"]["name"] for name in UPLOAD_JOBS}
+
+    # Assert
+    assert permissions == {name: {"id-token": "write"} for name in UPLOAD_JOBS}
+    assert environments == {"testpypi": "testpypi", "pypi": "pypi"}
+    for name in UPLOAD_JOBS:
+        # Both jobs send the one build of the build job, and run nothing else.
+        assert actions(jobs[name]) == ["actions/download-artifact", PUBLISH_ACTION]
+        assert jobs[name]["steps"][0]["with"]["name"] == "dist"
+        assert "secrets." not in str(jobs[name])
+        assert "password" not in str(jobs[name])
+
+
+def test_testpypi_skips_a_held_file_and_pypi_stops_on_one() -> None:
+    # Arrange
+    jobs = load_workflow()["jobs"]
+
+    # Act
+    trial = jobs["testpypi"]["steps"][1].get("with", {})
+    real = jobs["pypi"]["steps"][1].get("with", {})
+
+    # Assert
+    assert trial == {
+        "repository-url": "https://test.pypi.org/legacy/",
+        "skip-existing": True,
+    }
+    # The default index is PyPI, and a file that it holds already is an error.
+    assert real == {}

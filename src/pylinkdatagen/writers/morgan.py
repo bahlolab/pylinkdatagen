@@ -6,10 +6,12 @@ The trait is a rare dominant one at every interval midpoint, so only the penetra
 and the disease allele frequency need an analysis-specific setting.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pylinkdatagen.errors import InputError
 from pylinkdatagen.io.output import write_lines
@@ -95,8 +97,32 @@ def frequency_pair(freq: float, r997: bool) -> tuple[str, str]:
             return "0.99", "0.01"
         first = float(f"{freq:.2f}")
         return f"{first:.2f}", f"{1 - first:.15g}"
-    first = min(max(freq, FREQUENCY_FLOOR), 1 - FREQUENCY_FLOOR)
-    return f"{first:.4f}", f"{1 - first:.4f}"
+    first = f"{min(max(freq, FREQUENCY_FLOOR), 1 - FREQUENCY_FLOOR):.4f}"
+    return first, f"{1 - float(first):.4f}"
+
+
+def r997_positions(cm: list[float]) -> list[str]:
+    return [f"{value:.2f}" for value in cm]
+
+
+def rising_positions(cm: list[float]) -> list[str]:
+    """Positions as `%1.2f`, with more decimals where a neighbour prints the same.
+
+    MORGAN reads equal neighbours as no recombination, so the written values rise.
+    """
+    texts: list[str] = []
+    previous = float("-inf")
+    for value in cm:
+        text = f"{value:.2f}"
+        for decimals in (4, 6, 8):
+            if float(text) > previous:
+                break
+            text = f"{value:.{decimals}f}"
+        if float(text) <= previous:
+            text = f"{previous + 1e-8:.8f}"
+        previous = float(text)
+        texts.append(text)
+    return texts
 
 
 def marker_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
@@ -104,7 +130,9 @@ def marker_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     rows = data.slot_rows(chrom)
     markers = data.markers[rows]
     freq = allele_one_frequency(markers["freq"].to_numpy(), data.freq_allele)
-    positions = "".join(f"{cm:.2f} " for cm in markers["cm"])
+    cm = markers["cm"].to_list()
+    texts = r997_positions(cm) if r997 else rising_positions(cm)
+    positions = "".join(f"{t} " for t in texts)
     lines = [f"map marker positions {positions}", ""]
     for number, p in enumerate(freq, start=1):
         first, second = frequency_pair(float(p), r997)
@@ -118,6 +146,33 @@ def marker_lines(data: LinkageData, chrom: int, r997: bool) -> list[str]:
     return lines
 
 
+def check_unique_names(pedigree: pl.DataFrame) -> None:
+    """Stop if one IID is in two families: the MORGAN files hold no family ID."""
+    families: dict[str, str] = {}
+    for fid, iid, *_ in pedigree.iter_rows():
+        first = families.setdefault(iid, fid)
+        if first != fid:
+            raise InputError(
+                f"individual {iid} is in families {first} and {fid}, and MORGAN files "
+                "name individuals without a family. Give each individual a name that "
+                "no other family uses, or leave out --prog morgan"
+            )
+
+
+def chromosomes_with_markers(data: LinkageData) -> tuple[int, ...]:
+    return tuple(c for c in data.chromosomes if len(data.slot_rows(c)))
+
+
+def remove_stale_files(
+    directory: Path, data: LinkageData, written: Sequence[int]
+) -> None:
+    """Delete the files of an earlier run for each asked chromosome not written."""
+    for chrom in data.asked:
+        if chrom not in written:
+            for ext in ("par", "ped", "mar"):
+                (directory / morgan_name(chrom, data.stem, ext)).unlink(missing_ok=True)
+
+
 def write_morgan(
     directory: Path,
     data: LinkageData,
@@ -129,13 +184,17 @@ def write_morgan(
     With `r997`, frequencies print as r997 does (divergence 6).
     """
     parameters = parameters or MorganParameters()
+    check_unique_names(data.pedigree)
     directory.mkdir(parents=True, exist_ok=True)
+    written = data.chromosomes if r997 else chromosomes_with_markers(data)
+    if not r997:
+        remove_stale_files(directory, data, written)
     write_lines(directory / SEED_FILE, SEEDS)
     write_lines(
         directory / RUN_SCRIPT,
-        (f"lm_markers {morgan_name(c, data.stem, 'par')}" for c in data.chromosomes),
+        (f"lm_markers {morgan_name(c, data.stem, 'par')}" for c in written),
     )
-    for chrom in data.chromosomes:
+    for chrom in written:
         size = data.pedigree.height
         write_lines(
             directory / morgan_name(chrom, data.stem, "par"),

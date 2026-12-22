@@ -899,6 +899,15 @@ def run(
             check_output_stem(ped)
     except InputError as error:
         raise typer.BadParameter(str(error), param_hint="--ped") from error
+    morgan_options_unset = all(
+        value is None
+        for value in (
+            morgan_penetrances,
+            morgan_disease_freqs,
+            morgan_iterations,
+            morgan_burn_in,
+        )
+    )
     try:
         morgan = morgan_parameters(
             morgan_penetrances, morgan_disease_freqs, morgan_iterations, morgan_burn_in
@@ -918,6 +927,10 @@ def run(
     if sex_specific_map and Program.MERLIN not in parse_programs(prog):
         raise typer.BadParameter(
             "only applies when --prog includes merlin", param_hint="--sex-specific-map"
+        )
+    if not morgan_options_unset and Program.MORGAN not in parse_programs(prog):
+        raise typer.BadParameter(
+            "only applies when --prog includes morgan", param_hint="--morgan-*"
         )
     if common_snps and not finalreport:
         raise typer.BadParameter(
@@ -1018,8 +1031,13 @@ def run(
     if Program.MERLIN in programs and autosomes:
         for warning in bit_warnings(summary.merlin_bits):
             typer.echo(f"Warning: {warning}", err=True)
-    if Program.MERLIN in programs:
-        empty = empty_chromosome_warning(result.linkage)
+    asked = [
+        name
+        for program, name in ((Program.MERLIN, "MERLIN"), (Program.MORGAN, "MORGAN"))
+        if program in programs
+    ]
+    if asked:
+        empty = empty_chromosome_warning(result.linkage, " and ".join(asked))
         if empty:
             typer.echo(f"Warning: {empty}", err=True)
     write_run(out, result, config, summary, programs)

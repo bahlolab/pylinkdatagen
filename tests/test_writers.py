@@ -1,6 +1,7 @@
 """MERLIN and PLINK writers on a small synthetic family."""
 
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -33,7 +34,9 @@ from pylinkdatagen.writers.merlin import (
 )
 from pylinkdatagen.writers.morgan import (
     MorganParameters,
+    frequency_pair,
     morgan_parameters,
+    rising_positions,
     write_morgan,
 )
 from pylinkdatagen.writers.plink import PlinkSamples, write_plink
@@ -719,7 +722,7 @@ def test_morgan_files_print_four_decimal_frequencies(tmp_path: Path) -> None:
 
     # Assert
     assert (tmp_path / "morgan_1_fam.mar").read_text() == (
-        "map marker positions 0.50 0.50 \n\n"
+        "map marker positions 0.50 0.50000001 \n\n"
         "set markers 1 freq 0.2500 0.7500\n"
         "set markers 2 freq 0.0001 0.9999\n\n\n"
         "set markers 2 data \n"
@@ -802,3 +805,52 @@ def test_morgan_parameters_reject_bad_lists(penetrances, freqs) -> None:
     # Act and assert
     with pytest.raises(InputError, match="needs"):
         morgan_parameters(penetrances, freqs)
+
+
+def test_morgan_frequency_pair_sums_to_one() -> None:
+    # Arrange
+    values = [0.00025, 0.00065, 0.3333]
+
+    # Act
+    pairs = [frequency_pair(v, r997=False) for v in values]
+
+    # Assert
+    assert all(Decimal(a) + Decimal(b) == Decimal(1) for a, b in pairs)
+
+
+@pytest.mark.divergence(71)
+def test_morgan_stops_when_an_individual_is_in_two_families(tmp_path: Path) -> None:
+    # Arrange
+    pedigree = PEDIGREE.with_columns(
+        pl.Series("fid", ["F", "F", "G"]), pl.Series("iid", ["1", "2", "1"])
+    )
+    data = replace(make_data(), pedigree=pedigree)
+
+    # Act and assert
+    with pytest.raises(InputError, match="individual 1 is in families F and G"):
+        write_morgan(tmp_path / "morgan", data)
+    assert not (tmp_path / "morgan").exists()
+
+
+@pytest.mark.divergence(64)
+def test_morgan_skips_a_chromosome_without_markers_and_removes_old_files(
+    tmp_path: Path,
+) -> None:
+    # Arrange: regions name X, no X marker is selected, and an old X file exists.
+    data = replace(make_data(rows=(0, 1)), asked=(1, 23))
+    (tmp_path / "morgan_23_fam.par").write_text("old")
+
+    # Act
+    write_morgan(tmp_path, data)
+
+    # Assert
+    assert not list(tmp_path.glob("morgan_23_*"))
+    assert (tmp_path / "runmorgan.sh").read_text() == "lm_markers morgan_1_fam.par\n"
+
+
+def test_morgan_positions_rise_in_port_mode() -> None:
+    # Act
+    rising = rising_positions([0.5, 0.5, 0.504, 0.5041])
+
+    # Assert
+    assert rising == ["0.50", "0.50000001", "0.5040", "0.5041"]

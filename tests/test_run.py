@@ -1730,3 +1730,17 @@ def test_a_morgan_run_writes_the_morgan_folder_with_option_values(
     )
     assert (folder / "runmorgan.sh").exists()
     assert not (inputs["out"] / "merlin").exists()
+
+
+def test_morgan_options_need_morgan_in_prog(tmp_path: Path) -> None:
+    # Arrange
+    inputs = make_inputs(tmp_path)
+
+    # Act
+    result = CliRunner().invoke(
+        app, run_args(inputs, "--prog", "plink", "--morgan-iterations", "10")
+    )
+
+    # Assert
+    assert result.exit_code == 2
+    assert "--prog includes morgan" in result.output

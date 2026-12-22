@@ -537,7 +537,7 @@ The first command warns twice about a missing variant ID, because it reads the h
 
 ## MORGAN files
 
-When `--prog` includes `morgan`, the run writes the input of MORGAN's `lm_markers` program to `morgan/`, in the format of r997. MORGAN is useful for pedigrees that are too large for MERLIN. The files hold one affected-status trait that the program scans over every interval between adjacent markers. The files are:
+When `--prog` includes `morgan`, the run writes the input of MORGAN's `lm_markers` program to `morgan/`, in the format of r997. The files use the `lm_markers` program and the parameter statements of MORGAN 2.9, as r997 wrote them. MORGAN 3 replaced `lm_markers` by `lm_linkage` with other statements, so these files do not run in it unchanged. MORGAN is useful for pedigrees that are too large for MERLIN. The files hold one affected-status trait that the program scans over every interval between adjacent markers. The files are:
 
 | File | Content |
 | --- | --- |
@@ -547,6 +547,8 @@ When `--prog` includes `morgan`, the run writes the input of MORGAN's `lm_marker
 | `morgan_<chr>_<stem>.ped` | Every pedigree individual, genotyped or not, as individual, father, mother, sex and affection, without genotypes. |
 | `morgan_<chr>_<stem>.mar` | The marker positions in cM, the allele frequencies of the selected markers, and one line of calls (`1 1`, `1 2`, `2 2`, or `0 0` for missing) for each genotyped individual. |
 
-Chromosome X is 23. The frequencies are those of the `--pop` population, with allele 1 (A) first. They print with four decimals, kept between 0.0001 and 0.9999. r997 prints two decimals, so a rare allele reads 0.00 (entry 6 in [Differences from the Perl](divergences.md)).
+Chromosome X is 23. A chromosome with no selected marker gets no files. The X files have the same form as an autosome's, so MORGAN reads a male as a homozygote. The tool gives no valid X-linked analysis with MORGAN. Use MERLIN (MINX) for X. The frequencies are those of the `--pop` population, with allele 1 (A) first. They print with four decimals, kept between 0.0001 and 0.9999. r997 prints two decimals, so a rare allele reads 0.00 (entry 6 in [Differences from the Perl](divergences.md)).
 
-The settings of the `.par` files have the values of r997 unless you change them: `--morgan-penetrances` (default 0.05, 0.9 and 0.9 for the three genotypes), `--morgan-disease-freqs` (0.9999 and 0.0001), `--morgan-iterations` (30000) and `--morgan-burn-in` (1000). Give lists with commas, for example `--morgan-penetrances 0.01,0.8,0.8`. Run the analysis from inside `morgan/` with `bash runmorgan.sh`, once MORGAN is installed.
+The settings of the `.par` files have the values of r997 unless you change them: `--morgan-penetrances` (default 0.05, 0.9 and 0.9 for the three genotypes), `--morgan-disease-freqs` (0.9999 and 0.0001), `--morgan-iterations` (30000) and `--morgan-burn-in` (1000). Give lists with commas, for example `--morgan-penetrances 0.01,0.8,0.8`. Run the analysis from inside `morgan/` with `bash runmorgan.sh`, once MORGAN 2.9 is installed.
+
+MORGAN keeps at most 15 characters of a name and allows no quote or `#` in one. For a MORGAN run, give shorter individual IDs in the pedigree file. An individual ID may not be used in two families, because the files name individuals without a family.

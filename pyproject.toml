@@ -1,6 +1,6 @@
 [project]
 name = "pylinkdatagen"
-version = "0.3.0"
+version = "0.4.0"
 description = "Prepare family SNP genotypes for linkage analysis: a Python port of LINKDATAGEN."
 readme = "README.md"
 license = "GPL-2.0-or-later"
@@ -80,8 +80,7 @@ update_changelog_on_bump = false
 # --files-only <version>` rewrites the version on the matching lines only.
 version_files = [
     "CITATION.cff:^version",
-    "README.md:pylinkdatagen@v",
-    "docs/tutorial.md:pylinkdatagen@v",
+    "docs/tutorial.md:pylinkdatagen==",
     "docs/tutorial.md:--branch v",
     "docs/tutorial.md:gh release download v",
     "docs/tutorial.md:releases/download/v",

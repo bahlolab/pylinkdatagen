@@ -19,11 +19,11 @@ A comment above each block says how the test treats it.
 
 ## Step 1. Install the tool
 
-Install the tool at a release tag with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
+Install the release from PyPI with [uv](https://docs.astral.sh/uv/). If your cluster provides uv as a module, load it first, for example with `module load uv`.
 
 <!-- tutorial: install -->
 ```sh
-uv tool install "git+https://github.com/bahlolab/pylinkdatagen@v0.3.0"
+uv tool install "pylinkdatagen==0.4.0"
 ```
 
 Check the install. The command prints `linkdatagen` and its version number.
@@ -43,7 +43,7 @@ First, clone the repository. The later steps also use scripts from this clone.
 
 <!-- tutorial: skip-network -->
 ```sh
-git clone --depth 1 --branch v0.3.0 https://github.com/bahlolab/pylinkdatagen.git
+git clone --depth 1 --branch v0.4.0 https://github.com/bahlolab/pylinkdatagen.git
 ```
 
 Then build MERLIN into a folder that you choose, such as `~/merlin`. The script downloads the source from the University of Michigan and checks its SHA-256. It needs network access, `bash`, `curl`, `tar`, `make` and a C++ compiler. The compiler is `c++`, or the one that `CXX` names. On macOS, `xcode-select --install` provides the compiler and `make`.
@@ -116,15 +116,15 @@ Use this route when you work on a machine that has no browser. Pick one of two w
 
 <!-- tutorial: skip-network -->
 ```sh
-gh release download v0.3.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
+gh release download v0.4.0 --repo bahlolab/pylinkdatagen --pattern 'grch38_1kg30x_decode2019.tsv.gz*'
 ```
 
 **Option B. `curl`.** The release files have plain links, so `curl` needs no sign-in. Download both files. Then run the checksum command from above.
 
 <!-- tutorial: skip-network -->
 ```sh
-curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.3.0/grch38_1kg30x_decode2019.tsv.gz
-curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.3.0/grch38_1kg30x_decode2019.tsv.gz.sha256
+curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.4.0/grch38_1kg30x_decode2019.tsv.gz
+curl -fLO https://github.com/bahlolab/pylinkdatagen/releases/download/v0.4.0/grch38_1kg30x_decode2019.tsv.gz.sha256
 ```
 
 ## Step 5. Check sex and relatedness

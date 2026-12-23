@@ -285,7 +285,7 @@ It writes `dominant.html`, `dominant.png`, `dominant.svg` and a merged table `do
 
 A genome-wide whole-genome run is often too large to run locally. Run `linkdatagen run` and the MERLIN scripts as batch jobs.
 
-We measured genome-wide runs on a node with 4 CPUs. A trio from a joint VCF needs about 64 GB of memory and takes up to 3 hours. A trio of gVCFs, cut down to the annotation's sites first, used 46 GB and took 65 minutes (see [Linkage from whole-genome sequencing](wgs.md)). Memory depends mostly on the number of sites in the annotation, so a small VCF still needs more than 32 GB.
+The `genome` suite of the [benchmark](benchmarks.md) ran a genome-wide trio on a cluster node with 16 CPUs. Its three VCFs hold a record at each of the 10.7 million markers, and the run took 17 minutes with a peak of 29 GB of memory. A trio of gVCFs, cut down to the annotation's sites first, used 46 GB and took 65 minutes on 4 CPUs (see [Linkage from whole-genome sequencing](wgs.md)). Memory depends mostly on the number of sites in the annotation: a VCF with 390,000 records still needed 15 GB.
 
 This script runs `linkdatagen run`. Replace the paths, the population and the module line with your own. If your cluster provides uv as a module, load it. If the MERLIN build is not on the default `PATH` of batch jobs, add it as well.
 

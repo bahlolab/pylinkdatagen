@@ -158,7 +158,7 @@ The files are in the `reports` folder of the output folder. The report also give
 
 ## Results
 
-These are the results of one machine, as an example of a report. Run the suites on your machine for numbers that apply to it.
+These are the results of two machines, as examples of a report: a laptop for the `small` and `vcf` suites and a cluster node for the `genome` suite. Run the suites on your machine for numbers that apply to it.
 
 - Host: Apple M4, 10 cores, 24 GiB memory, macOS (Darwin 25.6.0, arm64), APFS.
 - Container: podman 5.6.2, the oracle image built for arm64, no memory limit. An empty container started in 0.2 to 0.5 s.
@@ -184,6 +184,27 @@ Each cell is the median of three repeats, with the range in brackets. The ratio 
 On the array data of the `small` suite, `linkdatagen` is four times as fast as r997 with the same memory. On the `vcf` suite, where the three VCFs hold a record for every one of the 509,635 markers, `linkdatagen` is twice as fast as r997 and needs 1.6 times the memory.
 
 In the `vcf` suite both readers gave the same genotype at 504,731 (NA12891), 507,786 (NA12892) and 507,716 (NA12878) markers, and a different genotype at none. `linkdatagen` called 509,124 markers, kept 506,925 after the Mendel checks and selected 808. The record checksums of the three VCFs were `3ed17f91...` (NA12891), `82f2ae66...` (NA12892) and `dbe6c466...` (NA12878) in both preparations, and the digest of the `linkdatagen` outputs was `e2630a8f...`.
+
+### The genome suite on a cluster
+
+The `genome` suite ran as a Slurm job with `scripts/annotation/benchmark_genome.sbatch`.
+
+- Host: Intel Xeon E5-2690 v4 (2.60 GHz), a job with 16 CPUs and 128 GB of memory, Linux (x86_64), NFS.
+- Container: apptainer 1.4.1, the oracle image built for amd64, no memory limit. An empty container started in 0.14 s. r997 is measured from outside the container.
+- Software: Python 3.12.11, polars 2.2.0, numpy 2.5.5, cyvcf2 0.35.1, `linkdatagen` 0.3.0 at commit `3e359a5`, 23 December 2026.
+
+| Suite | Case | Program | Wall (s) | CPU (s) | Peak memory (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| `genome` | ceu_trio_genome | r997 | 1211.8 (1154.4 to 1302.8) | 1200.5 (1145.5 to 1289.5) | 22569 (22568 to 22570) |
+| `genome` | ceu_trio_genome | `linkdatagen` | 1034.7 (1017.8 to 1048.4) | 1118.6 (1109.0 to 1136.2) | 29031 (29030 to 29045) |
+
+| Suite | Case | Wall ratio | CPU ratio | Memory ratio | Output comparison |
+| --- | --- | --- | --- | --- | --- |
+| `genome` | ceu_trio_genome | 1.2 | 1.1 | 0.8 | readers agree; 32 same, 26 same after normalising, 27 known divergence, 53 DIFF |
+
+On the whole genome the three VCFs hold a record for every one of the 10,675,416 markers. `linkdatagen` took 17 minutes and r997 took 20 minutes, so `linkdatagen` is 1.2 times as fast, and it needs 1.3 times the memory. The preparation of the inputs took 1 hour 48 minutes with 16 windows at a time.
+
+Both readers gave the same genotype at 10,645,907 (NA12891), 10,646,931 (NA12892) and 10,644,978 (NA12878) markers, and a different genotype at none. `linkdatagen` called 10,667,126 markers, kept 10,636,067 after the Mendel checks and selected 11,855. The record checksums of the three VCFs were `a718d7ad...` (NA12891), `e6ee85cd...` (NA12892) and `b7048421...` (NA12878), and the digest of the `linkdatagen` outputs was `8028c62d...`.
 
 ## Adding a suite
 
